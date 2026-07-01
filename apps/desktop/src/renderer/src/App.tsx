@@ -22,6 +22,23 @@ export function App() {
     setActiveId((current) => (current && projects.some((p) => p.id === current) ? current : projects[0].id));
   }, [projects]);
 
+  // Tell the main process which project is active so the tray + single topology poll
+  // mirror the window (and it's restored across launches).
+  useEffect(() => {
+    window.api.projects.setActive(activeId);
+  }, [activeId]);
+
+  // Follow active-project changes pushed by main (e.g. the tray's project switcher), so the
+  // window and the tray never point at different projects.
+  useEffect(() => {
+    return window.api.projects.onActiveChanged((id) => {
+      if (id) {
+        setActiveId(id);
+        setMode({ kind: "view" });
+      }
+    });
+  }, []);
+
   const activeProject = projects.find((p) => p.id === activeId) ?? null;
 
   const handleAddSubmit = async (input: ProjectInput) => {
