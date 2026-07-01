@@ -1,5 +1,5 @@
 import type { TopologyGraph } from "@shared/domain";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface TopologyState {
   error: string | null;
@@ -14,8 +14,14 @@ export function useTopology(projectId: string | null): TopologyState {
   const [graph, setGraph] = useState<TopologyGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Monotonic token: a fetch only applies its result if it is still the latest
+  // request, so an in-flight fetch for a previous project can't clobber the graph
+  // after the user switches projects (the graph drives destructive actions).
+  const requestRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const requestId = ++requestRef.current;
+    const isStale = () => requestRef.current !== requestId;
     if (!projectId) {
       setGraph(null);
       setError(null);
@@ -24,13 +30,21 @@ export function useTopology(projectId: string | null): TopologyState {
     }
     try {
       const next = await window.api.topology.get(projectId);
+      if (isStale()) {
+        return;
+      }
       setGraph(next);
       setError(null);
     } catch (err) {
+      if (isStale()) {
+        return;
+      }
       setGraph(null);
       setError(err instanceof Error ? err.message : "failed to load topology");
     } finally {
-      setLoading(false);
+      if (!isStale()) {
+        setLoading(false);
+      }
     }
   }, [projectId]);
 
