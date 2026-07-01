@@ -5,14 +5,15 @@ import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 interface ProjectSidebarProps {
   projects: ProjectSummary[];
   activeId: string | null;
+  width: number;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onEdit: (project: ProjectSummary) => void;
 }
 
-export function ProjectSidebar({ projects, activeId, onSelect, onAdd, onEdit }: ProjectSidebarProps) {
+export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit }: ProjectSidebarProps) {
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-line border-r bg-panel">
+    <aside className="flex shrink-0 flex-col border-line border-r bg-panel" style={{ width }}>
       <div className="app-drag flex h-14 shrink-0 items-center gap-2 border-line border-b pr-3 pl-20">
         <div className="flex size-6 items-center justify-center rounded bg-panel-2 text-green">
           <LayersIcon className="size-4" />
