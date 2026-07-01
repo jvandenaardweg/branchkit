@@ -1,4 +1,4 @@
-import type { InjectionMode, MigrationType, ProjectInput, ProjectSummary, TestConnectionResult } from "@shared/domain";
+import type { InjectionMode, MigrationType, NamingSettings, ProjectInput, ProjectSummary, TestConnectionResult } from "@shared/domain";
 import { type ReactNode, useState } from "react";
 import { Button } from "./ui/button";
 
@@ -32,16 +32,31 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 const inputClass = "rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-text text-xs outline-none focus:border-green";
 
+interface FormState {
+  name: string;
+  repoDir: string;
+  connection: string;
+  naming: NamingSettings;
+  migrationType: MigrationType;
+  migrationsPath: string;
+  injectionMode: InjectionMode;
+  targetFile: string;
+  key: string;
+}
+
 export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFormProps) {
-  const [name, setName] = useState(initial?.name ?? "");
-  const [repoDir, setRepoDir] = useState(initial?.repoDir ?? "");
-  const [connection, setConnection] = useState("");
-  const [naming, setNaming] = useState(initial?.naming ?? DEFAULT_NAMING);
-  const [migrationType, setMigrationType] = useState<MigrationType>(initial?.migration.type ?? "prisma");
-  const [migrationsPath, setMigrationsPath] = useState(initial?.migration.migrationsPath ?? "prisma/migrations");
-  const [injectionMode, setInjectionMode] = useState<InjectionMode>(initial?.injection.mode ?? "display");
-  const [targetFile, setTargetFile] = useState(initial?.injection.targetFile ?? ".env");
-  const [key, setKey] = useState(initial?.injection.key ?? "DATABASE_URL");
+  const [form, setForm] = useState<FormState>(() => ({
+    name: initial?.name ?? "",
+    repoDir: initial?.repoDir ?? "",
+    connection: "",
+    naming: initial?.naming ?? DEFAULT_NAMING,
+    migrationType: initial?.migration.type ?? "prisma",
+    migrationsPath: initial?.migration.migrationsPath ?? "prisma/migrations",
+    injectionMode: initial?.injection.mode ?? "display",
+    targetFile: initial?.injection.targetFile ?? ".env",
+    key: initial?.injection.key ?? "DATABASE_URL",
+  }));
+  const setField = <K extends keyof FormState>(field: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [field]: value }));
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
@@ -51,22 +66,26 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
   const isEdit = Boolean(initial);
 
   const buildInput = (): ProjectInput => ({
-    name,
-    repoDir,
-    baseConnectionString: connection || undefined,
-    naming,
-    migration: { type: migrationType, migrationsPath: migrationType === "prisma" ? migrationsPath : undefined },
-    injection: { mode: injectionMode, targetFile: injectionMode === "file" ? targetFile : undefined, key: injectionMode === "file" ? key : undefined },
+    name: form.name,
+    repoDir: form.repoDir,
+    baseConnectionString: form.connection || undefined,
+    naming: form.naming,
+    migration: { type: form.migrationType, migrationsPath: form.migrationType === "prisma" ? form.migrationsPath : undefined },
+    injection: {
+      mode: form.injectionMode,
+      targetFile: form.injectionMode === "file" ? form.targetFile : undefined,
+      key: form.injectionMode === "file" ? form.key : undefined,
+    },
   });
 
   const test = async () => {
-    if (!connection) {
+    if (!form.connection) {
       return;
     }
     setTesting(true);
     setTestResult(null);
     try {
-      setTestResult(await window.api.projects.testConnection(connection));
+      setTestResult(await window.api.projects.testConnection(form.connection));
     } finally {
       setTesting(false);
     }
@@ -93,10 +112,10 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
 
       <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
         <Row label="Name">
-          <input className={inputClass} onChange={(e) => setName(e.target.value)} placeholder="My App" value={name} />
+          <input className={inputClass} onChange={(e) => setField("name", e.target.value)} placeholder="My App" value={form.name} />
         </Row>
         <Row label="Repository directory" hint="Absolute path to the git repo whose worktrees this manages.">
-          <input className={inputClass} onChange={(e) => setRepoDir(e.target.value)} placeholder="/Users/you/Projects/my-app" value={repoDir} />
+          <input className={inputClass} onChange={(e) => setField("repoDir", e.target.value)} placeholder="/Users/you/Projects/my-app" value={form.repoDir} />
         </Row>
         <Row
           label="Base connection string"
@@ -104,14 +123,14 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
         >
           <input
             className={inputClass}
-            onChange={(e) => setConnection(e.target.value)}
+            onChange={(e) => setField("connection", e.target.value)}
             placeholder={isEdit && initial?.hasConnection ? "•••••• (stored)" : "postgres://postgres:postgres@localhost:5432/postgres"}
             type="password"
-            value={connection}
+            value={form.connection}
           />
         </Row>
         <div className="flex items-center gap-2">
-          <Button disabled={!connection || testing} onClick={test} size="sm" variant="outline">
+          <Button disabled={!form.connection || testing} onClick={test} size="sm" variant="outline">
             {testing ? "testing…" : "Test connection"}
           </Button>
           {testResult ? <TestResultBadge result={testResult} /> : null}
@@ -122,16 +141,28 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
         <legend className="px-1 text-muted text-xs">Database naming</legend>
         <div className="grid grid-cols-2 gap-3">
           <Row label="Base DB">
-            <input className={inputClass} onChange={(e) => setNaming({ ...naming, baseDbName: e.target.value })} value={naming.baseDbName} />
+            <input className={inputClass} onChange={(e) => setField("naming", { ...form.naming, baseDbName: e.target.value })} value={form.naming.baseDbName} />
           </Row>
           <Row label="Snapshot DB">
-            <input className={inputClass} onChange={(e) => setNaming({ ...naming, snapshotDbName: e.target.value })} value={naming.snapshotDbName} />
+            <input
+              className={inputClass}
+              onChange={(e) => setField("naming", { ...form.naming, snapshotDbName: e.target.value })}
+              value={form.naming.snapshotDbName}
+            />
           </Row>
           <Row label="Worktree DB prefix">
-            <input className={inputClass} onChange={(e) => setNaming({ ...naming, devDbPrefix: e.target.value })} value={naming.devDbPrefix} />
+            <input
+              className={inputClass}
+              onChange={(e) => setField("naming", { ...form.naming, devDbPrefix: e.target.value })}
+              value={form.naming.devDbPrefix}
+            />
           </Row>
           <Row label="Backup infix">
-            <input className={inputClass} onChange={(e) => setNaming({ ...naming, backupInfix: e.target.value })} value={naming.backupInfix} />
+            <input
+              className={inputClass}
+              onChange={(e) => setField("naming", { ...form.naming, backupInfix: e.target.value })}
+              value={form.naming.backupInfix}
+            />
           </Row>
         </div>
       </fieldset>
@@ -139,14 +170,14 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
       <fieldset className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
         <legend className="px-1 text-muted text-xs">Migrations</legend>
         <Row label="Adapter" hint="'none' disables drift + the promote guard (promote allowed with a warning).">
-          <select className={inputClass} onChange={(e) => setMigrationType(e.target.value as MigrationType)} value={migrationType}>
+          <select className={inputClass} onChange={(e) => setField("migrationType", e.target.value as MigrationType)} value={form.migrationType}>
             <option value="prisma">Prisma</option>
             <option value="none">None</option>
           </select>
         </Row>
-        {migrationType === "prisma" ? (
+        {form.migrationType === "prisma" ? (
           <Row label="Migrations path" hint="Relative to a worktree root.">
-            <input className={inputClass} onChange={(e) => setMigrationsPath(e.target.value)} value={migrationsPath} />
+            <input className={inputClass} onChange={(e) => setField("migrationsPath", e.target.value)} value={form.migrationsPath} />
           </Row>
         ) : null}
       </fieldset>
@@ -154,18 +185,18 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
       <fieldset className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
         <legend className="px-1 text-muted text-xs">Connection injection</legend>
         <Row label="Mode" hint="'file' writes the per-worktree connection string into a file after create.">
-          <select className={inputClass} onChange={(e) => setInjectionMode(e.target.value as InjectionMode)} value={injectionMode}>
+          <select className={inputClass} onChange={(e) => setField("injectionMode", e.target.value as InjectionMode)} value={form.injectionMode}>
             <option value="display">Display / copy only</option>
             <option value="file">Write to file</option>
           </select>
         </Row>
-        {injectionMode === "file" ? (
+        {form.injectionMode === "file" ? (
           <div className="grid grid-cols-2 gap-3">
             <Row label="Target file">
-              <input className={inputClass} onChange={(e) => setTargetFile(e.target.value)} value={targetFile} />
+              <input className={inputClass} onChange={(e) => setField("targetFile", e.target.value)} value={form.targetFile} />
             </Row>
             <Row label="Key">
-              <input className={inputClass} onChange={(e) => setKey(e.target.value)} value={key} />
+              <input className={inputClass} onChange={(e) => setField("key", e.target.value)} value={form.key} />
             </Row>
           </div>
         ) : null}
