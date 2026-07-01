@@ -1,10 +1,12 @@
 import type { ProjectInput, ProjectSummary } from "@shared/domain";
-import { useEffect, useState } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { EmptyState } from "./components/empty-state";
 import { ProjectForm } from "./components/project-form";
 import { ProjectSidebar } from "./components/project-sidebar";
 import { TopologyView } from "./components/topology-view";
+import { usePersistedWidth } from "./hooks/use-persisted-width";
 import { useProjects } from "./hooks/use-projects";
+import { cn } from "./lib/cn";
 
 type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary };
 
@@ -12,6 +14,23 @@ export function App() {
   const { projects, loading, add, update, remove } = useProjects();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
+  const [sidebarWidth, setSidebarWidth] = usePersistedWidth("pgwt:sidebarWidth", 240);
+  const [dragging, setDragging] = useState(false);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  // The handle straddles the sidebar's edge, so the drag maps the edge to the cursor minus
+  // where on the handle the grab landed.
+  const grabOffsetRef = useRef(0);
+
+  const handleDividerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragging) {
+      return;
+    }
+    const rect = shellRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return;
+    }
+    setSidebarWidth(event.clientX - grabOffsetRef.current - rect.left);
+  };
 
   // Keep a valid active project selected as the list changes.
   useEffect(() => {
@@ -62,7 +81,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-screen bg-bg text-text">
+    <div className={cn("flex h-screen bg-bg text-text", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
         onAdd={() => setMode({ kind: "add" })}
@@ -72,7 +91,39 @@ export function App() {
           setMode({ kind: "view" });
         }}
         projects={projects}
+        width={sidebarWidth}
       />
+
+      <div
+        aria-orientation="vertical"
+        aria-valuemax={420}
+        aria-valuemin={180}
+        aria-valuenow={Math.round(sidebarWidth)}
+        className="group relative z-10 -mx-1 flex w-2 shrink-0 cursor-col-resize items-center justify-center"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            setSidebarWidth(sidebarWidth + (event.key === "ArrowLeft" ? -10 : 10));
+          }
+        }}
+        onPointerDown={(event) => {
+          const sidebar = shellRef.current?.firstElementChild;
+          grabOffsetRef.current = sidebar ? event.clientX - sidebar.getBoundingClientRect().right : 0;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDragging(true);
+        }}
+        onPointerMove={handleDividerMove}
+        onPointerUp={(event) => {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+          setDragging(false);
+        }}
+        role="separator"
+        tabIndex={0}
+      >
+        <div
+          className={cn("h-16 w-1 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
+        />
+      </div>
 
       <main className="min-w-0 flex-1">
         {mode.kind === "add" ? (
