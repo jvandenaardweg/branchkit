@@ -8,6 +8,16 @@ import { initUpdater } from "./updater";
 /** Set by electron-vite in `dev`; absent in packaged/preview builds. */
 const rendererDevUrl = process.env.ELECTRON_RENDERER_URL;
 
+// Last-resort safety net: a long-lived DB manager must not die on a stray async
+// error (e.g. an EPIPE from a pg_dump|pg_restore pipe whose consumer exited early).
+// Log and stay alive; per-action failures are already surfaced to the renderer.
+process.on("uncaughtException", (error) => {
+  console.error("uncaughtException:", error);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandledRejection:", reason);
+});
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1320,

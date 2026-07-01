@@ -84,6 +84,13 @@ export function createPgToolRunner(connectionString: string, signal?: AbortSigna
 
         dump.on("error", fail);
         restore.on("error", fail);
+        // The stdio streams need their own error handlers. When pg_restore exits
+        // early, pg_dump keeps writing to a now-closed restore.stdin; an unhandled
+        // 'error' (EPIPE) on the stream would take down the whole main process.
+        // Route to fail — the settle guard makes it a no-op once a close handler
+        // has already resolved/rejected with the real exit code.
+        dump.stdout.on("error", fail);
+        restore.stdin.on("error", fail);
         dump.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
         restore.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
         dump.stdout.pipe(restore.stdin);
