@@ -26,8 +26,9 @@ export interface NamingConfig {
   snapshotDbName: string;
 }
 
+// `process` is guarded so this module stays loadable in the app's sandboxed renderer.
 // brand-check-ignore-next-line: Expected, real local dev database name
-export const BASE_DB = process.env.BASE_DB ?? "acme_development";
+export const BASE_DB = (typeof process === "undefined" ? undefined : process.env.BASE_DB) ?? "acme_development";
 // brand-check-ignore-next-line: Expected, real local dev database name
 export const SNAPSHOT_DB = "acme_snapshot";
 // brand-check-ignore-next-line: Expected, real local dev database name
