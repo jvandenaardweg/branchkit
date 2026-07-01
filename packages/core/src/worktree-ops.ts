@@ -101,10 +101,23 @@ async function dropDatabase(connector: PgConnector, dbName: string): Promise<voi
 }
 
 /**
+ * Provenance stored as a JSON `COMMENT ON DATABASE`. The single source of truth for
+ * this shape: {@link setDbComment} writes it and the topology reads it back via
+ * shobj_description(), so both sides share one type instead of drifting.
+ */
+export interface DbMeta {
+  clonedAt?: string;
+  clonedFrom?: string;
+  promotedAt?: string;
+  promotedFrom?: string;
+  snapshotAt?: string;
+}
+
+/**
  * Store self-describing provenance as a JSON comment on the database, read back
  * by the topology via shobj_description() — no external state store.
  */
-async function setDbComment(connector: PgConnector, dbName: string, meta: Record<string, string>): Promise<void> {
+async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   const json = JSON.stringify(meta).replace(/'/g, "''");
   await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS '${json}';`));

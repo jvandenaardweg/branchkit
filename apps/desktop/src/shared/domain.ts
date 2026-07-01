@@ -78,30 +78,16 @@ export interface TestConnectionResult {
 // Topology (ported from apps/worktree-ui/lib/types.ts)
 // ---------------------------------------------------------------------------
 
-export type MigrationState = "ahead" | "behind" | "in_sync" | "pending" | "unknown";
+// Migration/provenance/drift types are owned by @pg-worktrees/core so the read side
+// (this contract) can never drift from the write side (setDbComment / the migration
+// assessment). Imported for local use below and re-exported so every layer keeps a
+// single import surface. These are type-only — no runtime dependency reaches the
+// renderer bundle.
+import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
+import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
+import type { DbMeta } from "@pg-worktrees/core/worktree-ops";
 
-export interface DbMeta {
-  clonedAt?: string;
-  clonedFrom?: string;
-  promotedAt?: string;
-  promotedFrom?: string;
-  snapshotAt?: string;
-}
-
-export interface MigrationStatus {
-  ahead: string[];
-  behind: string[];
-  pending: string[];
-  promotable: boolean;
-  state: MigrationState;
-  /** False when the project has no migration adapter (promote guard disabled). */
-  guarded: boolean;
-}
-
-export interface SnapshotDrift {
-  ahead: number;
-  behind: number;
-}
+export type { DbMeta, MigrationState, MigrationStatus, SnapshotDrift };
 
 export interface BaseLikeNode {
   connectionString: string;
