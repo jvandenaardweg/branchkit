@@ -99,7 +99,37 @@ describe("ConfigStore", () => {
 
   it("rejects an unsafe database name in the naming config", () => {
     const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, naming: { ...INPUT.naming, baseDbName: "bad name; DROP" } })).toThrow(/only letters/);
+    expect(() => store.add({ ...INPUT, naming: { ...INPUT.naming, snapshotDbName: "bad name; DROP" } })).toThrow(/only letters/);
+  });
+
+  it("derives the base DB name from the connection string, ignoring the form value", () => {
+    const { store } = makeStore();
+    const summary = store.add({ ...INPUT, naming: { ...INPUT.naming, baseDbName: "typed_by_hand" } });
+    expect(summary.naming.baseDbName).toBe("app_dev");
+  });
+
+  it("re-derives the base DB name when update supplies a new connection string", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    const summary = store.update(id, { ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432/other_db" });
+    expect(summary.naming.baseDbName).toBe("other_db");
+  });
+
+  it("derives the base DB name from the stored secret when update omits the connection string", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    const summary = store.update(id, { ...INPUT, baseConnectionString: "", naming: { ...INPUT.naming, baseDbName: "tampered_name" } });
+    expect(summary.naming.baseDbName).toBe("app_dev");
+  });
+
+  it("rejects a connection string without a database name", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432" })).toThrow(/database name/);
+  });
+
+  it("rejects a connection string whose database is not a safe identifier", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432/bad-name" })).toThrow(/only letters/);
   });
 
   it("rejects file injection without a target file and key", () => {

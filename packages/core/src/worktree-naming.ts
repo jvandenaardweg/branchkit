@@ -16,14 +16,14 @@
 
 /** Per-project database naming contract. */
 export interface NamingConfig {
-  /** Authoritative live dev DB (source of truth for data). */
-  baseDbName: string;
-  /** Idle point-in-time copy of base; the clone template. */
-  snapshotDbName: string;
-  /** Prefix for per-worktree clone DBs (`<prefix><branch-slug>`). */
-  devDbPrefix: string;
   /** Infix between base name and timestamp for backup DBs (`<base><infix><ts>`). */
   backupInfix: string;
+  /** Authoritative live dev DB (source of truth for data). */
+  baseDbName: string;
+  /** Prefix for per-worktree clone DBs (`<prefix><branch-slug>`). */
+  devDbPrefix: string;
+  /** Idle point-in-time copy of base; the clone template. */
+  snapshotDbName: string;
 }
 
 // brand-check-ignore-next-line: Expected, real local dev database name
@@ -54,6 +54,24 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
 export function assertSafeIdentifier(label: string, value: string): void {
   if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
     throw new Error(`invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`);
+  }
+}
+
+/**
+ * Database name embedded in a postgres:// connection string, or null when the
+ * URL is unparseable, non-postgres, or has no database in its path. The base DB
+ * name is always this value — it is derived, never configured independently.
+ */
+export function dbNameFromConnectionString(connectionString: string): string | null {
+  try {
+    const url = new URL(connectionString);
+    if (!url.protocol.startsWith("postgres")) {
+      return null;
+    }
+    const dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+    return dbName || null;
+  } catch {
+    return null;
   }
 }
 

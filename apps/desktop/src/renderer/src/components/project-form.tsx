@@ -1,3 +1,4 @@
+import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import type { InjectionMode, MigrationType, NamingSettings, ProjectInput, ProjectSummary, TestConnectionResult } from "@shared/domain";
 import { type ReactNode, useState } from "react";
 import { Button } from "./ui/button";
@@ -65,11 +66,16 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
 
   const isEdit = Boolean(initial);
 
+  // The base DB is never typed — it is the database in the connection string.
+  // While the connection field is blank/invalid (e.g. editing with a stored
+  // secret), fall back to the name previously derived by the main process.
+  const derivedBaseDb = dbNameFromConnectionString(form.connection) ?? initial?.naming.baseDbName ?? "";
+
   const buildInput = (): ProjectInput => ({
     name: form.name,
     repoDir: form.repoDir,
     baseConnectionString: form.connection || undefined,
-    naming: form.naming,
+    naming: { ...form.naming, baseDbName: derivedBaseDb || form.naming.baseDbName },
     migration: { type: form.migrationType, migrationsPath: form.migrationType === "prisma" ? form.migrationsPath : undefined },
     injection: {
       mode: form.injectionMode,
@@ -152,11 +158,12 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
         <fieldset className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
           <legend className="px-1 text-muted text-xs">Database naming</legend>
           <div className="grid grid-cols-2 gap-3">
-            <Row label="Base DB">
+            <Row hint="Read from the connection string's database." label="Base DB">
               <input
-                className={inputClass}
-                onChange={(e) => setField("naming", { ...form.naming, baseDbName: e.target.value })}
-                value={form.naming.baseDbName}
+                className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-40`}
+                disabled
+                placeholder="derived from connection string"
+                value={derivedBaseDb}
               />
             </Row>
             <Row label="Snapshot DB">

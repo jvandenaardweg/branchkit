@@ -3,6 +3,7 @@ import {
   assertSafeIdentifier,
   BASE_DB,
   backupDbName,
+  dbNameFromConnectionString,
   devDbNameForBranch,
   findSlugCollisions,
   isBackupDbName,
@@ -124,5 +125,27 @@ describe("custom NamingConfig", () => {
   it("groups collisions using the config prefix", () => {
     const collisions = findSlugCollisions(["feature/foo", "feature-foo"], CUSTOM);
     expect(collisions.get("myapp_wt_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
+  });
+});
+
+describe("dbNameFromConnectionString", () => {
+  it("returns the database in the URL path", () => {
+    expect(dbNameFromConnectionString("postgres://u:p@localhost:5432/myapp_dev")).toBe("myapp_dev");
+    expect(dbNameFromConnectionString("postgresql://u@host/myapp_dev")).toBe("myapp_dev");
+  });
+
+  it("decodes percent-encoded names", () => {
+    expect(dbNameFromConnectionString("postgres://u@localhost/my%5Fdb")).toBe("my_db");
+  });
+
+  it("returns null when the path has no database", () => {
+    expect(dbNameFromConnectionString("postgres://u:p@localhost:5432")).toBeNull();
+    expect(dbNameFromConnectionString("postgres://u:p@localhost:5432/")).toBeNull();
+  });
+
+  it("returns null for non-postgres or unparseable strings", () => {
+    expect(dbNameFromConnectionString("mysql://u@h/db")).toBeNull();
+    expect(dbNameFromConnectionString("not a url")).toBeNull();
+    expect(dbNameFromConnectionString("")).toBeNull();
   });
 });

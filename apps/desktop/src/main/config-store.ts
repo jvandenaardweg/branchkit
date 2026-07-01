@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
+import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import { assertNamingSafe } from "@pg-worktrees/core/worktree-ops";
-import type { ProjectConfig, ProjectInput, ProjectSummary } from "../shared/domain";
+import type { NamingSettings, ProjectConfig, ProjectInput, ProjectSummary } from "../shared/domain";
 
 /** On-disk shape: identical to ProjectConfig but with the secret encrypted. */
 export interface StoredProject {
@@ -63,6 +64,9 @@ function validate(input: ProjectInput): void {
     } catch {
       throw new Error("connection string is not a valid postgres:// URL");
     }
+    if (!dbNameFromConnectionString(input.baseConnectionString)) {
+      throw new Error("connection string must include a database name — it is used as the base database");
+    }
   }
   if (input.migration.type === "prisma" && input.migration.migrationsPath !== undefined && !input.migration.migrationsPath.trim()) {
     throw new Error("migrationsPath cannot be blank");
@@ -111,12 +115,13 @@ export class ConfigStore {
   }
 
   add(input: ProjectInput): ProjectSummary {
-    validate(input);
+    const naming = this.resolveNaming(input);
+    validate({ ...input, naming });
     const stored: StoredProject = {
       id: this.makeId(),
       name: input.name.trim(),
       repoDir: input.repoDir.trim(),
-      naming: input.naming,
+      naming,
       migration: input.migration,
       injection: input.injection,
       encryptedConnection: input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null,
@@ -128,20 +133,21 @@ export class ConfigStore {
   }
 
   update(id: string, input: ProjectInput): ProjectSummary {
-    validate(input);
     const projects = this.persistence.read();
     const index = projects.findIndex((p) => p.id === id);
     if (index === -1) {
       throw new Error(`project not found: ${id}`);
     }
     const existing = projects[index];
+    const naming = this.resolveNaming(input, existing);
+    validate({ ...input, naming });
     // A blank/absent connection string on update keeps the stored secret.
     const encryptedConnection = input.baseConnectionString ? this.encrypt(input.baseConnectionString) : existing.encryptedConnection;
     const updated: StoredProject = {
       id,
       name: input.name.trim(),
       repoDir: input.repoDir.trim(),
-      naming: input.naming,
+      naming,
       migration: input.migration,
       injection: input.injection,
       encryptedConnection,
@@ -163,6 +169,19 @@ export class ConfigStore {
 
   setLastActiveProjectId(id: string | null): void {
     this.persistence.writeLastActiveProjectId?.(id);
+  }
+
+  /**
+   * The base DB name is never taken from the form — it is always the database in
+   * the connection string (the new one, or the stored secret when the update
+   * leaves the connection blank). Falls back to the input naming when there is no
+   * connection to derive from (validate() rejects a connection without a db name).
+   */
+  private resolveNaming(input: ProjectInput, existing?: StoredProject): NamingSettings {
+    const connection =
+      input.baseConnectionString || (existing?.encryptedConnection ? this.secrets.decrypt(existing.encryptedConnection) : "");
+    const derived = connection ? dbNameFromConnectionString(connection) : null;
+    return derived ? { ...input.naming, baseDbName: derived } : input.naming;
   }
 
   private encrypt(plain: string): string {
