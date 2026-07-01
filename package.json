@@ -1,0 +1,37 @@
+{
+  "name": "pg-worktrees",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Per-worktree Postgres database manager (monorepo).",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "type-check": "turbo run type-check --continue",
+    "lint": "turbo run lint --continue",
+    "test": "turbo run test",
+    "format": "turbo run format",
+    "worktree:ui": "dotenv -- pnpm --filter=@pg-worktrees/worktree-ui ui",
+    "worktree:db:refresh": "pnpm --filter=@pg-worktrees/core worktree:db:refresh",
+    "worktree:db:backup": "pnpm --filter=@pg-worktrees/core worktree:db:backup",
+    "worktree:db:drop-backup": "pnpm --filter=@pg-worktrees/core worktree:db:drop-backup",
+    "worktree:db:create": "pnpm --filter=@pg-worktrees/core worktree:db:create",
+    "worktree:db:ensure": "pnpm --filter=@pg-worktrees/core worktree:db:ensure",
+    "worktree:db:drop": "pnpm --filter=@pg-worktrees/core worktree:db:drop",
+    "worktree:db:promote": "pnpm --filter=@pg-worktrees/core worktree:db:promote",
+    "worktree:db:list": "pnpm --filter=@pg-worktrees/core worktree:db:list"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.10",
+    "dotenv-cli": "^7.4.1",
+    "turbo": "^2.9.18",
+    "typescript": "^5.9.3",
+    "ultracite": "7.4.3"
+  },
+  "packageManager": "pnpm@11.6.0",
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "@pg-worktrees/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Framework-agnostic per-worktree Postgres database logic (naming, migration drift, DB operations).",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "worktree:db:refresh": "dotenv -e ../../.env -- tsx src/worktree-db.ts refresh",
+    "worktree:db:backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts backup",
+    "worktree:db:drop-backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop-backup",
+    "worktree:db:create": "dotenv -e ../../.env -- tsx src/worktree-db.ts create",
+    "worktree:db:ensure": "dotenv -e ../../.env -- tsx src/worktree-db.ts ensure",
+    "worktree:db:drop": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop",
+    "worktree:db:promote": "dotenv -e ../../.env -- tsx src/worktree-db.ts promote",
+    "worktree:db:list": "dotenv -e ../../.env -- tsx src/worktree-db.ts list",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "type-check": "tsc --noEmit",
+    "lint": "biome lint . --write",
+    "format": "biome check . --write",
+    "clean": "rm -rf .turbo node_modules dist"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.10",
+    "@types/node": "^22.15.35",
+    "dotenv": "^17.4.2",
+    "dotenv-cli": "^7.4.1",
+    "tsx": "^4.22.3",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

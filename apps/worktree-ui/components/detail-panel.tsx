@@ -1,0 +1,478 @@
+"use client";
+
+import { BACKUP_INFIX, BASE_DB } from "@pg-worktrees/core/worktree-naming";
+import { useState } from "react";
+import { ConnectionField } from "@/components/connection-field";
+import { MigrationPill, snapshotDriftStatus } from "@/components/status-pill";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { ActionKind, ActionRequest } from "@/lib/action-types";
+import { cn } from "@/lib/cn";
+import { revealPath } from "@/lib/reveal";
+import type { BackupNode, BaseLikeNode, TopologyGraph, WorktreeNode } from "@/lib/types";
+import type { SelectionId } from "./topology-canvas";
+
+interface DetailPanelProps {
+  busy: ActionKind | null;
+  graph: TopologyGraph;
+  onAction: (request: ActionRequest) => void;
+  onClose: () => void;
+  selectedId: SelectionId;
+}
+
+export function DetailPanel({ busy, graph, onAction, onClose, selectedId }: DetailPanelProps) {
+  let body: React.ReactNode = null;
+  if (selectedId === "base" && graph.base) {
+    body = <BaseLikeDetail busy={busy} node={graph.base} onAction={onAction} variant="base" />;
+  } else if (selectedId === "snapshot" && graph.snapshot) {
+    body = <BaseLikeDetail busy={busy} node={graph.snapshot} onAction={onAction} variant="snapshot" />;
+  } else if (selectedId === "backups") {
+    body = <BackupsDetail backups={graph.backups} busy={busy} onAction={onAction} />;
+  } else if (selectedId?.startsWith("wt:")) {
+    const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
+    if (wt) {
+      body = <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} worktree={wt} />;
+    }
+  }
+
+  return (
+    <aside className="flex h-full w-[380px] shrink-0 flex-col border-line border-l bg-panel">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-line border-b px-4">
+        <span className="font-medium text-sm text-text">Details</span>
+        {selectedId ? (
+          <Button onClick={onClose} size="sm" variant="ghost">
+            ✕
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex-1 overflow-y-auto p-4">
+        {body ?? <p className="pt-8 text-center text-muted text-sm">Select a node in the topology or table to see details.</p>}
+      </div>
+    </aside>
+  );
+}
+
+function Field({ label, value, mono }: { label: string; mono?: boolean; value: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1.5">
+      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <span
+        className={cn("min-w-0 truncate text-right text-text text-xs", mono && "font-mono")}
+        title={typeof value === "string" ? value : undefined}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/** Path field that keeps the meaningful tail visible by ellipsizing from the start. */
+function PathField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1.5">
+      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <button
+        className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-text text-xs hover:text-green hover:underline"
+        dir="rtl"
+        onClick={() => revealPath(value)}
+        title={`Open in file manager: ${value}`}
+        type="button"
+      >
+        <bdi>{value}</bdi>
+      </button>
+    </div>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h2 className="mb-1 font-medium text-sm text-text">{children}</h2>;
+}
+
+function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
+  const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red" : "bg-amber-soft text-amber";
+  return (
+    <div className={cn("flex flex-col gap-1.5 rounded-lg border border-transparent px-3 py-2 text-xs", toneClass)}>
+      <p>{title}</p>
+      <ul className="flex flex-col gap-0.5 font-mono opacity-90">
+        {items.map((name) => (
+          <li className="truncate" key={name} title={name}>
+            {name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function BaseLikeDetail({
+  busy,
+  node,
+  onAction,
+  variant,
+}: {
+  busy: ActionKind | null;
+  node: BaseLikeNode;
+  onAction: (request: ActionRequest) => void;
+  variant: "base" | "snapshot";
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>{node.name}</SectionTitle>
+        <Badge className="self-start" tone={variant === "base" ? "green" : "amber"}>
+          {variant === "base" ? "authoritative" : "clone source"}
+        </Badge>
+        <p className="text-muted text-xs leading-relaxed">
+          {variant === "base"
+            ? "Your real local dev database — the accumulated source of truth. Every worktree database is derived from it, and it's what a promote overwrites. Avoid developing against it directly."
+            : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."}
+        </p>
+      </div>
+      <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
+        <Field label="size" value={node.sizeLabel} />
+        <Field label="connections" value={node.connections} />
+        {node.meta.snapshotAt ? <Field label="snapshot" value={new Date(node.meta.snapshotAt).toLocaleString()} /> : null}
+        {node.meta.promotedFrom ? <Field label="promoted from" mono value={node.meta.promotedFrom} /> : null}
+      </div>
+      <ConnectionField value={node.connectionString} />
+      {variant === "base" ? <BaseBackupActions busy={busy} onAction={onAction} /> : null}
+      {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} /> : null}
+    </div>
+  );
+}
+
+function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onAction: (request: ActionRequest) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })} variant="default">
+        {busy === "backup" ? "running…" : "Create backup"}
+      </Button>
+      <p className="text-faint text-xs">
+        Full snapshot of base to{" "}
+        <span className="font-mono">
+          {BASE_DB}
+          {BACKUP_INFIX}*
+        </span>
+        . Also happens automatically before promote.
+      </p>
+    </div>
+  );
+}
+
+function SnapshotDriftActions({
+  busy,
+  node,
+  onAction,
+}: {
+  busy: ActionKind | null;
+  node: BaseLikeNode;
+  onAction: (request: ActionRequest) => void;
+}) {
+  const drift = snapshotDriftStatus(node.drift);
+  return (
+    <div className="flex flex-col gap-2">
+      {drift.known ? (
+        <Badge className="self-start" tone={drift.tone}>
+          {drift.inSync ? `✓ ${drift.summary}` : `▲ ${drift.summary}`}
+        </Badge>
+      ) : null}
+      <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
+        {busy === "refresh"
+          ? "running…"
+          : drift.known && !drift.inSync
+            ? `Refresh snapshot (${drift.short})`
+            : "Refresh snapshot from base"}
+      </Button>
+      <p className="text-faint text-xs">Re-snapshots base into the snapshot DB so new worktrees clone the latest data.</p>
+    </div>
+  );
+}
+
+function BackupsDetail({
+  backups,
+  busy,
+  onAction,
+}: {
+  backups: BackupNode[];
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const disabled = busy !== null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionTitle>Backups ({backups.length})</SectionTitle>
+      {backups.length === 0 ? (
+        <p className="text-muted text-xs">
+          No backups yet. Create one from the base node in the detail panel, or promote takes one automatically.
+        </p>
+      ) : (
+        backups.map((backup) => (
+          <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2" key={backup.name}>
+            <div className="truncate font-mono text-text text-xs">{backup.name}</div>
+            <div className="flex justify-between text-faint text-xs">
+              <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
+              <span>{backup.sizeLabel}</span>
+            </div>
+            <ConnectionField value={backup.connectionString} />
+            {confirmDelete === backup.name ? (
+              <div className="flex gap-2 pt-1">
+                <Button
+                  className="flex-1"
+                  disabled={disabled}
+                  onClick={() => {
+                    onAction({ dbName: backup.name, kind: "dropBackup" });
+                    setConfirmDelete(null);
+                  }}
+                  variant="destructive"
+                >
+                  {busy === "dropBackup" ? "deleting…" : "Confirm delete"}
+                </Button>
+                <Button disabled={disabled} onClick={() => setConfirmDelete(null)} variant="ghost">
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button disabled={disabled} onClick={() => setConfirmDelete(backup.name)} size="sm" variant="ghost">
+                Delete backup
+              </Button>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function WorktreeDetail({
+  busy,
+  onAction,
+  worktree,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  worktree: WorktreeNode;
+}) {
+  const [confirmPromote, setConfirmPromote] = useState("");
+  const [confirmDrop, setConfirmDrop] = useState(false);
+  const [confirmReclone, setConfirmReclone] = useState(false);
+  const disabled = busy !== null;
+  const promoteReady = confirmPromote === (worktree.branch ?? "");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <div className="flex items-center gap-2">
+          <SectionTitle>{worktree.branch ?? "(detached)"}</SectionTitle>
+          {worktree.isCurrent ? <Badge tone="green">current</Badge> : null}
+        </div>
+        <span className="font-mono text-faint text-xs">{worktree.dbExists ? worktree.dbName : "no database"}</span>
+      </div>
+
+      <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
+        <Field label="status" value={worktree.connections > 0 ? "running" : "idle"} />
+        <Field label="migrations" value={<MigrationPill migrations={worktree.migrations} />} />
+        {worktree.lastCommitRelative ? (
+          <Field label="last commit" value={<span title={worktree.lastCommitSubject ?? undefined}>{worktree.lastCommitRelative}</span>} />
+        ) : null}
+        {worktree.ahead !== null && worktree.behind !== null ? (
+          <Field label="vs main" value={`+${worktree.ahead} / −${worktree.behind}`} />
+        ) : null}
+        <Field label="uncommitted" value={worktree.dirtyCount > 0 ? `${worktree.dirtyCount} file(s)` : "none"} />
+        {worktree.dbExists ? <Field label="size" value={worktree.sizeLabel} /> : null}
+        {worktree.devPort ? <Field label="dev port" value={worktree.devPort} /> : null}
+        {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
+        {worktree.meta.clonedAt ? <Field label="cloned" value={new Date(worktree.meta.clonedAt).toLocaleString()} /> : null}
+        <PathField label="path" value={worktree.path} />
+      </div>
+
+      {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
+
+      {worktree.dbExists ? null : (
+        <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
+          No database yet. Create it from snapshot to start working in this worktree — the clone already includes the current schema.
+        </p>
+      )}
+
+      {worktree.slugCollisionBranches.length > 0 ? (
+        <div className="rounded-lg border border-amber/30 bg-amber-soft px-3 py-2 text-amber text-xs">
+          Slug collision — branches {worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database (
+          {worktree.dbName}). Creating or re-cloning here overwrites their data.
+        </div>
+      ) : null}
+
+      {worktree.dbExists && worktree.migrations.pending.length > 0 ? (
+        <MigrationList
+          items={worktree.migrations.pending}
+          title={`${worktree.migrations.pending.length} pending migration(s) — on disk, not applied. Run pnpm db:migrate:apply in this worktree.`}
+          tone="amber"
+        />
+      ) : null}
+
+      {worktree.dbExists ? (
+        worktree.migrations.promotable ? (
+          <PromoteControl
+            branch={worktree.branch ?? ""}
+            busy={busy}
+            confirm={confirmPromote}
+            onChange={setConfirmPromote}
+            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
+            ready={promoteReady}
+          />
+        ) : (
+          <PromoteDisabledNotice
+            ahead={worktree.migrations.ahead}
+            behind={worktree.migrations.behind}
+            pending={worktree.migrations.pending}
+          />
+        )
+      ) : null}
+
+      <div className="flex flex-col gap-2">
+        {confirmReclone ? (
+          <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
+            <p className="text-amber text-xs">
+              Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={disabled}
+                onClick={() => {
+                  onAction({ kind: "create", worktreePath: worktree.path });
+                  setConfirmReclone(false);
+                }}
+                variant="snapshot"
+              >
+                {busy === "create" ? "running…" : "Confirm re-clone"}
+              </Button>
+              <Button onClick={() => setConfirmReclone(false)} variant="ghost">
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            disabled={disabled}
+            onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
+            variant="snapshot"
+          >
+            {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+          </Button>
+        )}
+
+        {worktree.dbExists ? (
+          confirmDrop ? (
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={disabled}
+                onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })}
+                variant="destructive"
+              >
+                {busy === "drop" ? "dropping…" : "Confirm drop"}
+              </Button>
+              <Button onClick={() => setConfirmDrop(false)} variant="ghost">
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button disabled={disabled} onClick={() => setConfirmDrop(true)} variant="ghost">
+              Drop database
+            </Button>
+          )
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; behind: string[]; pending: string[] }) {
+  if (ahead.length > 0) {
+    return (
+      <PromoteDisabledMigrationList
+        explanation={
+          <>
+            {ahead.length} migration{ahead.length === 1 ? "" : "s"} applied in this database but missing from the main checkout. Merge
+            {ahead.length === 1 ? " it" : " them"} into main first, then promote.
+          </>
+        }
+        items={ahead}
+      />
+    );
+  }
+
+  if (behind.length > 0) {
+    return (
+      <PromoteDisabledMigrationList
+        explanation={
+          <>
+            {behind.length} migration{behind.length === 1 ? "" : "s"} on the main checkout {behind.length === 1 ? "is" : "are"} missing from
+            this worktree entirely — promoting would regress the schema. Merge or rebase from main first, then promote.
+          </>
+        }
+        items={behind}
+      />
+    );
+  }
+
+  const reason =
+    pending.length > 0
+      ? `${pending.length} pending migration(s) on disk but not applied — run pnpm db:migrate:apply in this worktree first.`
+      : "migration status unknown — cannot promote safely.";
+
+  return (
+    <div className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">
+      <p className="font-medium">Promote disabled</p>
+      <p className="mt-1.5">{reason}</p>
+    </div>
+  );
+}
+
+function PromoteDisabledMigrationList({ explanation, items }: { explanation: React.ReactNode; items: string[] }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">
+      <p className="font-medium">Promote disabled</p>
+      <p>{explanation}</p>
+      <ul className="flex flex-col gap-0.5 font-mono opacity-90">
+        {items.map((name) => (
+          <li className="truncate" key={name} title={name}>
+            {name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PromoteControl({
+  branch,
+  busy,
+  confirm,
+  onChange,
+  onConfirm,
+  ready,
+}: {
+  branch: string;
+  busy: ActionKind | null;
+  confirm: string;
+  onChange: (value: string) => void;
+  onConfirm: () => void;
+  ready: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
+      <p className="text-amber text-xs">Promote overwrites base + snapshot (a backup is taken first). Type the branch name to confirm:</p>
+      <input
+        className="rounded-md border border-line bg-panel px-2 py-1.5 font-mono text-text text-xs outline-none focus:border-amber"
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={branch}
+        value={confirm}
+      />
+      <Button disabled={!ready || busy !== null} onClick={onConfirm} variant="snapshot">
+        {busy === "promote" ? "promoting…" : "Promote to base + snapshot"}
+      </Button>
+    </div>
+  );
+}
