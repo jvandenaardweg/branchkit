@@ -82,8 +82,22 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   }
 }
 
+/** The repo's configured default branch (e.g. "origin/develop"), if resolvable. */
+async function defaultBranchRef(worktreePath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+    return stdout.trim().replace("refs/remotes/", "") || null;
+  } catch {
+    return null;
+  }
+}
+
 async function aheadBehind(worktreePath: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
-  for (const base of ["main", "origin/main", "master", "origin/master"]) {
+  // Prefer the repo's actual default branch so non-main/master mainlines (develop,
+  // trunk, …) still get a divergence count; fall back to the common names.
+  const detected = await defaultBranchRef(worktreePath);
+  const candidates = [...new Set([detected, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
+  for (const base of candidates) {
     try {
       const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
       const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);
