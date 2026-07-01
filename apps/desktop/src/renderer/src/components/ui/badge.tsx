@@ -1,9 +1,10 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "../../lib/cn";
 
-type Tone = "amber" | "green" | "muted" | "purple" | "red";
+export type Tone = "amber" | "green" | "muted" | "purple" | "red";
 
-const TONES: Record<Tone, string> = {
+/** Soft-tone chip classes (soft background + toned text), shared with node accents. */
+export const TONES: Record<Tone, string> = {
   green: "bg-green-soft text-green",
   amber: "bg-amber-soft text-amber",
   red: "bg-red-soft text-red",

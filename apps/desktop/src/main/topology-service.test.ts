@@ -101,6 +101,28 @@ describe("topology-service", () => {
     expect(h.state.broadcasts).toEqual([]);
   });
 
+  it("coalesces an ensure() with an in-flight poll into a single build", async () => {
+    let builds = 0;
+    const d = deferred<TopologyGraph>();
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return d.promise;
+      },
+    });
+
+    h.svc.start();
+    await flush(); // poll's build is now in flight
+    const ensured = h.svc.ensure("p1"); // e.g. the renderer's topology:get on mount/switch
+    await flush();
+    expect(builds).toBe(1);
+
+    d.resolve(graph(true));
+    await expect(ensured).resolves.toEqual(graph(true));
+    expect(h.svc.getLatest()?.projectId).toBe("p1");
+  });
+
   it("drops a build result that resolves after the active project changed (coalesced switch)", async () => {
     const d1 = deferred<TopologyGraph>();
     const d2 = deferred<TopologyGraph>();

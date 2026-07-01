@@ -12,7 +12,7 @@
 import { BrowserWindow } from "electron";
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, TopologyGraph } from "../shared/domain";
-import { getMainWorktreeRoot, getWorktreeGitInfo, listWorktrees } from "./git";
+import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
 import { connectionStringForDb, createConnector, listDatabases } from "./pg-client";
@@ -53,6 +53,8 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   let polling = false;
   let queuedImmediate = false;
   let lastPollReachable = true;
+  /** The one build currently running, shared so a poll and an ensure() never build twice. */
+  let inFlight: { projectId: string; promise: Promise<TopologyGraph> } | null = null;
   /** Per-project last-known reachability, to fire "went down" only on a true→false edge. */
   const lastReachableByProject = new Map<string, boolean>();
   const subscribers = new Set<(update: TopologyUpdate) => void>();
@@ -80,6 +82,24 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     emit(latest);
   }
 
+  /**
+   * Build the graph for a project, coalescing concurrent callers (a poll and an
+   * ensure()) onto one raw build promise — each caller keeps its own post-build
+   * handling, including rejection.
+   */
+  function buildOnce(projectId: string, project: ProjectConfig): Promise<TopologyGraph> {
+    if (inFlight?.projectId === projectId) {
+      return inFlight.promise;
+    }
+    const promise = ports.buildGraph(project).finally(() => {
+      if (inFlight?.promise === promise) {
+        inFlight = null;
+      }
+    });
+    inFlight = { projectId, promise };
+    return promise;
+  }
+
   async function pollOnce(): Promise<void> {
     const id = activeProjectId;
     if (!id) {
@@ -90,7 +110,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       return;
     }
     try {
-      const graph = await ports.buildGraph(project);
+      const graph = await buildOnce(id, project);
       // Ignore a result that arrived after the user switched projects.
       if (activeProjectId !== id) {
         return;
@@ -174,7 +194,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
-    const graph = await ports.buildGraph(project);
+    const graph = await buildOnce(projectId, project);
     if (activeProjectId === projectId) {
       applyGraph(projectId, project.name, graph);
     }
@@ -215,7 +235,8 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     listDatabases: () => listDatabases(connector),
     listWorktrees: () => listWorktrees(project.repoDir),
     getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
-    getWorktreeGitInfo: (worktreePath) => getWorktreeGitInfo(worktreePath),
+    getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
+    getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
     connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
   };
 }

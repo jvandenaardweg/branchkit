@@ -1,7 +1,7 @@
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
 import { type PointerEvent, useRef, useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
-import { usePersistedFraction } from "../hooks/use-persisted-fraction";
+import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { useTopology } from "../hooks/use-topology";
 import { cn } from "../lib/cn";
 import { ActivityLog } from "./activity-log";
@@ -18,7 +18,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
-  const [topFraction, setTopFraction] = usePersistedFraction("pgwt:topologySplit", 0.667);
+  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: 0.25, max: 0.85 });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
   // The grabbed divider sits below the top pane's edge (flex gap + handle height), so the

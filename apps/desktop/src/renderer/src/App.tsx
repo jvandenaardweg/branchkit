@@ -4,7 +4,7 @@ import { EmptyState } from "./components/empty-state";
 import { ProjectForm } from "./components/project-form";
 import { ProjectSidebar } from "./components/project-sidebar";
 import { TopologyView } from "./components/topology-view";
-import { usePersistedWidth } from "./hooks/use-persisted-width";
+import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
 import { cn } from "./lib/cn";
 
@@ -14,7 +14,7 @@ export function App() {
   const { projects, loading, add, update, remove } = useProjects();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
-  const [sidebarWidth, setSidebarWidth] = usePersistedWidth("pgwt:sidebarWidth", 240);
+  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: 180, max: 420 });
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   // The handle floats centered in the main pane's 24px content gutter (p-6), so the drag

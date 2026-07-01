@@ -82,8 +82,12 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   }
 }
 
-/** The repo's configured default branch (e.g. "origin/develop"), if resolvable. */
-async function defaultBranchRef(worktreePath: string): Promise<string | null> {
+/**
+ * The repo's configured default branch (e.g. "origin/develop"), if resolvable.
+ * `refs/remotes/origin/HEAD` is repo-level, so callers resolve it once and pass it
+ * to {@link getWorktreeGitInfo} instead of re-running this per worktree.
+ */
+export async function defaultBranchRef(worktreePath: string): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
     return stdout.trim().replace("refs/remotes/", "") || null;
@@ -92,11 +96,10 @@ async function defaultBranchRef(worktreePath: string): Promise<string | null> {
   }
 }
 
-async function aheadBehind(worktreePath: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+async function aheadBehind(worktreePath: string, baseRef: string | null): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   // Prefer the repo's actual default branch so non-main/master mainlines (develop,
   // trunk, …) still get a divergence count; fall back to the common names.
-  const detected = await defaultBranchRef(worktreePath);
-  const candidates = [...new Set([detected, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
+  const candidates = [...new Set([baseRef, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
   for (const base of candidates) {
     try {
       const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
@@ -118,9 +121,13 @@ async function dirtyCount(worktreePath: string): Promise<number> {
   }
 }
 
-/** Per-worktree git signals: recency, divergence from main, and uncommitted work. */
-export async function getWorktreeGitInfo(worktreePath: string): Promise<WorktreeGitInfo> {
-  const [commit, divergence, dirty] = await Promise.all([lastCommit(worktreePath), aheadBehind(worktreePath), dirtyCount(worktreePath)]);
+/**
+ * Per-worktree git signals: recency, divergence from main, and uncommitted work.
+ * `baseRef` is the repo's default branch from {@link defaultBranchRef} (null falls
+ * back to the common main/master names).
+ */
+export async function getWorktreeGitInfo(worktreePath: string, baseRef: string | null = null): Promise<WorktreeGitInfo> {
+  const [commit, divergence, dirty] = await Promise.all([lastCommit(worktreePath), aheadBehind(worktreePath, baseRef), dirtyCount(worktreePath)]);
   return { ...commit, ...divergence, dirtyCount: dirty };
 }
 
