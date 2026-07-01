@@ -41,6 +41,27 @@ export function assertNamingSafe(naming: NamingConfig): void {
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
     throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
   }
+  // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
+  // slug would derive their exact name and a create/drop would clobber the source of
+  // truth. Reject the overlap at config time so it can never reach a destructive op.
+  if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
+    throw new Error(
+      `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
+    );
+  }
+}
+
+/**
+ * Refuse a destructive worktree operation targeting the base or snapshot DB.
+ * Worktree names come from devDbNameForBranch, but a misconfigured prefix (or a
+ * name passed directly) could resolve to base/snapshot; dropping or re-cloning
+ * either would destroy the source of truth this tool exists to protect.
+ */
+function assertNotReservedDb(naming: NamingConfig, dbName: string): void {
+  if (dbName === naming.baseDbName || dbName === naming.snapshotDbName) {
+    const role = dbName === naming.baseDbName ? "base" : "snapshot";
+    throw new Error(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`);
+  }
 }
 
 function log(ctx: WorktreeOpsContext, message: string): void {
@@ -225,6 +246,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
 async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
   log(ctx, `creating ${dbName} from ${snapshotDbName} (TEMPLATE)...`);
@@ -252,6 +274,7 @@ export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string):
  */
 export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
   if (await databaseExists(ctx.connector, dbName)) {
     log(ctx, `${dbName} already exists — skipping clone to preserve branch-local data`);
     return;
@@ -261,6 +284,7 @@ export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string):
 
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
   await dropDatabase(ctx.connector, dbName);
   log(ctx, `dropped ${dbName} (if it existed)`);
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import {
+  assertNamingSafe,
   backupBase,
   createWorktreeDb,
   dropBackupDb,
@@ -212,6 +213,18 @@ describe("createWorktreeDb", () => {
     expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap" });
     expect(logText(events)).toMatch(/snapshot "app_snap" missing/);
   });
+
+  it("refuses to clone over the base or snapshot database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(createWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
+    await expect(createWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
+    // No DROP/TEMPLATE ever ran against the reserved names.
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
+  });
 });
 
 describe("ensureWorktreeDb", () => {
@@ -253,6 +266,35 @@ describe("dropWorktreeDb", () => {
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
     expect(pg.sqlLog.some((s) => s.includes('DROP DATABASE IF EXISTS "app_dev_wt_x" WITH (FORCE)'))).toBe(true);
+  });
+
+  it("refuses to drop the base or snapshot database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
+    await expect(dropWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
+    expect(pg.dbs.has("app_dev")).toBe(true);
+    expect(pg.dbs.has("app_snap")).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE"))).toBe(false);
+  });
+});
+
+describe("assertNamingSafe — reserved-namespace overlap", () => {
+  it("rejects a devDbPrefix that is a prefix of the base or snapshot name", () => {
+    expect(() => assertNamingSafe({ ...NAMING, baseDbName: "app_dev_wt_main", devDbPrefix: "app_dev_wt_" })).toThrow(
+      /is a prefix of the base or snapshot database name/
+    );
+    expect(() => assertNamingSafe({ ...NAMING, snapshotDbName: "app_dev_wt_snap", devDbPrefix: "app_dev_wt_" })).toThrow(
+      /is a prefix of the base or snapshot database name/
+    );
+  });
+
+  it("accepts a prefix that only partially overlaps the base name", () => {
+    // "app_dev" does not start with "app_dev_wt_", so no branch slug can derive it.
+    expect(() => assertNamingSafe(NAMING)).not.toThrow();
   });
 });
 
