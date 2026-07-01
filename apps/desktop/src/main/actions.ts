@@ -52,6 +52,25 @@ function assertNotAborted(signal: AbortSignal | undefined): void {
   }
 }
 
+/**
+ * Mask the password before echoing a connection string into the activity log,
+ * which is shown in the renderer and kept in scrollback. The full string (needed
+ * to actually connect) remains available in the topology's connection field and,
+ * in file mode, in the file written into the worktree.
+ */
+function redactConnectionString(connectionString: string): string {
+  try {
+    const url = new URL(connectionString);
+    if (!url.password) {
+      return connectionString;
+    }
+    url.password = "***";
+    return url.toString();
+  } catch {
+    return connectionString;
+  }
+}
+
 async function dbNameForWorktree(deps: RunActionDeps, worktreePath: string): Promise<string> {
   const branch = await deps.getBranchForPath(worktreePath);
   if (branch === "HEAD") {
@@ -105,7 +124,7 @@ export async function runAction(
       const dbName = await dbNameForWorktree(deps, request.worktreePath);
       await ops.createWorktreeDb(ctx, dbName);
       const outcome = injectConnection(deps.injection, request.worktreePath, deps.connectionStringForDb(dbName));
-      onEvent({ type: "log", data: `connection string: ${outcome.connectionString}` });
+      onEvent({ type: "log", data: `connection string: ${redactConnectionString(outcome.connectionString)}` });
       if (outcome.wroteFile) {
         onEvent({ type: "log", data: `wrote ${deps.injection.key} to ${outcome.wroteFile}` });
       }

@@ -79,7 +79,9 @@ describe("runAction", () => {
     await runAction(makeDeps(), { kind: "create", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
 
     expect(calls).toContainEqual(["create", "app_dev_wt_feature_foo"]);
-    expect(events.map((e) => e.data)).toContainEqual("connection string: postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
+    // The activity-log echo masks the password; no event leaks the real secret.
+    expect(events.map((e) => e.data)).toContainEqual("connection string: postgres://u:***@localhost:5432/app_dev_wt_feature_foo");
+    expect(events.some((e) => e.data.includes("u:p@"))).toBe(false);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
