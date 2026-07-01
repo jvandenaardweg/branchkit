@@ -86,7 +86,7 @@ export function DashboardTable({ graph, onSelect, selectedId }: DashboardTablePr
                   >
                     <td className="whitespace-nowrap px-4 py-2.5">
                       <div className="flex items-center gap-2">
-                        <WorktreeStatusDot connections={wt.connections} dbExists={wt.dbExists} />
+                        <WorktreeStatusDot dbExists={wt.dbExists} />
                         <span className="text-text">{wt.branch ?? "(detached)"}</span>
                       </div>
                     </td>

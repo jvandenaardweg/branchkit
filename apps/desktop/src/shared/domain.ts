@@ -8,13 +8,6 @@
 // Project configuration
 // ---------------------------------------------------------------------------
 
-export interface NamingSettings {
-  baseDbName: string;
-  snapshotDbName: string;
-  devDbPrefix: string;
-  backupInfix: string;
-}
-
 export type MigrationType = "prisma" | "none";
 
 export interface MigrationSettings {
@@ -78,16 +71,17 @@ export interface TestConnectionResult {
 // Topology (ported from apps/worktree-ui/lib/types.ts)
 // ---------------------------------------------------------------------------
 
-// Migration/provenance/drift types are owned by @pg-worktrees/core so the read side
-// (this contract) can never drift from the write side (setDbComment / the migration
-// assessment). Imported for local use below and re-exported so every layer keeps a
-// single import surface. These are type-only — no runtime dependency reaches the
-// renderer bundle.
+// Naming/migration/provenance/drift types are owned by @pg-worktrees/core so the read
+// side (this contract) can never drift from the write side (setDbComment / the naming
+// helpers / the migration assessment). Imported for local use and re-exported so every
+// layer keeps a single import surface. These are type-only — no runtime dependency
+// reaches the renderer bundle.
 import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
 import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
+import type { NamingConfig as NamingSettings } from "@pg-worktrees/core/worktree-naming";
 import type { DbMeta } from "@pg-worktrees/core/worktree-ops";
 
-export type { DbMeta, MigrationState, MigrationStatus, SnapshotDrift };
+export type { DbMeta, MigrationState, MigrationStatus, NamingSettings, SnapshotDrift };
 
 export interface BaseLikeNode {
   connectionString: string;

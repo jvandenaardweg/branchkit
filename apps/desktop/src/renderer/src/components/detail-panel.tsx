@@ -339,7 +339,7 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
 function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; behind: string[]; pending: string[] }) {
   if (ahead.length > 0) {
     return (
-      <PromoteDisabledMigrationList
+      <PromoteDisabled
         explanation={
           <>
             {ahead.length} migration{ahead.length === 1 ? "" : "s"} applied in this database but missing from the main checkout. Merge
@@ -353,7 +353,7 @@ function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; be
 
   if (behind.length > 0) {
     return (
-      <PromoteDisabledMigrationList
+      <PromoteDisabled
         explanation={
           <>
             {behind.length} migration{behind.length === 1 ? "" : "s"} on the main checkout {behind.length === 1 ? "is" : "are"} missing from this
@@ -365,31 +365,31 @@ function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; be
     );
   }
 
-  const reason =
-    pending.length > 0
-      ? `${pending.length} pending migration(s) on disk but not applied — apply migrations in this worktree first.`
-      : "migration status unknown — cannot promote safely.";
-
   return (
-    <div className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">
-      <p className="font-medium">Promote disabled</p>
-      <p className="mt-1.5">{reason}</p>
-    </div>
+    <PromoteDisabled
+      explanation={
+        pending.length > 0
+          ? `${pending.length} pending migration(s) on disk but not applied — apply migrations in this worktree first.`
+          : "migration status unknown — cannot promote safely."
+      }
+    />
   );
 }
 
-function PromoteDisabledMigrationList({ explanation, items }: { explanation: ReactNode; items: string[] }) {
+function PromoteDisabled({ explanation, items }: { explanation: ReactNode; items?: string[] }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">
       <p className="font-medium">Promote disabled</p>
       <p>{explanation}</p>
-      <ul className="flex flex-col gap-0.5 font-mono opacity-90">
-        {items.map((name) => (
-          <li className="truncate" key={name} title={name}>
-            {name}
-          </li>
-        ))}
-      </ul>
+      {items?.length ? (
+        <ul className="flex flex-col gap-0.5 font-mono opacity-90">
+          {items.map((name) => (
+            <li className="truncate" key={name} title={name}>
+              {name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

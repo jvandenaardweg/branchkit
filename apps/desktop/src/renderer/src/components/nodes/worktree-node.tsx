@@ -25,7 +25,7 @@ export function WorktreeNode({ data, selected }: NodeProps<WorktreeFlowNode>) {
       selectedTone={worktree.dbExists ? "amber" : "default"}
       subtitle={<span className="font-mono">{worktree.dbExists ? worktree.dbName : "no database"}</span>}
       title={worktree.branch ?? "(detached)"}
-      titleRight={<WorktreeStatusDot connections={worktree.connections} dbExists={worktree.dbExists} />}
+      titleRight={<WorktreeStatusDot dbExists={worktree.dbExists} />}
     />
   );
 }

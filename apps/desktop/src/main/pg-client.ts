@@ -1,5 +1,6 @@
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import { Client, type ClientConfig } from "pg";
+import type { TestConnectionResult } from "../shared/domain";
 
 /** A raw row from the Postgres catalog query. */
 export interface CatalogDb {
@@ -97,14 +98,6 @@ export async function listDatabases(connector: PgConnector): Promise<CatalogDb[]
   });
 }
 
-export interface TestConnectionResult {
-  ok: boolean;
-  error?: string;
-  serverVersion?: string;
-  canCreateDatabase?: boolean;
-  isSuperuser?: boolean;
-}
-
 /**
  * Verify the connection is usable for this tool: reachable, and the role can
  * CREATE DATABASE (essential) and ideally terminate connections (superuser).
@@ -130,11 +123,6 @@ export async function testConnection(connectionString: string): Promise<TestConn
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "connection failed" };
   }
-}
-
-/** Convenience: a friendly reachability error string, or null. Used by the topology service. */
-export function describeUnreachable(error: unknown): string {
-  return error instanceof Error ? error.message : "Postgres is unreachable";
 }
 
 /** Explicit re-export so callers can build tool runners with the same OnEvent type. */

@@ -33,7 +33,7 @@ export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) 
 }
 
 /** Worktree liveness: muted when there's no DB yet, green when the DB exists. */
-export function worktreeStatus({ dbExists }: { connections: number; dbExists: boolean }): {
+export function worktreeStatus({ dbExists }: { dbExists: boolean }): {
   status: string;
   tone: StatusTone;
 } {
@@ -43,8 +43,8 @@ export function worktreeStatus({ dbExists }: { connections: number; dbExists: bo
   return { status: "up", tone: "green" };
 }
 
-export function WorktreeStatusDot({ connections, dbExists }: { connections: number; dbExists: boolean }) {
-  const { status, tone } = worktreeStatus({ connections, dbExists });
+export function WorktreeStatusDot({ dbExists }: { dbExists: boolean }) {
+  const { status, tone } = worktreeStatus({ dbExists });
   return <StatusDot title={status} tone={tone} />;
 }
 

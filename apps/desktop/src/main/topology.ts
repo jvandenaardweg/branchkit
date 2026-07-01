@@ -1,8 +1,8 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
-import { devDbNameForBranch, findSlugCollisions, type NamingConfig, parseBackupTimestamp } from "@pg-worktrees/core/worktree-naming";
-import type { BackupNode, DbMeta, MigrationStatus, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
+import { devDbNameForBranch, findSlugCollisions, isBackupDbName, type NamingConfig, parseBackupTimestamp } from "@pg-worktrees/core/worktree-naming";
+import type { BackupNode, BaseLikeNode, DbMeta, MigrationStatus, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
 import type { CatalogDb } from "./pg-client";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 
@@ -14,7 +14,9 @@ export interface TopologyDeps {
   listDatabases(): Promise<CatalogDb[]>;
   listWorktrees(): Promise<WorktreeInfo[]>;
   getMainWorktreeRoot(): Promise<string>;
-  getWorktreeGitInfo(worktreePath: string): Promise<WorktreeGitInfo>;
+  /** The repo's default branch ref, resolved once per build and passed to every worktree. */
+  getDefaultBranchRef(worktreePath: string): Promise<string | null>;
+  getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
   connectionStringForDb(database: string): string;
 }
 
@@ -70,7 +72,7 @@ async function migrationStatusFor(
 }
 
 export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> {
-  const { baseDbName, snapshotDbName, backupInfix } = deps.naming;
+  const { baseDbName, snapshotDbName } = deps.naming;
 
   let databases: CatalogDb[] = [];
   let reachable = true;
@@ -89,32 +91,21 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const snapshotDb = byName.get(snapshotDbName);
   const drift = await snapshotDrift(deps, Boolean(baseDb), Boolean(snapshotDb));
 
-  const base = baseDb
-    ? {
-        connectionString: deps.connectionStringForDb(baseDbName),
-        connections: baseDb.connections,
-        drift: null,
-        exists: true,
-        meta: parseMeta(baseDb.comment),
-        name: baseDbName,
-        sizeLabel: formatSize(baseDb.sizeBytes),
-      }
-    : null;
+  const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
+    connectionString: deps.connectionStringForDb(db.name),
+    connections: db.connections,
+    drift: nodeDrift,
+    exists: true,
+    meta: parseMeta(db.comment),
+    name: db.name,
+    sizeLabel: formatSize(db.sizeBytes),
+  });
 
-  const snapshot = snapshotDb
-    ? {
-        connectionString: deps.connectionStringForDb(snapshotDbName),
-        connections: snapshotDb.connections,
-        drift,
-        exists: true,
-        meta: parseMeta(snapshotDb.comment),
-        name: snapshotDbName,
-        sizeLabel: formatSize(snapshotDb.sizeBytes),
-      }
-    : null;
+  const base = baseDb ? makeBaseLike(baseDb, null) : null;
+  const snapshot = snapshotDb ? makeBaseLike(snapshotDb, drift) : null;
 
   const backups: BackupNode[] = databases
-    .filter((db) => db.name.startsWith(`${baseDbName}${backupInfix}`))
+    .filter((db) => isBackupDbName(db.name, deps.naming))
     .map((db) => ({
       connectionString: deps.connectionStringForDb(db.name),
       connections: db.connections,
@@ -127,6 +118,8 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const linkedWorktrees = worktrees.filter((wt) => !wt.isMain);
   const mainWorktree = worktrees.find((wt) => wt.isMain);
   const mainOnDisk = mainWorktree ? await deps.adapter.listOnDiskMigrations(mainWorktree.path) : [];
+  // Repo-level, so resolved once here rather than per worktree inside getWorktreeGitInfo.
+  const baseRef = mainWorktree ? await deps.getDefaultBranchRef(mainWorktree.path) : null;
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
     deps.naming
@@ -140,7 +133,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       const worktreeOnDisk = await deps.adapter.listOnDiskMigrations(wt.path);
       const [migrations, gitInfo] = await Promise.all([
         migrationStatusFor(deps, dbExists, dbName, mainOnDisk, worktreeOnDisk),
-        deps.getWorktreeGitInfo(wt.path),
+        deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
       const collisionGroup = wt.branch ? slugCollisions.get(devDbNameForBranch(wt.branch, deps.naming)) : undefined;
 

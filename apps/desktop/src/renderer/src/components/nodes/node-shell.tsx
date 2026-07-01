@@ -1,6 +1,7 @@
 import { Handle, Position } from "@xyflow/react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
+import { TONES } from "../ui/badge";
 
 interface NodeShellProps {
   accent: "amber" | "green" | "muted" | "purple";
@@ -14,13 +15,6 @@ interface NodeShellProps {
   titleRight?: ReactNode;
   width?: number;
 }
-
-const ACCENT_CHIP: Record<NodeShellProps["accent"], string> = {
-  green: "bg-green-soft text-green",
-  purple: "bg-purple-soft text-purple",
-  amber: "bg-amber-soft text-amber",
-  muted: "bg-panel-3 text-muted",
-};
 
 const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, string> = {
   default: "border-line-selected",
@@ -58,7 +52,7 @@ export function NodeShell({
       <Handle className="!border-0 !bg-transparent" id="target-left" position={Position.Left} type="target" />
       <Handle className="!border-0 !bg-transparent" id="target-right" position={Position.Right} type="target" />
       <div className="flex items-center gap-3 px-3.5 py-3">
-        <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", ACCENT_CHIP[accent])}>{icon}</div>
+        <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[accent])}>{icon}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-sm text-text">{title}</div>
           <div className="truncate text-muted text-xs">{subtitle}</div>

@@ -34,6 +34,18 @@ export interface ProjectsPersistence {
 /** Generates ids; injectable so tests are deterministic. */
 export type IdFactory = () => string;
 
+function buildStored(input: ProjectInput, naming: NamingSettings, encryptedConnection: string | null, id: string): StoredProject {
+  return {
+    id,
+    name: input.name.trim(),
+    repoDir: input.repoDir.trim(),
+    naming,
+    migration: input.migration,
+    injection: input.injection,
+    encryptedConnection,
+  };
+}
+
 function toSummary(stored: StoredProject): ProjectSummary {
   return {
     id: stored.id,
@@ -117,15 +129,7 @@ export class ConfigStore {
   add(input: ProjectInput): ProjectSummary {
     const naming = this.resolveNaming(input);
     validate({ ...input, naming });
-    const stored: StoredProject = {
-      id: this.makeId(),
-      name: input.name.trim(),
-      repoDir: input.repoDir.trim(),
-      naming,
-      migration: input.migration,
-      injection: input.injection,
-      encryptedConnection: input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null,
-    };
+    const stored = buildStored(input, naming, input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null, this.makeId());
     const projects = this.persistence.read();
     projects.push(stored);
     this.persistence.write(projects);
@@ -143,15 +147,7 @@ export class ConfigStore {
     validate({ ...input, naming });
     // A blank/absent connection string on update keeps the stored secret.
     const encryptedConnection = input.baseConnectionString ? this.encrypt(input.baseConnectionString) : existing.encryptedConnection;
-    const updated: StoredProject = {
-      id,
-      name: input.name.trim(),
-      repoDir: input.repoDir.trim(),
-      naming,
-      migration: input.migration,
-      injection: input.injection,
-      encryptedConnection,
-    };
+    const updated = buildStored(input, naming, encryptedConnection, id);
     projects[index] = updated;
     this.persistence.write(projects);
     return toSummary(updated);
