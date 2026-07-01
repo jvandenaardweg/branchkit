@@ -1,9 +1,13 @@
 /**
- * Generates the menu-bar tray icons (a status disc) as RGBA PNGs — no image deps.
- * trayTemplate.png is a black template image macOS auto-tints for light/dark; trayAlert.png
- * is a red, non-template image for the attention state. @2x variants are for Retina.
+ * Generates the menu-bar tray icons as RGBA PNGs — no image deps.
  *
- *   node scripts/make-tray-icons.mjs   →   resources/tray/{trayTemplate,trayAlert}{,@2x}.png
+ * The icon is the app's "stack" glyph (the sidebar LayersIcon) with a small status dot
+ * in the corner. Because the dot is coloured, the image can't be a macOS template image
+ * (those are monochrome + auto-tinted), so we bake a light/dark glyph per theme and let
+ * the main process pick by `nativeTheme.shouldUseDarkColors`. Output, for tone in
+ * {green,amber,red,muted} × theme in {light,dark}:  stack-<tone>-<theme>{,@2x}.png
+ *
+ *   node scripts/make-tray-icons.mjs   →   resources/tray/stack-*.png
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
 const outDir = join(dirname(fileURLToPath(import.meta.url)), "..", "resources", "tray");
+
+// --- PNG encoder ---------------------------------------------------------------
 
 const crcTable = (() => {
   const table = new Uint32Array(256);
@@ -56,31 +62,100 @@ function pngRGBA(size, rgba) {
   return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-/** A filled disc with a 1px feathered edge, in the given RGB. */
-function disc(size, [r, g, b]) {
+// --- drawing -------------------------------------------------------------------
+
+// The sidebar LayersIcon paths, in its 24x24 viewBox, as line segments.
+const STACK_SEGMENTS = [
+  // top diamond: M12 2 2 7 l10 5 10-5 -10-5 Z
+  [12, 2, 2, 7],
+  [2, 7, 12, 12],
+  [12, 12, 22, 7],
+  [22, 7, 12, 2],
+  // middle chevron: m2 12 10 5 10-5
+  [2, 12, 12, 17],
+  [12, 17, 22, 12],
+  // bottom chevron: m2 17 10 5 10-5
+  [2, 17, 12, 22],
+  [12, 22, 22, 17],
+];
+
+function distToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+/** Compose the stack glyph (in `glyph` RGB) + a corner status dot (in `dot` RGB) at `size`px. */
+function drawIcon(size, glyph, dot) {
   const buf = Buffer.alloc(size * size * 4);
-  const center = (size - 1) / 2;
-  const radius = size * 0.42;
+  const pad = size * 0.09;
+  const content = size - 2 * pad;
+  const toPx = (v) => pad + (v / 24) * content;
+  const strokeHalf = Math.max(0.6, size * 0.05);
+
+  // pre-scale the segments into pixel space
+  const segs = STACK_SEGMENTS.map(([ax, ay, bx, by]) => [toPx(ax), toPx(ay), toPx(bx), toPx(by)]);
+
+  const dotR = size * 0.22;
+  const margin = size * 0.05;
+  const cx = size - dotR - margin;
+  const cy = size - dotR - margin;
+  const halo = size * 0.07; // transparent ring separating the dot from the glyph
+
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const dist = Math.hypot(x - center, y - center);
-      const coverage = Math.max(0, Math.min(1, radius - dist + 0.5));
+      const px = x + 0.5;
+      const py = y + 0.5;
+
+      // glyph stroke coverage = distance to the nearest segment
+      let minDist = Number.POSITIVE_INFINITY;
+      for (const [ax, ay, bx, by] of segs) {
+        const d = distToSegment(px, py, ax, ay, bx, by);
+        if (d < minDist) {
+          minDist = d;
+        }
+      }
+      let [r, g, b] = glyph;
+      let a = clamp01(strokeHalf - minDist + 0.5) * 255;
+
+      // status dot in the corner (knocks a small transparent halo out of the glyph)
+      const dd = Math.hypot(px - cx, py - cy);
+      if (dd <= dotR + halo) {
+        [r, g, b] = dot;
+        a = clamp01(dotR - dd + 0.5) * 255;
+      }
+
       const i = (y * size + x) * 4;
       buf[i] = r;
       buf[i + 1] = g;
       buf[i + 2] = b;
-      buf[i + 3] = Math.round(coverage * 255);
+      buf[i + 3] = Math.round(a);
     }
   }
   return buf;
 }
 
-const BLACK = [0, 0, 0];
-const RED = [220, 38, 38];
+// --- palette + output ----------------------------------------------------------
+
+const GLYPH = { light: [17, 24, 39], dark: [249, 250, 251] };
+const DOT = {
+  green: [48, 209, 88],
+  amber: [255, 159, 10],
+  red: [255, 69, 58],
+  muted: [152, 152, 157],
+};
 
 mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "trayTemplate.png"), pngRGBA(16, disc(16, BLACK)));
-writeFileSync(join(outDir, "trayTemplate@2x.png"), pngRGBA(32, disc(32, BLACK)));
-writeFileSync(join(outDir, "trayAlert.png"), pngRGBA(16, disc(16, RED)));
-writeFileSync(join(outDir, "trayAlert@2x.png"), pngRGBA(32, disc(32, RED)));
+for (const theme of ["light", "dark"]) {
+  for (const tone of ["green", "amber", "red", "muted"]) {
+    const glyph = GLYPH[theme];
+    const dot = DOT[tone];
+    writeFileSync(join(outDir, `stack-${tone}-${theme}.png`), pngRGBA(16, drawIcon(16, glyph, dot)));
+    writeFileSync(join(outDir, `stack-${tone}-${theme}@2x.png`), pngRGBA(32, drawIcon(32, glyph, dot)));
+  }
+}
 console.log("wrote tray icons to", outDir);

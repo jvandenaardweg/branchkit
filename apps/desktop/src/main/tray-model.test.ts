@@ -110,6 +110,47 @@ describe("buildTrayModel", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT);
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
+
+  it("orders worktrees by last commit date, most recent first (matches the app)", () => {
+    const model = buildTrayModel(
+      graph({
+        worktrees: [
+          worktree({ branch: "old", lastCommitAt: 100 }),
+          worktree({ branch: "new", lastCommitAt: 300 }),
+          worktree({ branch: "mid", lastCommitAt: 200 }),
+        ],
+      }),
+      PROJECT
+    );
+    expect(model.worktrees.map((w) => w.branch)).toEqual(["new", "mid", "old"]);
+  });
+
+  it("computes overallTone worst-of: red > amber > green > muted", () => {
+    const red = buildTrayModel(
+      graph({ worktrees: [worktree({ migrations: migrations({ state: "ahead", ahead: ["m"] }) }), worktree()] }),
+      PROJECT
+    );
+    const amber = buildTrayModel(
+      graph({ worktrees: [worktree({ migrations: migrations({ state: "pending", pending: ["m"] }) }), worktree()] }),
+      PROJECT
+    );
+    const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT);
+    const none = buildTrayModel(graph({ worktrees: [] }), PROJECT);
+    expect(red.overallTone).toBe("red");
+    expect(amber.overallTone).toBe("amber");
+    expect(green.overallTone).toBe("green");
+    expect(none.overallTone).toBe("muted");
+  });
+
+  it("an amber snapshot raises overallTone to amber even when worktrees are green", () => {
+    const model = buildTrayModel(graph({ worktrees: [worktree()], snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT);
+    expect(model.overallTone).toBe("amber");
+  });
+
+  it("is red overall when Postgres is unreachable and muted with no project", () => {
+    expect(buildTrayModel(graph({ reachable: false }), PROJECT).overallTone).toBe("red");
+    expect(buildTrayModel(null, null).overallTone).toBe("muted");
+  });
 });
 
 describe("relativeTime", () => {

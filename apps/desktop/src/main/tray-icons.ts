@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { StatusTone } from "@pg-worktrees/core/promote-presentation";
 import { app, type NativeImage, nativeImage } from "electron";
 
 /** Directory holding the tray icon assets (packaged vs dev), mirroring pgBinDir(). */
@@ -7,19 +8,12 @@ function trayResDir(): string {
 }
 
 /**
- * The normal menu-bar icon: a monochrome template image that macOS auto-tints for the
- * light/dark menu bar. `createFromPath` picks up the sibling `@2x` asset on Retina.
+ * The menu-bar icon: the app's "stack" glyph with a corner status dot tinted by `tone`.
+ * Because the dot is coloured the image is NOT a template image, so we pick a glyph baked
+ * for the current menu-bar appearance (`isDark`). `createFromPath` loads the sibling `@2x`
+ * asset on Retina.
  */
-export function trayIconNormal(): NativeImage {
-  const img = nativeImage.createFromPath(join(trayResDir(), "trayTemplate.png"));
-  img.setTemplateImage(true);
-  return img;
-}
-
-/**
- * The attention icon: a red, NON-template image (template images can't carry colour),
- * shown only for hard blockers (Postgres unreachable or an unsafe promote).
- */
-export function trayIconAlert(): NativeImage {
-  return nativeImage.createFromPath(join(trayResDir(), "trayAlert.png"));
+export function trayStatusIcon(tone: StatusTone, isDark: boolean): NativeImage {
+  const theme = isDark ? "dark" : "light";
+  return nativeImage.createFromPath(join(trayResDir(), `stack-${tone}-${theme}.png`));
 }

@@ -5,14 +5,14 @@
  * with an in-menu switcher. Red-only attention icon. Destructive actions fire directly
  * behind a native confirm dialog (Promote = simple Yes/No).
  */
-import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, shell, Tray } from "electron";
+import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ActionKind, ActionRequest, ProjectSummary } from "../shared/domain";
 import * as actionService from "./action-service";
 import { connectionStringForDb } from "./pg-client";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
-import { trayIconAlert, trayIconNormal } from "./tray-icons";
+import { trayStatusIcon } from "./tray-icons";
 import { buildTrayModel, relativeTime, type TrayModel, type TrayWorktreeRow } from "./tray-model";
 
 /** Don't re-poll on every hover; a fresh menu within this window is good enough. */
@@ -27,9 +27,12 @@ let lastMouseEnterRefresh = 0;
 
 export function initTray(deps: { showMainWindow: () => void }): void {
   showMainWindow = deps.showMainWindow;
-  tray = new Tray(trayIconNormal());
+  tray = new Tray(trayStatusIcon("muted", nativeTheme.shouldUseDarkColors));
   tray.setToolTip("pg-worktrees");
   topologyService.subscribe((update) => renderFromUpdate(update));
+  // The icon is a non-template (coloured-dot) image, so re-render on appearance changes
+  // to keep the glyph legible against a light/dark menu bar.
+  nativeTheme.on("updated", () => renderFromLatest());
   // A native menu is static once set; poll when the user reaches for it so the just-opened
   // menu reflects current state — but debounce so repeated hovers don't spam git + pg.
   tray.on("mouse-enter", () => {
@@ -68,7 +71,7 @@ function render(model: TrayModel, activeProjectId: string | null): void {
   if (!tray) {
     return;
   }
-  tray.setImage(model.attention.alert ? trayIconAlert() : trayIconNormal());
+  tray.setImage(trayStatusIcon(model.overallTone, nativeTheme.shouldUseDarkColors));
   tray.setTitle(model.attention.count > 0 ? String(model.attention.count) : "", { fontType: "monospacedDigit" });
   tray.setContextMenu(Menu.buildFromTemplate(buildMenu(model, activeProjectId)));
 }

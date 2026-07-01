@@ -33,9 +33,25 @@ export interface TrayModel {
   /** Raw ISO stamp of the graph; the tray formats "updated Ns ago" at render time. */
   generatedAt: string | null;
   headerLabel: string;
+  /** Worst tone across the project — drives the colour of the tray icon's status dot. */
+  overallTone: StatusTone;
   reachable: boolean;
   snapshot: { label: string; tone: StatusTone } | null;
   worktrees: TrayWorktreeRow[];
+}
+
+/** Worst-of tone for the status dot: red beats amber beats green; muted when nothing to rate. */
+function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null): StatusTone {
+  if (worktrees.some((w) => w.promote.tone === "red")) {
+    return "red";
+  }
+  if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber") {
+    return "amber";
+  }
+  if (worktrees.some((w) => w.promote.tone === "green")) {
+    return "green";
+  }
+  return "muted";
 }
 
 export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSummary | null): TrayModel {
@@ -44,6 +60,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "No project configured",
       attention: { alert: false, count: 0 },
+      overallTone: "muted",
       worktrees: [],
       snapshot: null,
       generatedAt: null,
@@ -54,6 +71,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: `${project.name}: loading…`,
       attention: { alert: false, count: 0 },
+      overallTone: "muted",
       worktrees: [],
       snapshot: null,
       generatedAt: null,
@@ -64,20 +82,24 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "Postgres unreachable — is the database running?",
       attention: { alert: true, count: 0 },
+      overallTone: "red",
       worktrees: [],
       snapshot: null,
       generatedAt: graph.generatedAt,
     };
   }
 
-  const worktrees: TrayWorktreeRow[] = graph.worktrees.map((w) => ({
-    branch: w.branch ?? "(detached)",
-    path: w.path,
-    dbName: w.dbName,
-    dbExists: w.dbExists,
-    pill: migrationPillLabel(w.migrations).text,
-    promote: promoteSafety(w.migrations, w.dbExists),
-  }));
+  // Order matches the app's dashboard table: most-recently-committed worktree first.
+  const worktrees: TrayWorktreeRow[] = [...graph.worktrees]
+    .sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0))
+    .map((w) => ({
+      branch: w.branch ?? "(detached)",
+      path: w.path,
+      dbName: w.dbName,
+      dbExists: w.dbExists,
+      pill: migrationPillLabel(w.migrations).text,
+      promote: promoteSafety(w.migrations, w.dbExists),
+    }));
   // Red-only attention: only a `red` promote tone (migrations ahead / missing) counts —
   // amber (pending / stale / unverified) and muted (no database) do NOT light the icon.
   const redCount = worktrees.filter((w) => w.promote.tone === "red").length;
@@ -93,6 +115,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
     reachable: true,
     headerLabel: "Connected",
     attention: { alert: redCount > 0, count: redCount },
+    overallTone: worstTone(worktrees, snapshot?.tone ?? null),
     worktrees,
     snapshot,
     generatedAt: graph.generatedAt,
