@@ -1,6 +1,6 @@
 ---
-name: Electron worktree DB manager
-overview: Build a standalone, generic, multi-project Electron desktop app (a new apps/desktop in the pg-worktrees monorepo) on top of the already-extracted @pg-worktrees/core, managing per-worktree Postgres databases for any repo, using bundled libpq binaries (no Docker), a pluggable migration adapter (Prisma first), and OS-keychain-backed credential storage.
+name: Electron database-branching manager
+overview: Build a standalone, generic, multi-project Electron desktop app (a new apps/desktop in the pg-worktrees monorepo) on top of the already-extracted @pg-worktrees/core, providing database branching for any repo's local Postgres (one database branch per git worktree/branch), using bundled libpq binaries (no Docker), a pluggable migration adapter (Prisma first), and OS-keychain-backed credential storage.
 todos:
   - id: scaffold
     content: "Add apps/desktop (electron-vite + React + TS) to the pg-worktrees monorepo; wire Tailwind v4 (port globals.css tokens) + @xyflow/react; add electron-builder + electron-updater; pg + electron-store deps"
@@ -35,7 +35,7 @@ todos:
 isProject: false
 ---
 
-# Electron Worktree DB Manager — Migration Handoff
+# Electron Database-Branching Manager — Migration Handoff
 
 The standalone monorepo already exists (this repo, `pg-worktrees`). The in-repo tool has
 been extracted into `@pg-worktrees/core` plus a `@pg-worktrees/worktree-ui` reference app.

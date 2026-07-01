@@ -4,10 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`pg-worktrees` is a per-worktree Postgres database manager: it gives every git worktree
-its own Postgres database, instantly cloned from an idle snapshot of a base database, so
-parallel branches never stomp each other's schema or Prisma migration history. It targets
-a **Prisma-based** managed repo (the default base DB is `acme_development`).
+`pg-worktrees` is a **database branching tool for local Postgres** — not a worktree
+manager. It lets you branch the database the way you branch code: every git
+worktree/branch gets its own database branch, instantly cloned from an idle snapshot of
+a base database, so parallel branches never stomp each other's schema or Prisma
+migration history. Git worktrees/branches are only how database branches are named and
+discovered — the tool manages databases and never creates or removes worktrees. It
+targets a **Prisma-based** managed repo (the default base DB is `acme_development`).
 
 The repo has been reshaped from an extracted in-repo dev tool into a standalone,
 multi-project **Electron app** (`apps/desktop`). The earlier Next.js reference UI

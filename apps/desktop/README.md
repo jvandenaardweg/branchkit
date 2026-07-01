@@ -1,9 +1,10 @@
 # @pg-worktrees/desktop
 
-A standalone macOS Electron app that gives every git worktree its own Postgres
-database — instantly cloned from an idle snapshot of a base database — so parallel
-branches never stomp each other's schema or migration history. Multi-project: point
-it at any repo + Postgres server.
+A standalone macOS Electron app that brings database branching to your local Postgres:
+every git worktree/branch works against its own database branch — instantly cloned from
+an idle snapshot of a base database — so parallel branches never stomp each other's
+schema or migration history. It manages databases, never worktrees. Multi-project:
+point it at any repo + Postgres server.
 
 It is built on `@pg-worktrees/core` (the naming/migration/DB-ops source of truth). No
 Docker: all SQL runs through the `pg` client in-process and dump/restore uses **bundled**
@@ -23,7 +24,8 @@ pnpm --filter=@pg-worktrees/desktop test       # vitest (main-process unit tests
 
 On first run the app shows an empty state. **Add project** captures:
 
-- **Repository directory** — absolute path to the git repo whose worktrees are managed.
+- **Repository directory** — absolute path to the git repo whose worktrees/branches are
+  discovered; each gets its own database branch.
 - **Base connection string** — `postgres://user:pass@host:port/db`. Stored encrypted in
   the macOS Keychain via Electron `safeStorage` (never written to disk in plaintext). The
   role must be able to `CREATE DATABASE` and terminate connections (superuser is simplest).

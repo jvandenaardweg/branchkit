@@ -1,15 +1,17 @@
 # pg-worktrees
 
-Per-worktree Postgres database manager. Gives every git worktree its own Postgres
-database, instantly cloned from an idle snapshot of a base database, so branches never
-stomp each other's schema or data.
+Database branching for your local Postgres. Branch your database the way you branch
+your code: every git worktree/branch gets its own database branch — instantly cloned
+from an idle snapshot of a base database — so branches never stomp each other's schema
+or data. It manages databases, not worktrees: git worktrees/branches are only how
+database branches are named and discovered.
 
 This repo is the standalone home for the tool (extracted from an in-repo dev tool),
 reshaped into a configurable, multi-project Electron desktop app.
 
 ## Structure
 
-- `packages/core` — shared, framework-agnostic worktree logic: naming
+- `packages/core` — shared, framework-agnostic database-branching logic: naming
   (`worktree-naming.ts`), migration assessment / drift (`worktree-migrations.ts`), the
   Docker/psql operations CLI (`worktree-db.ts`) and the in-process equivalent
   (`worktree-ops.ts`): refresh / backup / drop-backup / create / ensure / drop / promote / list.
@@ -41,9 +43,8 @@ pnpm worktree:db:refresh
 pnpm worktree:db:promote  -- --worktree <path>
 ```
 
-## Next steps (Electron migration)
+## History
 
-The core logic and UI here are the source material for a standalone Electron app:
-in-process main-process services (git + pg + bundled libpq binaries) behind IPC,
-a multi-project sidebar, pluggable migration adapters, and OS-keychain credential
-storage. See the migration handoff plan for details.
+The tool started as an in-repo dev script and was reshaped into the standalone Electron
+app in `apps/desktop`. The migration handoff plan is preserved in
+[ELECTRON_APP_PLAN.md](ELECTRON_APP_PLAN.md) (historical).
