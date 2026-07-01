@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
@@ -93,6 +94,11 @@ export function registerIpc(): void {
 
   // --- reveal / prune ---
   ipcMain.handle(IPC.revealPath, async (_event, path: string) => {
+    // Reveal only ever targets a worktree directory. Refuse anything that is not an
+    // existing directory so a crafted renderer path can't open/execute a file.
+    if (typeof path !== "string" || !existsSync(path) || !statSync(path).isDirectory()) {
+      return;
+    }
     await shell.openPath(path);
   });
   ipcMain.handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireProject(store, projectId).repoDir));

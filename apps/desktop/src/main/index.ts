@@ -87,9 +87,17 @@ function createWindow(): BrowserWindow {
     }
   });
 
-  // External links open in the user's browser, never in-app.
+  // External links open in the user's browser, never in-app — and only http(s), so
+  // an arbitrary scheme (file:, custom handlers) can't be handed to the OS.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    try {
+      const { protocol } = new URL(url);
+      if (protocol === "http:" || protocol === "https:") {
+        shell.openExternal(url);
+      }
+    } catch {
+      // malformed URL — ignore
+    }
     return { action: "deny" };
   });
 
