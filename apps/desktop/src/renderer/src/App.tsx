@@ -17,8 +17,8 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = usePersistedWidth("pgwt:sidebarWidth", 240);
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
-  // The handle straddles the sidebar's edge, so the drag maps the edge to the cursor minus
-  // where on the handle the grab landed.
+  // The handle floats centered in the main pane's 24px content gutter (p-6), so the drag
+  // maps the sidebar edge to the cursor minus where on/near the handle the grab landed.
   const grabOffsetRef = useRef(0);
 
   const handleDividerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -81,7 +81,7 @@ export function App() {
   }
 
   return (
-    <div className={cn("flex h-screen bg-bg text-text", dragging && "select-none")} ref={shellRef}>
+    <div className={cn("relative flex h-screen bg-bg text-text", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
         onAdd={() => setMode({ kind: "add" })}
@@ -99,7 +99,7 @@ export function App() {
         aria-valuemax={420}
         aria-valuemin={180}
         aria-valuenow={Math.round(sidebarWidth)}
-        className="group relative z-10 -mx-1 flex w-2 shrink-0 cursor-col-resize items-center justify-center"
+        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-center justify-center"
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
@@ -118,6 +118,7 @@ export function App() {
           setDragging(false);
         }}
         role="separator"
+        style={{ left: sidebarWidth + 12 }}
         tabIndex={0}
       >
         <div
