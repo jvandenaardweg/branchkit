@@ -1,17 +1,17 @@
 /**
  * Single source of truth for per-worktree database naming.
  *
- * Both the CLI (prisma/scripts/worktree-db.ts) and the worktree-ui app derive
- * database names from these constants and helpers. Keep all naming logic here so
- * the UI can never predict a different name than the CLI actually creates.
+ * Both the CLI (worktree-db.ts) and the desktop app derive database names from
+ * these constants and helpers. Keep all naming logic here so the app can never
+ * predict a different name than the operations actually create.
  *
  * This module intentionally has no dependencies so it is safe to import from the
- * tsx CLI and from the Next app (via transpilePackages).
+ * tsx CLI and from the app's renderer alike.
  *
  * Every naming helper accepts an optional trailing {@link NamingConfig} so the
  * desktop app can drive naming per-project. When omitted it falls back to
  * {@link DEFAULT_NAMING} (the acme-flavored, env-overridable defaults),
- * so the existing CLI and worktree-ui keep working unchanged.
+ * so the existing CLI keeps working unchanged.
  */
 
 /** Per-project database naming contract. */

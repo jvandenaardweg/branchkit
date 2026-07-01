@@ -9,9 +9,10 @@ its own Postgres database, instantly cloned from an idle snapshot of a base data
 parallel branches never stomp each other's schema or Prisma migration history. It targets
 a **Prisma-based** managed repo (the default base DB is `acme_development`).
 
-The repo is being reshaped from an extracted in-repo dev tool into a standalone,
-multi-project Electron app; `apps/worktree-ui` is the current Next.js reference
-implementation the Electron app is being built from.
+The repo has been reshaped from an extracted in-repo dev tool into a standalone,
+multi-project **Electron app** (`apps/desktop`). The earlier Next.js reference UI
+(`apps/worktree-ui`) has been retired — `apps/desktop` is now the app, and it runs
+all DB operations in-process against bundled `pg_dump`/`pg_restore` (no Docker).
 
 ## Commands
 
@@ -20,21 +21,22 @@ Node >= 24 (`nvm use` reads `.nvmrc`), pnpm workspaces + Turborepo. Run from rep
 ```bash
 pnpm install
 cp .env.example .env      # point DATABASE_URL at your local Postgres
-pnpm worktree:ui          # start the reference UI at http://localhost:3015
+pnpm desktop              # start the Electron app (electron-vite dev)
 
-pnpm build                # turbo run build (note: worktree-ui has NO build task — see below)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # biome lint --write across workspaces
 pnpm format               # biome check --write across workspaces
-pnpm test                 # turbo run test (vitest; only packages/core has tests)
+pnpm test                 # turbo run test (vitest; packages/core and apps/desktop)
 ```
 
-Single test (tests live only in `packages/core`):
+The Electron app is built/packaged from `apps/desktop` (`pnpm --filter=@pg-worktrees/desktop compile` / `dist`), not via the turbo `build` task.
+
+Single test (tests live in `packages/core` and `apps/desktop`):
 
 ```bash
 pnpm --filter=@pg-worktrees/core exec vitest run src/worktree-naming.test.ts
 pnpm --filter=@pg-worktrees/core exec vitest run -t "assessMigrationStatus"   # by name
-pnpm --filter=@pg-worktrees/core exec vitest                                  # watch mode
+pnpm --filter=@pg-worktrees/desktop exec vitest run src/main/actions.test.ts
 ```
 
 Database CLI (root scripts load `.env` via dotenv; each targets a worktree by path):
@@ -54,36 +56,49 @@ required** but a host-side psql install is not.
 
 ## Architecture
 
-Two workspaces. The critical rule is that **all naming and migration logic lives in
-`packages/core` and is imported by both the CLI and the UI**, so the UI can never predict a
-database name or promote-safety verdict that differs from what the CLI actually does.
+Two workspaces: `packages/core` and `apps/desktop`. The critical rule is that **all naming
+and migration logic lives in `packages/core` and is imported by both the CLI and the app**,
+so the app can never predict a database name or promote-safety verdict that differs from what
+the actual DB operations do.
 
 ### `packages/core` — framework-agnostic source of truth
 
-- `src/worktree-db.ts` — the CLI that actually mutates databases (refresh / backup /
-  drop-backup / create / ensure / drop / promote / list). This is the only place that
-  performs destructive DB operations. It is `tsx`-run, self-documenting via the header comment.
+- `src/worktree-db.ts` — the Docker/psql **CLI** that mutates databases (refresh / backup /
+  drop-backup / create / ensure / drop / promote / list). `tsx`-run, self-documenting via the
+  header comment.
+- `src/worktree-ops.ts` — the **in-process** equivalent used by the desktop app: the same
+  operations, but all SQL goes through an injected `PgConnector` and dump/restore through an
+  injected `PgToolRunner`, emitting progress via `onEvent`. Both this and `worktree-db.ts`
+  are guarded by the shared naming/migration logic (and both refuse to touch base/snapshot).
 - `src/worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`,
   `DEV_DB_PREFIX`, `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision
-  detection. Has **no dependencies** so it is safe to import from both the tsx CLI and the
-  Next app.
+  detection. Has **no dependencies** so it is safe to import from both the tsx CLI and the app.
 - `src/worktree-migrations.ts` — migration drift assessment (`assessMigrationStatus`,
-  `migrationsBehind`, `listOnDiskMigrations`) that decides promote-safety. Prisma migrations
-  are expected at `packages/database/prisma/schema/migrations` inside each managed worktree.
+  `migrationsBehind`, `listOnDiskMigrations`) that decides promote-safety.
+- `src/migration-adapter.ts` / `src/pg-ports.ts` — the `MigrationAdapter` (Prisma/none) and
+  the `PgConnector`/`PgToolRunner` port interfaces the app injects into `worktree-ops`.
+- `src/promote-presentation.ts` — pure `MigrationStatus → label/tone/verdict` functions
+  (`promoteSafety`, `snapshotDriftStatus`, `migrationPillLabel`) so any UI renders the same
+  promote-safety story. No React.
 
-### `apps/worktree-ui` — Next.js 16 / React 19 reference UI
+### `apps/desktop` — Electron app (main + preload + React 19 renderer)
 
-A **local-only, stateless** topology UI (React Flow) over the CLI. It stores nothing; every
-render is derived live from git (`git worktree list`, per-worktree `git show`/`rev-list`/
-`status`) and Postgres catalogs (`pg_database`, `pg_stat_activity`, `shobj_description`).
+A local, multi-project topology UI (React Flow). Config is stored via electron-store with the
+connection secret encrypted through `safeStorage`; the graph is derived live from git and
+Postgres catalogs.
 
-- `lib/topology.ts` assembles the graph from git + pg; `lib/git.ts`, `lib/pg.ts`,
-  `lib/migrations.ts` are the data sources; `lib/actions.ts` spawns the CLI and streams
-  output over SSE with `AbortSignal`-based process-tree kill on client disconnect.
-- `lib/constants.ts` re-exports from `@pg-worktrees/core` — do **not** duplicate naming/
-  migration constants in the UI; import them.
-- API routes: `GET /api/topology`, `POST /api/actions` (SSE), `POST /api/reveal`,
-  `POST /api/prune`.
+- `src/main/` — Electron main process: `topology.ts` (assembles the graph from git + pg),
+  `git.ts` / `pg-client.ts` (data sources), `pg-tools.ts` (bundled per-arch
+  `pg_dump | pg_restore` runner), `actions.ts` (maps an `ActionRequest` onto `worktree-ops`
+  and streams events), `config-store.ts` (+ `config-store-electron.ts` wiring),
+  `migration-factory.ts`, `injection.ts`, `updater.ts`, `ipc.ts`, `index.ts`.
+- `src/preload/index.ts` — `contextBridge` exposing a typed `window.api`.
+- `src/shared/` — `api.ts` (the IPC channel contract) and `domain.ts` (shared types; the
+  migration/provenance/drift types are **type-only re-exports from core**, not re-declared).
+- `src/renderer/` — the React UI (components / hooks / lib). Presentation of promote-safety
+  comes from `@pg-worktrees/core/promote-presentation`; do **not** re-derive it here.
+- Bundled Postgres client binaries live under `resources/pg/<arch>/` (vendored by
+  `scripts/vendor-pg-binaries.mjs`), so no Docker is required.
 
 ### The four database roles (all on one local Postgres server)
 
@@ -99,24 +114,24 @@ template to have zero active connections and the dev server is always connected 
 
 ## Conventions and invariants
 
-- **Never guess database names or reimplement migration logic in the UI.** Import from
+- **Never guess database names or reimplement migration logic in the app.** Import from
   `@pg-worktrees/core`. This is the single most important rule.
-- **Promote is guarded identically in CLI and UI** via `assessMigrationStatus`: it is refused
-  when the worktree DB has migrations not on the main checkout (`ahead`), is missing
+- **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`: it is
+  refused when the worktree DB has migrations not on the main checkout (`ahead`), is missing
   migrations main has (`behind`), or has on-disk-but-unapplied migrations (`pending`).
   Promote-safety is compared against the **primary worktree**, not the process's cwd.
-- **DB names are string-interpolated into SQL** run by psql, so every name must pass
-  `assertSafeIdentifier` / originate from `slugifyBranch`. Preserve these guards when
-  touching `worktree-db.ts`.
+- **DB names are string-interpolated into SQL**, so every name must pass `assertSafeIdentifier`
+  / originate from `slugifyBranch`, and destructive ops must refuse the base/snapshot names.
+  Preserve these guards when touching `worktree-db.ts` or `worktree-ops.ts`.
 - **Provenance is stored in the databases themselves** as a JSON `COMMENT ON DATABASE`
   (read via `shobj_description`) — there is no datastore and no migrations for the tool itself.
 - **The managed repo can differ from where the tool runs**: `WORKTREE_REPO_DIR` / `--repo`
   selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
   by `--worktree <path>` (worktrees may live outside the repo, e.g. under `~/.cursor/worktrees`).
-- **`worktree-ui` intentionally has no `dev`/`build` turbo task**, so it is excluded from
-  `pnpm dev` / `pnpm build` and never starts per-worktree. Run it once, by hand, from the
-  primary checkout. Its dev server binds `127.0.0.1` and the API routes have **no auth** —
-  never expose the port beyond localhost.
+- **The desktop app runs locally only.** IPC handlers in `src/main` have no auth (they trust
+  the local renderer); the renderer reaches them exclusively through the `window.api` bridge
+  defined in `src/shared/api.ts` + `src/preload`. Keep IPC sinks that touch the shell/FS
+  constrained (e.g. `openExternal` is http(s)-only, reveal opens directories only).
 - Tooling: **Biome** (via `ultracite`) for lint/format — 2-space indent, line width 140,
   double quotes, semicolons. **Vitest** for tests.
 

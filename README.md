@@ -4,18 +4,17 @@ Per-worktree Postgres database manager. Gives every git worktree its own Postgre
 database, instantly cloned from an idle snapshot of a base database, so branches never
 stomp each other's schema or data.
 
-This repo is the standalone home for the tool (extracted from an in-repo dev tool). It
-is being reshaped into a configurable, multi-project Electron desktop app — see the
-handoff plan for the full target architecture.
+This repo is the standalone home for the tool (extracted from an in-repo dev tool),
+reshaped into a configurable, multi-project Electron desktop app.
 
 ## Structure
 
 - `packages/core` — shared, framework-agnostic worktree logic: naming
-  (`worktree-naming.ts`), migration assessment / drift (`worktree-migrations.ts`), and
-  the database operations CLI (`worktree-db.ts`: refresh / backup / drop-backup /
-  create / ensure / drop / promote / list).
-- `apps/worktree-ui` — the existing Next.js topology UI (reference implementation the
-  Electron app is being built from). Run with `pnpm worktree:ui` (http://localhost:3015).
+  (`worktree-naming.ts`), migration assessment / drift (`worktree-migrations.ts`), the
+  Docker/psql operations CLI (`worktree-db.ts`) and the in-process equivalent
+  (`worktree-ops.ts`): refresh / backup / drop-backup / create / ensure / drop / promote / list.
+- `apps/desktop` — the Electron desktop app (main + preload + React 19 renderer). Runs DB
+  operations in-process against bundled `pg_dump`/`pg_restore`. Run with `pnpm desktop`.
 
 ## Getting started
 
@@ -23,7 +22,7 @@ handoff plan for the full target architecture.
 nvm use
 pnpm install
 cp .env.example .env   # point DATABASE_URL at your local Postgres
-pnpm worktree:ui
+pnpm desktop
 ```
 
 ## Toolchain

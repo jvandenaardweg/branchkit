@@ -5,9 +5,9 @@ database — instantly cloned from an idle snapshot of a base database — so pa
 branches never stomp each other's schema or migration history. Multi-project: point
 it at any repo + Postgres server.
 
-It is built on `@pg-worktrees/core` (the naming/migration/DB-ops source of truth) and
-reuses the topology UI from the `worktree-ui` reference app. No Docker: all SQL runs
-through the `pg` client in-process and dump/restore uses **bundled** `pg_dump`/`pg_restore`.
+It is built on `@pg-worktrees/core` (the naming/migration/DB-ops source of truth). No
+Docker: all SQL runs through the `pg` client in-process and dump/restore uses **bundled**
+`pg_dump`/`pg_restore`.
 
 ## Develop
 

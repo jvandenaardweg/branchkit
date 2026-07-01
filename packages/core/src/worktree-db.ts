@@ -316,9 +316,9 @@ function dropDatabase(connection: Connection, dbName: string): void {
 }
 
 /**
- * Store self-describing provenance as a JSON comment on the database. The
- * worktree-ui reads this via shobj_description() so it can show "cloned from
- * snapshot 2h ago" etc. without any external state store.
+ * Store self-describing provenance as a JSON comment on the database. The app
+ * reads this via shobj_description() so it can show "cloned from snapshot 2h ago"
+ * etc. without any external state store.
  */
 function setDbComment(connection: Connection, dbName: string, meta: Record<string, string>): void {
   const json = JSON.stringify(meta).replace(/'/g, "''");

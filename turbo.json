@@ -14,10 +14,6 @@
     "dev": {
       "cache": false,
       "persistent": true
-    },
-    "ui": {
-      "cache": false,
-      "persistent": true
     }
   }
 }
