@@ -1,22 +1,25 @@
-import type { MigrationStatus, SnapshotDrift } from "@shared/domain";
+import {
+  blockingMigrationCount,
+  migrationPillLabel,
+  promoteSafety,
+  type PromoteSafety,
+  snapshotDriftStatus,
+  type SnapshotDriftStatus,
+  type StatusTone,
+} from "@pg-worktrees/core/promote-presentation";
+import type { MigrationStatus } from "@shared/domain";
 import { Badge } from "./ui/badge";
 
-export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
-  switch (migrations.state) {
-    case "in_sync":
-      return <Badge tone="green">✓ in sync</Badge>;
-    case "pending":
-      return <Badge tone="amber">⚠ {migrations.pending.length} pending</Badge>;
-    case "behind":
-      return <Badge tone="red">▼ {migrations.behind.length} missing</Badge>;
-    case "ahead":
-      return <Badge tone="red">▲ {migrations.ahead.length} not on main</Badge>;
-    default:
-      return <Badge tone="muted">{migrations.guarded ? "no database" : "no adapter"}</Badge>;
-  }
-}
+// The promote/drift/migration presentation logic is framework-agnostic and lives in
+// core so every UI derives the same verdict from the same data. Re-exported here so
+// renderer components keep a single local import surface for status presentation.
+export { blockingMigrationCount, promoteSafety, snapshotDriftStatus };
+export type { PromoteSafety, SnapshotDriftStatus, StatusTone };
 
-export type StatusTone = "amber" | "green" | "muted" | "red";
+export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
+  const { text, tone } = migrationPillLabel(migrations);
+  return <Badge tone={tone}>{text}</Badge>;
+}
 
 const DOT_TONE: Record<StatusTone, string> = {
   green: "bg-green",
@@ -50,99 +53,6 @@ export function connectionsActiveLabel(count: number): string {
   return `${count} connection${count === 1 ? "" : "s"} active`;
 }
 
-export interface SnapshotDriftStatus {
-  inSync: boolean;
-  known: boolean;
-  short: string;
-  summary: string;
-  tone: StatusTone;
-}
-
-export function snapshotDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
-  if (!drift) {
-    return { inSync: false, known: false, short: "drift unknown", summary: "drift vs base unknown", tone: "muted" };
-  }
-  const { ahead, behind } = drift;
-  if (ahead === 0 && behind === 0) {
-    return { inSync: true, known: true, short: "in sync", summary: "in sync with base", tone: "green" };
-  }
-  if (ahead > 0 && behind > 0) {
-    return {
-      inSync: false,
-      known: true,
-      short: "diverged",
-      summary: `diverged from base (${behind} behind, ${ahead} ahead)`,
-      tone: "amber",
-    };
-  }
-  if (behind > 0) {
-    return {
-      inSync: false,
-      known: true,
-      short: `${behind} behind base`,
-      summary: `${behind} migration(s) behind base`,
-      tone: "amber",
-    };
-  }
-  return {
-    inSync: false,
-    known: true,
-    short: `${ahead} ahead · stale`,
-    summary: `${ahead} migration(s) ahead of base (stale snapshot)`,
-    tone: "amber",
-  };
-}
-
-export interface PromoteSafety {
-  icon: string;
-  label: string;
-  safe: boolean;
-  title: string;
-  tone: StatusTone;
-}
-
-/** Promote-safety derived from migration state: ready / pending / ahead / no database. */
-export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): PromoteSafety {
-  if (!dbExists) {
-    return { icon: "–", label: "no database", safe: false, title: "No database yet — nothing to promote.", tone: "muted" };
-  }
-  // No migration adapter: schema safety can't be verified, but promote is allowed.
-  if (!migrations.guarded) {
-    return { icon: "!", label: "unverified", safe: true, title: "No migration adapter — promote allowed but schema safety is unverified.", tone: "amber" };
-  }
-  if (migrations.state === "unknown") {
-    return { icon: "–", label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
-  }
-  if (migrations.ahead.length > 0) {
-    return {
-      icon: "⛔",
-      label: `${migrations.ahead.length} ahead`,
-      safe: false,
-      title: `${migrations.ahead.length} migration(s) applied here but not on main — merge first.`,
-      tone: "red",
-    };
-  }
-  if (migrations.behind.length > 0) {
-    return {
-      icon: "⛔",
-      label: `${migrations.behind.length} missing`,
-      safe: false,
-      title: `${migrations.behind.length} migration(s) on main missing from this worktree — promoting would regress the schema. Merge/rebase from main first.`,
-      tone: "red",
-    };
-  }
-  if (migrations.pending.length > 0) {
-    return {
-      icon: "▲",
-      label: `${migrations.pending.length} pending`,
-      safe: false,
-      title: `${migrations.pending.length} migration(s) on disk not applied — apply migrations first.`,
-      tone: "amber",
-    };
-  }
-  return { icon: "✓", label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
-}
-
 export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
   const safety = promoteSafety(migrations, dbExists);
   return (
@@ -158,8 +68,7 @@ export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migra
  */
 export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
   const safety = promoteSafety(migrations, dbExists);
-  const count =
-    migrations.ahead.length > 0 ? migrations.ahead.length : migrations.behind.length > 0 ? migrations.behind.length : migrations.pending.length;
+  const count = blockingMigrationCount(migrations);
   if (safety.safe || count === 0) {
     return null;
   }
