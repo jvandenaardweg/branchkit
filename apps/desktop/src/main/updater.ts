@@ -18,7 +18,10 @@ function broadcast(status: UpdateStatus): void {
  * `update:check` channel plus streamed status to the renderer.
  */
 export function initUpdater(_win: BrowserWindow): void {
-  autoUpdater.autoDownload = true;
+  // Do not auto-download: an update is surfaced to the renderer as "available", but
+  // nothing is fetched until download is explicitly triggered. Safer default while
+  // the release feed and code signing are not yet finalized.
+  autoUpdater.autoDownload = false;
   autoUpdater.on("checking-for-update", () => broadcast({ state: "checking" }));
   autoUpdater.on("update-available", (info) => broadcast({ state: "available", version: info.version }));
   autoUpdater.on("update-not-available", () => broadcast({ state: "not-available" }));
