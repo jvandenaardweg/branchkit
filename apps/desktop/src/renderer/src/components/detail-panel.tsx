@@ -274,30 +274,15 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
         />
       ) : null}
 
-      {worktree.dbExists ? (
-        migrations.guarded ? migrations.promotable ? (
-          <PromoteControl
-            branch={worktree.branch ?? ""}
-            busy={busy}
-            confirm={confirmPromote}
-            onChange={setConfirmPromote}
-            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
-            ready={promoteReady}
-          />
-        ) : (
-          <PromoteDisabledNotice ahead={migrations.ahead} behind={migrations.behind} pending={migrations.pending} />
-        ) : (
-          <PromoteControl
-            branch={worktree.branch ?? ""}
-            busy={busy}
-            confirm={confirmPromote}
-            onChange={setConfirmPromote}
-            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
-            ready={promoteReady}
-            unverified
-          />
-        )
-      ) : null}
+      <PromoteSection
+        busy={busy}
+        confirm={confirmPromote}
+        onChange={setConfirmPromote}
+        onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
+        ready={promoteReady}
+        worktree={worktree}
+      />
+
 
       <div className="flex flex-col gap-2">
         {confirmReclone ? (
@@ -442,5 +427,45 @@ function PromoteControl({
         {busy === "promote" ? "promoting…" : "Promote to base + snapshot"}
       </Button>
     </div>
+  );
+}
+
+/**
+ * The promote area for a worktree: nothing without a DB, an "unverified" control
+ * when there's no migration guard, a blocked notice when migrations are out of
+ * sync, or the confirm control when it's safe to promote.
+ */
+function PromoteSection({
+  busy,
+  confirm,
+  onChange,
+  onConfirm,
+  ready,
+  worktree,
+}: {
+  busy: ActionKind | null;
+  confirm: string;
+  onChange: (value: string) => void;
+  onConfirm: () => void;
+  ready: boolean;
+  worktree: WorktreeNode;
+}) {
+  if (!worktree.dbExists) {
+    return null;
+  }
+  const { migrations } = worktree;
+  if (migrations.guarded && !migrations.promotable) {
+    return <PromoteDisabledNotice ahead={migrations.ahead} behind={migrations.behind} pending={migrations.pending} />;
+  }
+  return (
+    <PromoteControl
+      branch={worktree.branch ?? ""}
+      busy={busy}
+      confirm={confirm}
+      onChange={onChange}
+      onConfirm={onConfirm}
+      ready={ready}
+      unverified={!migrations.guarded}
+    />
   );
 }
