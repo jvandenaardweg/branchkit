@@ -110,30 +110,48 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-app.whenReady().then(() => {
-  registerIpc();
-
-  const win = createWindow();
-  initUpdater(win);
-
-  // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
-  // than hanging the validation run forever.
-  if (process.env.PGWT_SMOKE === "1") {
-    setTimeout(() => {
-      console.error("PGWT_SMOKE_TIMEOUT");
-      app.exit(1);
-    }, 15_000);
-  }
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+// Single-instance: a second launch would run its own destructive DB operations and
+// hold a separate in-memory copy of the project list (lost config writes). Refuse it
+// and focus the existing window instead. Skipped under smoke validation, which spawns
+// its own short-lived instance.
+if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const [existing] = BrowserWindow.getAllWindows();
+    if (existing) {
+      if (existing.isMinimized()) {
+        existing.restore();
+      }
+      existing.focus();
     }
   });
-});
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
-});
+  app.whenReady().then(() => {
+    registerIpc();
+
+    const win = createWindow();
+    initUpdater(win);
+
+    // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
+    // than hanging the validation run forever.
+    if (process.env.PGWT_SMOKE === "1") {
+      setTimeout(() => {
+        console.error("PGWT_SMOKE_TIMEOUT");
+        app.exit(1);
+      }, 15_000);
+    }
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") {
+      app.quit();
+    }
+  });
+}
