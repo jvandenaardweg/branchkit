@@ -4,27 +4,30 @@ import type { ProjectConfig, ProjectInput, ProjectSummary } from "../shared/doma
 
 /** On-disk shape: identical to ProjectConfig but with the secret encrypted. */
 export interface StoredProject {
-  id: string;
-  name: string;
-  repoDir: string;
-  naming: ProjectConfig["naming"];
-  migration: ProjectConfig["migration"];
-  injection: ProjectConfig["injection"];
   /** base64 of safeStorage.encryptString(baseConnectionString), or null. */
   encryptedConnection: string | null;
+  id: string;
+  injection: ProjectConfig["injection"];
+  migration: ProjectConfig["migration"];
+  name: string;
+  naming: ProjectConfig["naming"];
+  repoDir: string;
 }
 
 /** Reversible secret encryption (safeStorage in prod, a fake in tests). */
 export interface SecretBox {
   available(): boolean;
-  encrypt(plain: string): string;
   decrypt(cipher: string): string;
+  encrypt(plain: string): string;
 }
 
 /** Persistence for the project list (electron-store in prod, in-memory in tests). */
 export interface ProjectsPersistence {
   read(): StoredProject[];
+  /** The last project the user viewed; drives the tray + the single topology poll. */
+  readLastActiveProjectId?(): string | null;
   write(projects: StoredProject[]): void;
+  writeLastActiveProjectId?(id: string | null): void;
 }
 
 /** Generates ids; injectable so tests are deterministic. */
@@ -151,6 +154,15 @@ export class ConfigStore {
   remove(id: string): void {
     const projects = this.persistence.read().filter((p) => p.id !== id);
     this.persistence.write(projects);
+  }
+
+  /** The last-viewed project id (restored across launches); null when unset/unsupported. */
+  getLastActiveProjectId(): string | null {
+    return this.persistence.readLastActiveProjectId?.() ?? null;
+  }
+
+  setLastActiveProjectId(id: string | null): void {
+    this.persistence.writeLastActiveProjectId?.(id);
   }
 
   private encrypt(plain: string): string {

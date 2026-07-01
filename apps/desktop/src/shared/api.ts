@@ -2,14 +2,7 @@
  * The typed bridge the preload script exposes as `window.api`, plus the IPC
  * channel names shared by main + preload. One source of truth for both sides.
  */
-import type {
-  ActionEvent,
-  ActionRequest,
-  ProjectInput,
-  ProjectSummary,
-  TestConnectionResult,
-  TopologyGraph,
-} from "./domain";
+import type { ActionEvent, ActionRequest, ProjectInput, ProjectSummary, TestConnectionResult, TopologyGraph } from "./domain";
 
 export const IPC = {
   projectsList: "projects:list",
@@ -17,7 +10,15 @@ export const IPC = {
   projectsUpdate: "projects:update",
   projectsRemove: "projects:remove",
   projectsTestConnection: "projects:testConnection",
+  /** Renderer -> main: the project the user is now viewing (drives the tray + single poll). */
+  projectsSetActive: "projects:setActive",
   topologyGet: "topology:get",
+  /** Renderer -> main: force an immediate re-poll of the active project. */
+  topologyRefresh: "topology:refresh",
+  /** main -> renderer broadcast: a fresh topology for a project (push model). */
+  topologyUpdate: "topology:update",
+  /** main -> renderer broadcast: the active project changed (e.g. via the tray switcher). */
+  activeProjectChanged: "active-project:changed",
   actionRun: "action:run",
   actionCancel: "action:cancel",
   /** Renderer -> main: begin receiving events for a runId. Reply channel is `action:event:<runId>`. */
@@ -29,6 +30,12 @@ export const IPC = {
   updateStatus: "update:status",
 } as const;
 
+/** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
+export interface TopologyUpdate {
+  graph: TopologyGraph;
+  projectId: string;
+}
+
 export type UpdateStatus =
   | { state: "checking" }
   | { state: "available"; version: string }
@@ -39,11 +46,11 @@ export type UpdateStatus =
 
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
 export interface ActionHandle {
-  runId: string;
-  /** Resolves with the final exit code (0 = success) when the action finishes. */
-  done: Promise<number>;
   /** Request cancellation (aborts the in-process op / kills spawned tools). */
   cancel(): void;
+  /** Resolves with the final exit code (0 = success) when the action finishes. */
+  done: Promise<number>;
+  runId: string;
 }
 
 export interface Api {
@@ -53,18 +60,26 @@ export interface Api {
     update(id: string, input: ProjectInput): Promise<ProjectSummary>;
     remove(id: string): Promise<void>;
     testConnection(connectionString: string): Promise<TestConnectionResult>;
+    /** Tell main which project the user is viewing; repoints the tray + poll. */
+    setActive(id: string | null): Promise<void>;
+    /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
+    onActiveChanged(listener: (id: string | null) => void): () => void;
   };
-  topology: {
-    get(projectId: string): Promise<TopologyGraph>;
-  };
+  prune(projectId: string): Promise<string[]>;
+  reveal(path: string): Promise<void>;
   /**
    * Start an action. `onEvent` receives streamed progress. Returns a handle with
    * the runId + a cancel() function immediately, and a `done` promise that
    * resolves with the exit code when the action finishes.
    */
   runAction(projectId: string, request: ActionRequest, onEvent: (event: ActionEvent) => void): ActionHandle;
-  reveal(path: string): Promise<void>;
-  prune(projectId: string): Promise<string[]>;
+  topology: {
+    get(projectId: string): Promise<TopologyGraph>;
+    /** Force an immediate re-poll of the active project. */
+    refresh(): Promise<void>;
+    /** Subscribe to pushed topology updates; returns an unsubscribe function. */
+    onUpdate(listener: (update: TopologyUpdate) => void): () => void;
+  };
   update: {
     check(): Promise<void>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;

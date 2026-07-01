@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { ActionHandle, Api, UpdateStatus } from "../shared/api";
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import type { ActionHandle, Api, TopologyUpdate, UpdateStatus } from "../shared/api";
 import { IPC } from "../shared/api";
 import type { ActionEvent } from "../shared/domain";
 
@@ -16,9 +16,21 @@ const api: Api = {
     update: (id, input) => ipcRenderer.invoke(IPC.projectsUpdate, id, input),
     remove: (id) => ipcRenderer.invoke(IPC.projectsRemove, id),
     testConnection: (connectionString) => ipcRenderer.invoke(IPC.projectsTestConnection, connectionString),
+    setActive: (id) => ipcRenderer.invoke(IPC.projectsSetActive, id),
+    onActiveChanged: (listener) => {
+      const wrapped = (_event: IpcRendererEvent, id: string | null) => listener(id);
+      ipcRenderer.on(IPC.activeProjectChanged, wrapped);
+      return () => ipcRenderer.removeListener(IPC.activeProjectChanged, wrapped);
+    },
   },
   topology: {
     get: (projectId) => ipcRenderer.invoke(IPC.topologyGet, projectId),
+    refresh: () => ipcRenderer.invoke(IPC.topologyRefresh),
+    onUpdate: (listener) => {
+      const wrapped = (_event: IpcRendererEvent, update: TopologyUpdate) => listener(update);
+      ipcRenderer.on(IPC.topologyUpdate, wrapped);
+      return () => ipcRenderer.removeListener(IPC.topologyUpdate, wrapped);
+    },
   },
   runAction: (projectId, request, onEvent): ActionHandle => {
     const runId = nextRunId();

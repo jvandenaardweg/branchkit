@@ -4,6 +4,7 @@ import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProje
 
 function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
   let data: StoredProject[] = [];
+  let lastActiveProjectId: string | null = null;
   return {
     get data() {
       return data;
@@ -11,6 +12,10 @@ function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
     read: () => JSON.parse(JSON.stringify(data)),
     write: (projects) => {
       data = JSON.parse(JSON.stringify(projects));
+    },
+    readLastActiveProjectId: () => lastActiveProjectId,
+    writeLastActiveProjectId: (id) => {
+      lastActiveProjectId = id;
     },
   };
 }
@@ -104,8 +109,12 @@ describe("ConfigStore", () => {
 
   it("rejects a file-injection target that is absolute or escapes the worktree", () => {
     const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(/relative path/);
-    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" } })).toThrow(/relative path/);
+    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(
+      /relative path/
+    );
+    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" } })).toThrow(
+      /relative path/
+    );
   });
 
   it("rejects a non-postgres connection string", () => {
@@ -117,5 +126,22 @@ describe("ConfigStore", () => {
     const persistence = inMemoryStore();
     const store = new ConfigStore(persistence, { ...REVERSIBLE_SECRETS, available: () => false }, idFactory());
     expect(() => store.add(INPUT)).toThrow(/secure storage is unavailable/);
+  });
+
+  it("round-trips the last-active project id (default null)", () => {
+    const { store } = makeStore();
+    expect(store.getLastActiveProjectId()).toBeNull();
+    store.setLastActiveProjectId("id-1");
+    expect(store.getLastActiveProjectId()).toBe("id-1");
+    store.setLastActiveProjectId(null);
+    expect(store.getLastActiveProjectId()).toBeNull();
+  });
+
+  it("treats an absent last-active persistence backend as null", () => {
+    // Older/in-memory persistence without the optional methods must not throw.
+    const persistence: ProjectsPersistence = { read: () => [], write: () => {} };
+    const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+    expect(store.getLastActiveProjectId()).toBeNull();
+    expect(() => store.setLastActiveProjectId("x")).not.toThrow();
   });
 });
