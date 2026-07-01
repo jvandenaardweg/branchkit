@@ -1,6 +1,7 @@
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
-import { useState } from "react";
+import { type PointerEvent, useRef, useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
+import { usePersistedFraction } from "../hooks/use-persisted-fraction";
 import { useTopology } from "../hooks/use-topology";
 import { cn } from "../lib/cn";
 import { ActivityLog } from "./activity-log";
@@ -17,11 +18,28 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
+  const [topFraction, setTopFraction] = usePersistedFraction("pgwt:topologySplit", 0.667);
+  const [dragging, setDragging] = useState(false);
+  const splitRef = useRef<HTMLDivElement | null>(null);
+  // The grabbed divider sits below the top pane's edge (flex gap + handle height), so the
+  // drag maps the pane edge to the cursor minus where on/near the handle the grab landed.
+  const grabOffsetRef = useRef(0);
 
   const reachable = graph?.reachable ?? !error;
 
+  const handleDividerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragging) {
+      return;
+    }
+    const rect = splitRef.current?.getBoundingClientRect();
+    if (!rect || rect.height === 0) {
+      return;
+    }
+    setTopFraction((event.clientY - grabOffsetRef.current - rect.top) / rect.height);
+  };
+
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-6">
+    <div className="flex h-full min-h-0 flex-col gap-4 p-6">
       <Header
         graph={graph}
         loading={loading}
@@ -34,30 +52,74 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
       />
 
       {graph && !graph.reachable ? (
-        <div className="rounded-xl border border-red/30 bg-red-soft px-4 py-2.5 text-red text-sm">
+        <div className="shrink-0 rounded-xl border border-red/30 bg-red-soft px-4 py-2.5 text-red text-sm">
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
         </div>
       ) : null}
 
-      <div className="flex h-[560px] shrink-0 overflow-hidden rounded-2xl border border-line bg-panel">
-        <div className="relative min-w-0 flex-1">
-          <CanvasChrome down={!reachable} project={project} />
+      <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
+        <div
+          className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden rounded-2xl border border-line bg-panel"
+          style={{ flexBasis: `${topFraction * 100}%` }}
+        >
+          <div className="relative min-w-0 flex-1">
+            <CanvasChrome down={!reachable} project={project} />
+            {graph ? (
+              <TopologyCanvas graph={graph} onSelect={setSelectedId} selectedId={selectedId} showAll={showAll} />
+            ) : (
+              <CanvasFallback error={error} loading={loading} />
+            )}
+          </div>
           {graph ? (
-            <TopologyCanvas graph={graph} onSelect={setSelectedId} selectedId={selectedId} showAll={showAll} />
+            <DetailPanel
+              busy={busy}
+              graph={graph}
+              naming={project.naming}
+              onAction={run}
+              onClose={() => setSelectedId(null)}
+              selectedId={selectedId}
+            />
           ) : (
-            <CanvasFallback error={error} loading={loading} />
+            <DetailPanelPlaceholder error={error} loading={loading} />
           )}
         </div>
-        {graph ? (
-          <DetailPanel busy={busy} graph={graph} naming={project.naming} onAction={run} onClose={() => setSelectedId(null)} selectedId={selectedId} />
-        ) : (
-          <DetailPanelPlaceholder error={error} loading={loading} />
-        )}
+
+        <div
+          aria-orientation="horizontal"
+          aria-valuemax={85}
+          aria-valuemin={25}
+          aria-valuenow={Math.round(topFraction * 100)}
+          className="group flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
+            }
+          }}
+          onPointerDown={(event) => {
+            const topPane = splitRef.current?.firstElementChild;
+            grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragging(true);
+          }}
+          onPointerMove={handleDividerMove}
+          onPointerUp={(event) => {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            setDragging(false);
+          }}
+          role="separator"
+          tabIndex={0}
+        >
+          <div
+            className={cn("h-1 w-16 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
+          />
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <ActivityLog busy={busy !== null} events={events} onClear={clear} />
+          {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
+        </div>
       </div>
-
-      <ActivityLog events={events} onClear={clear} />
-
-      {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
     </div>
   );
 }
@@ -82,7 +144,7 @@ function Header({
   showAll: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex shrink-0 items-center justify-between">
       <div className="flex items-center gap-2.5">
         <h1 className="font-semibold text-lg text-text">{project.name}</h1>
       </div>
@@ -103,17 +165,33 @@ function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void;
   return (
     <div className="flex items-center overflow-hidden rounded-lg border border-line bg-panel-2 text-xs">
       <span className="border-line border-r px-3 py-1.5 text-muted">Show</span>
-      <button className={cn("px-3 py-1.5", showAll ? "text-muted hover:text-text" : "bg-panel-3 text-text")} onClick={() => onChange(false)} type="button">
+      <button
+        className={cn("px-3 py-1.5", showAll ? "text-muted hover:text-text" : "bg-panel-3 text-text")}
+        onClick={() => onChange(false)}
+        type="button"
+      >
         With DB
       </button>
-      <button className={cn("px-3 py-1.5", showAll ? "bg-panel-3 text-text" : "text-muted hover:text-text")} onClick={() => onChange(true)} type="button">
+      <button
+        className={cn("px-3 py-1.5", showAll ? "bg-panel-3 text-text" : "text-muted hover:text-text")}
+        onClick={() => onChange(true)}
+        type="button"
+      >
         All
       </button>
     </div>
   );
 }
 
-function WorktreeSelector({ graph, onSelect, selectedId }: { graph: TopologyGraph | null; onSelect: (id: SelectionId) => void; selectedId: SelectionId }) {
+function WorktreeSelector({
+  graph,
+  onSelect,
+  selectedId,
+}: {
+  graph: TopologyGraph | null;
+  onSelect: (id: SelectionId) => void;
+  selectedId: SelectionId;
+}) {
   return (
     <div className="flex items-center overflow-hidden rounded-lg border border-line bg-panel-2">
       <span className="border-line border-r px-3 py-1.5 text-muted text-xs">Worktree</span>

@@ -37,31 +37,37 @@ function Changes({ count }: { count: number }) {
   );
 }
 
+// Header cells stay pinned while rows scroll; the inset shadow stands in for a border,
+// which would scroll away with the collapsed table borders.
+const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-panel px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--color-line)]";
+
 export function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
   if (graph.worktrees.length === 0) {
     return (
-      <div className="rounded-2xl border border-line bg-panel p-8 text-center text-muted text-sm">
-        No linked worktrees. Add one with <code className="text-text">git worktree add</code>.
+      <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-line bg-panel p-8 text-center text-muted text-sm">
+        <p>
+          No linked worktrees. Add one with <code className="text-text">git worktree add</code>.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-panel">
-      <div className="border-line border-b px-4 py-2.5 font-medium text-sm text-text">Worktrees ({graph.worktrees.length})</div>
-      <div className="overflow-x-auto">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-panel">
+      <div className="shrink-0 border-line border-b px-4 py-2.5 font-medium text-sm text-text">Worktrees ({graph.worktrees.length})</div>
+      <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[1000px] text-sm">
           <thead>
             <tr className="text-left text-muted text-xs">
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Branch</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Last commit</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">vs main</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Changes</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Database</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Migrations</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Promote</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Size</th>
-              <th className="whitespace-nowrap px-4 py-2 font-normal">Last commit message</th>
+              <th className={HEADER_CELL}>Branch</th>
+              <th className={HEADER_CELL}>Last commit</th>
+              <th className={HEADER_CELL}>vs main</th>
+              <th className={HEADER_CELL}>Changes</th>
+              <th className={HEADER_CELL}>Database</th>
+              <th className={HEADER_CELL}>Migrations</th>
+              <th className={HEADER_CELL}>Promote</th>
+              <th className={HEADER_CELL}>Size</th>
+              <th className={HEADER_CELL}>Last commit message</th>
             </tr>
           </thead>
           <tbody>
@@ -71,7 +77,10 @@ export function DashboardTable({ graph, onSelect, selectedId }: DashboardTablePr
                 const id = `wt:${wt.path}`;
                 return (
                   <tr
-                    className={cn("cursor-pointer border-line border-t transition-colors hover:bg-panel-2", selectedId === id && "bg-panel-2")}
+                    className={cn(
+                      "cursor-pointer border-line border-t transition-colors hover:bg-panel-2",
+                      selectedId === id && "bg-panel-2"
+                    )}
                     key={wt.path}
                     onClick={() => onSelect(id)}
                   >

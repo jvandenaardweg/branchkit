@@ -61,6 +61,7 @@ export function TopologyCanvas(props: TopologyCanvasProps) {
 function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
   const skipShowAllFit = useRef(true);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   const { nodes, edges } = useMemo(() => {
     const lineage = lineageFor(selectedId);
@@ -245,6 +246,30 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
     reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 400 });
   }, [showAll, nodes.length, reactFlow]);
 
+  // Reframe when the pane resizes (window or split divider), so the graph scales to fit.
+  // The first observation fires on mount, which the initial fitView already covers.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let skipInitial = true;
+    const observer = new ResizeObserver(() => {
+      if (skipInitial) {
+        skipInitial = false;
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => reactFlow.fitView({ padding: 0.2, maxZoom: 1 }), 120);
+    });
+    observer.observe(container);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [reactFlow]);
+
   const handleNodeClick: NodeMouseHandler = (_event, node) => {
     if (node.type === "summary") {
       return;
@@ -253,24 +278,26 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
   };
 
   return (
-    <ReactFlow
-      edges={edges}
-      edgesFocusable={false}
-      fitView
-      fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
-      maxZoom={1.5}
-      minZoom={0.4}
-      nodes={nodes}
-      nodesConnectable={false}
-      nodesDraggable={false}
-      nodeTypes={nodeTypes}
-      onNodeClick={handleNodeClick}
-      onPaneClick={() => onSelect(null)}
-      proOptions={{ hideAttribution: true }}
-    >
-      <Background color="var(--color-line-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
-      <Controls fitViewOptions={{ padding: 0.2, maxZoom: 1 }} orientation="horizontal" position="bottom-left" showInteractive={false} />
-    </ReactFlow>
+    <div className="h-full w-full" ref={containerRef}>
+      <ReactFlow
+        edges={edges}
+        edgesFocusable={false}
+        fitView
+        fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+        maxZoom={1.5}
+        minZoom={0.4}
+        nodes={nodes}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        nodeTypes={nodeTypes}
+        onNodeClick={handleNodeClick}
+        onPaneClick={() => onSelect(null)}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background color="var(--color-line-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
+        <Controls fitViewOptions={{ padding: 0.2, maxZoom: 1 }} orientation="horizontal" position="bottom-left" showInteractive={false} />
+      </ReactFlow>
+    </div>
   );
 }
 
