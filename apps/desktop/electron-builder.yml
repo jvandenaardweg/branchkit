@@ -1,0 +1,35 @@
+appId: com.pgworktrees.desktop
+productName: pg-worktrees
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - "!**/*.map"
+extraResources:
+  # Bundled per-arch pg_dump / pg_restore (+ their dylibs). electron-builder copies
+  # the whole tree to <app>/Contents/Resources/pg/<arch>/, resolved at runtime.
+  - from: resources/pg
+    to: pg
+    filter: ["**/*"]
+mac:
+  category: public.app-category.developer-tools
+  darkModeSupport: true
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Signing + notarization are wired but disabled by default so a local unsigned
+  # build succeeds. Provide CSC_LINK / CSC_KEY_PASSWORD + APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD
+  # / APPLE_TEAM_ID in the environment and set notarize: true to ship signed builds.
+  notarize: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+# electron-updater feed. Point owner/repo at the real GitHub repo before publishing.
+publish:
+  provider: github
+  owner: pg-worktrees
+  repo: pg-worktrees

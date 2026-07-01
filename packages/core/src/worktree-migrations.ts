@@ -30,10 +30,14 @@ export function migrationsBehind(baseApplied: string[], snapshotApplied: string[
   return baseApplied.filter((name) => !snapshot.has(name));
 }
 
-/** Migration folders committed in a worktree (each is one Prisma migration). */
-export async function listOnDiskMigrations(worktreePath: string): Promise<string[]> {
+/**
+ * Migration folders committed in a worktree (each is one Prisma migration).
+ * `migrationsRelativePath` overrides the default location so the desktop app can
+ * point at any repo's migrations dir (`prisma/migrations`, etc.).
+ */
+export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string = MIGRATIONS_RELATIVE_PATH): Promise<string[]> {
   try {
-    const entries = await readdir(join(worktreePath, MIGRATIONS_RELATIVE_PATH), { withFileTypes: true });
+    const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
     return entries
       .filter((entry) => entry.isDirectory() && MIGRATION_DIR_PATTERN.test(entry.name))
       .map((entry) => entry.name)

@@ -1,0 +1,48 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { injectConnection, setEnvKey } from "./injection";
+
+async function tmp(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "pgwt-inject-"));
+}
+
+describe("setEnvKey", () => {
+  it("creates the file with the assignment when it does not exist", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db");
+    expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("replaces the key in place, preserving other lines", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    await writeFile(file, "FOO=1\nDATABASE_URL=old\nBAR=2\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/new\nBAR=2\n");
+  });
+
+  it("appends the key when the file exists but lacks it", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    await writeFile(file, "FOO=1\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db");
+    expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/db\n");
+  });
+});
+
+describe("injectConnection", () => {
+  it("display mode returns the connection string without touching disk", () => {
+    const outcome = injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
+    expect(outcome).toEqual({ connectionString: "postgres://x/db" });
+  });
+
+  it("file mode writes the target file and reports it", async () => {
+    const dir = await tmp();
+    const outcome = injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, ".env"));
+    expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
+  });
+});

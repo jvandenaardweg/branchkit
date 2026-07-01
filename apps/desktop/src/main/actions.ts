@@ -1,0 +1,136 @@
+import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
+import {
+  backupBase,
+  createWorktreeDb,
+  dropBackupDb,
+  dropWorktreeDb,
+  ensureWorktreeDb,
+  promoteWorktreeDb,
+  refreshSnapshot,
+  type WorktreeOpsContext,
+} from "@pg-worktrees/core/worktree-ops";
+import { devDbNameForBranch, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { ActionRequest, InjectionSettings } from "../shared/domain";
+import { injectConnection } from "./injection";
+
+/** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
+export interface WorktreeOps {
+  refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
+  backupBase(ctx: WorktreeOpsContext): Promise<string>;
+  dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
+  createWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
+}
+
+const DEFAULT_OPS: WorktreeOps = {
+  refreshSnapshot,
+  backupBase,
+  dropBackupDb,
+  createWorktreeDb,
+  ensureWorktreeDb,
+  dropWorktreeDb,
+  promoteWorktreeDb,
+};
+
+export interface RunActionDeps {
+  naming: NamingConfig;
+  injection: InjectionSettings;
+  connector: PgConnector;
+  tools: PgToolRunner;
+  adapter: MigrationAdapter;
+  getBranchForPath(worktreePath: string): Promise<string>;
+  getMainWorktreeRoot(): Promise<string>;
+  connectionStringForDb(dbName: string): string;
+}
+
+function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new Error("action cancelled");
+  }
+}
+
+async function dbNameForWorktree(deps: RunActionDeps, worktreePath: string): Promise<string> {
+  const branch = await deps.getBranchForPath(worktreePath);
+  if (branch === "HEAD") {
+    throw new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
+  }
+  const dbName = devDbNameForBranch(branch, deps.naming);
+  return dbName;
+}
+
+/**
+ * Execute an action against a project's Postgres, streaming progress via `onEvent`.
+ * Cancellation is delivered through `signal` (the tool runner kills spawned
+ * pg_dump/pg_restore; SQL-only ops finish quickly).
+ */
+export async function runAction(
+  deps: RunActionDeps,
+  request: ActionRequest,
+  onEvent: OnEvent,
+  signal?: AbortSignal,
+  ops: WorktreeOps = DEFAULT_OPS
+): Promise<void> {
+  const ctx: WorktreeOpsContext = {
+    connector: deps.connector,
+    tools: deps.tools,
+    naming: deps.naming,
+    migrations: deps.adapter,
+    onEvent,
+  };
+
+  onEvent({ type: "start", data: `${request.kind}${request.worktreePath ? ` (${request.worktreePath})` : ""}` });
+  assertNotAborted(signal);
+
+  switch (request.kind) {
+    case "refresh":
+      await ops.refreshSnapshot(ctx);
+      break;
+    case "backup":
+      await ops.backupBase(ctx);
+      break;
+    case "dropBackup": {
+      if (!request.dbName || !isBackupDbName(request.dbName, deps.naming)) {
+        throw new Error("dropBackup requires a valid backup database name");
+      }
+      await ops.dropBackupDb(ctx, request.dbName);
+      break;
+    }
+    case "create": {
+      if (!request.worktreePath) {
+        throw new Error("create requires a worktree");
+      }
+      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      await ops.createWorktreeDb(ctx, dbName);
+      const outcome = injectConnection(deps.injection, request.worktreePath, deps.connectionStringForDb(dbName));
+      onEvent({ type: "log", data: `connection string: ${outcome.connectionString}` });
+      if (outcome.wroteFile) {
+        onEvent({ type: "log", data: `wrote ${deps.injection.key} to ${outcome.wroteFile}` });
+      }
+      break;
+    }
+    case "drop": {
+      if (!request.worktreePath) {
+        throw new Error("drop requires a worktree");
+      }
+      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      await ops.dropWorktreeDb(ctx, dbName);
+      break;
+    }
+    case "promote": {
+      if (!request.worktreePath) {
+        throw new Error("promote requires a worktree");
+      }
+      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      const mainWorktreePath = await deps.getMainWorktreeRoot();
+      await ops.promoteWorktreeDb(ctx, { source: dbName, worktreePath: request.worktreePath, mainWorktreePath });
+      break;
+    }
+    default:
+      throw new Error(`unknown action: ${(request as ActionRequest).kind}`);
+  }
+
+  onEvent({ type: "exit", data: "0" });
+}

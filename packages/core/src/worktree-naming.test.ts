@@ -1,14 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertSafeIdentifier,
   BASE_DB,
   backupDbName,
   devDbNameForBranch,
   findSlugCollisions,
   isBackupDbName,
   MAX_IDENTIFIER_LENGTH,
+  type NamingConfig,
   parseBackupTimestamp,
   slugifyBranch,
 } from "./worktree-naming";
+
+const CUSTOM: NamingConfig = {
+  baseDbName: "myapp_dev",
+  snapshotDbName: "myapp_snapshot",
+  devDbPrefix: "myapp_wt_",
+  backupInfix: "_backup_",
+};
 
 describe("slugifyBranch", () => {
   it("lowercases and replaces non-alphanumerics", () => {
@@ -69,5 +78,51 @@ describe("findSlugCollisions", () => {
     const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"]);
     expect(collisions.size).toBe(1);
     expect(collisions.get("acme_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
+  });
+});
+
+describe("assertSafeIdentifier", () => {
+  it("accepts plain identifiers", () => {
+    expect(() => assertSafeIdentifier("db", "acme_dev_main")).not.toThrow();
+  });
+
+  it("rejects names with unsafe characters", () => {
+    expect(() => assertSafeIdentifier("db", 'x"; DROP DATABASE y; --')).toThrow(/only letters, digits/);
+    expect(() => assertSafeIdentifier("db", "has-dash")).toThrow();
+    expect(() => assertSafeIdentifier("db", "")).toThrow();
+  });
+
+  it("rejects names longer than the postgres identifier limit", () => {
+    expect(() => assertSafeIdentifier("db", "a".repeat(MAX_IDENTIFIER_LENGTH + 1))).toThrow();
+  });
+});
+
+describe("custom NamingConfig", () => {
+  it("uses the config's dev prefix for worktree db names", () => {
+    expect(devDbNameForBranch("feature/foo", CUSTOM)).toBe("myapp_wt_feature_foo");
+  });
+
+  it("truncates slugs to the config prefix length", () => {
+    const longBranch = "b".repeat(100);
+    const name = devDbNameForBranch(longBranch, CUSTOM);
+    expect(name.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+    expect(name.startsWith("myapp_wt_")).toBe(true);
+  });
+
+  it("uses the config's base name and infix for backups", () => {
+    const name = backupDbName("20260630143022", CUSTOM);
+    expect(name).toBe("myapp_dev_backup_20260630143022");
+    expect(isBackupDbName(name, CUSTOM)).toBe(true);
+    expect(parseBackupTimestamp(name, CUSTOM)).toBe("2026-06-30T14:30:22.000Z");
+  });
+
+  it("does not treat a default-named backup as a backup under a custom config", () => {
+    const defaultBackup = backupDbName("20260630143022");
+    expect(isBackupDbName(defaultBackup, CUSTOM)).toBe(false);
+  });
+
+  it("groups collisions using the config prefix", () => {
+    const collisions = findSlugCollisions(["feature/foo", "feature-foo"], CUSTOM);
+    expect(collisions.get("myapp_wt_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
   });
 });

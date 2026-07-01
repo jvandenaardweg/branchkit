@@ -1,0 +1,20 @@
+import type { HTMLAttributes } from "react";
+import { cn } from "../../lib/cn";
+
+type Tone = "amber" | "green" | "muted" | "purple" | "red";
+
+const TONES: Record<Tone, string> = {
+  green: "bg-green-soft text-green",
+  amber: "bg-amber-soft text-amber",
+  red: "bg-red-soft text-red",
+  purple: "bg-purple-soft text-purple",
+  muted: "bg-panel-3 text-muted",
+};
+
+interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
+  tone?: Tone;
+}
+
+export function Badge({ className, tone = "muted", ...props }: BadgeProps) {
+  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs", TONES[tone], className)} {...props} />;
+}

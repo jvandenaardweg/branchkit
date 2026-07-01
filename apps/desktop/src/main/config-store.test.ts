@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import type { ProjectInput } from "../shared/domain";
+import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProject } from "./config-store";
+
+function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
+  let data: StoredProject[] = [];
+  return {
+    get data() {
+      return data;
+    },
+    read: () => JSON.parse(JSON.stringify(data)),
+    write: (projects) => {
+      data = JSON.parse(JSON.stringify(projects));
+    },
+  };
+}
+
+const REVERSIBLE_SECRETS: SecretBox = {
+  available: () => true,
+  encrypt: (plain) => `enc:${Buffer.from(plain).toString("base64")}`,
+  decrypt: (cipher) => Buffer.from(cipher.replace(/^enc:/, ""), "base64").toString("utf8"),
+};
+
+function idFactory(): () => string {
+  let n = 0;
+  return () => {
+    n += 1;
+    return `id-${n}`;
+  };
+}
+
+const INPUT: ProjectInput = {
+  name: "App",
+  repoDir: "/repo",
+  baseConnectionString: "postgres://u:secretpw@localhost:5432/app_dev",
+  naming: { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_wt_", backupInfix: "_bak_" },
+  migration: { type: "prisma", migrationsPath: "prisma/migrations" },
+  injection: { mode: "display" },
+};
+
+function makeStore(): { store: ConfigStore; persistence: ReturnType<typeof inMemoryStore> } {
+  const persistence = inMemoryStore();
+  const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+  return { store, persistence };
+}
+
+describe("ConfigStore", () => {
+  it("adds a project and never exposes the secret in the summary", () => {
+    const { store } = makeStore();
+    const summary = store.add(INPUT);
+    expect(summary.id).toBe("id-1");
+    expect(summary.hasConnection).toBe(true);
+    expect(summary).not.toHaveProperty("baseConnectionString");
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it("persists the connection secret encrypted, not in plaintext", () => {
+    const { store, persistence } = makeStore();
+    store.add(INPUT);
+    const raw = JSON.stringify(persistence.data);
+    expect(raw).not.toContain("secretpw");
+    expect(persistence.data[0].encryptedConnection).toMatch(/^enc:/);
+  });
+
+  it("decrypts the secret only via get()", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    const config = store.get(id);
+    expect(config?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
+  });
+
+  it("keeps the existing secret when update omits the connection string", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    store.update(id, { ...INPUT, name: "Renamed", baseConnectionString: "" });
+    const config = store.get(id);
+    expect(config?.name).toBe("Renamed");
+    expect(config?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
+  });
+
+  it("re-encrypts when update supplies a new connection string", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    store.update(id, { ...INPUT, baseConnectionString: "postgres://u:newpw@localhost:5432/app_dev" });
+    expect(store.get(id)?.baseConnectionString).toContain("newpw");
+  });
+
+  it("removes a project", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    store.remove(id);
+    expect(store.list()).toHaveLength(0);
+  });
+
+  it("rejects an unsafe database name in the naming config", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, naming: { ...INPUT.naming, baseDbName: "bad name; DROP" } })).toThrow(/only letters/);
+  });
+
+  it("rejects file injection without a target file and key", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, injection: { mode: "file" } })).toThrow(/file injection requires/);
+  });
+
+  it("rejects a non-postgres connection string", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, baseConnectionString: "mysql://u@h/db" })).toThrow(/postgres/);
+  });
+
+  it("refuses to store a secret when secure storage is unavailable", () => {
+    const persistence = inMemoryStore();
+    const store = new ConfigStore(persistence, { ...REVERSIBLE_SECRETS, available: () => false }, idFactory());
+    expect(() => store.add(INPUT)).toThrow(/secure storage is unavailable/);
+  });
+});

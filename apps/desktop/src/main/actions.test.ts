@@ -1,0 +1,133 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
+import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+import type { InjectionSettings } from "../shared/domain";
+import { type RunActionDeps, runAction, type WorktreeOps } from "./actions";
+
+const NAMING: NamingConfig = {
+  baseDbName: "app_dev",
+  snapshotDbName: "app_snap",
+  devDbPrefix: "app_dev_wt_",
+  backupInfix: "_bak_",
+};
+
+type Call = [string, ...unknown[]];
+
+function fakeOps(): { ops: WorktreeOps; calls: Call[] } {
+  const calls: Call[] = [];
+  const ops: WorktreeOps = {
+    refreshSnapshot: () => {
+      calls.push(["refresh"]);
+      return Promise.resolve();
+    },
+    backupBase: () => {
+      calls.push(["backup"]);
+      return Promise.resolve("app_dev_bak_20260101000000");
+    },
+    dropBackupDb: (_ctx, name) => {
+      calls.push(["dropBackup", name]);
+      return Promise.resolve();
+    },
+    createWorktreeDb: (_ctx, dbName) => {
+      calls.push(["create", dbName]);
+      return Promise.resolve();
+    },
+    ensureWorktreeDb: (_ctx, dbName) => {
+      calls.push(["ensure", dbName]);
+      return Promise.resolve();
+    },
+    dropWorktreeDb: (_ctx, dbName) => {
+      calls.push(["drop", dbName]);
+      return Promise.resolve();
+    },
+    promoteWorktreeDb: (_ctx, args) => {
+      calls.push(["promote", args]);
+      return Promise.resolve();
+    },
+  };
+  return { ops, calls };
+}
+
+function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
+  return {
+    naming: NAMING,
+    injection: { mode: "display" },
+    connector: {} as unknown as PgConnector,
+    tools: {} as unknown as PgToolRunner,
+    adapter: new NoneAdapter(),
+    getBranchForPath: () => Promise.resolve("feature/foo"),
+    getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
+    ...overrides,
+  };
+}
+
+function collect(): { onEvent: (e: WorktreeOpEvent) => void; events: WorktreeOpEvent[] } {
+  const events: WorktreeOpEvent[] = [];
+  return { onEvent: (e) => events.push(e), events };
+}
+
+describe("runAction", () => {
+  it("create resolves the branch db name, clones, and reports the connection string", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "create", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["create", "app_dev_wt_feature_foo"]);
+    expect(events.map((e) => e.data)).toContainEqual("connection string: postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("create in file mode writes the connection string into the worktree file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pgwt-action-"));
+    const injection: InjectionSettings = { mode: "file", targetFile: ".env", key: "DATABASE_URL" };
+    const { ops } = fakeOps();
+    const { onEvent } = collect();
+
+    await runAction(makeDeps({ injection }), { kind: "create", worktreePath: dir }, onEvent, undefined, ops);
+
+    expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
+  });
+
+  it("promote passes the resolved source db + main worktree path", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+
+    await runAction(makeDeps(), { kind: "promote", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual([
+      "promote",
+      { source: "app_dev_wt_feature_foo", worktreePath: "/repo/wt", mainWorktreePath: "/repo" },
+    ]);
+  });
+
+  it("rejects dropBackup with a non-backup name", async () => {
+    const { ops } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "dropBackup", dbName: "app_dev_wt_x" }, onEvent, undefined, ops)).rejects.toThrow(
+      /valid backup database name/
+    );
+  });
+
+  it("refuses to create a db for a detached HEAD worktree", async () => {
+    const { ops } = fakeOps();
+    const { onEvent } = collect();
+    await expect(
+      runAction(makeDeps({ getBranchForPath: () => Promise.resolve("HEAD") }), { kind: "create", worktreePath: "/repo/wt" }, onEvent, undefined, ops)
+    ).rejects.toThrow(/detached HEAD/);
+  });
+
+  it("aborts before running when the signal is already aborted", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(
+      runAction(makeDeps(), { kind: "refresh" }, onEvent, AbortSignal.abort(), ops)
+    ).rejects.toThrow(/cancelled/);
+    expect(calls).toEqual([]);
+  });
+});

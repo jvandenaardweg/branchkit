@@ -1,0 +1,121 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { app, BrowserWindow, shell } from "electron";
+import { registerIpc } from "./ipc";
+import { pgBinDir } from "./pg-tools";
+import { initUpdater } from "./updater";
+
+/** Set by electron-vite in `dev`; absent in packaged/preview builds. */
+const rendererDevUrl = process.env.ELECTRON_RENDERER_URL;
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 940,
+    minHeight: 620,
+    show: false,
+    backgroundColor: "#09090b",
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 16, y: 18 },
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.js"),
+      sandbox: false,
+    },
+  });
+
+  if (process.env.PGWT_SMOKE === "1") {
+    win.webContents.on("console-message", (_event, level, message) => {
+      if (level >= 2) {
+        console.error("RENDERER_ERROR:", message);
+      }
+    });
+    win.webContents.on("render-process-gone", (_event, details) => {
+      console.error("RENDERER_GONE:", details.reason);
+    });
+  }
+
+  win.on("ready-to-show", () => {
+    win.show();
+    // Smoke mode: launched by the validation script. Give React a beat to mount +
+    // make its first IPC round-trip, then assert the app actually rendered and the
+    // window.api bridge is present before exiting deterministically.
+    if (process.env.PGWT_SMOKE === "1") {
+      setTimeout(async () => {
+        try {
+          const report = await win.webContents.executeJavaScript(
+            "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
+          );
+          console.log("PGWT_SMOKE_REPORT", report);
+          const parsed = JSON.parse(report);
+          console.log(parsed.rootChildren > 0 && parsed.hasApi ? "PGWT_SMOKE_OK" : "PGWT_SMOKE_FAIL");
+          // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
+          console.log("PGWT_PGBIN", JSON.stringify({ dir: pgBinDir(), pgDump: existsSync(join(pgBinDir(), "pg_dump")) }));
+
+          // Optional live integration: add a project (exercising safeStorage), fetch its
+          // topology via IPC, then remove it. Driven entirely through window.api.
+          if (process.env.PGWT_TEST_CONN && process.env.PGWT_TEST_REPO) {
+            const input = {
+              name: "smoke-test",
+              repoDir: process.env.PGWT_TEST_REPO,
+              baseConnectionString: process.env.PGWT_TEST_CONN,
+              naming: { baseDbName: "acme_development", snapshotDbName: "acme_snapshot", devDbPrefix: "acme_dev_", backupInfix: "_bak_" },
+              migration: { type: "prisma", migrationsPath: "packages/database/prisma/schema/migrations" },
+              injection: { mode: "display" },
+            };
+            const integration = await win.webContents.executeJavaScript(
+              `(async () => { const p = await window.api.projects.add(${JSON.stringify(input)}); try { const t = await window.api.topology.get(p.id); return JSON.stringify({ ok: true, reachable: t.reachable, base: t.base?.name, worktrees: t.worktrees.length, withDb: t.worktrees.filter(w => w.dbExists).length }); } finally { await window.api.projects.remove(p.id); } })()`
+            );
+            console.log("PGWT_INTEGRATION", integration);
+          }
+        } catch (error) {
+          console.error("PGWT_SMOKE_FAIL", error instanceof Error ? error.message : error);
+        } finally {
+          app.exit(0);
+        }
+      }, 700);
+    }
+  });
+
+  // External links open in the user's browser, never in-app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  if (rendererDevUrl) {
+    win.loadURL(rendererDevUrl);
+  } else {
+    win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+  }
+
+  return win;
+}
+
+app.whenReady().then(() => {
+  registerIpc();
+
+  const win = createWindow();
+  initUpdater(win);
+
+  // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
+  // than hanging the validation run forever.
+  if (process.env.PGWT_SMOKE === "1") {
+    setTimeout(() => {
+      console.error("PGWT_SMOKE_TIMEOUT");
+      app.exit(1);
+    }, 15_000);
+  }
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});

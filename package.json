@@ -13,6 +13,7 @@
     "lint": "turbo run lint --continue",
     "test": "turbo run test",
     "format": "turbo run format",
+    "desktop": "pnpm --filter=@pg-worktrees/desktop dev",
     "worktree:ui": "dotenv -- pnpm --filter=@pg-worktrees/worktree-ui ui",
     "worktree:db:refresh": "pnpm --filter=@pg-worktrees/core worktree:db:refresh",
     "worktree:db:backup": "pnpm --filter=@pg-worktrees/core worktree:db:backup",

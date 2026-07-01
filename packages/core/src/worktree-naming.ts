@@ -7,7 +7,25 @@
  *
  * This module intentionally has no dependencies so it is safe to import from the
  * tsx CLI and from the Next app (via transpilePackages).
+ *
+ * Every naming helper accepts an optional trailing {@link NamingConfig} so the
+ * desktop app can drive naming per-project. When omitted it falls back to
+ * {@link DEFAULT_NAMING} (the acme-flavored, env-overridable defaults),
+ * so the existing CLI and worktree-ui keep working unchanged.
  */
+
+/** Per-project database naming contract. */
+export interface NamingConfig {
+  /** Authoritative live dev DB (source of truth for data). */
+  baseDbName: string;
+  /** Idle point-in-time copy of base; the clone template. */
+  snapshotDbName: string;
+  /** Prefix for per-worktree clone DBs (`<prefix><branch-slug>`). */
+  devDbPrefix: string;
+  /** Infix between base name and timestamp for backup DBs (`<base><infix><ts>`). */
+  backupInfix: string;
+}
+
 // brand-check-ignore-next-line: Expected, real local dev database name
 export const BASE_DB = process.env.BASE_DB ?? "acme_development";
 // brand-check-ignore-next-line: Expected, real local dev database name
@@ -17,29 +35,52 @@ export const DEV_DB_PREFIX = "acme_dev_";
 export const BACKUP_INFIX = "_bak_";
 export const MAX_IDENTIFIER_LENGTH = 63;
 
-export function slugifyBranch(branch: string): string {
+/** The legacy, acme-flavored defaults used when no config is supplied. */
+export const DEFAULT_NAMING: NamingConfig = {
+  baseDbName: BASE_DB,
+  snapshotDbName: SNAPSHOT_DB,
+  devDbPrefix: DEV_DB_PREFIX,
+  backupInfix: BACKUP_INFIX,
+};
+
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
+
+/**
+ * Reject any value that would be unsafe interpolated into SQL as a database
+ * identifier (names are string-interpolated into psql/pg statements). Branch-derived
+ * names are already sanitized by {@link slugifyBranch}; this guards config-provided
+ * names (baseDbName, snapshotDbName, backup names) too.
+ */
+export function assertSafeIdentifier(label: string, value: string): void {
+  if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
+    throw new Error(`invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`);
+  }
+}
+
+export function slugifyBranch(branch: string, devDbPrefix: string = DEV_DB_PREFIX): string {
   const slug = branch
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return slug.slice(0, MAX_IDENTIFIER_LENGTH - DEV_DB_PREFIX.length);
+  return slug.slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
-export function devDbNameForBranch(branch: string): string {
-  return `${DEV_DB_PREFIX}${slugifyBranch(branch)}`;
+export function devDbNameForBranch(branch: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+  return `${cfg.devDbPrefix}${slugifyBranch(branch, cfg.devDbPrefix)}`;
 }
 
 /** Name of a timestamped backup database created before a promote. */
-export function backupDbName(timestamp: string): string {
-  return `${BASE_DB}${BACKUP_INFIX}${timestamp}`;
+export function backupDbName(timestamp: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+  return `${cfg.baseDbName}${cfg.backupInfix}${timestamp}`;
 }
 
 /** Parse the trailing 14-digit stamp from a backup db name (<base>_bak_YYYYMMDDHHMMSS) to ISO. */
-export function parseBackupTimestamp(name: string): string | null {
-  if (!name.startsWith(`${BASE_DB}${BACKUP_INFIX}`)) {
+export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_NAMING): string | null {
+  const prefix = `${cfg.baseDbName}${cfg.backupInfix}`;
+  if (!name.startsWith(prefix)) {
     return null;
   }
-  const stamp = name.slice((BASE_DB + BACKUP_INFIX).length);
+  const stamp = name.slice(prefix.length);
   if (stamp.length < 14) {
     return null;
   }
@@ -56,15 +97,15 @@ export function parseBackupTimestamp(name: string): string | null {
 }
 
 /** Whether `name` matches the timestamped backup naming convention. */
-export function isBackupDbName(name: string): boolean {
-  return parseBackupTimestamp(name) !== null;
+export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING): boolean {
+  return parseBackupTimestamp(name, cfg) !== null;
 }
 
 /** Branches that slugify to the same dev database name (collision risk). */
-export function findSlugCollisions(branches: string[]): Map<string, string[]> {
+export function findSlugCollisions(branches: string[], cfg: NamingConfig = DEFAULT_NAMING): Map<string, string[]> {
   const byDb = new Map<string, string[]>();
   for (const branch of branches) {
-    const dbName = devDbNameForBranch(branch);
+    const dbName = devDbNameForBranch(branch, cfg);
     const group = byDb.get(dbName) ?? [];
     group.push(branch);
     byDb.set(dbName, group);

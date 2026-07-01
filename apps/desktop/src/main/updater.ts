@@ -1,0 +1,45 @@
+import { app, BrowserWindow, ipcMain } from "electron";
+import electronUpdater from "electron-updater";
+import { IPC, type UpdateStatus } from "../shared/api";
+
+const { autoUpdater } = electronUpdater;
+
+function broadcast(status: UpdateStatus): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC.updateStatus, status);
+    }
+  }
+}
+
+/**
+ * Wire electron-updater against the GitHub Releases feed. A no-op in dev (where the
+ * app isn't packaged); in packaged builds it checks on launch and exposes a manual
+ * `update:check` channel plus streamed status to the renderer.
+ */
+export function initUpdater(_win: BrowserWindow): void {
+  autoUpdater.autoDownload = true;
+  autoUpdater.on("checking-for-update", () => broadcast({ state: "checking" }));
+  autoUpdater.on("update-available", (info) => broadcast({ state: "available", version: info.version }));
+  autoUpdater.on("update-not-available", () => broadcast({ state: "not-available" }));
+  autoUpdater.on("download-progress", (progress) => broadcast({ state: "downloading", percent: Math.round(progress.percent) }));
+  autoUpdater.on("update-downloaded", (info) => broadcast({ state: "downloaded", version: info.version }));
+  autoUpdater.on("error", (error) => broadcast({ state: "error", message: error.message }));
+
+  ipcMain.handle(IPC.updateCheck, async () => {
+    if (!app.isPackaged) {
+      return;
+    }
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch {
+      // surfaced via the "error" event
+    }
+  });
+
+  if (app.isPackaged) {
+    autoUpdater.checkForUpdatesAndNotify().catch(() => {
+      // best-effort on launch
+    });
+  }
+}

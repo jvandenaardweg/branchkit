@@ -1,0 +1,142 @@
+import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { PgConnector } from "@pg-worktrees/core/pg-ports";
+import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+import type { WorktreeGitInfo, WorktreeInfo } from "./git";
+import type { CatalogDb } from "./pg-client";
+import { buildTopology, type TopologyDeps } from "./topology";
+
+const NAMING: NamingConfig = {
+  baseDbName: "app_dev",
+  snapshotDbName: "app_snap",
+  devDbPrefix: "app_dev_wt_",
+  backupInfix: "_bak_",
+};
+
+const NEVER_CONNECTOR: PgConnector = {
+  withClient: () => Promise.reject(new Error("connector should not be used by the fake adapter")),
+};
+
+class FakeAdapter implements MigrationAdapter {
+  readonly guardsPromote: boolean;
+  private readonly onDisk: Record<string, string[]>;
+  private readonly appliedByDb: Record<string, string[] | null>;
+  constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>, guardsPromote = true) {
+    this.onDisk = onDisk;
+    this.appliedByDb = appliedByDb;
+    this.guardsPromote = guardsPromote;
+  }
+  listOnDiskMigrations(dir: string): Promise<string[]> {
+    return Promise.resolve(this.onDisk[dir] ?? []);
+  }
+  listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+    return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
+  }
+}
+
+const GIT_INFO: WorktreeGitInfo = {
+  ahead: 1,
+  behind: 0,
+  dirtyCount: 2,
+  lastCommitAt: 1_700_000_000,
+  lastCommitRelative: "2 days ago",
+  lastCommitSubject: "wip",
+};
+
+function deps(overrides: Partial<TopologyDeps> & { adapter: MigrationAdapter; databases: CatalogDb[]; worktrees: WorktreeInfo[]; throwOnList?: boolean }): TopologyDeps {
+  const { adapter, databases, worktrees, throwOnList, ...rest } = overrides;
+  return {
+    naming: NAMING,
+    adapter,
+    connector: NEVER_CONNECTOR,
+    listDatabases: () => (throwOnList ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?")) : Promise.resolve(databases)),
+    listWorktrees: () => Promise.resolve(worktrees),
+    getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
+    connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
+    ...rest,
+  };
+}
+
+const WORKTREES: WorktreeInfo[] = [
+  { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+  { path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" },
+];
+
+describe("buildTopology", () => {
+  it("assembles base, snapshot, backups, and worktree nodes when reachable", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1024, comment: JSON.stringify({ snapshotAt: "2026-06-01T00:00:00Z" }), connections: 1 },
+      { name: "app_snap", sizeBytes: 512, comment: null, connections: 0 },
+      { name: "app_dev_wt_feature", sizeBytes: 2048, comment: JSON.stringify({ clonedFrom: "app_snap" }), connections: 0 },
+      { name: "app_dev_bak_20260101000000", sizeBytes: 4096, comment: null, connections: 0 },
+    ];
+    const adapter = new FakeAdapter(
+      { "/repo": ["m1"], "/repo/wt-feature": ["m1"] },
+      { app_dev: ["m1"], app_snap: ["m1"], app_dev_wt_feature: ["m1"] }
+    );
+
+    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+
+    expect(graph.reachable).toBe(true);
+    expect(graph.base?.name).toBe("app_dev");
+    expect(graph.snapshot?.name).toBe("app_snap");
+    expect(graph.snapshot?.drift).toEqual({ ahead: 0, behind: 0 });
+    expect(graph.backups).toHaveLength(1);
+    expect(graph.backups[0].createdAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(graph.worktrees).toHaveLength(1);
+
+    const node = graph.worktrees[0];
+    expect(node.branch).toBe("feature");
+    expect(node.dbName).toBe("app_dev_wt_feature");
+    expect(node.dbExists).toBe(true);
+    expect(node.connectionString).toBe("postgres://u:p@localhost:5432/app_dev_wt_feature");
+    expect(node.migrations.promotable).toBe(true);
+    expect(node.migrations.guarded).toBe(true);
+    expect(node.ahead).toBe(1);
+    expect(node.dirtyCount).toBe(2);
+  });
+
+  it("reports a worktree ahead of main as not promotable", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
+    ];
+    const adapter = new FakeAdapter(
+      { "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] },
+      { app_dev_wt_feature: ["m1", "m2"] }
+    );
+
+    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrations.state).toBe("ahead");
+    expect(graph.worktrees[0].migrations.promotable).toBe(false);
+  });
+
+  it("degrades gracefully when Postgres is unreachable but still lists worktrees", async () => {
+    const adapter = new FakeAdapter({ "/repo": [], "/repo/wt-feature": [] }, {});
+    const graph = await buildTopology(deps({ adapter, databases: [], worktrees: WORKTREES, throwOnList: true }));
+
+    expect(graph.reachable).toBe(false);
+    expect(graph.error).toMatch(/Could not connect to Postgres/);
+    expect(graph.base).toBeNull();
+    expect(graph.snapshot).toBeNull();
+    // Worktrees still surface (from git) so the repo structure is visible.
+    expect(graph.worktrees).toHaveLength(1);
+    expect(graph.worktrees[0].dbExists).toBe(false);
+    expect(graph.worktrees[0].migrations.state).toBe("unknown");
+  });
+
+  it("disables drift + promote guard with the none adapter", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
+    ];
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
+
+    expect(graph.snapshot?.drift).toBeNull();
+    expect(graph.worktrees[0].migrations.guarded).toBe(false);
+  });
+});

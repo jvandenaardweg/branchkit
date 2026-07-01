@@ -1,0 +1,87 @@
+# @pg-worktrees/desktop
+
+A standalone macOS Electron app that gives every git worktree its own Postgres
+database — instantly cloned from an idle snapshot of a base database — so parallel
+branches never stomp each other's schema or migration history. Multi-project: point
+it at any repo + Postgres server.
+
+It is built on `@pg-worktrees/core` (the naming/migration/DB-ops source of truth) and
+reuses the topology UI from the `worktree-ui` reference app. No Docker: all SQL runs
+through the `pg` client in-process and dump/restore uses **bundled** `pg_dump`/`pg_restore`.
+
+## Develop
+
+From the repo root (`pnpm install` once, Node >= 24):
+
+```bash
+pnpm --filter=@pg-worktrees/desktop dev        # electron-vite dev (HMR)
+pnpm --filter=@pg-worktrees/desktop type-check
+pnpm --filter=@pg-worktrees/desktop test       # vitest (main-process unit tests)
+```
+
+## Configure a project
+
+On first run the app shows an empty state. **Add project** captures:
+
+- **Repository directory** — absolute path to the git repo whose worktrees are managed.
+- **Base connection string** — `postgres://user:pass@host:port/db`. Stored encrypted in
+  the macOS Keychain via Electron `safeStorage` (never written to disk in plaintext). The
+  role must be able to `CREATE DATABASE` and terminate connections (superuser is simplest).
+  Use **Test connection** to verify.
+- **Database naming** — base / snapshot / worktree-prefix / backup-infix.
+- **Migrations** — `prisma` (configurable migrations path) or `none`. With `none`, drift
+  detection and the promote guard are disabled and promote is allowed with a warning.
+- **Injection** — after `create`, always show/copy the per-worktree connection string;
+  optionally also write it into a file+key inside the worktree (e.g. `.env` / `DATABASE_URL`).
+
+### The four database roles (all on one Postgres server)
+
+| Role | Name pattern | Purpose |
+|---|---|---|
+| base | `<baseDbName>` | Authoritative live dev DB; source of truth. |
+| snapshot | `<snapshotDbName>` | Idle copy of base; the clone template. |
+| worktree | `<devDbPrefix><branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
+| backup | `<baseDbName><backupInfix><timestamp>` | Safety copy of base, taken automatically before a promote. |
+
+## Constraints
+
+- **macOS only** (arm64 + x64), Postgres-only.
+- **One Postgres server per project.** Base, snapshot, all worktree clones and backups
+  must live on the same server — `CREATE DATABASE … TEMPLATE` cannot cross servers.
+- **Minimum server version: PostgreSQL 13** (`DROP DATABASE … WITH (FORCE)`). The bundled
+  `pg_dump`/`pg_restore` are a recent major (≥ any supported server), as recommended.
+- The app never creates or removes worktrees — it discovers them via `git worktree list`.
+
+## Bundled pg binaries
+
+`refresh` / `backup` / `promote` shell out to `pg_dump | pg_restore`, bundled per-arch under
+`resources/pg/<arch>/{bin,lib}` (self-contained, relocated to `@loader_path`) and copied into
+the packaged app's `Contents/Resources/pg` via electron-builder `extraResources`.
+
+Populate them **once per architecture**, on a host of that arch, from a Homebrew PostgreSQL:
+
+```bash
+pnpm --filter=@pg-worktrees/desktop vendor:pg   # writes resources/pg/<current-arch>
+```
+
+Run it on Apple Silicon for `arm64` and on an Intel Mac / CI runner for `x64`. If a binary
+is missing for the running arch, `refresh`/`backup`/`promote` fail with a clear message
+(the pg-client-only actions — create/drop/list/topology — still work).
+
+## Build & distribute
+
+```bash
+pnpm --filter=@pg-worktrees/desktop compile                    # bundle main/preload/renderer
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter=@pg-worktrees/desktop pack:dir   # unsigned .app
+pnpm --filter=@pg-worktrees/desktop dist                       # dmg + zip (both arches)
+```
+
+Signing + notarization are wired in `electron-builder.yml` but disabled by default. To ship
+signed builds, set `notarize: true` and provide in the environment:
+
+- `CSC_LINK` / `CSC_KEY_PASSWORD` — Developer ID Application cert.
+- `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` — notary credentials.
+
+Auto-update uses `electron-updater` against GitHub Releases (`publish` in
+`electron-builder.yml` — set `owner`/`repo` before publishing). Update status streams to the
+renderer; a check runs on launch in packaged builds.
