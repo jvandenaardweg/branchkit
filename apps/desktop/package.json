@@ -10,6 +10,7 @@
     "start": "electron-vite preview",
     "compile": "electron-vite build",
     "vendor:pg": "node scripts/vendor-pg-binaries.mjs",
+    "icons:tray": "node scripts/make-tray-icons.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

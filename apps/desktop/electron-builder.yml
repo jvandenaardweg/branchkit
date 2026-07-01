@@ -12,6 +12,10 @@ extraResources:
   - from: resources/pg
     to: pg
     filter: ["**/*"]
+  # Menu-bar tray icons, resolved at runtime via <app>/Contents/Resources/tray/.
+  - from: resources/tray
+    to: tray
+    filter: ["**/*"]
 mac:
   category: public.app-category.developer-tools
   darkModeSupport: true

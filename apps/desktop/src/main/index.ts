@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import { registerIpc } from "./ipc";
 import { pgBinDir } from "./pg-tools";
+import { initializeConfigStore } from "./store";
+import * as topologyService from "./topology-service";
+import { initTray } from "./tray";
 import { initUpdater } from "./updater";
 
 /** Set by electron-vite in `dev`; absent in packaged/preview builds. */
@@ -69,7 +72,12 @@ function createWindow(): BrowserWindow {
               name: "smoke-test",
               repoDir: process.env.PGWT_TEST_REPO,
               baseConnectionString: process.env.PGWT_TEST_CONN,
-              naming: { baseDbName: "acme_development", snapshotDbName: "acme_snapshot", devDbPrefix: "acme_dev_", backupInfix: "_bak_" },
+              naming: {
+                baseDbName: "acme_development",
+                snapshotDbName: "acme_snapshot",
+                devDbPrefix: "acme_dev_",
+                backupInfix: "_bak_",
+              },
               migration: { type: "prisma", migrationsPath: "packages/database/prisma/schema/migrations" },
               injection: { mode: "display" },
             };
@@ -110,6 +118,20 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/** Reveal the main window (reused by the tray's "Open pg-worktrees" item). */
+function showMainWindow(): void {
+  const existing = BrowserWindow.getAllWindows()[0];
+  if (existing) {
+    if (existing.isMinimized()) {
+      existing.restore();
+    }
+    existing.show();
+    existing.focus();
+    return;
+  }
+  createWindow();
+}
+
 // Single-instance: a second launch would run its own destructive DB operations and
 // hold a separate in-memory copy of the project list (lost config writes). Refuse it
 // and focus the existing window instead. Skipped under smoke validation, which spawns
@@ -128,10 +150,18 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    initializeConfigStore();
     registerIpc();
 
     const win = createWindow();
     initUpdater(win);
+
+    // The tray keeps status glanceable when the window is closed and owns nothing the
+    // smoke run needs — skip it under PGWT_SMOKE so that run stays deterministic.
+    if (process.env.PGWT_SMOKE !== "1") {
+      initTray({ showMainWindow });
+      topologyService.start();
+    }
 
     // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
     // than hanging the validation run forever.

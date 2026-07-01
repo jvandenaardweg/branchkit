@@ -1,0 +1,128 @@
+import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
+import { describe, expect, it } from "vitest";
+import type { BaseLikeNode, ProjectSummary, TopologyGraph, WorktreeNode } from "../shared/domain";
+import { buildTrayModel, relativeTime } from "./tray-model";
+
+function migrations(overrides: Partial<MigrationStatus> = {}): MigrationStatus {
+  return { ahead: [], behind: [], pending: [], promotable: true, state: "in_sync", guarded: true, ...overrides };
+}
+
+function worktree(overrides: Partial<WorktreeNode> = {}): WorktreeNode {
+  return {
+    ahead: null,
+    behind: null,
+    branch: "feature/x",
+    connectionString: null,
+    connections: 0,
+    dbExists: true,
+    dbName: "app_dev_feature_x",
+    dirtyCount: 0,
+    isCurrent: false,
+    lastCommitAt: null,
+    lastCommitRelative: null,
+    lastCommitSubject: null,
+    meta: {},
+    migrations: migrations(),
+    path: "/repo/wt-x",
+    sizeLabel: "0 B",
+    slugCollisionBranches: [],
+    ...overrides,
+  };
+}
+
+function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
+  return {
+    backups: [],
+    base: null,
+    generatedAt: "2026-07-01T00:00:00.000Z",
+    snapshot: null,
+    worktrees: [],
+    reachable: true,
+    ...overrides,
+  };
+}
+
+function snapshotNode(drift: BaseLikeNode["drift"]): BaseLikeNode {
+  return { connectionString: "", connections: 0, drift, exists: true, meta: {}, name: "app_snap", sizeLabel: "1 MB" };
+}
+
+const PROJECT: ProjectSummary = {
+  id: "p1",
+  name: "App",
+  repoDir: "/repo",
+  naming: { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_", backupInfix: "_bak_" },
+  migration: { type: "prisma" },
+  injection: { mode: "display" },
+  hasConnection: true,
+};
+
+describe("buildTrayModel", () => {
+  it("is a calm 'no project' model when none is active", () => {
+    expect(buildTrayModel(null, null)).toMatchObject({
+      reachable: false,
+      headerLabel: "No project configured",
+      attention: { alert: false, count: 0 },
+    });
+  });
+
+  it("alerts (red) with count 0 when Postgres is unreachable", () => {
+    const model = buildTrayModel(graph({ reachable: false, error: "down" }), PROJECT);
+    expect(model.reachable).toBe(false);
+    expect(model.attention).toEqual({ alert: true, count: 0 });
+    expect(model.headerLabel).toMatch(/unreachable/);
+  });
+
+  it("does NOT alert on amber/muted states (pending, no database)", () => {
+    const model = buildTrayModel(
+      graph({
+        worktrees: [
+          worktree({ branch: "a", migrations: migrations({ state: "pending", pending: ["m1"] }) }),
+          worktree({ branch: "b", dbExists: false, migrations: migrations({ state: "unknown" }) }),
+        ],
+      }),
+      PROJECT
+    );
+    expect(model.attention).toEqual({ alert: false, count: 0 });
+    expect(model.worktrees.map((w) => w.pill)).toEqual(["⚠ 1 pending", "no database"]);
+  });
+
+  it("alerts and counts ONLY red (ahead/missing) worktrees", () => {
+    const model = buildTrayModel(
+      graph({
+        worktrees: [
+          worktree({ branch: "a", migrations: migrations({ state: "ahead", ahead: ["m2"] }) }),
+          worktree({ branch: "b", migrations: migrations({ state: "behind", behind: ["m3"] }) }),
+          worktree({ branch: "c", migrations: migrations() }),
+        ],
+      }),
+      PROJECT
+    );
+    expect(model.attention).toEqual({ alert: true, count: 2 });
+    expect(model.worktrees[2].promote.safe).toBe(true);
+  });
+
+  it("carries the worktree path (for actions) and dbName through", () => {
+    const model = buildTrayModel(graph({ worktrees: [worktree({ path: "/repo/wt-x", dbName: "app_dev_feature_x" })] }), PROJECT);
+    expect(model.worktrees[0]).toMatchObject({ path: "/repo/wt-x", dbName: "app_dev_feature_x" });
+  });
+
+  it("surfaces the snapshot drift short-label + tone from core", () => {
+    const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT);
+    expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
+  });
+});
+
+describe("relativeTime", () => {
+  const now = Date.parse("2026-07-01T12:00:00.000Z");
+
+  it("formats null as never and picks the right unit", () => {
+    expect(relativeTime(null, now)).toBe("never");
+    expect(relativeTime("2026-07-01T11:59:30.000Z", now)).toBe("30s ago");
+    expect(relativeTime("2026-07-01T11:55:00.000Z", now)).toBe("5m ago");
+    expect(relativeTime("2026-07-01T09:00:00.000Z", now)).toBe("3h ago");
+  });
+
+  it("never shows negative time for a slightly-future stamp", () => {
+    expect(relativeTime("2026-07-01T12:00:01.000Z", now)).toBe("0s ago");
+  });
+});

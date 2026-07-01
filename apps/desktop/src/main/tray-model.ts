@@ -1,0 +1,116 @@
+/**
+ * Pure, framework-agnostic model for the macOS tray menu. No Electron, no Node, no
+ * React — just a `TopologyGraph` (+ the active project) mapped into the labels, tones,
+ * and red-only attention state the tray renders. Every promote-safety / migration /
+ * drift verdict comes from `@pg-worktrees/core/promote-presentation`, so the menu bar
+ * can never disagree with the app window (the repo's cardinal rule). Unit-tested in
+ * `tray-model.test.ts`.
+ */
+import {
+  migrationPillLabel,
+  type PromoteSafety,
+  promoteSafety,
+  type StatusTone,
+  snapshotDriftStatus,
+} from "@pg-worktrees/core/promote-presentation";
+import type { ProjectSummary, TopologyGraph } from "../shared/domain";
+
+export interface TrayWorktreeRow {
+  branch: string;
+  dbExists: boolean;
+  dbName: string;
+  /** Absolute worktree path — the address for reveal / create / drop / promote. */
+  path: string;
+  /** e.g. "✓ in sync", "⛔ 3 ahead" — straight from migrationPillLabel. */
+  pill: string;
+  /** Full promote verdict; drives Promote enablement + the confirm copy. */
+  promote: PromoteSafety;
+}
+
+export interface TrayModel {
+  /** Red-only: alert (icon turns red) for hard blockers only; count = # red worktrees. */
+  attention: { alert: boolean; count: number };
+  /** Raw ISO stamp of the graph; the tray formats "updated Ns ago" at render time. */
+  generatedAt: string | null;
+  headerLabel: string;
+  reachable: boolean;
+  snapshot: { label: string; tone: StatusTone } | null;
+  worktrees: TrayWorktreeRow[];
+}
+
+export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSummary | null): TrayModel {
+  if (!project) {
+    return {
+      reachable: false,
+      headerLabel: "No project configured",
+      attention: { alert: false, count: 0 },
+      worktrees: [],
+      snapshot: null,
+      generatedAt: null,
+    };
+  }
+  if (!graph) {
+    return {
+      reachable: false,
+      headerLabel: `${project.name}: loading…`,
+      attention: { alert: false, count: 0 },
+      worktrees: [],
+      snapshot: null,
+      generatedAt: null,
+    };
+  }
+  if (!graph.reachable) {
+    return {
+      reachable: false,
+      headerLabel: "Postgres unreachable — is the database running?",
+      attention: { alert: true, count: 0 },
+      worktrees: [],
+      snapshot: null,
+      generatedAt: graph.generatedAt,
+    };
+  }
+
+  const worktrees: TrayWorktreeRow[] = graph.worktrees.map((w) => ({
+    branch: w.branch ?? "(detached)",
+    path: w.path,
+    dbName: w.dbName,
+    dbExists: w.dbExists,
+    pill: migrationPillLabel(w.migrations).text,
+    promote: promoteSafety(w.migrations, w.dbExists),
+  }));
+  // Red-only attention: only a `red` promote tone (migrations ahead / missing) counts —
+  // amber (pending / stale / unverified) and muted (no database) do NOT light the icon.
+  const redCount = worktrees.filter((w) => w.promote.tone === "red").length;
+
+  const snapshot = graph.snapshot
+    ? (() => {
+        const drift = snapshotDriftStatus(graph.snapshot.drift);
+        return { label: drift.short, tone: drift.tone };
+      })()
+    : null;
+
+  return {
+    reachable: true,
+    headerLabel: "Connected",
+    attention: { alert: redCount > 0, count: redCount },
+    worktrees,
+    snapshot,
+    generatedAt: graph.generatedAt,
+  };
+}
+
+/** "Ns/m/h ago" for the tray's freshness footer. `nowMs` is injectable so it's testable. */
+export function relativeTime(iso: string | null, nowMs: number = Date.now()): string {
+  if (!iso) {
+    return "never";
+  }
+  const seconds = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) {
+    return `${seconds}s ago`;
+  }
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+  return `${Math.round(minutes / 60)}h ago`;
+}
