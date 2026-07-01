@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { resolve, sep } from "node:path";
 import type { InjectionSettings } from "../shared/domain";
 
 function escapeRegExp(value: string): string {
@@ -39,7 +39,14 @@ export interface InjectionOutcome {
  */
 export function injectConnection(injection: InjectionSettings, worktreePath: string, connectionString: string): InjectionOutcome {
   if (injection.mode === "file" && injection.targetFile && injection.key) {
-    const filePath = join(worktreePath, injection.targetFile);
+    const base = resolve(worktreePath);
+    const filePath = resolve(base, injection.targetFile);
+    // Containment guard: the target must stay inside the worktree. A configured
+    // "../" or absolute targetFile would otherwise write the connection secret
+    // (which carries the password) to an arbitrary location on disk.
+    if (filePath !== base && !filePath.startsWith(base + sep)) {
+      throw new Error(`injection target "${injection.targetFile}" resolves outside the worktree`);
+    }
     setEnvKey(filePath, injection.key, connectionString);
     return { connectionString, wroteFile: filePath };
   }

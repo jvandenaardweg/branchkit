@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -44,5 +44,23 @@ describe("injectConnection", () => {
     const outcome = injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
     expect(outcome.wroteFile).toBe(join(dir, ".env"));
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
+  });
+
+  it("allows a nested target inside the worktree", async () => {
+    const dir = await tmp();
+    await mkdir(join(dir, "config"));
+    const outcome = injectConnection({ mode: "file", targetFile: "config/.env", key: "DATABASE_URL" }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, "config", ".env"));
+    expect(await readFile(join(dir, "config", ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
+  });
+
+  it("refuses a target that escapes the worktree", async () => {
+    const dir = await tmp();
+    expect(() => injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).toThrow(
+      /outside the worktree/
+    );
+    expect(() => injectConnection({ mode: "file", targetFile: "/etc/pgwt-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).toThrow(
+      /outside the worktree/
+    );
   });
 });

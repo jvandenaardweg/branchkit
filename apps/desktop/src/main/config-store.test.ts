@@ -102,6 +102,12 @@ describe("ConfigStore", () => {
     expect(() => store.add({ ...INPUT, injection: { mode: "file" } })).toThrow(/file injection requires/);
   });
 
+  it("rejects a file-injection target that is absolute or escapes the worktree", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(/relative path/);
+    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" } })).toThrow(/relative path/);
+  });
+
   it("rejects a non-postgres connection string", () => {
     const { store } = makeStore();
     expect(() => store.add({ ...INPUT, baseConnectionString: "mysql://u@h/db" })).toThrow(/postgres/);

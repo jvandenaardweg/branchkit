@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { assertNamingSafe } from "@pg-worktrees/core/worktree-ops";
 import type { ProjectConfig, ProjectInput, ProjectSummary } from "../shared/domain";
 
@@ -63,8 +64,14 @@ function validate(input: ProjectInput): void {
   if (input.migration.type === "prisma" && input.migration.migrationsPath !== undefined && !input.migration.migrationsPath.trim()) {
     throw new Error("migrationsPath cannot be blank");
   }
-  if (input.injection.mode === "file" && (!input.injection.targetFile?.trim() || !input.injection.key?.trim())) {
-    throw new Error("file injection requires both a target file and a key");
+  if (input.injection.mode === "file") {
+    if (!input.injection.targetFile?.trim() || !input.injection.key?.trim()) {
+      throw new Error("file injection requires both a target file and a key");
+    }
+    const target = input.injection.targetFile.trim();
+    if (isAbsolute(target) || target.split(/[/\\]/).includes("..")) {
+      throw new Error("injection target file must be a relative path inside the worktree (no absolute paths or '..')");
+    }
   }
 }
 
