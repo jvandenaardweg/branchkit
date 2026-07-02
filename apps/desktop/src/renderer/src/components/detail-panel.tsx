@@ -190,6 +190,11 @@ function SnapshotRunDetail({
   // A promote also rebuilds the snapshot, but "Cancel" then aborts the PROMOTE —
   // possibly mid-base-replace. Name the real operation so the click is informed.
   const promoting = state.status === "rebuilding" && state.kind === "promote";
+  // `events` accumulates across runs; every run opens with a "start" event, so tail
+  // from the last one — otherwise a fresh rebuild briefly shows the previous
+  // action's trailing lines (including its exit) as if they were its own.
+  const runStart = events.findLastIndex((event) => event.type === "start");
+  const tail = runStart >= 0 ? events.slice(runStart).slice(-6) : [];
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -208,9 +213,9 @@ function SnapshotRunDetail({
       {state.status === "rebuilding" ? (
         <>
           {ownsRun ? (
-            events.length > 0 ? (
+            tail.length > 0 ? (
               <div className="flex flex-col gap-0.5 rounded-lg border border-line bg-panel-2 px-3 py-2">
-                {events.slice(-6).map((event) => (
+                {tail.map((event) => (
                   <span className={cn("truncate font-mono text-xs", LOG_TONE[event.type])} key={event.id} title={event.data}>
                     {event.type === "exit" ? `— exit ${event.data} —` : event.data}
                   </span>
