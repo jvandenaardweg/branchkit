@@ -3,6 +3,7 @@ import { memo, useMemo } from "react";
 import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
+import { LockIcon } from "./icons";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 import { Badge } from "./ui/badge";
@@ -103,7 +104,16 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <Changes count={wt.dirtyCount} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted text-xs">{wt.dbExists ? wt.dbName : "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted text-xs">
+                    {wt.dbExists ? (
+                      <span className="inline-flex items-center gap-1.5" title={wt.meta.protectedAt ? "Protected" : undefined}>
+                        {wt.meta.protectedAt ? <LockIcon className="size-3 shrink-0 text-green" /> : null}
+                        {wt.dbName}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <MigrationPill migrations={wt.migrations} />
                   </td>

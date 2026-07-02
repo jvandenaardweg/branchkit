@@ -1,5 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
-import { BranchIcon } from "../icons";
+import { BranchIcon, LockIcon } from "../icons";
 import { connectionsActiveLabel, PromoteCount, WorktreeStatusDot } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
@@ -20,7 +20,7 @@ export function WorktreeNode({ data, selected }: NodeProps<WorktreeFlowNode>) {
           </div>
         ) : undefined
       }
-      icon={<BranchIcon className="size-5" />}
+      icon={worktree.dbExists && worktree.meta.protectedAt ? <LockIcon className="size-5" /> : <BranchIcon className="size-5" />}
       selected={selected}
       selectedTone={worktree.dbExists ? "amber" : "default"}
       subtitle={<span className="font-mono">{worktree.dbExists ? worktree.dbName : "no database"}</span>}
