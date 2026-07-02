@@ -76,7 +76,8 @@ export function AppSettings({ onClose }: AppSettingsProps) {
                 </span>
               ) : state?.status === "pending-approval" ? (
                 <span className="text-amber text-xs">
-                  Waiting for approval — allow pg-worktrees under System Settings → General → Login Items.
+                  Waiting for approval — allow pg-worktrees under System Settings → General → Login Items & Extensions (Login Items
+                  before macOS 15).
                 </span>
               ) : null}
               {error ? <span className="text-red text-xs">{error}</span> : null}

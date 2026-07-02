@@ -61,8 +61,8 @@ export type UpdateStatus =
 export interface LoginItemState {
   /**
    * "unsupported": dev (unpackaged) build or the OS read failed — toggle renders disabled.
-   * "pending-approval": macOS 13+ registered but blocked in System Settings > Login Items;
-   * effectively enabled, so consumers render it as checked.
+   * "pending-approval": macOS 13+ registered but awaiting the user's approval in System
+   * Settings; effectively enabled, so consumers render it as checked.
    */
   status: "unsupported" | "off" | "pending-approval" | "on";
 }
