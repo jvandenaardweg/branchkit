@@ -1,3 +1,5 @@
+// CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
+// "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
 import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { MigrationSettings } from "../shared/domain";
 
