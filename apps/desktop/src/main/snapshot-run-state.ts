@@ -1,20 +1,21 @@
 /**
- * In-memory per-project registry of the snapshot-rebuilding action (refresh/promote)
- * currently running or last failed. `action-service` writes to it on start/settle and
- * `topology-service` merges the state into every built graph, so the window and the
- * tray render the same pending/failed snapshot regardless of which surface started
- * the run. Deliberately not persisted: a failed state is only as useful as the app
- * session that produced it. Factory + default instance, same pattern as
- * topology-service; imports only the shared type so no cycle with either service.
+ * In-memory per-project registry of the snapshot-rebuilding action (see
+ * `snapshotRebuildKind`) currently running or last failed. `action-service` writes to
+ * it on start/settle and `topology-service` merges the state into every built graph,
+ * so the window and the tray render the same pending/failed snapshot regardless of
+ * which surface started the run. Deliberately not persisted: a failed state is only
+ * as useful as the app session that produced it. Factory + default instance, same
+ * pattern as topology-service; imports only the shared type so no cycle with either
+ * service.
  */
-import type { SnapshotRunState } from "../shared/domain";
+import type { SnapshotRebuildKind, SnapshotRunState } from "../shared/domain";
 
 export interface SnapshotRunRegistry {
   /** Record a failure — ignored unless the current state is a rebuild with the same runId. */
   fail(projectId: string, runId: string, error: string): void;
   get(projectId: string): SnapshotRunState | null;
   /** Mark a rebuild as running. Overwrites a failed state (retry). */
-  start(projectId: string, kind: "promote" | "refresh", runId: string): void;
+  start(projectId: string, kind: SnapshotRebuildKind, runId: string): void;
   /** Clear the entry — ignored unless the current state is a rebuild with the same runId. */
   succeed(projectId: string, runId: string): void;
 }

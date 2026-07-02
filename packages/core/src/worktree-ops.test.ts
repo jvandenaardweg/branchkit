@@ -376,18 +376,21 @@ describe("sweepOrphanDbs", () => {
 });
 
 describe("listManagedDbs", () => {
-  it("returns snapshot, clones, shadows, and backups with their comments — excluding base and foreign DBs", async () => {
+  it("returns snapshot, clones, shadows, and backups with pin state — excluding base and foreign DBs", async () => {
     const pg = new FakePg();
     for (const n of ["app_dev", "app_snap", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_dev_bak_20260101000000", "unrelated", "postgres"]) {
       pg.dbs.add(n);
     }
-    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap" });
+    pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
 
     const managed = await listManagedDbs(pg, NAMING);
 
     expect(managed.map((d) => d.name)).toEqual(["app_dev_bak_20260101000000", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_snap"]);
-    expect(managed.find((d) => d.name === "app_dev_wt_x")?.comment).toBe('{"clonedFrom":"app_snap"}');
-    expect(managed.find((d) => d.name === "app_snap")?.comment).toBeNull();
+    expect(managed.find((d) => d.name === "app_dev_wt_x")?.pinned).toBe(true);
+    // A non-pin comment and no comment both read as unpinned.
+    expect(managed.find((d) => d.name === "app_dev_wt_x_shadow")?.pinned).toBe(false);
+    expect(managed.find((d) => d.name === "app_snap")?.pinned).toBe(false);
   });
 });
 
