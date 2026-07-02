@@ -52,9 +52,10 @@ body {
 }
 
 /*
- * Overlay-style scrollbars: transparent track so nothing renders when content
- * fits, and a thumb that only appears while hovering (and thus scrolling) the
- * scrollable pane. Replaces Chromium's default white scrollbars on the dark theme.
+ * Scrollbars: transparent track (no gutter chrome), thumb always visible so a
+ * scrollable pane advertises itself — every pane uses overflow auto, so the thumb
+ * only exists when content actually overflows. Replaces Chromium's default white
+ * scrollbars on the dark theme.
  */
 ::-webkit-scrollbar {
   width: 10px;
@@ -67,14 +68,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: transparent;
+  background-color: var(--color-line-strong);
   background-clip: padding-box;
   border: 2px solid transparent;
   border-radius: 5px;
-}
-
-*:hover::-webkit-scrollbar-thumb {
-  background-color: var(--color-line-strong);
 }
 
 ::-webkit-scrollbar-thumb:hover {

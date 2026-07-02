@@ -1,6 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { cn } from "../lib/cn";
-import { RefreshIcon } from "./icons";
+import { ChevronDownIcon, RefreshIcon } from "./icons";
 import { Button } from "./ui/button";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
@@ -9,6 +10,18 @@ const LINE_TONE: Record<ActivityEntry["type"], string> = {
   error: "text-red",
   exit: "text-faint",
 };
+
+/** One action event as a log line — timestamp + the shared tone/exit formatting for every surface that renders an ActivityEntry. */
+export function ActivityLine({ className, event }: { className?: string; event: ActivityEntry }) {
+  return (
+    <span className={cn("flex min-w-0 items-baseline gap-2 font-mono", className)}>
+      <span className="shrink-0 text-faint">{new Date(event.at).toLocaleTimeString(undefined, { hour12: false })}</span>
+      <span className={cn("min-w-0 flex-1 truncate", LINE_TONE[event.type])} title={event.data}>
+        {event.type === "exit" ? `— exit ${event.data} —` : event.data}
+      </span>
+    </span>
+  );
+}
 
 /**
  * A failed run ends with an exit event right after the error that explains it, so a bare
@@ -23,19 +36,81 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
 }
 
 export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: ActivityEntry[]; onClear: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // Follow the newest line while an action streams, but stop the moment the user
+  // scrolls up to read — re-engage when they scroll back to the end.
+  const stickToEndRef = useRef(true);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (expanded && events.length > 0 && el && stickToEndRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [expanded, events]);
+
   if (events.length === 0) {
     return null;
   }
-  const shown = displayEvent(events);
+
+  const toggle = (
+    <Button
+      aria-expanded={expanded}
+      aria-label={expanded ? "Collapse activity log" : "Expand activity log"}
+      className="shrink-0"
+      onClick={() => {
+        stickToEndRef.current = true;
+        setExpanded(!expanded);
+      }}
+      size="sm"
+      variant="ghost"
+    >
+      <ChevronDownIcon className={cn(!expanded && "rotate-180")} />
+    </Button>
+  );
+
+  if (!expanded) {
+    const shown = displayEvent(events);
+    return (
+      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 text-xs">
+        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
+        <ActivityLine className="min-w-0 flex-1" event={shown} />
+        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+          Clear
+        </Button>
+        {toggle}
+      </div>
+    );
+  }
+
+  // Expanded: full scrollback, capped to part of the bottom pane so the dashboard
+  // table below stays visible; the list scrolls inside.
   return (
-    <div className="flex shrink-0 items-center gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 text-xs">
-      {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
-      <span className={cn("min-w-0 flex-1 truncate font-mono", LINE_TONE[shown.type])}>
-        {shown.type === "exit" ? `— exit ${shown.data} —` : shown.data}
-      </span>
-      <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-        Clear
-      </Button>
+    <div className="flex max-h-[45%] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-panel text-xs">
+      <div className="flex shrink-0 items-center gap-2 border-line border-b px-3 py-1.5">
+        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
+        <span className="min-w-0 flex-1 truncate font-medium text-text">
+          Activity <span className="font-normal text-faint">· {events.length} event(s)</span>
+        </span>
+        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+          Clear
+        </Button>
+        {toggle}
+      </div>
+      <div
+        className="flex flex-col gap-0.5 overflow-y-auto px-3 py-2"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          stickToEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+        }}
+        ref={scrollRef}
+      >
+        {events.map((event) => (
+          // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
+          // once the list hits max-h; keep line height and let the container scroll.
+          <ActivityLine className="shrink-0" event={event} key={event.id} />
+        ))}
+      </div>
     </div>
   );
 }

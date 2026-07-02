@@ -1,6 +1,7 @@
 import type { PurgePreviewEntry } from "@shared/domain";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
+import { ActivityLine } from "./activity-log";
 import { Button } from "./ui/button";
 
 interface DeleteProjectSectionProps {
@@ -28,31 +29,18 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
   const [deleting, setDeleting] = useState(false);
   const runner = useActionRunner(projectId, noop);
 
+  const busy = runner.busy !== null || deleting;
+
   // Fetch the advisory drop list once, on the first tick of the checkbox. The
   // purge action re-enumerates the catalog at execution time regardless.
-  useEffect(() => {
-    if (!(armed && dropDbs) || preview !== null || previewError !== null) {
-      return;
+  const toggleDropDbs = (checked: boolean) => {
+    setDropDbs(checked);
+    if (checked && preview === null && previewError === null) {
+      window.api.projects.purgePreview(projectId).then(setPreview, (err: unknown) => {
+        setPreviewError(err instanceof Error ? err.message : "could not list databases");
+      });
     }
-    let cancelled = false;
-    window.api.projects.purgePreview(projectId).then(
-      (entries) => {
-        if (!cancelled) {
-          setPreview(entries);
-        }
-      },
-      (err: unknown) => {
-        if (!cancelled) {
-          setPreviewError(err instanceof Error ? err.message : "could not list databases");
-        }
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [armed, dropDbs, preview, previewError, projectId]);
-
-  const busy = runner.busy !== null || deleting;
+  };
 
   const confirm = async () => {
     setDeleteError(null);
@@ -92,7 +80,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
           checked={dropDbs}
           className="mt-0.5 accent-amber"
           disabled={busy}
-          onChange={(e) => setDropDbs(e.target.checked)}
+          onChange={(e) => toggleDropDbs(e.target.checked)}
           type="checkbox"
         />
         <span className="flex flex-col gap-0.5">
@@ -135,9 +123,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
       {runner.events.length > 0 ? (
         <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-panel px-2 py-1.5 font-mono text-xs">
           {runner.events.map((event) => (
-            <p className={event.type === "error" ? "text-red" : "text-muted"} key={event.id}>
-              {event.data}
-            </p>
+            <ActivityLine className="shrink-0" event={event} key={event.id} />
           ))}
         </div>
       ) : null}
