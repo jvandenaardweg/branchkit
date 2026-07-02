@@ -10,8 +10,12 @@ import {
   dropWorktreeDb,
   ensureWorktreeDb,
   listWorktreeDbs,
+  parseDbMeta,
   promoteWorktreeDb,
+  readDbMeta,
   refreshSnapshot,
+  setWorktreeDbProtected,
+  sweepOrphanDbs,
   type WorktreeOpsContext,
 } from "./worktree-ops";
 
@@ -51,6 +55,15 @@ class FakePg implements PgConnector, PgToolRunner {
     if (text.startsWith("SELECT 1 FROM pg_database WHERE datname = $1")) {
       const name = String(values?.[0]);
       return { rows: this.dbs.has(name) ? [{ one: 1 }] : [] };
+    }
+
+    if (text.startsWith("SELECT shobj_description")) {
+      const name = String(values?.[0]);
+      if (!this.dbs.has(name)) {
+        return { rows: [] };
+      }
+      const meta = this.comments.get(name);
+      return { rows: [{ comment: meta ? JSON.stringify(meta) : null }] };
     }
 
     if (text.startsWith("SELECT datname FROM pg_database WHERE datname LIKE $1")) {
@@ -281,6 +294,94 @@ describe("dropWorktreeDb", () => {
     expect(pg.dbs.has("app_dev")).toBe(true);
     expect(pg.dbs.has("app_snap")).toBe(true);
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE"))).toBe(false);
+  });
+});
+
+describe("parseDbMeta", () => {
+  it("parses a JSON comment and tolerates garbage", () => {
+    expect(parseDbMeta('{"clonedFrom":"app_snap"}')).toEqual({ clonedFrom: "app_snap" });
+    expect(parseDbMeta(null)).toEqual({});
+    expect(parseDbMeta("not json")).toEqual({});
+    expect(parseDbMeta('"a string"')).toEqual({});
+  });
+});
+
+describe("setWorktreeDbProtected", () => {
+  it("merges the pin into existing provenance and unpin removes only the pin", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+    expect((await readDbMeta(pg, "app_dev_wt_x")).protectedAt).toBeTruthy();
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", false);
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("refuses to pin the base or snapshot database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+
+    await expect(setWorktreeDbProtected(pg, NAMING, "app_dev", true)).rejects.toThrow(/it is the base database/);
+    await expect(setWorktreeDbProtected(pg, NAMING, "app_snap", true)).rejects.toThrow(/it is the snapshot database/);
+  });
+});
+
+describe("protected pin guards", () => {
+  it("dropWorktreeDb refuses a pinned database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+  });
+
+  it("createWorktreeDb refuses to re-clone over a pinned database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(createWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
+  });
+});
+
+describe("sweepOrphanDbs", () => {
+  it("drops unpinned orphans, skips pinned ones, and reports both", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_dead");
+    pg.dbs.add("app_dev_wt_pinned");
+    pg.comments.set("app_dev_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    const result = await sweepOrphanDbs(ctx, ["app_dev_wt_dead", "app_dev_wt_pinned"]);
+
+    expect(result).toEqual({ dropped: ["app_dev_wt_dead"], skipped: ["app_dev_wt_pinned"] });
+    expect(pg.dbs.has("app_dev_wt_dead")).toBe(false);
+    expect(pg.dbs.has("app_dev_wt_pinned")).toBe(true);
+    expect(logText(events)).toMatch(/skipping app_dev_wt_pinned — protected/);
+    expect(logText(events)).toMatch(/swept 1 orphaned database\(s\), skipped 1 protected/);
+  });
+
+  it("refuses reserved and non-dev-prefixed names", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("unrelated");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(sweepOrphanDbs(ctx, ["app_dev"])).rejects.toThrow(/it is the base database/);
+    await expect(sweepOrphanDbs(ctx, ["unrelated"])).rejects.toThrow(/not a worktree clone/);
+    expect(pg.dbs.has("app_dev")).toBe(true);
+    expect(pg.dbs.has("unrelated")).toBe(true);
   });
 });
 

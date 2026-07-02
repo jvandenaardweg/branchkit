@@ -111,6 +111,8 @@ export interface DbMeta {
   clonedFrom?: string;
   promotedAt?: string;
   promotedFrom?: string;
+  /** Set when the user pins the database; destructive ops refuse while present. */
+  protectedAt?: string;
   snapshotAt?: string;
 }
 
@@ -140,6 +142,39 @@ async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta
   assertSafeIdentifier("database name", dbName);
   const json = JSON.stringify(meta).replace(/'/g, "''");
   await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS '${json}';`));
+}
+
+/** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */
+export async function readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta> {
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null }>(
+      "SELECT shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
+      [dbName]
+    );
+    return parseDbMeta(rows[0]?.comment ?? null);
+  });
+}
+
+/**
+ * Pin (or unpin) a worktree database. While pinned, drop/re-clone/sweep refuse it.
+ * Base/snapshot are refused — they are already implicitly protected. Merges into
+ * the existing comment so provenance (clonedFrom/clonedAt) survives the toggle.
+ */
+export async function setWorktreeDbProtected(connector: PgConnector, naming: NamingConfig, dbName: string, value: boolean): Promise<void> {
+  assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(naming, dbName);
+  const meta = await readDbMeta(connector, dbName);
+  // undefined (not delete) — JSON.stringify in setDbComment drops the key either way.
+  meta.protectedAt = value ? nowIso() : undefined;
+  await setDbComment(connector, dbName, meta);
+}
+
+/** Refuse a destructive operation while the database is pinned. */
+async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
+  const meta = await readDbMeta(connector, dbName);
+  if (meta.protectedAt) {
+    throw new Error(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+  }
 }
 
 async function createEmptyDatabase(connector: PgConnector, dbName: string): Promise<void> {
@@ -310,6 +345,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promi
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+  await assertNotProtectedDb(ctx.connector, dbName);
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
   log(ctx, `creating ${dbName} from ${snapshotDbName} (TEMPLATE)...`);
@@ -340,8 +376,36 @@ export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string):
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+  await assertNotProtectedDb(ctx.connector, dbName);
   await dropDatabase(ctx.connector, dbName);
   log(ctx, `dropped ${dbName} (if it existed)`);
+}
+
+/**
+ * Drop a batch of orphaned worktree databases (names the caller computed via
+ * findOrphanDbNames), skipping pinned ones instead of failing the whole sweep.
+ * A non-dev-prefixed name is a caller bug and aborts.
+ */
+export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }> {
+  const dropped: string[] = [];
+  const skipped: string[] = [];
+  for (const dbName of dbNames) {
+    assertSafeIdentifier("database name", dbName);
+    assertNotReservedDb(ctx.naming, dbName);
+    if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
+      throw new Error(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
+    }
+    if ((await readDbMeta(ctx.connector, dbName)).protectedAt) {
+      log(ctx, `skipping ${dbName} — protected`);
+      skipped.push(dbName);
+      continue;
+    }
+    await dropDatabase(ctx.connector, dbName);
+    log(ctx, `dropped ${dbName}`);
+    dropped.push(dbName);
+  }
+  log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length} protected`);
+  return { dropped, skipped };
 }
 
 /**
