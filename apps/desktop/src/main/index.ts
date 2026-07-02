@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, session, shell } from "electron";
+import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
 import { registerIpc } from "./ipc";
 import { shouldStartHidden } from "./login-item-model";
 import { wasOpenedAtLoginLaunch } from "./login-items";
@@ -9,9 +10,6 @@ import { initializeConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { initTray } from "./tray";
 import { initUpdater } from "./updater";
-
-/** Set by electron-vite in `dev`; absent in packaged/preview builds. */
-const rendererDevUrl = process.env.ELECTRON_RENDERER_URL;
 
 // Last-resort safety net: a long-lived DB manager must not die on a stray async
 // error (e.g. an EPIPE from a pg_dump|pg_restore pipe whose consumer exited early).
@@ -57,8 +55,9 @@ function createWindow(): BrowserWindow {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
+      // The renderer runs sandboxed (Electron default): the preload builds to plain
+      // CJS using only contextBridge/ipcRenderer, which the sandbox permits.
       preload: join(import.meta.dirname, "../preload/index.js"),
-      sandbox: false,
     },
   });
 
@@ -123,6 +122,14 @@ function createWindow(): BrowserWindow {
     }
   });
 
+  // The window may only navigate to the app's own renderer entry (keeps dev-server
+  // full reloads working); anything else — however it got injected — is blocked.
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!isAppRendererUrl(url, appUrlPolicy())) {
+      event.preventDefault();
+    }
+  });
+
   // External links open in the user's browser, never in-app — and only http(s), so
   // an arbitrary scheme (file:, custom handlers) can't be handed to the OS.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -183,6 +190,10 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // The app never uses browser permissions (camera, geolocation, notifications from
+    // the renderer, …) — deny every request rather than inheriting Chromium defaults.
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+
     initializeConfigStore();
     registerIpc();
 

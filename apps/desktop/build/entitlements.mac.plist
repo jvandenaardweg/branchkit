@@ -2,11 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
   <dict>
-    <!-- Electron requires these under the hardened runtime (V8 JIT). -->
+    <!-- Electron requires this under the hardened runtime (V8 JIT). -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
+    <!-- TODO(signing): once signing/notarization is wired, re-test whether the bundled
+         pg dylibs load without library validation disabled and drop this if they do.
+         Cannot be verified on unsigned local builds. -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
     <!-- Spawning the bundled pg_dump / pg_restore helper binaries. -->

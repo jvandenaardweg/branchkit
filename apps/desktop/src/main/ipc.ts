@@ -1,9 +1,10 @@
 import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import { BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
+import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import type { ConfigStore } from "./config-store";
 import { pruneWorktrees } from "./git";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
@@ -12,6 +13,33 @@ import { availablePgMajors } from "./pg-tools";
 import { inspectRepoDir } from "./repo-inspect";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
+
+/**
+ * Every ipcMain registration goes through here: the message must come from the app's
+ * own top frame (dev server or packaged index.html), never a subframe or stray page.
+ */
+function assertTrustedSender(event: IpcMainEvent | IpcMainInvokeEvent): void {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || !isAppRendererUrl(frame.url, appUrlPolicy())) {
+    throw new Error(`IPC from untrusted sender: ${frame?.url ?? "<destroyed frame>"}`);
+  }
+}
+
+/** `ipcMain.handle` with sender validation. Use for ALL invoke channels (updater too). */
+export function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedSender(event);
+    return listener(event, ...args);
+  });
+}
+
+/** `ipcMain.on` with sender validation. */
+function on(channel: string, listener: Parameters<typeof ipcMain.on>[1]): void {
+  ipcMain.on(channel, (event, ...args) => {
+    assertTrustedSender(event);
+    listener(event, ...args);
+  });
+}
 
 function requireRepoDir(store: ConfigStore, projectId: string): string {
   const project = store.get(projectId);
@@ -25,30 +53,30 @@ export function registerIpc(): void {
   const store = getConfigStore();
 
   // --- projects ---
-  ipcMain.handle(IPC.projectsList, () => store.list());
-  ipcMain.handle(IPC.projectsAdd, (_event, input: ProjectInput) => store.add(input));
-  ipcMain.handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => store.update(id, input));
-  ipcMain.handle(IPC.projectsRemove, (_event, id: string) => store.remove(id));
-  ipcMain.handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
+  handle(IPC.projectsList, () => store.list());
+  handle(IPC.projectsAdd, (_event, input: ProjectInput) => store.add(input));
+  handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => store.update(id, input));
+  handle(IPC.projectsRemove, (_event, id: string) => store.remove(id));
+  handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
   // The project the user is now viewing: persist it (restored across launches) and repoint
   // the single topology poll so the tray + window agree on which project is live. A same-id
   // echo (notably the renderer's launch seed) is skipped so it can never clobber the
   // persisted id — while a genuine empty-list null still persists.
-  ipcMain.handle(IPC.projectsSetActive, (_event, id: string | null) => {
+  handle(IPC.projectsSetActive, (_event, id: string | null) => {
     if (store.getLastActiveProjectId() === id) {
       return;
     }
     store.setLastActiveProjectId(id);
     topologyService.setActiveProject(id);
   });
-  ipcMain.handle(IPC.projectsGetLastActive, () => store.getLastActiveProjectId());
+  handle(IPC.projectsGetLastActive, () => store.getLastActiveProjectId());
 
   // --- topology (main-process push model; the service owns the single poll) ---
-  ipcMain.handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));
-  ipcMain.handle(IPC.topologyRefresh, () => topologyService.refreshNow());
+  handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));
+  handle(IPC.topologyRefresh, () => topologyService.refreshNow());
 
   // --- actions ---
-  ipcMain.handle(IPC.actionRun, (event, payload: { projectId: string; runId: string; request: ActionRequest }) => {
+  handle(IPC.actionRun, (event, payload: { projectId: string; runId: string; request: ActionRequest }) => {
     const channel = IPC.actionEventChannel(payload.runId);
     const onEvent: OnEvent = (e) => {
       if (!event.sender.isDestroyed()) {
@@ -58,12 +86,12 @@ export function registerIpc(): void {
     return actionService.runProjectAction({ projectId: payload.projectId, runId: payload.runId, request: payload.request, onEvent });
   });
 
-  ipcMain.on(IPC.actionCancel, (_event, runId: string) => {
+  on(IPC.actionCancel, (_event, runId: string) => {
     actionService.cancel(runId);
   });
 
   // --- first-run setup ---
-  ipcMain.handle(IPC.setupPickRepoDir, async (event) => {
+  handle(IPC.setupPickRepoDir, async (event) => {
     // Attach to the caller's window so the picker opens as a macOS sheet.
     const win = BrowserWindow.fromWebContents(event.sender);
     const options = { properties: ["openDirectory" as const] };
@@ -73,7 +101,7 @@ export function registerIpc(): void {
   });
 
   // --- reveal / prune ---
-  ipcMain.handle(IPC.revealPath, async (_event, path: string) => {
+  handle(IPC.revealPath, async (_event, path: string) => {
     // Reveal only ever targets a worktree directory. Refuse anything that is not an
     // existing directory so a crafted renderer path can't open/execute a file.
     if (typeof path !== "string" || !existsSync(path) || !statSync(path).isDirectory()) {
@@ -81,9 +109,9 @@ export function registerIpc(): void {
     }
     await shell.openPath(path);
   });
-  ipcMain.handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
+  handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
 
   // --- launch at login ---
-  ipcMain.handle(IPC.loginItemGet, () => getLoginItemState());
-  ipcMain.handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));
+  handle(IPC.loginItemGet, () => getLoginItemState());
+  handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));
 }
