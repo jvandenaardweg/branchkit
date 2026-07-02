@@ -8,6 +8,7 @@
  * `pg` is bundled in (the CLI runs outside the app's node_modules); `pg-native`
  * stays external — pg requires it inside a try/catch, so absence is fine.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +25,15 @@ await build({
   platform: "node",
   target: "node20",
   format: "cjs",
-  external: ["pg-native"],
+  // electron stays external so an accidental `import "electron"` in a shared
+  // src/main module fails the smoke run below instead of silently bundling
+  // electron's export (a path string outside Electron).
+  external: ["electron", "pg-native"],
   sourcemap: false,
   logLevel: "info",
 });
+
+// Smoke: loading the bundle exercises the full module graph — a stray electron
+// import (or any other packaging break) fails the build, not a user's hook.
+execFileSync(process.execPath, [outfile, "help"], { stdio: "ignore" });
+console.log("smoke ok: bundle loads and runs under plain node");
