@@ -56,6 +56,16 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
 
   const handleCloseDetail = useCallback(() => setSelectedId(null), []);
 
+  // Fire-and-forget: main re-polls and pushes a fresh graph after the write, so the
+  // pin state lands via the normal topology update. A failure leaves the graph
+  // unchanged, which is the truthful UI.
+  const handleSetProtected = useCallback(
+    (dbName: string, value: boolean) => {
+      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
+    },
+    [project.id]
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Header
@@ -97,6 +107,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
                 naming={project.naming}
                 onAction={run}
                 onClose={handleCloseDetail}
+                onSetProtected={handleSetProtected}
                 reachable={reachable}
                 selectedId={selectedId}
               />

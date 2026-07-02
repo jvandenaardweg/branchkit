@@ -29,6 +29,19 @@ export function ArchiveIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function UnlinkIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <path d="M9 7 8 6a4 4 0 0 0-5.7 5.7l2 2" />
+      <path d="m15 17 1 1a4 4 0 0 0 5.7-5.7l-2-2" />
+      <path d="m5 2 1.5 2.5" />
+      <path d="M2 5l2.5 1.5" />
+      <path d="m19 22-1.5-2.5" />
+      <path d="M22 19l-2.5-1.5" />
+    </svg>
+  );
+}
+
 export function BranchIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden {...base} {...props}>

@@ -1,4 +1,13 @@
-import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, NamingSettings, TopologyGraph, WorktreeNode } from "@shared/domain";
+import type {
+  ActionKind,
+  ActionRequest,
+  BackupNode,
+  BaseLikeNode,
+  NamingSettings,
+  OrphanNode,
+  TopologyGraph,
+  WorktreeNode,
+} from "@shared/domain";
 import type { ReactNode } from "react";
 import { memo, useState } from "react";
 import { useNow } from "../hooks/use-now";
@@ -17,12 +26,23 @@ interface DetailPanelProps {
   naming: NamingSettings;
   onAction: (request: ActionRequest) => void;
   onClose: () => void;
+  /** Pin/unpin a worktree database; main pushes a fresh topology afterwards. */
+  onSetProtected: (dbName: string, value: boolean) => void;
   /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
   reachable: boolean;
   selectedId: SelectionId;
 }
 
-export const DetailPanel = memo(function DetailPanel({ busy, graph, naming, onAction, onClose, reachable, selectedId }: DetailPanelProps) {
+export const DetailPanel = memo(function DetailPanel({
+  busy,
+  graph,
+  naming,
+  onAction,
+  onClose,
+  onSetProtected,
+  reachable,
+  selectedId,
+}: DetailPanelProps) {
   let body: ReactNode = null;
   if (selectedId === "base" && graph.base) {
     body = <BaseLikeDetail busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
@@ -30,10 +50,14 @@ export const DetailPanel = memo(function DetailPanel({ busy, graph, naming, onAc
     body = <BaseLikeDetail busy={busy} naming={naming} node={graph.snapshot} onAction={onAction} variant="snapshot" />;
   } else if (selectedId === "backups") {
     body = <BackupsDetail backups={graph.backups} busy={busy} onAction={onAction} reachable={reachable} />;
+  } else if (selectedId === "orphans") {
+    body = <OrphansDetail busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />;
   } else if (selectedId?.startsWith("wt:")) {
     const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
     if (wt) {
-      body = <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} reachable={reachable} worktree={wt} />;
+      body = (
+        <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} onSetProtected={onSetProtected} reachable={reachable} worktree={wt} />
+      );
     }
   }
 
@@ -266,14 +290,149 @@ function BackupsDetail({
   );
 }
 
+function OrphansDetail({
+  busy,
+  onAction,
+  onSetProtected,
+  orphans,
+  reachable,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  onSetProtected: (dbName: string, value: boolean) => void;
+  orphans: OrphanNode[];
+  reachable: boolean;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirmSweep, setConfirmSweep] = useState(false);
+  const disabled = busy !== null;
+
+  // Unreachable ⇒ the graph carries an empty database list, so "no orphans" would be a lie.
+  if (!reachable) {
+    return (
+      <div className="flex flex-col gap-3">
+        <SectionTitle>Orphaned databases</SectionTitle>
+        <p className="text-muted text-xs">Orphan state unknown — Postgres is unreachable.</p>
+      </div>
+    );
+  }
+
+  const sweepable = orphans.filter((orphan) => !orphan.meta.protectedAt);
+  const sweepConnections = sweepable.reduce((sum, orphan) => sum + orphan.connections, 0);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionTitle>Orphaned databases ({orphans.length})</SectionTitle>
+      <p className="text-muted text-xs leading-relaxed">
+        Worktree databases whose worktree no longer exists. They keep using disk until dropped. Protect one to keep it around.
+      </p>
+      {orphans.length === 0 ? (
+        <p className="text-muted text-xs">No orphaned databases.</p>
+      ) : (
+        <>
+          {sweepable.length > 0 ? (
+            confirmSweep ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
+                <p className="text-amber text-xs">
+                  Drop {sweepable.length} orphaned database{sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.
+                  {sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => {
+                      onAction({ kind: "sweepOrphans" });
+                      setConfirmSweep(false);
+                    }}
+                    variant="destructive"
+                  >
+                    {busy === "sweepOrphans" ? "sweeping…" : "Confirm sweep"}
+                  </Button>
+                  <Button disabled={disabled} onClick={() => setConfirmSweep(false)} variant="ghost">
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button disabled={disabled} onClick={() => setConfirmSweep(true)} variant="default">
+                {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
+              </Button>
+            )
+          ) : null}
+          {orphans.map((orphan) => {
+            const pinned = Boolean(orphan.meta.protectedAt);
+            return (
+              <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2" key={orphan.name}>
+                <div className="truncate font-mono text-text text-xs">{orphan.name}</div>
+                <div className="flex items-center justify-between text-faint text-xs">
+                  <span>{orphan.meta.clonedAt ? `cloned ${new Date(orphan.meta.clonedAt).toLocaleString()}` : "unknown origin"}</span>
+                  <span>{orphan.sizeLabel}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pinned ? <Badge tone="green">protected</Badge> : null}
+                  {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} active connection(s)</Badge> : null}
+                </div>
+                <ConnectionField value={orphan.connectionString} />
+                {confirmDelete === orphan.name && !pinned ? (
+                  <div className="flex flex-col gap-2 pt-1">
+                    {orphan.connections > 0 ? (
+                      <p className="text-amber text-xs">{orphan.connections} active connection(s) will be terminated.</p>
+                    ) : null}
+                    <div className="flex gap-2">
+                      <Button
+                        className="flex-1"
+                        disabled={disabled}
+                        onClick={() => {
+                          onAction({ dbName: orphan.name, kind: "dropOrphan" });
+                          setConfirmDelete(null);
+                        }}
+                        variant="destructive"
+                      >
+                        {busy === "dropOrphan" ? "dropping…" : "Confirm drop"}
+                      </Button>
+                      <Button disabled={disabled} onClick={() => setConfirmDelete(null)} variant="ghost">
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    {pinned ? null : (
+                      <Button className="flex-1" disabled={disabled} onClick={() => setConfirmDelete(orphan.name)} size="sm" variant="ghost">
+                        Drop database
+                      </Button>
+                    )}
+                    <Button
+                      className="flex-1"
+                      disabled={disabled}
+                      onClick={() => onSetProtected(orphan.name, !pinned)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      {pinned ? "Unprotect" : "Protect"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
 function WorktreeDetail({
   busy,
   onAction,
+  onSetProtected,
   reachable,
   worktree,
 }: {
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
+  onSetProtected: (dbName: string, value: boolean) => void;
   reachable: boolean;
   worktree: WorktreeNode;
 }) {
@@ -284,6 +443,7 @@ function WorktreeDetail({
   const disabled = busy !== null;
   const promoteReady = confirmPromote === (worktree.branch ?? "");
   const { migrations } = worktree;
+  const pinned = Boolean(worktree.meta.protectedAt);
 
   return (
     <div className="flex flex-col gap-4">
@@ -291,6 +451,7 @@ function WorktreeDetail({
         <div className="flex items-center gap-2">
           <SectionTitle>{worktree.branch ?? "(detached)"}</SectionTitle>
           {worktree.isCurrent ? <Badge tone="green">current</Badge> : null}
+          {worktree.dbExists && pinned ? <Badge tone="green">protected</Badge> : null}
         </div>
         <span className="font-mono text-faint text-xs">
           {/* Unreachable ⇒ dbExists is unknown (the poll saw no databases), so show the naming-derived name without an existence claim. */}
@@ -376,7 +537,7 @@ function WorktreeDetail({
               </div>
             ) : (
               <Button
-                disabled={disabled}
+                disabled={disabled || pinned}
                 onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
                 variant="snapshot"
               >
@@ -400,10 +561,19 @@ function WorktreeDetail({
                   </Button>
                 </div>
               ) : (
-                <Button disabled={disabled} onClick={() => setConfirmDrop(true)} variant="ghost">
+                <Button disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="ghost">
                   Drop database
                 </Button>
               )
+            ) : null}
+
+            {worktree.dbExists ? (
+              <>
+                <Button disabled={disabled} onClick={() => onSetProtected(worktree.dbName, !pinned)} variant="ghost">
+                  {pinned ? "Unprotect database" : "Protect database"}
+                </Button>
+                {pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
+              </>
             ) : null}
           </div>
         </>
