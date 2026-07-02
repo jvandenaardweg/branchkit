@@ -20,7 +20,7 @@ export function majorFromVersionNum(versionNum: number): number {
 export function toolsCompatibilityWarning(serverVersion: string, serverMajor: number, available: number[]): string | undefined {
   const newest = available.length > 0 ? Math.max(...available) : null;
   if (newest === null || !(serverMajor > newest)) {
-    return undefined;
+    return;
   }
   return `Postgres ${serverVersion} is newer than this app's bundled tools (v${newest}) — snapshot, backup, and clone operations will fail. Update the app or use a Postgres ${newest} (or older) server.`;
 }

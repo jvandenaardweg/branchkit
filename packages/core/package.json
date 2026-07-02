@@ -24,12 +24,12 @@
     "clean": "rm -rf .turbo node_modules dist"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.10",
-    "@types/node": "^22.15.35",
+    "@biomejs/biome": "2.5.1",
+    "@types/node": "^26.0.1",
     "dotenv": "^17.4.2",
-    "dotenv-cli": "^7.4.1",
+    "dotenv-cli": "^11.0.0",
     "tsx": "^4.22.3",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.9"
   }
 }

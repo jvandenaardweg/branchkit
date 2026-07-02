@@ -5,13 +5,14 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
 // `@pg-worktrees/core` exports raw .ts (its package exports map points at src/*.ts),
 // so it must be bundled + transpiled into the main chunk, not externalized (Node
-// can't require .ts). Every other dependency (pg, electron-store, electron-updater)
+// can't require .ts). `electron-store` (v10+) is ESM-only while the main chunk is
+// CJS, so it must be bundled too. Every other dependency (pg, electron-updater)
 // stays external and is resolved from node_modules at runtime.
 const CORE = "@pg-worktrees/core";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: [CORE] })],
+    plugins: [externalizeDepsPlugin({ exclude: [CORE, "electron-store"] })],
     build: {
       rollupOptions: {
         input: { index: resolve(import.meta.dirname, "src/main/index.ts") },
