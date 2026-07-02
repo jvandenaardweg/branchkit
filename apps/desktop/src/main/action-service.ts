@@ -87,6 +87,11 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     snapshotRuns.start(projectId, rebuildKind, runId);
     topologyService.refreshNow();
   }
+  // Flipped by core the moment the snapshot DB is actually dropped for rebuild.
+  // Failures before that (connection probe, promote safety refusals, a promote dying
+  // while replacing base) leave the snapshot intact — they must not be recorded as a
+  // failed snapshot rebuild; the activity log + notification carry them instead.
+  let snapshotMutationStarted = false;
 
   const connector = createConnector(connectionString);
 
@@ -112,6 +117,9 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
       getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
       listWorktrees: () => listWorktrees(project.repoDir),
       connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
+      onSnapshotRebuildStart: () => {
+        snapshotMutationStarted = true;
+      },
     };
     await runAction(deps, request, onEvent, controller.signal);
     if (rebuildKind) {
@@ -123,7 +131,13 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   } catch (error) {
     const message = error instanceof Error ? error.message : "action failed";
     if (rebuildKind) {
-      snapshotRuns.fail(projectId, runId, message);
+      if (snapshotMutationStarted) {
+        snapshotRuns.fail(projectId, runId, message);
+      } else {
+        // Nothing touched the snapshot — clear the pending state instead of pinning a
+        // false "rebuild failed" on it for the rest of the session.
+        snapshotRuns.succeed(projectId, runId);
+      }
     }
     onEvent({ type: "error", data: message });
     onEvent({ type: "exit", data: "1" });
