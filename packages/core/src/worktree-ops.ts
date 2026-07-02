@@ -28,6 +28,12 @@ export interface WorktreeOpsContext {
   migrations: MigrationAdapter;
   naming: NamingConfig;
   onEvent: OnEvent;
+  /**
+   * Fired the moment an operation is about to mutate the snapshot DB (drop +
+   * recreate). Failures before this point leave the snapshot intact, so callers
+   * tracking snapshot health must not attribute them to the snapshot.
+   */
+  onSnapshotRebuildStart?: () => void;
   tools: PgToolRunner;
 }
 
@@ -236,6 +242,7 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
   }
   log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)...`);
+  ctx.onSnapshotRebuildStart?.();
   await cloneViaDump(ctx, baseDbName, snapshotDbName);
   await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
   log(ctx, `snapshot ready: ${snapshotDbName}`);
@@ -514,6 +521,7 @@ export async function promoteWorktreeDb(
     await setDbComment(ctx.connector, baseDbName, { promotedFrom: source, promotedAt: nowIso() });
 
     log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
+    ctx.onSnapshotRebuildStart?.();
     await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
     await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
   } catch (error) {

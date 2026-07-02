@@ -394,6 +394,29 @@ describe("refreshSnapshot", () => {
     await expect(refreshSnapshot(ctx)).rejects.toThrow(/base database "app_dev" does not exist/);
   });
 
+  it("does NOT fire onSnapshotRebuildStart when refused before touching the snapshot", async () => {
+    const pg = new FakePg();
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    let started = false;
+    ctx.onSnapshotRebuildStart = () => {
+      started = true;
+    };
+    await expect(refreshSnapshot(ctx)).rejects.toThrow();
+    expect(started).toBe(false);
+  });
+
+  it("fires onSnapshotRebuildStart once the rebuild actually begins", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    let started = false;
+    ctx.onSnapshotRebuildStart = () => {
+      started = true;
+    };
+    await refreshSnapshot(ctx);
+    expect(started).toBe(true);
+  });
+
   it("rebuilds the snapshot from base and stamps snapshotAt", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
@@ -469,6 +492,19 @@ describe("promoteWorktreeDb — guard", () => {
     // backup never ran (it's a TEMPLATE clone now) — assert no clone/drop SQL at all.
     expect(pg.dumps).toEqual([]);
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE") || s.includes("CREATE DATABASE"))).toBe(false);
+  });
+
+  it("does NOT fire onSnapshotRebuildStart on a safety refusal (snapshot untouched)", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
+    const { ctx } = makeCtx(pg, adapter);
+    let started = false;
+    ctx.onSnapshotRebuildStart = () => {
+      started = true;
+    };
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
+    expect(started).toBe(false);
   });
 
   it("blocks when the source is behind main", async () => {

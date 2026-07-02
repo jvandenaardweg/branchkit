@@ -47,6 +47,8 @@ export interface RunActionDeps {
   injection: InjectionSettings;
   listWorktrees(): Promise<WorktreeInfo[]>;
   naming: NamingConfig;
+  /** Forwarded to core: fires when an op is about to mutate the snapshot DB. */
+  onSnapshotRebuildStart?: () => void;
   provisioning: ProvisioningSettings;
   tools: PgToolRunner;
 }
@@ -118,6 +120,7 @@ export async function runAction(
     naming: deps.naming,
     migrations: deps.adapter,
     onEvent,
+    onSnapshotRebuildStart: deps.onSnapshotRebuildStart,
   };
 
   onEvent({ type: "start", data: `${request.kind}${request.worktreePath ? ` (${request.worktreePath})` : ""}` });
