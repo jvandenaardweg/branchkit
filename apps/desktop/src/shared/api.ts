@@ -36,6 +36,8 @@ export const IPC = {
   actionEventChannel: (runId: string) => `action:event:${runId}`,
   revealPath: "reveal:path",
   gitPrune: "git:prune",
+  /** Renderer -> main: pin/unpin a worktree database (destructive ops refuse pinned DBs). */
+  dbSetProtected: "db:setProtected",
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
   updateCheck: "update:check",
@@ -104,6 +106,8 @@ export interface Api {
   };
   prune(projectId: string): Promise<string[]>;
   reveal(path: string): Promise<void>;
+  /** Pin (or unpin) a worktree database; a fresh topology is pushed afterwards. */
+  setDbProtected(projectId: string, dbName: string, value: boolean): Promise<void>;
   /**
    * Start an action. `onEvent` receives streamed progress. Returns a handle with
    * the runId + a cancel() function immediately, and a `done` promise that

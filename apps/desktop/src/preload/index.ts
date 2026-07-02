@@ -51,6 +51,7 @@ const api: Api = {
   pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),
+  setDbProtected: (projectId, dbName, value) => ipcRenderer.invoke(IPC.dbSetProtected, projectId, dbName, value),
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     onStatus: (listener) => {
