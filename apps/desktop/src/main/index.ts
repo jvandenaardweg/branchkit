@@ -194,6 +194,12 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     // the renderer, …) — deny every request rather than inheriting Chromium defaults.
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
 
+    // Dev runs have no app bundle, so the Dock shows the stock Electron icon — point it
+    // at the generated app icon instead. Packaged builds get it from build/icon.icns.
+    if (rendererDevUrl && process.platform === "darwin") {
+      app.dock?.setIcon(join(import.meta.dirname, "../../build/icon.png"));
+    }
+
     initializeConfigStore();
     registerIpc();
 
