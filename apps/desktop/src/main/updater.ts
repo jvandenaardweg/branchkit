@@ -13,9 +13,9 @@ function broadcast(status: UpdateStatus): void {
 }
 
 /**
- * Wire electron-updater against the GitHub Releases feed. A no-op in dev (where the
- * app isn't packaged); in packaged builds it checks on launch and exposes a manual
- * `update:check` channel plus streamed status to the renderer.
+ * Wire electron-updater against the GitHub Releases feed: a check on launch, a manual
+ * `update:check` channel, and streamed status to the renderer. The listeners and the
+ * channel are wired in dev too (unpackaged) — only the actual checks are skipped.
  */
 export function initUpdater(): void {
   // Do not auto-download: an update is surfaced to the renderer as "available", but
