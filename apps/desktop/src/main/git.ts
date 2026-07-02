@@ -47,7 +47,7 @@ function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): CacheEntry<T
     return entry;
   }
   map.delete(key);
-  return undefined;
+  return;
 }
 
 /** Test hook. */

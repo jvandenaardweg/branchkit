@@ -99,15 +99,17 @@ export function App() {
 
   // Follow active-project changes pushed by main (e.g. the tray's project switcher), so the
   // window and the tray never point at different projects.
-  useEffect(() => {
-    return window.api.projects.onActiveChanged((id) => {
-      if (id) {
-        remoteActiveRef.current = id;
-        setActiveId(id);
-        setMode({ kind: "view" });
-      }
-    });
-  }, []);
+  useEffect(
+    () =>
+      window.api.projects.onActiveChanged((id) => {
+        if (id) {
+          remoteActiveRef.current = id;
+          setActiveId(id);
+          setMode({ kind: "view" });
+        }
+      }),
+    []
+  );
 
   const activeProject = projects.find((p) => p.id === activeId) ?? null;
 
