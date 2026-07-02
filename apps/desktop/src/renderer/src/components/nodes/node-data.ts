@@ -14,13 +14,6 @@ export interface BaseLikeNodeData {
   [key: string]: unknown;
 }
 
-export interface OrphansNodeData {
-  count: number;
-  protectedCount: number;
-  totalSizeLabel: string;
-  [key: string]: unknown;
-}
-
 export interface WorktreeNodeData {
   worktree: WorktreeNode;
   [key: string]: unknown;
@@ -31,8 +24,4 @@ export interface SummaryNodeData {
   [key: string]: unknown;
 }
 
-export type FlowNode =
-  | Node<BaseLikeNodeData, "base">
-  | Node<OrphansNodeData, "orphans">
-  | Node<WorktreeNodeData, "worktree">
-  | Node<SummaryNodeData, "summary">;
+export type FlowNode = Node<BaseLikeNodeData, "base"> | Node<WorktreeNodeData, "worktree"> | Node<SummaryNodeData, "summary">;
