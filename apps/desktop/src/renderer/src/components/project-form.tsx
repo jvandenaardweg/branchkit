@@ -157,7 +157,7 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
           </p>
           {isEdit && onOpenIntegrations ? (
             <div className="mt-3">
-              <ProjectTabs active="general" onOpenGeneral={() => {}} onOpenIntegrations={onOpenIntegrations} />
+              <ProjectTabs active="general" onSelect={onOpenIntegrations} />
             </div>
           ) : null}
         </div>

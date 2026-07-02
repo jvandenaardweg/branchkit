@@ -13,8 +13,7 @@ import { cn } from "./lib/cn";
 type Mode =
   | { kind: "view" }
   | { kind: "add" }
-  | { kind: "edit"; project: ProjectSummary }
-  | { kind: "integrations"; project: ProjectSummary }
+  | { kind: "edit"; project: ProjectSummary; tab: "general" | "integrations" }
   | { kind: "settings" };
 
 const SIDEBAR_MIN = 180;
@@ -155,7 +154,7 @@ export function App() {
       <ProjectSidebar
         activeId={activeId}
         onAdd={() => setMode({ kind: "add" })}
-        onEdit={(project) => setMode({ kind: "edit", project })}
+        onEdit={(project) => setMode({ kind: "edit", project, tab: "general" })}
         onOpenSettings={() => setMode({ kind: "settings" })}
         onSelect={(id) => {
           setActiveId(id);
@@ -200,18 +199,18 @@ export function App() {
       <main className="min-w-0 flex-1">
         {mode.kind === "add" ? (
           <ProjectForm initial={null} onCancel={() => setMode({ kind: "view" })} onSubmit={handleAddSubmit} />
-        ) : mode.kind === "edit" ? (
+        ) : mode.kind === "edit" && mode.tab === "general" ? (
           <ProjectForm
             initial={mode.project}
             onCancel={() => setMode({ kind: "view" })}
             onDelete={handleDelete}
-            onOpenIntegrations={() => setMode({ kind: "integrations", project: mode.project })}
+            onOpenIntegrations={() => setMode({ kind: "edit", project: mode.project, tab: "integrations" })}
             onSubmit={(input) => handleEditSubmit(mode.project.id, input)}
           />
-        ) : mode.kind === "integrations" ? (
+        ) : mode.kind === "edit" ? (
           <ProjectIntegrations
             onClose={() => setMode({ kind: "view" })}
-            onOpenGeneral={() => setMode({ kind: "edit", project: mode.project })}
+            onOpenGeneral={() => setMode({ kind: "edit", project: mode.project, tab: "general" })}
             project={mode.project}
           />
         ) : mode.kind === "settings" ? (
@@ -219,7 +218,7 @@ export function App() {
         ) : activeProject ? (
           <TopologyView
             key={activeProject.id}
-            onOpenIntegrations={() => setMode({ kind: "integrations", project: activeProject })}
+            onOpenIntegrations={() => setMode({ kind: "edit", project: activeProject, tab: "integrations" })}
             project={activeProject}
           />
         ) : null}
