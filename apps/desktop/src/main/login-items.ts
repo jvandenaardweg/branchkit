@@ -15,7 +15,8 @@ export function getLoginItemState(): LoginItemState {
   }
   try {
     return toLoginItemState(app.getLoginItemSettings(), true);
-  } catch {
+  } catch (error) {
+    console.error("getLoginItemSettings failed:", error);
     return UNSUPPORTED;
   }
 }
@@ -27,8 +28,9 @@ export function setOpenAtLogin(openAtLogin: boolean): LoginItemState {
   }
   try {
     app.setLoginItemSettings({ openAtLogin });
-  } catch {
-    // fall through to the re-read: the returned state reflects what the OS accepted
+  } catch (error) {
+    // Fall through to the re-read: the returned state reflects what the OS accepted.
+    console.error("setLoginItemSettings failed:", error);
   }
   return getLoginItemState();
 }
@@ -37,7 +39,8 @@ export function setOpenAtLogin(openAtLogin: boolean): LoginItemState {
 export function wasOpenedAtLoginLaunch(): boolean {
   try {
     return app.getLoginItemSettings().wasOpenedAtLogin === true;
-  } catch {
+  } catch (error) {
+    console.error("getLoginItemSettings failed:", error);
     return false;
   }
 }
