@@ -37,24 +37,23 @@ export function getCliInstallStatus(): CliInstallStatus {
 }
 
 export function installCliShim(): CliInstallStatus {
-  const status = getCliInstallStatus();
   const bundled = bundledCliPath();
   if (!bundled) {
-    return { ...status, error: "No CLI bundle found — this is a development build without `pnpm build:cli`." };
+    return { ...getCliInstallStatus(), error: "No CLI bundle found — this is a development build without `pnpm build:cli`." };
   }
+  const target = shimTargetPath(homedir());
   try {
-    mkdirSync(dirname(status.target), { recursive: true });
-    writeFileSync(status.target, shimScript(bundled));
-    chmodSync(status.target, 0o755);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, shimScript(bundled));
+    chmodSync(target, 0o755);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
-    const manual = `ln: try manually — mkdir -p ${dirname(status.target)} && printf '%s' '<shim>' > ${status.target} && chmod +x ${status.target}`;
     return {
-      ...status,
+      ...getCliInstallStatus(),
       error:
         code === "EACCES" || code === "EPERM"
-          ? `No permission to write ${status.target}. ${manual}`
-          : `Could not write ${status.target}: ${error instanceof Error ? error.message : String(error)}`,
+          ? `No permission to write ${target} — check the ownership of ${dirname(target)}, then reinstall.`
+          : `Could not write ${target}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   return getCliInstallStatus();
