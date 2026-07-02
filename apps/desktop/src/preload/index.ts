@@ -1,7 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import type { ActionHandle, Api, TopologyUpdate, UpdateStatus } from "../shared/api";
 import { IPC } from "../shared/api";
-import type { ActionEvent } from "../shared/domain";
+import type { ActionEvent, ActionResult } from "../shared/domain";
 
 let runCounter = 0;
 function nextRunId(): string {
@@ -37,7 +37,9 @@ const api: Api = {
     const channel = IPC.actionEventChannel(runId);
     const listener = (_event: IpcRendererEvent, event: ActionEvent) => onEvent(event);
     ipcRenderer.on(channel, listener);
-    const done = ipcRenderer.invoke(IPC.actionRun, { projectId, runId, request }) as Promise<number>;
+    const done = ipcRenderer.invoke(IPC.actionRun, { projectId, runId, request }) as Promise<ActionResult>;
+    // Trailing error/exit events can lose the ordering race against this reply and get
+    // dropped — that's fine, because the reply itself carries the authoritative outcome.
     done.finally(() => ipcRenderer.removeListener(channel, listener));
     return {
       runId,
@@ -45,6 +47,7 @@ const api: Api = {
       cancel: () => ipcRenderer.send(IPC.actionCancel, runId),
     };
   },
+  pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),
   update: {

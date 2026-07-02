@@ -4,14 +4,17 @@ import {
   BASE_DB,
   backupDbName,
   dbNameFromConnectionString,
+  defaultNamingForBase,
   devDbNameForBranch,
   findSlugCollisions,
   isBackupDbName,
+  MAX_DEV_DB_PREFIX_LENGTH,
   MAX_IDENTIFIER_LENGTH,
   type NamingConfig,
   parseBackupTimestamp,
   slugifyBranch,
 } from "./worktree-naming";
+import { assertNamingSafe } from "./worktree-ops";
 
 const CUSTOM: NamingConfig = {
   baseDbName: "myapp_dev",
@@ -125,6 +128,80 @@ describe("custom NamingConfig", () => {
   it("groups collisions using the config prefix", () => {
     const collisions = findSlugCollisions(["feature/foo", "feature-foo"], CUSTOM);
     expect(collisions.get("myapp_wt_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
+  });
+});
+
+describe("defaultNamingForBase", () => {
+  it("strips a trailing _development for the stem", () => {
+    expect(defaultNamingForBase("myapp_development")).toEqual({
+      baseDbName: "myapp_development",
+      snapshotDbName: "myapp_snapshot",
+      devDbPrefix: "myapp_dev_",
+      backupInfix: "_bak_",
+    });
+  });
+
+  it("strips a trailing _dev without colliding with the derived prefix", () => {
+    const naming = defaultNamingForBase("myapp_dev");
+    expect(naming.snapshotDbName).toBe("myapp_snapshot");
+    expect(naming.devDbPrefix).toBe("myapp_dev_");
+    expect(() => assertNamingSafe(naming)).not.toThrow();
+  });
+
+  it("uses the full name as stem when there is no dev suffix", () => {
+    const naming = defaultNamingForBase("myapp");
+    expect(naming.snapshotDbName).toBe("myapp_snapshot");
+    expect(naming.devDbPrefix).toBe("myapp_dev_");
+  });
+
+  it("falls back to the full name when stripping empties the stem", () => {
+    expect(defaultNamingForBase("_development").snapshotDbName).toBe("_development_snapshot");
+    expect(defaultNamingForBase("_development").devDbPrefix).toBe("_development_dev_");
+    expect(defaultNamingForBase("_dev").snapshotDbName).toBe("_dev_snapshot");
+    expect(defaultNamingForBase("_dev").devDbPrefix).toBe("_dev_dev_");
+  });
+
+  it("truncates long stems to the identifier and prefix limits", () => {
+    const naming = defaultNamingForBase("a".repeat(MAX_IDENTIFIER_LENGTH));
+    expect(naming.snapshotDbName).toBe(`${"a".repeat(54)}_snapshot`);
+    expect(naming.snapshotDbName.length).toBe(MAX_IDENTIFIER_LENGTH);
+    expect(naming.devDbPrefix).toBe(`${"a".repeat(35)}_dev_`);
+    expect(naming.devDbPrefix.length).toBe(MAX_DEV_DB_PREFIX_LENGTH);
+  });
+
+  it("shrinks the prefix when truncation would make it a prefix of the base name", () => {
+    const naming = defaultNamingForBase(`${"a".repeat(35)}_dev_suffix`);
+    expect(naming.devDbPrefix).toBe(`${"a".repeat(34)}_dev_`);
+    expect(() => assertNamingSafe(naming)).not.toThrow();
+  });
+
+  it("always produces a config that passes assertNamingSafe", () => {
+    const bases = [
+      "myapp_development",
+      "myapp_dev",
+      "myapp",
+      "_development",
+      "_dev",
+      "a".repeat(MAX_IDENTIFIER_LENGTH),
+      `${"a".repeat(35)}_dev_suffix`,
+      BASE_DB,
+    ];
+    for (const base of bases) {
+      const naming = defaultNamingForBase(base);
+      expect(() => assertNamingSafe(naming)).not.toThrow();
+      expect(naming.snapshotDbName.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+      expect(naming.devDbPrefix.length).toBeLessThanOrEqual(MAX_DEV_DB_PREFIX_LENGTH);
+    }
+  });
+
+  it("throws for unsafe base names", () => {
+    expect(() => defaultNamingForBase("my-db")).toThrow(/only letters, digits/);
+    expect(() => defaultNamingForBase("")).toThrow();
+    expect(() => defaultNamingForBase("a".repeat(MAX_IDENTIFIER_LENGTH + 1))).toThrow();
+  });
+
+  it("strips suffixes case-sensitively", () => {
+    expect(defaultNamingForBase("MyApp_Development").snapshotDbName).toBe("MyApp_Development_snapshot");
   });
 });
 

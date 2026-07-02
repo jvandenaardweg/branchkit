@@ -75,6 +75,15 @@ export function CheckIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function CircleCheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
 export function PlusIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden {...base} {...props}>

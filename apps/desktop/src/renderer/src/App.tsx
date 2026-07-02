@@ -1,8 +1,8 @@
 import type { ProjectInput, ProjectSummary } from "@shared/domain";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { EmptyState } from "./components/empty-state";
 import { ProjectForm } from "./components/project-form";
 import { ProjectSidebar } from "./components/project-sidebar";
+import { SetupScreen } from "./components/setup-screen";
 import { TopologyView } from "./components/topology-view";
 import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
@@ -11,7 +11,7 @@ import { cn } from "./lib/cn";
 type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary };
 
 export function App() {
-  const { projects, loading, add, update, remove } = useProjects();
+  const { projects, loading, reload, add, update, remove } = useProjects();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: 180, max: 420 });
@@ -76,8 +76,19 @@ export function App() {
     setMode({ kind: "view" });
   };
 
+  // The setup screen creates the project + snapshot itself; App only learns about it here.
+  const handleSetupComplete = async (projectId: string) => {
+    await reload();
+    setActiveId(projectId);
+    setMode({ kind: "view" });
+  };
+
   if (loading) {
     return <div className="flex h-screen items-center justify-center bg-bg text-muted text-sm">Loading…</div>;
+  }
+
+  if (projects.length === 0) {
+    return <SetupScreen onComplete={handleSetupComplete} />;
   }
 
   return (
@@ -138,9 +149,7 @@ export function App() {
           />
         ) : activeProject ? (
           <TopologyView key={activeProject.id} project={activeProject} />
-        ) : (
-          <EmptyState onAdd={() => setMode({ kind: "add" })} />
-        )}
+        ) : null}
       </main>
     </div>
   );

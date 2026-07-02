@@ -1,16 +1,17 @@
 /**
  * Vendor self-contained pg_dump / pg_restore for the CURRENT macOS arch into
- * resources/pg/<arch>/{bin,lib}. It copies the host's pg_dump/pg_restore (found on
- * PATH — e.g. a Homebrew PostgreSQL) plus every non-system dylib they transitively
+ * resources/pg/<arch>/<major>/{bin,lib} (the major is read from the source
+ * `pg_dump --version`; the app picks the bundle matching the server at runtime).
+ * It copies a host pg_dump/pg_restore plus every non-system dylib they transitively
  * depend on, rewrites all install names to @loader_path so the bundle is
  * relocatable, ad-hoc re-signs each file, and verifies `pg_dump --version` runs.
  *
- * Run once per architecture:
- *   - on Apple Silicon  -> populates resources/pg/arm64
- *   - on an Intel Mac / CI runner -> populates resources/pg/x64
+ * Usage (once per architecture, per bundled major):
+ *   node scripts/vendor-pg-binaries.mjs                                      # from PATH
+ *   node scripts/vendor-pg-binaries.mjs --from /opt/homebrew/opt/postgresql@16/bin
  *
- * Requires: a host PostgreSQL client install (`pg_dump` on PATH) and the Xcode
- * command line tools (otool / install_name_tool / codesign).
+ * Requires: a host PostgreSQL client install and the Xcode command line tools
+ * (otool / install_name_tool / codesign).
  */
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
@@ -20,9 +21,6 @@ import { fileURLToPath } from "node:url";
 const TOOLS = ["pg_dump", "pg_restore"];
 const ARCH_DIR = process.arch === "arm64" ? "arm64" : "x64";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT_ROOT = join(ROOT, "resources", "pg", ARCH_DIR);
-const BIN_DIR = join(OUT_ROOT, "bin");
-const LIB_DIR = join(OUT_ROOT, "lib");
 
 function sh(cmd, args) {
   return execFileSync(cmd, args, { encoding: "utf8" });
@@ -75,16 +73,33 @@ function resolveRef(ref, ownerDir, searchDirs) {
 }
 
 function main() {
+  const fromIdx = process.argv.indexOf("--from");
+  const fromDir = fromIdx === -1 ? null : process.argv[fromIdx + 1];
+
   const sources = TOOLS.map((tool) => {
-    const found = which(tool);
-    if (!found) {
-      throw new Error(`${tool} not found on PATH — install a PostgreSQL client (e.g. \`brew install libpq\`) first.`);
+    const found = fromDir ? join(fromDir, tool) : which(tool);
+    if (!found || !existsSync(found)) {
+      throw new Error(
+        fromDir
+          ? `${tool} not found in ${fromDir}`
+          : `${tool} not found on PATH — install a PostgreSQL client (e.g. \`brew install libpq\`) first.`
+      );
     }
     return { tool, real: realpathSync(found) };
   });
 
+  // The bundle is keyed by the source's major so the app can match it to the server.
+  const versionOut = sh(sources[0].real, ["--version"]).trim();
+  const major = Number(versionOut.match(/\(PostgreSQL\) (\d+)/)?.[1]);
+  if (!Number.isInteger(major)) {
+    throw new Error(`could not parse a Postgres major from: "${versionOut}"`);
+  }
+  const OUT_ROOT = join(ROOT, "resources", "pg", ARCH_DIR, String(major));
+  const BIN_DIR = join(OUT_ROOT, "bin");
+  const LIB_DIR = join(OUT_ROOT, "lib");
+
   const arch = sh("file", [sources[0].real]);
-  console.log(`vendoring ${ARCH_DIR} from ${sources[0].real}`);
+  console.log(`vendoring ${ARCH_DIR}/${major} from ${sources[0].real}`);
   console.log(`  ${arch.trim()}`);
 
   rmSync(OUT_ROOT, { recursive: true, force: true });

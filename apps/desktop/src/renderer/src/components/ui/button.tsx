@@ -26,7 +26,7 @@ export function Button({ className, variant = "outline", size = "default", type 
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-4",
+        "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-4",
         VARIANTS[variant],
         SIZES[size],
         className

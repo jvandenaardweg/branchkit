@@ -1,12 +1,14 @@
 import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import { ipcMain, shell } from "electron";
+import { BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import type { ConfigStore } from "./config-store";
 import { pruneWorktrees } from "./git";
 import { testConnection } from "./pg-client";
+import { availablePgMajors } from "./pg-tools";
+import { inspectRepoDir } from "./repo-inspect";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 
@@ -26,7 +28,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.projectsAdd, (_event, input: ProjectInput) => store.add(input));
   ipcMain.handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => store.update(id, input));
   ipcMain.handle(IPC.projectsRemove, (_event, id: string) => store.remove(id));
-  ipcMain.handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString));
+  ipcMain.handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
   // The project the user is now viewing: persist it (restored across launches) and repoint
   // the single topology poll so the tray + window agree on which project is live.
   ipcMain.handle(IPC.projectsSetActive, (_event, id: string | null) => {
@@ -51,6 +53,16 @@ export function registerIpc(): void {
 
   ipcMain.on(IPC.actionCancel, (_event, runId: string) => {
     actionService.cancel(runId);
+  });
+
+  // --- first-run setup ---
+  ipcMain.handle(IPC.setupPickRepoDir, async (event) => {
+    // Attach to the caller's window so the picker opens as a macOS sheet.
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const options = { properties: ["openDirectory" as const] };
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const dir = result.canceled ? undefined : result.filePaths[0];
+    return dir ? inspectRepoDir(dir) : null;
   });
 
   // --- reveal / prune ---

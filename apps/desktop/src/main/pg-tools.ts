@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { OnEvent, PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import { app } from "electron";
+import { pickPgMajor } from "./pg-major";
 
 type PgTool = "pg_dump" | "pg_restore";
 
@@ -10,14 +11,30 @@ function archDir(): string {
   return process.arch === "arm64" ? "arm64" : "x64";
 }
 
-/** Directory holding the bundled pg binaries for the current arch (packaged vs dev). */
-export function pgBinDir(): string {
-  const rel = join("pg", archDir(), "bin");
+/** Root of the bundled pg tool bundles for the current arch (packaged vs dev). */
+function pgRootDir(): string {
+  const rel = join("pg", archDir());
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), "resources", rel);
 }
 
-function toolPath(tool: PgTool): string {
-  const candidate = join(pgBinDir(), tool);
+/** Bundled pg tool majors present on disk (resources/pg/<arch>/<major>), ascending. */
+export function availablePgMajors(): number[] {
+  if (!existsSync(pgRootDir())) {
+    return [];
+  }
+  return readdirSync(pgRootDir())
+    .filter((name) => /^\d+$/.test(name))
+    .map(Number)
+    .sort((a, b) => a - b);
+}
+
+/** Directory holding the bundled pg binaries for one major. */
+export function pgBinDir(major: number): string {
+  return join(pgRootDir(), String(major), "bin");
+}
+
+function toolPath(tool: PgTool, major: number): string {
+  const candidate = join(pgBinDir(major), tool);
   if (!existsSync(candidate)) {
     throw new Error(`bundled ${tool} not found at ${candidate} — pg binaries are missing for ${process.arch}. Run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`);
   }
@@ -35,14 +52,19 @@ function streamStderr(onEvent: OnEvent, chunk: Buffer): void {
 
 /**
  * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
- * using the bundled per-arch binaries. Aborting `signal` kills both processes.
+ * using the bundled per-arch binaries. The tools major is matched to `serverMajor`
+ * (see {@link pickPgMajor} for why). Aborting `signal` kills both processes.
  */
-export function createPgToolRunner(connectionString: string, signal?: AbortSignal): PgToolRunner {
+export function createPgToolRunner(connectionString: string, signal?: AbortSignal, serverMajor: number | null = null): PgToolRunner {
+  const major = pickPgMajor(availablePgMajors(), serverMajor);
+  if (major === null) {
+    throw new Error(`no bundled pg tools found under ${pgRootDir()} — run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`);
+  }
   const url = new URL(connectionString);
   const host = url.hostname || "localhost";
   const port = url.port || "5432";
   const user = decodeURIComponent(url.username) || "postgres";
-  const libDir = join(dirname(pgBinDir()), "lib");
+  const libDir = join(pgRootDir(), String(major), "lib");
   const env = {
     ...process.env,
     PGPASSWORD: decodeURIComponent(url.password),
@@ -52,11 +74,12 @@ export function createPgToolRunner(connectionString: string, signal?: AbortSigna
 
   return {
     dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
+      onEvent({ type: "log", data: `using bundled pg tools v${major}${serverMajor === null ? "" : ` for server v${serverMajor}`}` });
       return new Promise<void>((resolve, reject) => {
         const dumpArgs = ["-h", host, "-p", port, "-U", user, "-Fc", fromDb];
         const restoreArgs = ["-h", host, "-p", port, "-U", user, "--no-owner", "--no-privileges", "-d", toDb];
-        const dump = spawn(toolPath("pg_dump"), dumpArgs, { env, stdio: ["ignore", "pipe", "pipe"] });
-        const restore = spawn(toolPath("pg_restore"), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
+        const dump = spawn(toolPath("pg_dump", major), dumpArgs, { env, stdio: ["ignore", "pipe", "pipe"] });
+        const restore = spawn(toolPath("pg_restore", major), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
 
         let settled = false;
         let dumpFailed = false;
