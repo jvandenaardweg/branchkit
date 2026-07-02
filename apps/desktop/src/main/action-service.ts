@@ -74,6 +74,12 @@ export async function runProjectAction({ projectId, runId, request, onEvent }: R
   const connector = createConnector(connectionString);
 
   try {
+    // Renderer/tray reachability is a poll-interval snapshot, so a click can race a
+    // dying server. Probe before doing any work: the failure is then the connector's
+    // friendly connect error, not raw pg_dump/pg_restore stderr mid-action.
+    await connector.withClient("postgres", async (client) => {
+      await client.query("SELECT 1;");
+    });
     // The lazy runner defers the version probe + createPgToolRunner (which throws when
     // no pg tools are bundled) to the first dumpRestore — that happens inside
     // runAction below, so it still surfaces as an action error, not an unhandled
