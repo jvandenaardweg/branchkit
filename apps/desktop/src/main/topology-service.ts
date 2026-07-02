@@ -11,11 +11,12 @@
  */
 import { BrowserWindow } from "electron";
 import { IPC, type TopologyUpdate } from "../shared/api";
-import type { ProjectConfig, TopologyGraph } from "../shared/domain";
+import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
 import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "./pg-client";
+import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import { buildTopology, type TopologyDeps } from "./topology";
 
@@ -30,6 +31,8 @@ export interface TopologyServicePorts {
   buildGraph(project: ProjectConfig): Promise<TopologyGraph>;
   getInitialActiveProjectId(): string | null;
   getProject(id: string): ProjectConfig | null;
+  /** Live snapshot-rebuild state to merge into every built graph (the run registry in prod). */
+  getSnapshotState(projectId: string): SnapshotRunState | null;
   notifyDown(projectName: string): void;
   /** Schedule `fn` after `ms`; returns a canceller. Real setTimeout in prod, fake in tests. */
   schedule(fn: () => void, ms: number): () => void;
@@ -103,6 +106,15 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   }
 
   /**
+   * Merge the live snapshot-rebuild state into a freshly built graph. Read at merge
+   * time (not build time) so the state is as current as possible; a fixed literal
+   * key order keeps graphsEqual's JSON compare deterministic.
+   */
+  function withSnapshotState(projectId: string, graph: TopologyGraph): TopologyGraph {
+    return { ...graph, snapshotState: ports.getSnapshotState(projectId) ?? null };
+  }
+
+  /**
    * Build the graph for a project, coalescing concurrent callers (a poll and an
    * ensure()) onto one raw build promise — each caller keeps its own post-build
    * handling, including rejection.
@@ -130,7 +142,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       return;
     }
     try {
-      const graph = await buildOnce(id, project);
+      const graph = withSnapshotState(id, await buildOnce(id, project));
       // Ignore a result that arrived after the user switched projects.
       if (activeProjectId !== id) {
         return;
@@ -219,7 +231,9 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
-    const graph = await buildOnce(projectId, project);
+    // ensure() returns graphs directly to topology:get, so the merge must happen here
+    // too — not only in the poll path — or a fresh mount would miss the pending state.
+    const graph = withSnapshotState(projectId, await buildOnce(projectId, project));
     if (activeProjectId === projectId) {
       applyGraph(projectId, project.name, graph);
     }
@@ -287,6 +301,7 @@ const defaultService = createTopologyService({
   getProject: (id) => getConfigStore().get(id),
   getInitialActiveProjectId: () => getConfigStore().getLastActiveProjectId(),
   buildGraph: (project) => buildTopology(topologyDepsFor(project)),
+  getSnapshotState: (projectId) => snapshotRuns.get(projectId),
   broadcast: (update) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {

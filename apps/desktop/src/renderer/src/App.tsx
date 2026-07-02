@@ -128,10 +128,13 @@ export function App() {
     setMode({ kind: "view" });
   };
 
-  // The setup screen creates the project + snapshot itself; App only learns about it here.
+  // The setup screen only creates the project; the first snapshot refresh runs in the
+  // topology (immediate handoff), kicked once by TopologyView via autoStartRefresh.
+  const [initialRefreshId, setInitialRefreshId] = useState<string | null>(null);
   const handleSetupComplete = async (projectId: string) => {
     await reload();
     setActiveId(projectId);
+    setInitialRefreshId(projectId);
     setMode({ kind: "view" });
   };
 
@@ -144,8 +147,8 @@ export function App() {
   }
 
   // "Add project" reuses the first-run flow, full-window — the screen talks to
-  // window.api directly, so the project list (and this shell) stays stable while
-  // the snapshot streams; App learns about the new project via onComplete.
+  // window.api directly, so the project list (and this shell) stays stable
+  // mid-create; App learns about the new project via onComplete.
   if (mode.kind === "add") {
     return <SetupScreen onCancel={() => setMode({ kind: "view" })} onComplete={handleSetupComplete} title="Create project" />;
   }
@@ -216,7 +219,9 @@ export function App() {
           <AppSettings onClose={() => setMode({ kind: "view" })} />
         ) : activeProject ? (
           <TopologyView
+            autoStartRefresh={activeProject.id === initialRefreshId}
             key={activeProject.id}
+            onAutoRefreshStarted={() => setInitialRefreshId(null)}
             onOpenIntegrations={() => setMode({ kind: "edit", project: activeProject, tab: "integrations" })}
             project={activeProject}
           />

@@ -113,6 +113,26 @@ describe("buildTrayModel", () => {
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
 
+  it("shows a muted 'refreshing…' snapshot while a rebuild runs, even when the DB is mid-drop (snapshot null)", () => {
+    const snapshotState = { kind: "refresh" as const, runId: "run1", status: "rebuilding" as const };
+    const withDb = buildTrayModel(graph({ snapshot: snapshotNode(null), snapshotState }), PROJECT, null);
+    const midDrop = buildTrayModel(graph({ snapshot: null, snapshotState }), PROJECT, null);
+    expect(withDb.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
+    expect(midDrop.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
+    // muted never tints the icon
+    expect(midDrop.overallTone).toBe("muted");
+  });
+
+  it("shows a red 'refresh failed' snapshot after a failed rebuild", () => {
+    const model = buildTrayModel(graph({ snapshot: null, snapshotState: { error: "boom", status: "failed" } }), PROJECT, null);
+    expect(model.snapshot).toEqual({ label: "refresh failed", tone: "red" });
+  });
+
+  it("falls back to the drift status when no rebuild state is present", () => {
+    const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 0, behind: 0 }), snapshotState: null }), PROJECT, null);
+    expect(model.snapshot).toEqual({ label: "in sync", tone: "green" });
+  });
+
   it("counts orphans and how many are sweepable (unprotected)", () => {
     const orphan = (name: string, protectedAt?: string) => ({
       connectionString: "",

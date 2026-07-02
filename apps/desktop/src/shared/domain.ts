@@ -180,12 +180,22 @@ export interface TopologyGraph {
   /** Whether Postgres was reachable; false surfaces a friendly banner. */
   reachable: boolean;
   snapshot: BaseLikeNode | null;
+  /** Live snapshot-rebuild state, merged in by topology-service; absent from raw buildTopology output. */
+  snapshotState?: SnapshotRunState | null;
   worktrees: WorktreeNode[];
 }
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
+
+/**
+ * A snapshot-rebuilding action's live state (refresh AND promote both drop +
+ * recreate the snapshot DB). Kept in main's in-memory registry and merged into
+ * every pushed TopologyGraph so the window and the tray see the same story
+ * regardless of which surface started the run. Failed state is lost on restart.
+ */
+export type SnapshotRunState = { kind: "promote" | "refresh"; runId: string; status: "rebuilding" } | { error: string; status: "failed" };
 
 export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "dropOrphan" | "ensure" | "promote" | "refresh" | "sweepOrphans";
 

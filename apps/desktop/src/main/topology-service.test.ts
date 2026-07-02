@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TopologyUpdate } from "../shared/api";
-import type { ProjectConfig, TopologyGraph } from "../shared/domain";
+import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { createTopologyService, type TopologyServicePorts } from "./topology-service";
 
 // Returns a FRESH object each call (never a shared constant) so the change-detection
@@ -34,6 +34,7 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
     getProject: (id) => project(id),
     getInitialActiveProjectId: () => null,
     buildGraph: () => buildImpl(),
+    getSnapshotState: () => null,
     broadcast: (u) => state.broadcasts.push(u),
     notifyDown: (name) => state.downs.push(name),
     schedule: (fn, ms) => {
@@ -151,7 +152,7 @@ describe("topology-service", () => {
     expect(builds).toBe(1);
 
     d.resolve(graph(true));
-    await expect(ensured).resolves.toEqual(graph(true));
+    await expect(ensured).resolves.toEqual({ ...graph(true), snapshotState: null });
     expect(h.svc.getLatest()?.projectId).toBe("p1");
   });
 
@@ -198,5 +199,38 @@ describe("topology-service", () => {
     d2.resolve(graph(true));
     await flush();
     expect(h.svc.getLatest()?.projectId).toBe("p2");
+  });
+
+  it("merges the registry's snapshot state into broadcast graphs", async () => {
+    const rebuilding: SnapshotRunState = { kind: "refresh", runId: "run1", status: "rebuilding" };
+    const h = makeService({ getInitialActiveProjectId: () => "p1", getSnapshotState: () => rebuilding });
+
+    h.svc.start();
+    await flush();
+    expect(h.state.broadcasts[0].graph.snapshotState).toEqual(rebuilding);
+  });
+
+  it("re-emits when only the snapshot state changed between identical builds, then again when it clears", async () => {
+    let snapshotState: SnapshotRunState | null = null;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      getSnapshotState: () => snapshotState,
+    });
+    h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal graph every build
+
+    h.svc.start();
+    await flush();
+    expect(h.state.broadcasts).toHaveLength(1);
+    expect(h.state.broadcasts[0].graph.snapshotState).toBeNull();
+
+    snapshotState = { kind: "refresh", runId: "run1", status: "rebuilding" };
+    await h.tick();
+    expect(h.state.broadcasts).toHaveLength(2); // state-only transition beats the emit gate
+    expect(h.state.broadcasts[1].graph.snapshotState).toEqual(snapshotState);
+
+    snapshotState = null;
+    await h.tick();
+    expect(h.state.broadcasts).toHaveLength(3);
+    expect(h.state.broadcasts[2].graph.snapshotState).toBeNull();
   });
 });

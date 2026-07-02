@@ -145,6 +145,12 @@ export interface ActionHandle {
 }
 
 export interface Api {
+  /**
+   * Cancel a running action by runId — works for runs this window did NOT start
+   * (setup handoff, tray-initiated), unlike ActionHandle.cancel. The runId comes
+   * from the pushed graph's `snapshotState`.
+   */
+  cancelAction(runId: string): void;
   cli: {
     /** Write (or repair) the ~/.local/bin/pg-worktrees shim; returns the fresh status. */
     install(): Promise<CliInstallStatus>;
