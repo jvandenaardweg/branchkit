@@ -5,26 +5,24 @@
  */
 import { app } from "electron";
 import type { LoginItemState } from "../shared/api";
-import { toLoginItemState } from "./login-item-model";
-
-const UNSUPPORTED: LoginItemState = { supported: false, openAtLogin: false, requiresApproval: false };
+import { toLoginItemState, UNSUPPORTED_LOGIN_ITEM } from "./login-item-model";
 
 export function getLoginItemState(): LoginItemState {
   if (!app.isPackaged) {
-    return UNSUPPORTED;
+    return UNSUPPORTED_LOGIN_ITEM;
   }
   try {
-    return toLoginItemState(app.getLoginItemSettings(), true);
+    return toLoginItemState(app.getLoginItemSettings());
   } catch (error) {
     console.error("getLoginItemSettings failed:", error);
-    return UNSUPPORTED;
+    return UNSUPPORTED_LOGIN_ITEM;
   }
 }
 
 export function setOpenAtLogin(openAtLogin: boolean): LoginItemState {
   // Never register the bare Electron dev binary as a login item.
   if (!app.isPackaged) {
-    return UNSUPPORTED;
+    return UNSUPPORTED_LOGIN_ITEM;
   }
   try {
     app.setLoginItemSettings({ openAtLogin });

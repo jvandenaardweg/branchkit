@@ -61,20 +61,20 @@ export function AppSettings({ onClose }: AppSettingsProps) {
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
           <label className="flex items-start gap-3">
             <input
-              checked={Boolean(state && (state.openAtLogin || state.requiresApproval))}
+              checked={state?.status === "on" || state?.status === "pending-approval"}
               className="mt-0.5 accent-green"
-              disabled={!state?.supported || busy}
+              disabled={!state || state.status === "unsupported" || busy}
               onChange={(event) => toggle(event.target.checked)}
               type="checkbox"
             />
             <span className="flex flex-col gap-1">
               <span className="font-medium text-text text-xs">Launch at login</span>
               <span className="text-muted text-xs">Starts pg-worktrees in the menu bar at login, without opening this window.</span>
-              {state && !state.supported ? (
+              {state?.status === "unsupported" ? (
                 <span className="text-faint text-xs">
                   Unavailable — development build, or the login-item state couldn't be read from macOS.
                 </span>
-              ) : state?.requiresApproval ? (
+              ) : state?.status === "pending-approval" ? (
                 <span className="text-amber text-xs">
                   Waiting for approval — allow pg-worktrees under System Settings → General → Login Items.
                 </span>

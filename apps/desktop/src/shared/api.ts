@@ -59,11 +59,12 @@ export type UpdateStatus =
 
 /** The OS is the source of truth for launch-at-login — nothing is persisted in config. */
 export interface LoginItemState {
-  /** false in dev (unpackaged) or when the OS read failed — toggle renders disabled. */
-  supported: boolean;
-  openAtLogin: boolean;
-  /** macOS 13+: registered but blocked in System Settings > Login Items. */
-  requiresApproval: boolean;
+  /**
+   * "unsupported": dev (unpackaged) build or the OS read failed — toggle renders disabled.
+   * "pending-approval": macOS 13+ registered but blocked in System Settings > Login Items;
+   * effectively enabled, so consumers render it as checked.
+   */
+  status: "unsupported" | "off" | "pending-approval" | "on";
 }
 
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
