@@ -92,6 +92,8 @@ export interface RepoDirPick {
 export interface TestConnectionResult {
   /** Whether the role can CREATE DATABASE. */
   canCreateDatabase?: boolean;
+  /** Migration tool detected in the base DB; absent when the probe couldn't run. */
+  detectedMigration?: MigrationType;
   /** Present when ok=false. */
   error?: string;
   /** Whether the role is superuser (implies terminate + create privileges). */

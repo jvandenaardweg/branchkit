@@ -1,9 +1,10 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
+import { detectPrismaMigrations } from "@pg-worktrees/core/migration-adapter";
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import { dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
-import type { TestConnectionResult } from "../shared/domain";
+import type { MigrationType, TestConnectionResult } from "../shared/domain";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */
@@ -251,11 +252,22 @@ export async function testConnection(connectionString: string, availableToolMajo
       } else if (!canCreateDatabase) {
         error = "role cannot CREATE DATABASE — grant it or use a superuser role";
       }
+      // Best-effort migration-tool detection in the base DB; must never turn a
+      // good connection test into a failure, so any probe error leaves it absent.
+      let detectedMigration: MigrationType | undefined;
+      if (!error && dbName) {
+        try {
+          detectedMigration = (await detectPrismaMigrations(connector, dbName)) ? "prisma" : "none";
+        } catch {
+          // leave undefined — the UI shows "—" and falls back to the repo-side signal
+        }
+      }
       return {
         ok: !error,
         serverVersion,
         canCreateDatabase,
         isSuperuser,
+        detectedMigration,
         warning: toolsCompatibilityWarning(serverVersion ?? "", serverMajor, availableToolMajors),
         error,
       };

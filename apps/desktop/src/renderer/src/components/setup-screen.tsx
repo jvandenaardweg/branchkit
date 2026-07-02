@@ -1,8 +1,10 @@
 /**
- * Full-window first-run experience (zero projects): a FlickeringGrid backdrop with a
- * centered card asking only for name, repo directory, and connection string. Everything
- * else is derived — naming via core's defaultNamingForBase, the migration adapter from
- * the picked repo — and Create auto-runs the first snapshot refresh with live progress.
+ * Full-window project-creation experience: a FlickeringGrid backdrop with a centered
+ * card asking only for name, repo directory, and connection string. Everything else is
+ * derived — naming via core's defaultNamingForBase, the migration adapter from the
+ * picked repo and/or the base DB probe — and Create auto-runs the first snapshot
+ * refresh with live progress. Serves both first-run (zero projects) and the sidebar's
+ * "Add project" (which passes `title` + `onCancel`).
  *
  * Deliberately talks to `window.api` directly instead of useProjects/useActionRunner:
  * the hooks reload the project list, which would flip App's zero-project branch and
@@ -41,7 +43,16 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
   );
 }
 
-export function SetupScreen({ onComplete }: { onComplete: (projectId: string) => void }) {
+export function SetupScreen({
+  onComplete,
+  onCancel,
+  title = "Create your first project",
+}: {
+  onComplete: (projectId: string) => void;
+  /** When present (the "Add project" flow), renders a Cancel button in the form phase. */
+  onCancel?: () => void;
+  title?: string;
+}) {
   const [phase, setPhase] = useState<SetupPhase>({ step: "form", error: null });
   const [name, setName] = useState("");
   const [repo, setRepo] = useState<RepoDirPick | null>(null);
@@ -140,7 +151,12 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
         repoDir: repo.path,
         baseConnectionString: connection,
         naming,
-        migration: repo.hasPrismaMigrations ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
+        // Either signal picks Prisma: the fresh probe of the base DB (not the possibly
+        // stale debounced one) or the repo's prisma/migrations directory.
+        migration:
+          test.detectedMigration === "prisma" || repo.hasPrismaMigrations
+            ? { type: "prisma", migrationsPath: "prisma/migrations" }
+            : { type: "none" },
         injection: DEFAULT_INJECTION,
         provisioning: DEFAULT_PROVISIONING,
       });
@@ -176,7 +192,7 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
           </div>
           {phase.step === "form" ? (
             <>
-              <h1 className="mt-4 text-center font-semibold text-lg">Create your first project</h1>
+              <h1 className="mt-4 text-center font-semibold text-lg">{title}</h1>
               <p className="mt-1 text-center text-muted text-sm">Branch your database the way you branch code.</p>
               <div className="mt-8 flex flex-col gap-3">
                 <Field label="Project name">
@@ -241,14 +257,31 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
                       <dt className="w-20 shrink-0 text-muted">env</dt>
                       <dd className="truncate font-mono text-text">.env.local · DATABASE_URL</dd>
                     </div>
+                    <div className="flex gap-3">
+                      <dt className="w-20 shrink-0 text-muted">migrations</dt>
+                      <dd className="truncate font-mono text-text">
+                        {connectionCheck?.detectedMigration === "prisma" || repo?.hasPrismaMigrations
+                          ? "Prisma"
+                          : connectionCheck?.detectedMigration === "none"
+                            ? "none detected"
+                            : "—"}
+                      </dd>
+                    </div>
                   </dl>
                 </div>
                 {phase.error ? (
                   <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{phase.error}</p>
                 ) : null}
-                <Button className="w-full" disabled={!canCreate} onClick={create} variant="default">
-                  Create project
-                </Button>
+                <div className="flex gap-2">
+                  {onCancel ? (
+                    <Button className="flex-1" onClick={onCancel} variant="outline">
+                      Cancel
+                    </Button>
+                  ) : null}
+                  <Button className="flex-1" disabled={!canCreate} onClick={create} variant="default">
+                    Create project
+                  </Button>
+                </div>
               </div>
             </>
           ) : (
