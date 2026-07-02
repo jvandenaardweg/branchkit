@@ -12,9 +12,9 @@ interface StartHiddenInput {
 }
 
 /**
- * Should this launch skip creating the window (tray-only start)? True only for login
- * launches — plus the `--hidden` flag / PGWT_START_HIDDEN=1 overrides, which exist so
- * the hidden path is testable without logging out (dev: env var; packaged: flag).
+ * Should this launch skip creating the window (tray-only start)? True for login
+ * launches, and for the `--hidden` flag / PGWT_START_HIDDEN=1 overrides, which exist
+ * so the hidden path is testable without logging out (dev: env var; packaged: flag).
  */
 export function shouldStartHidden({ argv, env, wasOpenedAtLogin }: StartHiddenInput): boolean {
   // PGWT_SMOKE runs assert against a visible window — never start those hidden.
