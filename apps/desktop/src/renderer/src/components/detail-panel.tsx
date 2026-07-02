@@ -187,16 +187,21 @@ function SnapshotRunDetail({
   state: SnapshotRunState;
 }) {
   const ownsRun = busy === "refresh" || busy === "promote";
+  // A promote also rebuilds the snapshot, but "Cancel" then aborts the PROMOTE —
+  // possibly mid-base-replace. Name the real operation so the click is informed.
+  const promoting = state.status === "rebuilding" && state.kind === "promote";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <SectionTitle>{name}</SectionTitle>
         <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
-          {state.status === "rebuilding" ? "rebuilding…" : "refresh failed"}
+          {state.status === "rebuilding" ? (promoting ? "promoting…" : "rebuilding…") : "refresh failed"}
         </Badge>
         <p className="text-muted text-xs leading-relaxed">
           {state.status === "rebuilding"
-            ? "Re-snapshotting base into the snapshot DB. New worktree databases can be created once it finishes."
+            ? promoting
+              ? "A promote is replacing base and re-snapshotting it. New worktree databases can be created once it finishes."
+              : "Re-snapshotting base into the snapshot DB. New worktree databases can be created once it finishes."
             : "The last snapshot rebuild did not complete — the snapshot DB may be partial. Retry to rebuild it from base."}
         </p>
       </div>
@@ -215,8 +220,13 @@ function SnapshotRunDetail({
           ) : (
             <p className="text-muted text-xs">Started from another surface — no live log.</p>
           )}
+          {promoting ? (
+            <p className="rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2 text-amber text-xs">
+              Cancelling aborts the promote — base may be left partial (a backup was taken first; restore from it if needed).
+            </p>
+          ) : null}
           <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
-            Cancel
+            {promoting ? "Cancel promote" : "Cancel"}
           </Button>
         </>
       ) : (
