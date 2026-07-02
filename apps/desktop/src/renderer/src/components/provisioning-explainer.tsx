@@ -1,0 +1,53 @@
+import { Button } from "./ui/button";
+
+const STEPS: Array<{ body: string; title: string }> = [
+  {
+    title: "A worktree appears",
+    body: "You — or an agent like Claude Code or Cursor — branches the code into a git worktree.",
+  },
+  {
+    title: "Its database is cloned from the snapshot",
+    body: "Schema, migrations, and data in one instant CREATE DATABASE … TEMPLATE copy. Parallel branches never share state.",
+  },
+  {
+    title: ".env.local gets the branch's DATABASE_URL",
+    body: "Whatever runs in that worktree connects to its own database — no copy-pasting connection strings.",
+  },
+  {
+    title: "When the worktree disappears, the database is marked",
+    body: "Sweep orphaned databases from the app whenever you like, or enable auto-drop in the project settings.",
+  },
+];
+
+/**
+ * The "how zero-click provisioning works" education card. Full variant tops the
+ * Integrations view (all four lifecycle steps); the compact variant is the
+ * topology empty state's teaser (first three steps + a setup button).
+ */
+export function ProvisioningExplainer({ compact = false, onOpenIntegrations }: { compact?: boolean; onOpenIntegrations?: () => void }) {
+  const steps = compact ? STEPS.slice(0, 3) : STEPS;
+  return (
+    <div className="rounded-xl border border-line bg-panel-2 p-4">
+      <p className="font-medium text-text text-xs">{compact ? "No worktree databases yet" : "How zero-click provisioning works"}</p>
+      {compact ? <p className="mt-1 text-muted text-xs">Set up an integration once and every new worktree gets its own database:</p> : null}
+      <ol className="mt-3 flex flex-col gap-2.5">
+        {steps.map((step, index) => (
+          <li className="flex items-start gap-2.5" key={step.title}>
+            <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-panel-3 font-medium text-[10px] text-muted">
+              {index + 1}
+            </span>
+            <span className="flex flex-col gap-0.5 text-xs">
+              <span className="font-medium text-text">{step.title}</span>
+              <span className="text-muted">{step.body}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {compact && onOpenIntegrations ? (
+        <Button className="mt-3" onClick={onOpenIntegrations} size="sm" variant="outline">
+          Set up integrations
+        </Button>
+      ) : null}
+    </div>
+  );
+}

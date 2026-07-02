@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { injectConnection, setEnvKey } from "./injection";
+import { injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-inject-"));
@@ -33,6 +33,12 @@ describe("setEnvKey", () => {
   });
 });
 
+describe("shadowKeyFor", () => {
+  it("prefixes the key", () => {
+    expect(shadowKeyFor("DATABASE_URL")).toBe("SHADOW_DATABASE_URL");
+  });
+});
+
 describe("injectConnection", () => {
   it("display mode returns the connection string without touching disk", () => {
     const outcome = injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
@@ -44,6 +50,28 @@ describe("injectConnection", () => {
     const outcome = injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
     expect(outcome.wroteFile).toBe(join(dir, ".env"));
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
+  });
+
+  it("overwrites an existing value rather than skipping (repair path)", async () => {
+    const dir = await tmp();
+    // e.g. a copy-files convention propagated the root .env.local pointing at base
+    await writeFile(join(dir, ".env.local"), "DATABASE_URL=postgres://x/base\n");
+    injectConnection({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" }, dir, "postgres://x/branch");
+    expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://x/branch\n");
+  });
+
+  it("writes the shadow key alongside when a shadow connection is provided", async () => {
+    const dir = await tmp();
+    const outcome = injectConnection(
+      { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
+      dir,
+      "postgres://x/db",
+      "postgres://x/db_shadow"
+    );
+    expect(outcome.shadowConnectionString).toBe("postgres://x/db_shadow");
+    const content = await readFile(join(dir, ".env.local"), "utf8");
+    expect(content).toContain("DATABASE_URL=postgres://x/db");
+    expect(content).toContain("SHADOW_DATABASE_URL=postgres://x/db_shadow");
   });
 
   it("allows a nested target inside the worktree", async () => {

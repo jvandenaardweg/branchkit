@@ -1,6 +1,15 @@
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import type { InjectionMode, MigrationType, NamingSettings, ProjectInput, ProjectSummary, TestConnectionResult } from "@shared/domain";
+import type {
+  InjectionMode,
+  MigrationType,
+  NamingSettings,
+  ProjectInput,
+  ProjectSummary,
+  ProvisioningSettings,
+  TestConnectionResult,
+} from "@shared/domain";
 import { type ReactNode, useState } from "react";
+import { ProjectTabs } from "./project-tabs";
 import { Button } from "./ui/button";
 
 interface ProjectFormProps {
@@ -8,6 +17,8 @@ interface ProjectFormProps {
   initial: ProjectSummary | null;
   onCancel: () => void;
   onDelete?: (id: string) => Promise<void>;
+  /** Present in edit mode: renders the General | Integrations tab strip. */
+  onOpenIntegrations?: () => void;
   onSubmit: (input: ProjectInput) => Promise<void>;
 }
 
@@ -16,6 +27,13 @@ const DEFAULT_NAMING = {
   snapshotDbName: "app_snapshot",
   devDbPrefix: "app_dev_",
   backupInfix: "_bak_",
+};
+
+const DEFAULT_PROVISIONING: ProvisioningSettings = {
+  autoDrop: false,
+  autoEnsure: false,
+  notifyOnSuccess: true,
+  shadowDb: false,
 };
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -33,6 +51,28 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 const inputClass = "rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-text text-xs outline-none focus:border-green";
 
+function CheckRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2">
+      <input checked={checked} className="mt-0.5 accent-green" onChange={(e) => onChange(e.target.checked)} type="checkbox" />
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium text-text text-xs">{label}</span>
+        {hint ? <span className="text-faint text-xs">{hint}</span> : null}
+      </span>
+    </label>
+  );
+}
+
 interface FormState {
   connection: string;
   injectionMode: InjectionMode;
@@ -41,11 +81,12 @@ interface FormState {
   migrationType: MigrationType;
   name: string;
   naming: NamingSettings;
+  provisioning: ProvisioningSettings;
   repoDir: string;
   targetFile: string;
 }
 
-export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFormProps) {
+export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenIntegrations }: ProjectFormProps) {
   const [form, setForm] = useState<FormState>(() => ({
     name: initial?.name ?? "",
     repoDir: initial?.repoDir ?? "",
@@ -54,8 +95,9 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
     migrationType: initial?.migration.type ?? "prisma",
     migrationsPath: initial?.migration.migrationsPath ?? "prisma/migrations",
     injectionMode: initial?.injection.mode ?? "display",
-    targetFile: initial?.injection.targetFile ?? ".env",
+    targetFile: initial?.injection.targetFile ?? ".env.local",
     key: initial?.injection.key ?? "DATABASE_URL",
+    provisioning: initial?.provisioning ?? DEFAULT_PROVISIONING,
   }));
   const setField = <K extends keyof FormState>(field: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [field]: value }));
 
@@ -82,6 +124,7 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
       targetFile: form.injectionMode === "file" ? form.targetFile : undefined,
       key: form.injectionMode === "file" ? form.key : undefined,
     },
+    provisioning: form.provisioning,
   });
 
   const test = async () => {
@@ -117,6 +160,11 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
           <p className="mt-1 text-muted text-sm">
             A project pairs a git repository with the Postgres server that hosts its per-worktree databases.
           </p>
+          {isEdit && onOpenIntegrations ? (
+            <div className="mt-3">
+              <ProjectTabs active="general" onOpenGeneral={() => {}} onOpenIntegrations={onOpenIntegrations} />
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
@@ -231,6 +279,34 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete }: ProjectFo
               </Row>
             </div>
           ) : null}
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+          <legend className="px-1 text-muted text-xs">Automatic provisioning</legend>
+          <CheckRow
+            checked={form.provisioning.autoEnsure}
+            hint="When the app notices a worktree without a database, it clones one from the snapshot. Backstop for tools without hooks; applies to the active project."
+            label="Provision new worktrees automatically"
+            onChange={(autoEnsure) => setField("provisioning", { ...form.provisioning, autoEnsure })}
+          />
+          <CheckRow
+            checked={form.provisioning.autoDrop}
+            hint="Only databases this app cloned; protected databases are never dropped."
+            label="Drop databases when their worktree disappears"
+            onChange={(autoDrop) => setField("provisioning", { ...form.provisioning, autoDrop })}
+          />
+          <CheckRow
+            checked={form.provisioning.shadowDb}
+            hint={`Provisions <name>_shadow and writes SHADOW_${form.key || "DATABASE_URL"}, so parallel Prisma migrations never fight over one shadow DB. Requires shadowDatabaseUrl = env("SHADOW_DATABASE_URL") in schema.prisma.`}
+            label="Also create a shadow database"
+            onChange={(shadowDb) => setField("provisioning", { ...form.provisioning, shadowDb })}
+          />
+          <CheckRow
+            checked={form.provisioning.notifyOnSuccess}
+            hint="Failures are always notified."
+            label="Notify when a database is auto-provisioned"
+            onChange={(notifyOnSuccess) => setField("provisioning", { ...form.provisioning, notifyOnSuccess })}
+          />
         </fieldset>
 
         {error ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{error}</p> : null}

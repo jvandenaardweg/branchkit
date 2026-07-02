@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+/**
+ * Bundle the standalone CLI (src/cli/index.ts) into a single CJS file at
+ * resources/cli/pg-worktrees.cjs, shipped into the app bundle via
+ * electron-builder extraResources and executed through the PATH shim the app
+ * installs (`exec node <Resources>/cli/pg-worktrees.cjs`).
+ *
+ * `pg` is bundled in (the CLI runs outside the app's node_modules); `pg-native`
+ * stays external — pg requires it inside a try/catch, so absence is fine.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const outfile = join(root, "resources", "cli", "pg-worktrees.cjs");
+mkdirSync(dirname(outfile), { recursive: true });
+
+await build({
+  entryPoints: [join(root, "src", "cli", "index.ts")],
+  outfile,
+  bundle: true,
+  platform: "node",
+  target: "node20",
+  format: "cjs",
+  external: ["pg-native"],
+  sourcemap: false,
+  logLevel: "info",
+});

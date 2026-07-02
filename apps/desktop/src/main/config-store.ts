@@ -1,7 +1,15 @@
 import { isAbsolute } from "node:path";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import { assertNamingSafe } from "@pg-worktrees/core/worktree-ops";
-import type { NamingSettings, ProjectConfig, ProjectInput, ProjectSummary } from "../shared/domain";
+import type { NamingSettings, ProjectConfig, ProjectInput, ProjectSummary, ProvisioningSettings } from "../shared/domain";
+
+/** Defaults for projects stored before provisioning settings existed (read-time, no migration). */
+export const DEFAULT_PROVISIONING: ProvisioningSettings = {
+  autoDrop: false,
+  autoEnsure: false,
+  notifyOnSuccess: true,
+  shadowDb: false,
+};
 
 /** On-disk shape: identical to ProjectConfig but with the secret encrypted. */
 export interface StoredProject {
@@ -12,6 +20,8 @@ export interface StoredProject {
   migration: ProjectConfig["migration"];
   name: string;
   naming: ProjectConfig["naming"];
+  /** Absent on projects stored before provisioning settings existed. */
+  provisioning?: ProvisioningSettings;
   repoDir: string;
 }
 
@@ -42,6 +52,7 @@ function buildStored(input: ProjectInput, naming: NamingSettings, encryptedConne
     naming,
     migration: input.migration,
     injection: input.injection,
+    provisioning: input.provisioning,
     encryptedConnection,
   };
 }
@@ -54,6 +65,7 @@ function toSummary(stored: StoredProject): ProjectSummary {
     naming: stored.naming,
     migration: stored.migration,
     injection: stored.injection,
+    provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
     hasConnection: Boolean(stored.encryptedConnection),
   };
 }
@@ -122,6 +134,7 @@ export class ConfigStore {
       naming: stored.naming,
       migration: stored.migration,
       injection: stored.injection,
+      provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
       baseConnectionString: stored.encryptedConnection ? this.secrets.decrypt(stored.encryptedConnection) : "",
     };
   }

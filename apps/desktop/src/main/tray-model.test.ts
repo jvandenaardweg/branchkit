@@ -52,6 +52,7 @@ const PROJECT: ProjectSummary = {
   naming: { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_", backupInfix: "_bak_" },
   migration: { type: "prisma" },
   injection: { mode: "display" },
+  provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
   hasConnection: true,
 };
 
@@ -120,11 +121,7 @@ describe("buildTrayModel", () => {
       name,
       sizeLabel: "1 MB",
     });
-    const model = buildTrayModel(
-      graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }),
-      PROJECT,
-      null
-    );
+    const model = buildTrayModel(graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }), PROJECT, null);
     expect(model.orphans).toEqual({ count: 2, sweepable: 1 });
   });
 

@@ -1,4 +1,4 @@
-import type { LoginItemState } from "@shared/api";
+import type { CliInstallStatus, LoginItemState } from "@shared/api";
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
 
@@ -85,11 +85,90 @@ export function AppSettings({ onClose }: AppSettingsProps) {
           </label>
         </div>
 
+        <CliToolCard />
+
         <div className="flex items-center justify-end">
           <Button onClick={onClose} variant="ghost">
             Close
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Install/repair the `pg-worktrees` PATH shim (VS Code's "install code command"
+ * pattern). The disk is the source of truth: read on mount and window focus.
+ */
+function CliToolCard() {
+  const [status, setStatus] = useState<CliInstallStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await window.api.cli.status();
+        if (!cancelled) {
+          setStatus(next);
+        }
+      } catch (err) {
+        console.error("cli.status failed:", err);
+      }
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+
+  const install = async () => {
+    setBusy(true);
+    try {
+      setStatus(await window.api.cli.install());
+    } catch (err) {
+      console.error("cli.install failed:", err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stateLabel =
+    status === null
+      ? "…"
+      : status.state === "installed"
+        ? "Installed"
+        : status.state === "stale"
+          ? "Needs reinstall (points at an old app location)"
+          : status.state === "unavailable"
+            ? "Unavailable in this build"
+            : "Not installed";
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex flex-col gap-1">
+          <span className="font-medium text-text text-xs">Command-line tool</span>
+          <span className="text-muted text-xs">
+            Installs <span className="font-mono">pg-worktrees</span> at{" "}
+            <span className="font-mono">{status?.target ?? "~/.local/bin"}</span>, so editor and agent worktree hooks can provision
+            databases without the app window. Requires Node.js.
+          </span>
+          <span className="text-faint text-xs">{stateLabel}</span>
+          {status?.installed && !status.onPath ? (
+            <span className="text-amber text-xs">
+              Hooks work as-is (they use the absolute path), but for terminal use add it to your PATH:{" "}
+              <span className="font-mono">export PATH="$HOME/.local/bin:$PATH"</span>
+            </span>
+          ) : null}
+          {status?.error ? <span className="text-red text-xs">{status.error}</span> : null}
+        </span>
+        <Button disabled={!status || status.state === "unavailable" || busy} onClick={install} size="sm" variant="outline">
+          {busy ? "installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
+        </Button>
       </div>
     </div>
   );

@@ -1,11 +1,12 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { injectConnection } from "@pg-worktrees/core/env-injection";
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { describe, expect, it } from "vitest";
-import type { InjectionSettings } from "../shared/domain";
+import type { InjectionSettings, ProvisioningSettings } from "../shared/domain";
 import { type RunActionDeps, runAction, type WorktreeOps } from "./actions";
 
 const NAMING: NamingConfig = {
@@ -32,13 +33,12 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["dropBackup", name]);
       return Promise.resolve();
     },
-    createWorktreeDb: (_ctx, dbName) => {
-      calls.push(["create", dbName]);
-      return Promise.resolve();
-    },
-    ensureWorktreeDb: (_ctx, dbName) => {
-      calls.push(["ensure", dbName]);
-      return Promise.resolve();
+    provisionWorktreeDb: (_ctx, dbName, req) => {
+      calls.push(["provision", dbName, { destructive: req.destructive, shadowDb: req.shadowDb }]);
+      // Delegate to the real injector so the file-mode test still proves runAction
+      // threads injection/worktreePath through the provision request.
+      const outcome = injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName));
+      return Promise.resolve({ dbName, ...outcome });
     },
     dropWorktreeDb: (_ctx, dbName) => {
       calls.push(["drop", dbName]);
@@ -60,10 +60,13 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
   return { ops, calls };
 }
 
+const PROVISIONING: ProvisioningSettings = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
+
 function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
   return {
     naming: NAMING,
     injection: { mode: "display" },
+    provisioning: PROVISIONING,
     connector: {} as unknown as PgConnector,
     tools: {} as unknown as PgToolRunner,
     adapter: new NoneAdapter(),
@@ -81,17 +84,39 @@ function collect(): { onEvent: (e: WorktreeOpEvent) => void; events: WorktreeOpE
 }
 
 describe("runAction", () => {
-  it("create resolves the branch db name, clones, and reports the connection string", async () => {
+  it("create resolves the branch db name, provisions destructively, and reports the connection string", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent, events } = collect();
 
     await runAction(makeDeps(), { kind: "create", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
 
-    expect(calls).toContainEqual(["create", "app_dev_wt_feature_foo"]);
+    expect(calls).toContainEqual(["provision", "app_dev_wt_feature_foo", { destructive: true, shadowDb: false }]);
     // The activity-log echo masks the password; no event leaks the real secret.
     expect(events.map((e) => e.data)).toContainEqual("connection string: postgres://u:***@localhost:5432/app_dev_wt_feature_foo");
     expect(events.some((e) => e.data.includes("u:p@"))).toBe(false);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("ensure provisions non-destructively and carries the project's shadow setting", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(
+      makeDeps({ provisioning: { ...PROVISIONING, shadowDb: true } }),
+      { kind: "ensure", worktreePath: "/repo/wt" },
+      onEvent,
+      undefined,
+      ops
+    );
+
+    expect(calls).toContainEqual(["provision", "app_dev_wt_feature_foo", { destructive: false, shadowDb: true }]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("ensure requires a worktree path", async () => {
+    const { ops } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "ensure" }, onEvent, undefined, ops)).rejects.toThrow(/ensure requires a worktree/);
   });
 
   it("create in file mode writes the connection string into the worktree file", async () => {

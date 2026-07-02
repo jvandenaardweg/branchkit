@@ -14,7 +14,14 @@
 import type { MigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
-import { assertSafeIdentifier, backupDbName, isBackupDbName, MAX_DEV_DB_PREFIX_LENGTH, type NamingConfig } from "./worktree-naming";
+import {
+  assertSafeIdentifier,
+  backupDbName,
+  isBackupDbName,
+  MAX_DEV_DB_PREFIX_LENGTH,
+  type NamingConfig,
+  shadowDbNameFor,
+} from "./worktree-naming";
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -113,7 +120,11 @@ export interface DbMeta {
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
   protectedAt?: string;
+  /** On a shadow database: the worktree DB it belongs to. */
+  shadowOf?: string;
   snapshotAt?: string;
+  /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
+  worktreeRemovedAt?: string;
 }
 
 /**
@@ -378,7 +389,50 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): P
   assertNotReservedDb(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
   await dropDatabase(ctx.connector, dbName);
+  // The shadow (if the project ever opted in) is useless without its parent —
+  // always drop it too. IF EXISTS makes this free when there never was one.
+  const shadowName = shadowDbNameFor(dbName);
+  if (shadowName !== dbName) {
+    await dropDatabase(ctx.connector, shadowName);
+  }
   log(ctx, `dropped ${dbName} (if it existed)`);
+}
+
+/**
+ * Idempotent companion to ensureWorktreeDb for projects that opt into a per-branch
+ * Prisma shadow database: create `<dbName>_shadow` EMPTY (Prisma resets it on every
+ * `migrate dev`, so cloning data would be waste) with provenance pointing at its
+ * parent. Returns the shadow's name.
+ */
+export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<string> {
+  assertSafeIdentifier("database name", dbName);
+  const shadowName = shadowDbNameFor(dbName);
+  assertNotReservedDb(ctx.naming, shadowName);
+  if (await databaseExists(ctx.connector, shadowName)) {
+    return shadowName;
+  }
+  log(ctx, `creating shadow database ${shadowName} (empty)...`);
+  await createEmptyDatabase(ctx.connector, shadowName);
+  await setDbComment(ctx.connector, shadowName, { shadowOf: dbName, clonedAt: nowIso() });
+  return shadowName;
+}
+
+/**
+ * Record that a worktree was removed while its database was kept (the default
+ * removal policy): merge `worktreeRemovedAt` into the provenance comment so the
+ * UI can offer a confident drop. No-op when the DB does not exist.
+ */
+export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
+  assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
+  if (!(await databaseExists(ctx.connector, dbName))) {
+    log(ctx, `${dbName} does not exist — nothing to mark`);
+    return;
+  }
+  const meta = await readDbMeta(ctx.connector, dbName);
+  meta.worktreeRemovedAt = nowIso();
+  await setDbComment(ctx.connector, dbName, meta);
+  log(ctx, `marked ${dbName}: worktree removed, database kept for sweeping`);
 }
 
 /**

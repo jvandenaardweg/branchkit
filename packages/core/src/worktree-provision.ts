@@ -1,0 +1,53 @@
+/**
+ * The single provisioning entry point shared by the desktop app and the CLI:
+ * ensure-or-create the worktree database, optionally its Prisma shadow, and
+ * ALWAYS inject the connection into the worktree's env file — including when the
+ * database already existed, so a re-run repairs an env file that a copy-files
+ * convention (or a human) pointed back at the base database.
+ *
+ * Keeping clone + shadow + injection in one core orchestrator is what guarantees
+ * a hook-triggered CLI run and an app action can never provision differently.
+ */
+import { type InjectionSettings, injectConnection, shadowKeyFor } from "./env-injection";
+import { createWorktreeDb, ensureShadowDb, ensureWorktreeDb, type WorktreeOpsContext } from "./worktree-ops";
+
+export interface ProvisionRequest {
+  /** Connection string for a given database on the project's server. */
+  connectionStringForDb(dbName: string): string;
+  /** true = create (drop + re-clone); false = ensure (clone only if missing). */
+  destructive: boolean;
+  injection: InjectionSettings;
+  /** Also provision `<dbName>_shadow` and inject SHADOW_<key>. */
+  shadowDb: boolean;
+  worktreePath: string;
+}
+
+export interface ProvisionOutcome {
+  connectionString: string;
+  dbName: string;
+  shadowConnectionString?: string;
+  wroteFile?: string;
+}
+
+export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome> {
+  if (req.destructive) {
+    await createWorktreeDb(ctx, dbName);
+  } else {
+    await ensureWorktreeDb(ctx, dbName);
+  }
+
+  let shadowConnectionString: string | undefined;
+  if (req.shadowDb) {
+    const shadowName = await ensureShadowDb(ctx, dbName);
+    shadowConnectionString = req.connectionStringForDb(shadowName);
+  }
+
+  const outcome = injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName), shadowConnectionString);
+  if (outcome.wroteFile) {
+    const keys = [req.injection.key, shadowConnectionString && req.injection.key ? shadowKeyFor(req.injection.key) : null]
+      .filter(Boolean)
+      .join(", ");
+    ctx.onEvent({ type: "log", data: `wrote ${keys} to ${outcome.wroteFile}` });
+  }
+  return { dbName, ...outcome };
+}

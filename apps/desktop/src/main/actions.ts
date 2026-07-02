@@ -3,29 +3,26 @@ import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-p
 import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import {
   backupBase,
-  createWorktreeDb,
   dropBackupDb,
   dropWorktreeDb,
-  ensureWorktreeDb,
   listWorktreeDbs,
   promoteWorktreeDb,
   refreshSnapshot,
   sweepOrphanDbs,
   type WorktreeOpsContext,
 } from "@pg-worktrees/core/worktree-ops";
-import type { ActionRequest, InjectionSettings } from "../shared/domain";
+import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
 import type { WorktreeInfo } from "./git";
-import { injectConnection } from "./injection";
 
 /** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
 export interface WorktreeOps {
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
-  createWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
-  ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
+  provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
   sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }>;
 }
@@ -34,11 +31,10 @@ const DEFAULT_OPS: WorktreeOps = {
   refreshSnapshot,
   backupBase,
   dropBackupDb,
-  createWorktreeDb,
-  ensureWorktreeDb,
   dropWorktreeDb,
   listWorktreeDbs,
   promoteWorktreeDb,
+  provisionWorktreeDb,
   sweepOrphanDbs,
 };
 
@@ -51,6 +47,7 @@ export interface RunActionDeps {
   injection: InjectionSettings;
   listWorktrees(): Promise<WorktreeInfo[]>;
   naming: NamingConfig;
+  provisioning: ProvisioningSettings;
   tools: PgToolRunner;
 }
 
@@ -140,17 +137,20 @@ export async function runAction(
       await ops.dropBackupDb(ctx, request.dbName);
       break;
     }
-    case "create": {
+    case "create":
+    case "ensure": {
       if (!request.worktreePath) {
-        throw new Error("create requires a worktree");
+        throw new Error(`${request.kind} requires a worktree`);
       }
       const dbName = await dbNameForWorktree(deps, request.worktreePath);
-      await ops.createWorktreeDb(ctx, dbName);
-      const outcome = injectConnection(deps.injection, request.worktreePath, deps.connectionStringForDb(dbName));
+      const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
+        connectionStringForDb: deps.connectionStringForDb,
+        destructive: request.kind === "create",
+        injection: deps.injection,
+        shadowDb: deps.provisioning.shadowDb,
+        worktreePath: request.worktreePath,
+      });
       onEvent({ type: "log", data: `connection string: ${redactConnectionString(outcome.connectionString)}` });
-      if (outcome.wroteFile) {
-        onEvent({ type: "log", data: `wrote ${deps.injection.key} to ${outcome.wroteFile}` });
-      }
       break;
     }
     case "drop": {

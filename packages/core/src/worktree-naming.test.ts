@@ -13,6 +13,8 @@ import {
   MAX_IDENTIFIER_LENGTH,
   type NamingConfig,
   parseBackupTimestamp,
+  SHADOW_DB_SUFFIX,
+  shadowDbNameFor,
   slugifyBranch,
 } from "./worktree-naming";
 import { assertNamingSafe } from "./worktree-ops";
@@ -47,6 +49,28 @@ describe("slugifyBranch", () => {
 describe("devDbNameForBranch", () => {
   it("prefixes slug with dev db prefix", () => {
     expect(devDbNameForBranch("main")).toBe("acme_dev_main");
+  });
+});
+
+describe("shadowDbNameFor", () => {
+  it("appends the shadow suffix to short parent names", () => {
+    expect(shadowDbNameFor("acme_dev_main")).toBe("acme_dev_main_shadow");
+  });
+
+  it("truncates the parent (never the suffix) to stay within the identifier limit", () => {
+    const parent = "p".repeat(MAX_IDENTIFIER_LENGTH);
+    const shadow = shadowDbNameFor(parent);
+    expect(shadow.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+    expect(shadow.endsWith(SHADOW_DB_SUFFIX)).toBe(true);
+    expect(shadow.startsWith("p".repeat(MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length))).toBe(true);
+  });
+
+  it("does not change how parent names themselves are derived", () => {
+    // The shadow budget must never shorten existing worktree DB names.
+    const longBranch = "a".repeat(100);
+    const parent = devDbNameForBranch(longBranch);
+    expect(parent.length).toBe(MAX_IDENTIFIER_LENGTH);
+    expect(shadowDbNameFor(parent).length).toBe(MAX_IDENTIFIER_LENGTH);
   });
 });
 
@@ -94,11 +118,7 @@ describe("findOrphanDbNames", () => {
   });
 
   it("never reports base, snapshot, backup, or non-prefixed databases", () => {
-    expect(findOrphanDbNames(dbs, [])).toEqual([
-      "acme_dev_feature_foo",
-      "acme_dev_gone_branch",
-      "acme_dev_main",
-    ]);
+    expect(findOrphanDbNames(dbs, [])).toEqual(["acme_dev_feature_foo", "acme_dev_gone_branch", "acme_dev_main"]);
   });
 
   it("treats a slug-collision database as claimed while either branch lives", () => {
@@ -113,6 +133,16 @@ describe("findOrphanDbNames", () => {
   it("respects a custom naming config", () => {
     const names = ["myapp_wt_live", "myapp_wt_dead", "myapp_dev", "myapp_snapshot", "myapp_dev_backup_20260630143022"];
     expect(findOrphanDbNames(names, ["live"], CUSTOM)).toEqual(["myapp_wt_dead"]);
+  });
+
+  it("treats a live branch's shadow database as claimed", () => {
+    const names = ["acme_dev_main", "acme_dev_main_shadow"];
+    expect(findOrphanDbNames(names, ["main"])).toEqual([]);
+  });
+
+  it("reports a dead branch's shadow database as orphaned alongside its parent", () => {
+    const names = ["acme_dev_gone", "acme_dev_gone_shadow"];
+    expect(findOrphanDbNames(names, ["main"])).toEqual(["acme_dev_gone", "acme_dev_gone_shadow"]);
   });
 });
 

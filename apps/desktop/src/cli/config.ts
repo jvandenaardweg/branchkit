@@ -1,0 +1,93 @@
+/**
+ * CLI configuration resolution — deliberately split in two:
+ *
+ * - SECRET (the connection): `--url` flag → `DATABASE_URL` env → the `DATABASE_URL`
+ *   line in the primary checkout's `.env` (the Docker CLI's resolveConnection
+ *   pattern). Never read from app storage — the app's secret stays in the keychain.
+ * - NON-SECRET settings (naming/injection/migration/provisioning): the app's
+ *   `cli-projects.json` export, matched by repo dir, so CLI and app can never
+ *   derive different database names or disagree on policy. When the file or entry
+ *   is missing (app never ran / unmanaged repo), safe defaults are derived from the
+ *   connection string so zero-click still works app-free.
+ */
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_INJECTION } from "@pg-worktrees/core/env-injection";
+import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
+
+export type { CliProjectEntry };
+
+export function cliProjectsPath(): string {
+  return process.env.PG_WORKTREES_CONFIG ?? join(homedir(), "Library", "Application Support", "pg-worktrees", "cli-projects.json");
+}
+
+/** Entries from the app's export; tolerant of a missing or unparseable file ([]). */
+export function readCliProjects(path: string = cliProjectsPath()): CliProjectEntry[] {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as CliProjectsFile;
+    return Array.isArray(parsed.projects) ? parsed.projects : [];
+  } catch {
+    return [];
+  }
+}
+
+function safeRealpath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The app-exported entry for this repo, matched by canonicalized path. */
+export function resolveProjectEntry(entries: CliProjectEntry[], mainWorktreeRoot: string): CliProjectEntry | null {
+  const root = safeRealpath(mainWorktreeRoot);
+  return entries.find((entry) => safeRealpath(entry.repoDir) === root) ?? null;
+}
+
+/** First `KEY=value` line of an .env-style file, or null. */
+export function readEnvLine(filePath: string, key: string): string | null {
+  if (!existsSync(filePath)) {
+    return null;
+  }
+  for (const line of readFileSync(filePath, "utf8").split("\n")) {
+    const match = line.match(new RegExp(`^\\s*${key}\\s*=\\s*(.+)\\s*$`));
+    if (match) {
+      // Tolerate quoted values (dotenv style).
+      return match[1].replace(/^["']|["']$/g, "");
+    }
+  }
+  return null;
+}
+
+/** Resolve the connection string per the secret-resolution order above. */
+export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: string): string {
+  const url = urlFlag || process.env.DATABASE_URL || readEnvLine(join(mainWorktreeRoot, ".env"), "DATABASE_URL");
+  if (!url) {
+    throw new Error(
+      `no connection string found — pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`
+    );
+  }
+  if (!dbNameFromConnectionString(url)) {
+    throw new Error("connection string must be a postgres:// URL that includes a database name (used as the base database)");
+  }
+  return url;
+}
+
+/** App-free defaults when no cli-projects.json entry covers this repo. */
+export function fallbackEntry(repoDir: string, connectionString: string): CliProjectEntry {
+  const baseDbName = dbNameFromConnectionString(connectionString);
+  if (!baseDbName) {
+    throw new Error("connection string has no database name");
+  }
+  const hasPrisma = existsSync(join(repoDir, "prisma", "migrations"));
+  return {
+    repoDir,
+    naming: defaultNamingForBase(baseDbName),
+    injection: DEFAULT_INJECTION,
+    migration: hasPrisma ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
+    provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+  };
+}

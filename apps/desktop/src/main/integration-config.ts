@@ -1,0 +1,192 @@
+/**
+ * Pure detection + non-destructive merging of our hook entries into third-party
+ * config files, operating on content STRINGS only (FS wiring in integrations.ts).
+ *
+ * Merge strategy per file:
+ * - `.claude/settings.json`: append our matcher entry to hooks.WorktreeCreate /
+ *   hooks.WorktreeRemove (creating the arrays), or replace an existing
+ *   pg-worktrees command in place (stale shim path). All other keys/hooks are
+ *   preserved verbatim (JSON.parse/stringify keeps insertion order).
+ * - `.cursor/worktrees.json`: append to the `setup-worktree` command array (or
+ *   replace our stale command wherever it lives, incl. -unix/-windows). A string
+ *   value (script-path form) cannot be merged safely → "manual".
+ *
+ * States: configured (our current commands present) · stale (our command present
+ * but wrong shim path / partial) · not-configured · manual (unparseable or a
+ * shape we refuse to rewrite — the UI shows a copyable snippet instead).
+ */
+import {
+  COMMAND_MARKER,
+  claudeCreateCommand,
+  claudeRemoveCommand,
+  cursorSetupCommand,
+  type IntegrationTool,
+} from "./integration-templates";
+
+export type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
+
+type Json = Record<string, unknown>;
+
+function parseObject(content: string): Json | null {
+  try {
+    const parsed = JSON.parse(content);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Json) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Claude Code — .claude/settings.json
+// ---------------------------------------------------------------------------
+
+const CLAUDE_EVENTS = ["WorktreeCreate", "WorktreeRemove"] as const;
+type ClaudeEvent = (typeof CLAUDE_EVENTS)[number];
+
+interface ClaudeHookItem {
+  command?: unknown;
+  type?: unknown;
+}
+
+interface ClaudeMatcherEntry {
+  hooks?: unknown;
+}
+
+function claudeCommandsIn(settings: Json, event: ClaudeEvent): string[] {
+  const hooks = settings.hooks as Json | undefined;
+  const entries = hooks?.[event];
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+  return entries.flatMap((entry: ClaudeMatcherEntry) => {
+    if (!Array.isArray(entry?.hooks)) {
+      return [];
+    }
+    return entry.hooks.flatMap((item: ClaudeHookItem) => (typeof item?.command === "string" ? [item.command] : []));
+  });
+}
+
+function claudeCommandFor(event: ClaudeEvent, shimPath: string): string {
+  return event === "WorktreeCreate" ? claudeCreateCommand(shimPath) : claudeRemoveCommand(shimPath);
+}
+
+export function detectClaude(content: string | null, shimPath: string): IntegrationState {
+  if (content === null || content.trim() === "") {
+    return "not-configured";
+  }
+  const settings = parseObject(content);
+  if (!settings) {
+    return "manual";
+  }
+  const ours = CLAUDE_EVENTS.map((event) => claudeCommandsIn(settings, event).filter((cmd) => cmd.includes(COMMAND_MARKER)));
+  if (ours.every((commands) => commands.length === 0)) {
+    return "not-configured";
+  }
+  const current = CLAUDE_EVENTS.every((event, i) => ours[i].includes(claudeCommandFor(event, shimPath)));
+  return current ? "configured" : "stale";
+}
+
+/** Post-merge content. Throws for shapes detectClaude classifies as "manual". */
+export function mergeClaude(content: string | null, shimPath: string): string {
+  const settings = content === null || content.trim() === "" ? {} : parseObject(content);
+  if (!settings) {
+    throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
+  }
+  settings.hooks ??= {};
+  const hooks = settings.hooks as Json;
+  if (typeof hooks !== "object" || Array.isArray(hooks)) {
+    throw new Error('.claude/settings.json has a non-object "hooks" key — fix it by hand, then retry');
+  }
+  for (const event of CLAUDE_EVENTS) {
+    const command = claudeCommandFor(event, shimPath);
+    hooks[event] ??= [];
+    const entries = hooks[event] as unknown;
+    if (!Array.isArray(entries)) {
+      throw new Error(`.claude/settings.json has a non-array hooks.${event} — fix it by hand, then retry`);
+    }
+    let replaced = false;
+    for (const entry of entries as ClaudeMatcherEntry[]) {
+      if (!Array.isArray(entry?.hooks)) {
+        continue;
+      }
+      for (const item of entry.hooks as ClaudeHookItem[]) {
+        if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
+          item.command = command;
+          replaced = true;
+        }
+      }
+    }
+    if (!replaced) {
+      entries.push({ hooks: [{ type: "command", command }] });
+    }
+  }
+  return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Cursor — .cursor/worktrees.json
+// ---------------------------------------------------------------------------
+
+const CURSOR_KEYS = ["setup-worktree", "setup-worktree-unix", "setup-worktree-windows"] as const;
+
+export function detectCursor(content: string | null, shimPath: string): IntegrationState {
+  if (content === null || content.trim() === "") {
+    return "not-configured";
+  }
+  const config = parseObject(content);
+  if (!config) {
+    return "manual";
+  }
+  const commands = CURSOR_KEYS.flatMap((key) => {
+    const value = config[key];
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  });
+  const ours = commands.filter((cmd) => cmd.includes(COMMAND_MARKER));
+  if (ours.length === 0) {
+    // Nothing of ours anywhere; if the key we'd write to is a script-path string,
+    // we can't append a command — the user manages that script by hand.
+    return typeof config["setup-worktree"] === "string" ? "manual" : "not-configured";
+  }
+  return ours.includes(cursorSetupCommand(shimPath)) ? "configured" : "stale";
+}
+
+/** Post-merge content. Throws for shapes detectCursor classifies as "manual". */
+export function mergeCursor(content: string | null, shimPath: string): string {
+  const config = content === null || content.trim() === "" ? {} : parseObject(content);
+  if (!config) {
+    throw new Error(".cursor/worktrees.json is not valid JSON — fix it by hand, then retry");
+  }
+  const command = cursorSetupCommand(shimPath);
+  let replaced = false;
+  for (const key of CURSOR_KEYS) {
+    const value = config[key];
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        if (typeof value[i] === "string" && (value[i] as string).includes(COMMAND_MARKER)) {
+          value[i] = command;
+          replaced = true;
+        }
+      }
+    }
+  }
+  if (!replaced) {
+    const existing = config["setup-worktree"];
+    if (typeof existing === "string") {
+      throw new Error('.cursor/worktrees.json uses the script-path form of "setup-worktree" — add the command to your script instead');
+    }
+    config["setup-worktree"] = [...(Array.isArray(existing) ? existing : []), command];
+  }
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Generic dispatch
+// ---------------------------------------------------------------------------
+
+export function detectIntegration(tool: IntegrationTool, content: string | null, shimPath: string): IntegrationState {
+  return tool === "claude" ? detectClaude(content, shimPath) : detectCursor(content, shimPath);
+}
+
+export function mergeIntegration(tool: IntegrationTool, content: string | null, shimPath: string): string {
+  return tool === "claude" ? mergeClaude(content, shimPath) : mergeCursor(content, shimPath);
+}

@@ -10,3 +10,5 @@ next-env.d.ts
 !.env.example
 .DS_Store
 .claude/worktrees/
+# Build artifact of apps/desktop/scripts/build-cli.mjs (the vendored pg binaries stay tracked).
+apps/desktop/resources/cli/

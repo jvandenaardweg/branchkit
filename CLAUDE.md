@@ -59,6 +59,24 @@ The CLI runs Postgres client tools (`psql`/`pg_dump`/`pg_restore`) inside an eph
 `postgres:16` Docker container reaching the host via `host.docker.internal`, so **Docker is
 required** but a host-side psql install is not.
 
+There is also a **Docker-free standalone CLI** (`apps/desktop/src/cli/`, bundled to
+`resources/cli/pg-worktrees.cjs` by `pnpm --filter=@pg-worktrees/desktop build:cli`,
+shipped in the app and installed onto PATH via Settings → "Install command-line tool"):
+
+```bash
+pg-worktrees ensure --worktree <path>    # idempotent provision + .env.local write (hook entry point)
+pg-worktrees removed --worktree <path>   # worktree gone: drop (if project opted in) or mark for sweep
+pg-worktrees list [--json]
+pg-worktrees claude-create|claude-remove # Claude Code WorktreeCreate/Remove hook bodies (JSON stdin)
+pg-worktrees hook <claude|cursor|conductor>  # print hook config snippets
+# dev: pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <cmd> …
+```
+
+It resolves the connection from `--url` → `DATABASE_URL` → the primary checkout's `.env`,
+and non-secret project settings from the app's `<userData>/cli-projects.json` export
+(falling back to `defaultNamingForBase`-derived defaults), so CLI and app can never
+derive different names or policies.
+
 ## Architecture
 
 Two workspaces: `packages/core` and `apps/desktop`. The critical rule is that **all naming
@@ -80,6 +98,12 @@ the actual DB operations do.
   detection. Has **no dependencies** so it is safe to import from both the tsx CLI and the app.
 - `src/worktree-migrations.ts` — migration drift assessment (`assessMigrationStatus`,
   `migrationsBehind`, `listOnDiskMigrations`) that decides promote-safety.
+- `src/env-injection.ts` — the env-file injector (`setEnvKey`, `injectConnection`, shadow
+  `SHADOW_<key>` support) that writes a branch's `DATABASE_URL` into the worktree's
+  `.env.local`. Node-only (fs) — unlike `worktree-naming`, never import it from the renderer.
+- `src/worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
+  optional-shadow + always-inject-env orchestrator. Every provisioning surface (app
+  create/ensure actions, future CLI/hooks) must go through it so none can provision differently.
 - `src/migration-adapter.ts` / `src/pg-ports.ts` — the `MigrationAdapter` (Prisma/none) and
   the `PgConnector`/`PgToolRunner` port interfaces the app injects into `worktree-ops`.
 - `src/promote-presentation.ts` — pure `MigrationStatus → label/tone/verdict` functions
@@ -93,11 +117,19 @@ connection secret encrypted through `safeStorage`; the graph is derived live fro
 Postgres catalogs.
 
 - `src/main/` — Electron main process: `topology.ts` (assembles the graph from git + pg),
-  `git.ts` / `pg-client.ts` (data sources), `pg-tools.ts` (bundled per-arch
-  `pg_dump | pg_restore` runner), `actions.ts` (maps an `ActionRequest` onto `worktree-ops`
-  and streams events), `config-store.ts` (+ `config-store-electron.ts` wiring) and its
-  `store.ts` process-wide singleton, `migration-factory.ts`, `injection.ts`, `updater.ts`,
-  `ipc.ts`, `index.ts`.
+  `git.ts` / `pg-client.ts` (data sources), `pg-tool-runner.ts` (electron-free
+  `pg_dump | pg_restore` runner over bundled binaries; `pg-tools.ts` is its thin electron
+  path-resolution wrapper), `actions.ts` (maps an `ActionRequest` — incl. `ensure` — onto
+  `worktree-ops`/`worktree-provision` and streams events), `config-store.ts`
+  (+ `config-store-electron.ts` wiring) and its `store.ts` process-wide singleton,
+  `migration-factory.ts`, `updater.ts`, `ipc.ts`, `index.ts`. Zero-click provisioning:
+  `cli-config.ts` exports non-secret settings to `<userData>/cli-projects.json` for the
+  standalone CLI; `cli-install[-model].ts` writes the `~/.local/bin/pg-worktrees` shim;
+  `integration-templates.ts` / `integration-config.ts` / `integrations.ts` detect + merge
+  hook config (`.claude/settings.json`, `.cursor/worktrees.json`) into the managed repo;
+  `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
+  (auto-ensure DB-less worktrees, auto-drop orphans; attempt caps + cooldown, active
+  project only).
 - Menu-bar tray (macOS): `topology-service.ts` owns the **single** active-project poll and
   pushes updates to both the renderer (IPC `topology:update`) and the tray, so the window and
   the menu bar never diverge and Postgres is queried once per interval (8s, backing off to 30s

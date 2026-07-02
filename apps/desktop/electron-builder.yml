@@ -16,6 +16,12 @@ extraResources:
   - from: resources/tray
     to: tray
     filter: ["**/*"]
+  # The standalone CLI bundle (scripts/build-cli.mjs), executed through the PATH
+  # shim as `node <Resources>/cli/pg-worktrees.cjs` — it resolves the pg binaries
+  # above as a sibling directory.
+  - from: resources/cli
+    to: cli
+    filter: ["**/*"]
 mac:
   category: public.app-category.developer-tools
   darkModeSupport: true

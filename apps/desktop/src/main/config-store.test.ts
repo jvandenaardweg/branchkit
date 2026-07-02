@@ -41,6 +41,7 @@ const INPUT: ProjectInput = {
   naming: { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_wt_", backupInfix: "_bak_" },
   migration: { type: "prisma", migrationsPath: "prisma/migrations" },
   injection: { mode: "display" },
+  provisioning: { autoDrop: true, autoEnsure: true, notifyOnSuccess: false, shadowDb: true },
 };
 
 function makeStore(): { store: ConfigStore; persistence: ReturnType<typeof inMemoryStore> } {
@@ -173,5 +174,25 @@ describe("ConfigStore", () => {
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
     expect(store.getLastActiveProjectId()).toBeNull();
     expect(() => store.setLastActiveProjectId("x")).not.toThrow();
+  });
+
+  it("round-trips provisioning settings", () => {
+    const { store } = makeStore();
+    const { id } = store.add(INPUT);
+    expect(store.get(id)?.provisioning).toEqual({ autoDrop: true, autoEnsure: true, notifyOnSuccess: false, shadowDb: true });
+    expect(store.list()[0].provisioning).toEqual({ autoDrop: true, autoEnsure: true, notifyOnSuccess: false, shadowDb: true });
+  });
+
+  it("defaults provisioning for projects stored before the setting existed", () => {
+    const { store, persistence } = makeStore();
+    const { id } = store.add(INPUT);
+    // Simulate a legacy store entry written before `provisioning` existed.
+    const legacy = persistence.data;
+    (legacy[0] as Partial<StoredProject>).provisioning = undefined;
+    persistence.write(legacy);
+
+    const expected = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
+    expect(store.get(id)?.provisioning).toEqual(expected);
+    expect(store.list()[0].provisioning).toEqual(expected);
   });
 });

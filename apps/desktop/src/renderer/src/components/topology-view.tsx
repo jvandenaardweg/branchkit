@@ -8,6 +8,7 @@ import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
+import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { Badge } from "./ui/badge";
@@ -16,7 +17,7 @@ import { Button } from "./ui/button";
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
 
-export function TopologyView({ project }: { project: ProjectSummary }) {
+export function TopologyView({ project, onOpenIntegrations }: { onOpenIntegrations?: () => void; project: ProjectSummary }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
@@ -85,6 +86,8 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
             Postgres unreachable — {graph.error ?? "check the project's connection string."}
           </div>
         ) : null}
+
+        {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
 
         <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
           <div
@@ -245,6 +248,44 @@ function WorktreeSelector({
         </select>
         <ChevronDownIcon className="pointer-events-none absolute right-2 size-4 text-muted" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Empty-state education: worktrees exist but none has a database yet — the exact
+ * moment zero-click provisioning would have helped. Dismissal is remembered per
+ * project; the hint also disappears on its own once any worktree DB exists.
+ */
+function ProvisioningHint({
+  graph,
+  onOpenIntegrations,
+  projectId,
+}: {
+  graph: TopologyGraph;
+  onOpenIntegrations?: () => void;
+  projectId: string;
+}) {
+  const storageKey = `pgwt:provisioningHintDismissed:${projectId}`;
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(storageKey) === "1");
+  const relevant = graph.reachable && graph.worktrees.length > 0 && graph.worktrees.every((wt) => !wt.dbExists);
+  if (!relevant || dismissed || !onOpenIntegrations) {
+    return null;
+  }
+  return (
+    <div className="relative shrink-0">
+      <ProvisioningExplainer compact onOpenIntegrations={onOpenIntegrations} />
+      <button
+        aria-label="Dismiss"
+        className="absolute top-3 right-3 text-faint text-xs hover:text-text"
+        onClick={() => {
+          localStorage.setItem(storageKey, "1");
+          setDismissed(true);
+        }}
+        type="button"
+      >
+        ✕
+      </button>
     </div>
   );
 }
