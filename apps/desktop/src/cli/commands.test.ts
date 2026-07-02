@@ -27,9 +27,10 @@ function entry(overrides: Partial<CliProjectEntry> = {}): CliProjectEntry {
 
 interface FakeOptions {
   branch?: string;
-  dropError?: Error;
   entry?: CliProjectEntry;
   gitResults?: Record<string, string | Error>;
+  /** Meta returned by readDbMeta for non-shadow names (default: cloned-by-us provenance). */
+  meta?: Record<string, string>;
   paths?: string[];
   provisionError?: Error;
 }
@@ -61,7 +62,7 @@ function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; calls: Call[]
     },
     dropWorktreeDb: (_ctx, dbName) => {
       calls.push(["drop", dbName]);
-      return options.dropError ? Promise.reject(options.dropError) : Promise.resolve();
+      return Promise.resolve();
     },
     getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
     git: (args) => {
@@ -86,7 +87,12 @@ function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; calls: Call[]
       }
       return Promise.resolve({ dbName, connectionString: `postgres://u@h/${dbName}`, wroteFile: `${req.worktreePath}/.env.local` });
     },
-    readDbMeta: (_c, name) => Promise.resolve(name.endsWith("_shadow") ? { shadowOf: "app_wt_feature_foo" } : {}),
+    readDbMeta: (_c, name) =>
+      Promise.resolve(
+        name.endsWith("_shadow")
+          ? { shadowOf: "app_wt_feature_foo" }
+          : (options.meta ?? { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" })
+      ),
   };
   return { deps, calls };
 }
@@ -142,14 +148,40 @@ describe("runRemoved", () => {
     expect(calls).toContainEqual(["drop", "app_wt_feature_foo"]);
   });
 
-  it("falls back to marking when auto-drop hits a protected database", async () => {
+  it("marks instead of dropping when the database is pinned (checked first, no error round-trip)", async () => {
     const { deps, calls } = fakeDeps({
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
-      dropError: new Error('refusing to operate on "app_wt_feature_foo": it is protected (pinned) — unpin it first'),
+      meta: { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" },
     });
     await runRemoved({ worktree: "/wt" }, deps);
     expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
+    expect(calls.some(([name]) => name === "drop")).toBe(false);
+  });
+
+  it("marks instead of dropping a database pg-worktrees did not clone (no provenance)", async () => {
+    const { deps, calls } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      meta: {},
+    });
+    await runRemoved({ worktree: "/wt" }, deps);
+    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
+    expect(calls.some(([name]) => name === "drop")).toBe(false);
+  });
+
+  it("leaves a slug-collision database entirely alone while a surviving branch claims it", async () => {
+    // Removed worktree /wt is on feature/foo; surviving /wt2 is on feature-foo — same slug.
+    const { deps, calls } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      gitResults: {
+        "worktree list --porcelain":
+          "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt2\nbranch refs/heads/feature-foo\n\n",
+      },
+    });
+    await runRemoved({ worktree: "/wt" }, deps);
+    expect(calls.some(([name]) => name === "drop" || name === "mark")).toBe(false);
   });
 
   it("resolves the branch from git worktree records when the directory is gone", async () => {
