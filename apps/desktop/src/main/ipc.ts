@@ -77,7 +77,7 @@ export function registerIpc(): void {
   });
   ipcMain.handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
 
-  // --- launch at login (the OS is the source of truth; nothing persisted in config) ---
+  // --- launch at login ---
   ipcMain.handle(IPC.loginItemGet, () => getLoginItemState());
   ipcMain.handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));
 }

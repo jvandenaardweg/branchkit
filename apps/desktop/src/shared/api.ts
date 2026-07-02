@@ -60,7 +60,8 @@ export type UpdateStatus =
 /** The OS is the source of truth for launch-at-login — nothing is persisted in config. */
 export interface LoginItemState {
   /**
-   * "unsupported": dev (unpackaged) build or the OS read failed — toggle renders disabled.
+   * "unsupported": dev (unpackaged) build or the OS read failed — consumers should
+   * disable the control rather than hide it.
    * "pending-approval": macOS 13+ registered but awaiting the user's approval in System
    * Settings; effectively enabled, so consumers render it as checked.
    */
