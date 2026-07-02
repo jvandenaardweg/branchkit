@@ -7,7 +7,7 @@
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import type { ActionRequest, ActionResult } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
-import { getBranchForPath, getMainWorktreeRoot } from "./git";
+import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyOpResult } from "./notifications";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
@@ -92,6 +92,7 @@ export async function runProjectAction({ projectId, runId, request, onEvent }: R
       adapter: buildMigrationAdapter(project.migration),
       getBranchForPath,
       getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
+      listWorktrees: () => listWorktrees(project.repoDir),
       connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
     };
     await runAction(deps, request, onEvent, controller.signal);

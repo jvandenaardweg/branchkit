@@ -30,6 +30,10 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
       return exit === 0 ? { title: "Snapshot refreshed", body: "The snapshot now matches the base database." } : null;
     case "backup":
       return exit === 0 ? { title: "Backup ready", body: "A timestamped backup of the base database was created." } : null;
+    case "sweepOrphans":
+      return exit === 0
+        ? { title: "Orphans swept", body: "Orphaned worktree databases were dropped." }
+        : { title: "Sweep failed", body: "The orphan sweep did not complete." };
     default:
       // create / drop / dropBackup succeed fast (surfaced in-app) → silent on success, but a
       // FAILURE must not be invisible — a tray-initiated op has no activity log to fall back on.

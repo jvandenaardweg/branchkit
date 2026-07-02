@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
+import { setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
@@ -8,7 +9,7 @@ import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import type { ConfigStore } from "./config-store";
 import { pruneWorktrees } from "./git";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
-import { testConnection } from "./pg-client";
+import { createConnector, testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
 import { inspectRepoDir } from "./repo-inspect";
 import { getConfigStore } from "./store";
@@ -110,6 +111,22 @@ export function registerIpc(): void {
     await shell.openPath(path);
   });
   handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
+
+  // --- protected pin ---
+  // A plain invoke, not a streamed action: one instant COMMENT write, nothing to
+  // cancel, and it must not be blocked by the one-action-at-a-time busy state.
+  handle(IPC.dbSetProtected, async (_event, projectId: string, dbName: string, value: boolean) => {
+    const project = store.get(projectId);
+    if (!project) {
+      throw new Error(`project not found: ${projectId}`);
+    }
+    if (typeof dbName !== "string" || !dbName.startsWith(project.naming.devDbPrefix)) {
+      throw new Error(`refusing to change protection of "${dbName}" — not a worktree-clone database`);
+    }
+    await setWorktreeDbProtected(createConnector(project.baseConnectionString), project.naming, dbName, value === true);
+    // Kick an immediate re-poll so every surface reflects the pin without waiting a tick.
+    topologyService.refreshNow();
+  });
 
   // --- launch at login ---
   handle(IPC.loginItemGet, () => getLoginItemState());

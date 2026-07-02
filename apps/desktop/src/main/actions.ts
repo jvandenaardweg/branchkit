@@ -1,17 +1,20 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
-import { devDbNameForBranch, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import {
   backupBase,
   createWorktreeDb,
   dropBackupDb,
   dropWorktreeDb,
   ensureWorktreeDb,
+  listWorktreeDbs,
   promoteWorktreeDb,
   refreshSnapshot,
+  sweepOrphanDbs,
   type WorktreeOpsContext,
 } from "@pg-worktrees/core/worktree-ops";
 import type { ActionRequest, InjectionSettings } from "../shared/domain";
+import type { WorktreeInfo } from "./git";
 import { injectConnection } from "./injection";
 
 /** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
@@ -21,8 +24,10 @@ export interface WorktreeOps {
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
+  sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }>;
 }
 
 const DEFAULT_OPS: WorktreeOps = {
@@ -32,7 +37,9 @@ const DEFAULT_OPS: WorktreeOps = {
   createWorktreeDb,
   ensureWorktreeDb,
   dropWorktreeDb,
+  listWorktreeDbs,
   promoteWorktreeDb,
+  sweepOrphanDbs,
 };
 
 export interface RunActionDeps {
@@ -42,8 +49,24 @@ export interface RunActionDeps {
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
+  listWorktrees(): Promise<WorktreeInfo[]>;
   naming: NamingConfig;
   tools: PgToolRunner;
+}
+
+/**
+ * The CURRENT orphan set, recomputed from a fresh catalog + git worktree list at
+ * execution time. The renderer's graph is a poll-interval snapshot, so its orphan
+ * list is advisory only — recomputing here closes the render-to-click race where a
+ * new worktree claims a database the UI still shows as orphaned.
+ */
+async function computeOrphans(deps: RunActionDeps, ops: WorktreeOps): Promise<string[]> {
+  const [dbNames, worktrees] = await Promise.all([ops.listWorktreeDbs(deps.connector, deps.naming), deps.listWorktrees()]);
+  return findOrphanDbNames(
+    dbNames,
+    worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
+    deps.naming
+  );
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
@@ -136,6 +159,26 @@ export async function runAction(
       }
       const dbName = await dbNameForWorktree(deps, request.worktreePath);
       await ops.dropWorktreeDb(ctx, dbName);
+      break;
+    }
+    case "dropOrphan": {
+      if (!request.dbName?.startsWith(deps.naming.devDbPrefix)) {
+        throw new Error("dropOrphan requires a worktree-clone database name");
+      }
+      const orphans = await computeOrphans(deps, ops);
+      if (!orphans.includes(request.dbName)) {
+        throw new Error(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
+      }
+      await ops.dropWorktreeDb(ctx, request.dbName);
+      break;
+    }
+    case "sweepOrphans": {
+      const orphans = await computeOrphans(deps, ops);
+      if (orphans.length === 0) {
+        onEvent({ type: "log", data: "no orphaned databases" });
+        break;
+      }
+      await ops.sweepOrphanDbs(ctx, orphans);
       break;
     }
     case "promote": {

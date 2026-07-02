@@ -17,7 +17,7 @@ const NAMING: NamingConfig = {
 
 type Call = [string, ...unknown[]];
 
-function fakeOps(): { ops: WorktreeOps; calls: Call[] } {
+function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
   const calls: Call[] = [];
   const ops: WorktreeOps = {
     refreshSnapshot: () => {
@@ -44,9 +44,17 @@ function fakeOps(): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["drop", dbName]);
       return Promise.resolve();
     },
+    listWorktreeDbs: () => {
+      calls.push(["listWorktreeDbs"]);
+      return Promise.resolve(dbNames);
+    },
     promoteWorktreeDb: (_ctx, args) => {
       calls.push(["promote", args]);
       return Promise.resolve();
+    },
+    sweepOrphanDbs: (_ctx, names) => {
+      calls.push(["sweep", names]);
+      return Promise.resolve({ dropped: names, skipped: [] });
     },
   };
   return { ops, calls };
@@ -61,6 +69,7 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     adapter: new NoneAdapter(),
     getBranchForPath: () => Promise.resolve("feature/foo"),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    listWorktrees: () => Promise.resolve([{ path: "/repo", branch: "main", isMain: true, head: "aaa" }]),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     ...overrides,
   };
@@ -125,6 +134,59 @@ describe("runAction", () => {
         ops
       )
     ).rejects.toThrow(/detached HEAD/);
+  });
+
+  it("dropOrphan drops a database the fresh orphan set contains", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_gone", "app_dev_wt_main"]);
+    const { onEvent } = collect();
+
+    await runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev_wt_gone" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
+  });
+
+  it("dropOrphan rejects a non-worktree-clone name without touching the catalog", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+
+    await expect(runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev" }, onEvent, undefined, ops)).rejects.toThrow(
+      /worktree-clone database name/
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("dropOrphan refuses a database a live worktree claims (stale renderer)", async () => {
+    // The graph said orphaned, but by execution time a worktree on "gone" exists again.
+    const { ops, calls } = fakeOps(["app_dev_wt_gone"]);
+    const { onEvent } = collect();
+    const deps = makeDeps({
+      listWorktrees: () => Promise.resolve([{ path: "/repo/wt", branch: "gone", isMain: false, head: "bbb" }]),
+    });
+
+    await expect(runAction(deps, { kind: "dropOrphan", dbName: "app_dev_wt_gone" }, onEvent, undefined, ops)).rejects.toThrow(
+      /a live worktree claims it/
+    );
+    expect(calls.some(([name]) => name === "drop")).toBe(false);
+  });
+
+  it("sweepOrphans passes the freshly recomputed orphan set", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_dead_a", "app_dev_wt_dead_b", "app_dev_wt_main"]);
+    const { onEvent } = collect();
+
+    await runAction(makeDeps(), { kind: "sweepOrphans" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["sweep", ["app_dev_wt_dead_a", "app_dev_wt_dead_b"]]);
+  });
+
+  it("sweepOrphans exits cleanly without sweeping when there are no orphans", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_main"]);
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "sweepOrphans" }, onEvent, undefined, ops);
+
+    expect(calls.some(([name]) => name === "sweep")).toBe(false);
+    expect(events.map((e) => e.data)).toContainEqual("no orphaned databases");
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
   it("aborts before running when the signal is already aborted", async () => {
