@@ -8,8 +8,6 @@ import type { LoginItemState } from "../shared/api";
 interface StartHiddenInput {
   argv: string[];
   env: Record<string, string | undefined>;
-  /** PGWT_SMOKE runs assert against a visible window — never start those hidden. */
-  smoke: boolean;
   wasOpenedAtLogin: boolean;
 }
 
@@ -18,8 +16,9 @@ interface StartHiddenInput {
  * launches — plus the `--hidden` flag / PGWT_START_HIDDEN=1 overrides, which exist so
  * the hidden path is testable without logging out (dev: env var; packaged: flag).
  */
-export function shouldStartHidden({ argv, env, smoke, wasOpenedAtLogin }: StartHiddenInput): boolean {
-  if (smoke) {
+export function shouldStartHidden({ argv, env, wasOpenedAtLogin }: StartHiddenInput): boolean {
+  // PGWT_SMOKE runs assert against a visible window — never start those hidden.
+  if (env.PGWT_SMOKE === "1") {
     return false;
   }
   return wasOpenedAtLogin || argv.includes("--hidden") || env.PGWT_START_HIDDEN === "1";
