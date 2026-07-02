@@ -9,24 +9,11 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import type { InjectionSettings } from "./injection-settings";
 
-export type InjectionMode = "display" | "file";
-
-export interface InjectionSettings {
-  /** Key to set in that file (file mode). e.g. "DATABASE_URL". */
-  key?: string;
-  mode: InjectionMode;
-  /** File to patch, relative to a worktree root (file mode). e.g. ".env.local". */
-  targetFile?: string;
-}
-
-/**
- * `.env.local` (not `.env`): it conventionally wins over `.env` in loaders and it
- * is what worktree tools' copy-files conventions (.worktreeinclude, Cursor setup
- * `cp` idioms) propagate — injection then overwrites the copied value that still
- * points at the base database.
- */
-export const DEFAULT_INJECTION: InjectionSettings = { key: "DATABASE_URL", mode: "file", targetFile: ".env.local" };
+// The settings contract lives in the dependency-free injection-settings module
+// (renderer-safe); re-exported here so injector callers keep one import.
+export { DEFAULT_INJECTION, type InjectionMode, type InjectionSettings } from "./injection-settings";
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

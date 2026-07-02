@@ -17,8 +17,9 @@ export interface MigrationSettings {
 }
 
 // Injection types are owned by @pg-worktrees/core (the injector runs there, shared
-// with the CLI); re-exported type-only like the naming/provenance types below.
-import type { InjectionMode, InjectionSettings } from "@pg-worktrees/core/env-injection";
+// with the CLI); re-exported like the naming/provenance types below. The source is
+// the dependency-free injection-settings module, so this stays renderer-safe.
+import type { InjectionMode, InjectionSettings } from "@pg-worktrees/core/injection-settings";
 
 export type { InjectionMode, InjectionSettings };
 
@@ -33,6 +34,19 @@ export interface ProvisioningSettings {
   /** Also provision `<db>_shadow` and inject SHADOW_<key>. */
   shadowDb: boolean;
 }
+
+/**
+ * The ONE definition of provisioning defaults — read-time default for projects
+ * stored before the setting existed, new-project prefill (form + setup screen),
+ * and the CLI's app-free fallback all import this. Everything off except success
+ * notifications; the automatic behaviors are explicit opt-ins.
+ */
+export const DEFAULT_PROVISIONING: ProvisioningSettings = {
+  autoDrop: false,
+  autoEnsure: false,
+  notifyOnSuccess: true,
+  shadowDb: false,
+};
 
 /** Full per-project config, including the secret connection string (main process only). */
 export interface ProjectConfig {
