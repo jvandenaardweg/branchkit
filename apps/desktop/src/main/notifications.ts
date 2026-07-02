@@ -50,10 +50,6 @@ export function showNotification(spec: NotificationSpec | null): void {
   new Notification(spec).show();
 }
 
-export function notifyOpResult(kind: ActionKind, exit: 0 | 1): void {
-  showNotification(notificationFor(kind, exit));
-}
-
 export function notifyDbDown(projectName: string): void {
   if (!Notification.isSupported()) {
     return;

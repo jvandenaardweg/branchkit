@@ -9,7 +9,7 @@ import type { ActionRequest, ActionResult } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
-import { type NotificationSpec, notifyOpResult, showNotification } from "./notifications";
+import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunner } from "./pg-tools";
 import { getConfigStore } from "./store";
@@ -64,6 +64,7 @@ function createLazyPgToolRunner(connectionString: string, signal: AbortSignal, c
 }
 
 export async function runProjectAction({ projectId, runId, request, onEvent, notify }: RunProjectActionArgs): Promise<ActionResult> {
+  const notifier = notify ?? ((result: ActionResult) => notificationFor(request.kind, result.code));
   const project = getConfigStore().get(projectId);
   if (!project) {
     const error = `project not found: ${projectId}`;
@@ -103,22 +104,14 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     };
     await runAction(deps, request, onEvent, controller.signal);
     const result: ActionResult = { code: 0 };
-    if (notify) {
-      showNotification(notify(result));
-    } else {
-      notifyOpResult(request.kind, 0);
-    }
+    showNotification(notifier(result));
     return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : "action failed";
     onEvent({ type: "error", data: message });
     onEvent({ type: "exit", data: "1" });
     const result: ActionResult = { code: 1, error: message };
-    if (notify) {
-      showNotification(notify(result));
-    } else {
-      notifyOpResult(request.kind, 1);
-    }
+    showNotification(notifier(result));
     return result;
   } finally {
     runControllers.delete(runId);

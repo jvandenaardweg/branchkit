@@ -12,7 +12,8 @@
  * said why.
  */
 import { shadowDbNameFor } from "@pg-worktrees/core/worktree-naming";
-import type { ProvisioningSettings, TopologyGraph } from "../shared/domain";
+import type { ActionResult, InjectionSettings, ProvisioningSettings, TopologyGraph } from "../shared/domain";
+import type { NotificationSpec } from "./notifications";
 
 export interface AttemptRecord {
   attempts: number;
@@ -125,4 +126,37 @@ function shadowParentOf(name: string, candidates: Set<string>): string | null {
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Notification copy for auto runs (pure, so it is tested with the planner)
+// ---------------------------------------------------------------------------
+
+/**
+ * Success copy is deliberately outcome-neutral ("ready", not "cloned") — an
+ * ensure may have been a no-op env repair of an existing database. Failures
+ * always notify: an invisible broken backstop is worse than none.
+ */
+export function ensureNotification(
+  settings: ProvisioningSettings,
+  injection: InjectionSettings,
+  branchLabel: string
+): (result: ActionResult) => NotificationSpec | null {
+  const target = injection.mode === "file" && injection.targetFile ? injection.targetFile : null;
+  return (result) => {
+    if (result.code === 0) {
+      return settings.notifyOnSuccess
+        ? { title: "Database ready", body: `${branchLabel}${target ? ` — ${target} updated` : ""}.` }
+        : null;
+    }
+    return { title: "Auto-provision failed", body: `${branchLabel}: ${result.error ?? "unknown error"}` };
+  };
+}
+
+/** Auto-drop notifies on BOTH outcomes — a deletion must never be silent. */
+export function dropNotification(dbName: string): (result: ActionResult) => NotificationSpec | null {
+  return (result) =>
+    result.code === 0
+      ? { title: "Database dropped", body: `${dbName} — its worktree was removed.` }
+      : { title: "Auto-drop failed", body: `${dbName}: ${result.error ?? "unknown error"}` };
 }

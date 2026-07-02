@@ -1,6 +1,13 @@
 import type { OrphanNode, ProvisioningSettings, TopologyGraph, WorktreeNode } from "@shared/domain";
 import { describe, expect, it } from "vitest";
-import { type AttemptState, COOLDOWN_MS, MAX_ATTEMPTS, planAutoProvision } from "./auto-provision-model";
+import {
+  type AttemptState,
+  COOLDOWN_MS,
+  dropNotification,
+  ensureNotification,
+  MAX_ATTEMPTS,
+  planAutoProvision,
+} from "./auto-provision-model";
 
 const SETTINGS: ProvisioningSettings = { autoDrop: true, autoEnsure: true, notifyOnSuccess: true, shadowDb: false };
 
@@ -133,5 +140,28 @@ describe("planAutoProvision — drops", () => {
   it("still drops an orphaned shadow whose parent is not droppable", () => {
     const g = graph({ orphans: [orphan("app_dev_gone_shadow", { shadowOf: "app_dev_gone", clonedAt: "x" })] });
     expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_gone_shadow"]);
+  });
+});
+
+describe("notification copy", () => {
+  const FILE_INJECTION = { mode: "file" as const, targetFile: ".env.local", key: "DATABASE_URL" };
+
+  it("ensure success is outcome-neutral, respects notifyOnSuccess, and names the env target", () => {
+    const notify = ensureNotification(SETTINGS, FILE_INJECTION, "feature/foo");
+    expect(notify({ code: 0 })).toEqual({ title: "Database ready", body: "feature/foo — .env.local updated." });
+    expect(notify({ code: 0 })?.body).not.toContain("cloned");
+    expect(ensureNotification({ ...SETTINGS, notifyOnSuccess: false }, FILE_INJECTION, "x")({ code: 0 })).toBeNull();
+    expect(ensureNotification(SETTINGS, { mode: "display" }, "x")({ code: 0 })?.body).toBe("x.");
+  });
+
+  it("ensure failures always notify with the error", () => {
+    const spec = ensureNotification({ ...SETTINGS, notifyOnSuccess: false }, FILE_INJECTION, "feature/foo")({ code: 1, error: "boom" });
+    expect(spec).toEqual({ title: "Auto-provision failed", body: "feature/foo: boom" });
+  });
+
+  it("drop notifies on both outcomes", () => {
+    const notify = dropNotification("app_dev_gone");
+    expect(notify({ code: 0 })?.title).toBe("Database dropped");
+    expect(notify({ code: 1, error: "nope" })).toEqual({ title: "Auto-drop failed", body: "app_dev_gone: nope" });
   });
 });
