@@ -5,7 +5,6 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
@@ -20,6 +19,8 @@ import {
 } from "@pg-worktrees/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
 import { getBranchForPath } from "../main/git";
+import { mergeClaude, mergeCursor } from "../main/integration-config";
+import { PORTABLE_SHIM } from "../main/integration-templates";
 import { buildCliContext, type CliContext } from "./context";
 
 const execFileAsync = promisify(execFile);
@@ -276,37 +277,23 @@ export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT
 // Hook config snippets
 // ---------------------------------------------------------------------------
 
-export function shimPath(): string {
-  return join(homedir(), ".local", "bin", "pg-worktrees");
-}
-
-export function hookSnippet(tool: string, shim: string = shimPath()): string {
+/**
+ * The claude/cursor snippets are the app's own merge output on an empty file, so
+ * a followed snippet is byte-identical to what the Integrations UI writes — and
+ * therefore always detects as "configured" (integration-config matches exactly).
+ */
+export function hookSnippet(tool: string): string {
   switch (tool) {
     case "claude":
-      return [
-        "Merge into .claude/settings.json:",
-        JSON.stringify(
-          {
-            hooks: {
-              WorktreeCreate: [{ hooks: [{ type: "command", command: `"${shim}" claude-create` }] }],
-              WorktreeRemove: [{ hooks: [{ type: "command", command: `"${shim}" claude-remove` }] }],
-            },
-          },
-          null,
-          2
-        ),
-      ].join("\n");
+      return `Merge into .claude/settings.json:\n${mergeClaude(null).trimEnd()}`;
     case "cursor":
-      return [
-        "Merge into .cursor/worktrees.json (runs inside the new worktree):",
-        JSON.stringify({ "setup-worktree": [`"${shim}" ensure --worktree "$(pwd)"`] }, null, 2),
-      ].join("\n");
+      return `Merge into .cursor/worktrees.json (runs inside the new worktree):\n${mergeCursor(null).trimEnd()}`;
     case "conductor":
       return [
         "Merge into .conductor/settings.toml:",
         "[scripts]",
-        `setup = '"${shim}" ensure --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
-        `archive = '"${shim}" removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+        `setup = '${PORTABLE_SHIM} ensure --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+        `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
       ].join("\n");
     default:
       throw new Error(`unknown tool "${tool}" — expected claude, cursor, or conductor`);
