@@ -11,8 +11,11 @@
  * - Cursor: only `setup-worktree[-unix|-windows]` exists (array of commands or a
  *   script path), runs INSIDE the new worktree; there is NO removal hook.
  *
- * Commands embed the ABSOLUTE shim path — GUI-spawned hook shells have unreliable
- * PATHs, and the baked path is what makes a stale install detectable.
+ * Commands embed the shim path as an UNEXPANDED `$HOME/...` reference: hook
+ * commands run through a shell, so it resolves per user — the config file stays
+ * portable across machines when committed (an expanded absolute path would break
+ * every teammate's worktree creation and ping-pong on each "Update"). PATH is
+ * still not relied on (GUI-spawned hook shells have unreliable PATHs).
  */
 
 import type { IntegrationTool } from "../shared/api";
@@ -54,14 +57,11 @@ export function templateFor(tool: IntegrationTool): IntegrationTemplate {
   return TEMPLATES[tool];
 }
 
-export function claudeCreateCommand(shimPath: string): string {
-  return `"${shimPath}" claude-create`;
-}
+/** Where the app installs the shim, relative to any user's home (see cli-install-model). */
+export const PORTABLE_SHIM = '"$HOME/.local/bin/pg-worktrees"';
 
-export function claudeRemoveCommand(shimPath: string): string {
-  return `"${shimPath}" claude-remove`;
-}
+export const CLAUDE_CREATE_COMMAND = `${PORTABLE_SHIM} claude-create`;
 
-export function cursorSetupCommand(shimPath: string): string {
-  return `"${shimPath}" ensure --worktree "$(pwd)"`;
-}
+export const CLAUDE_REMOVE_COMMAND = `${PORTABLE_SHIM} claude-remove`;
+
+export const CURSOR_SETUP_COMMAND = `${PORTABLE_SHIM} ensure --worktree "$(pwd)"`;

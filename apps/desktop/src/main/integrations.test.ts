@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { shimTargetPath } from "./cli-install-model";
+import { PORTABLE_SHIM } from "./integration-templates";
 
 // integrations.ts reaches electron through cli-install (bundled CLI path lookup);
 // stub just enough for a dev-build shape ("unavailable" CLI is fine here).
@@ -36,7 +36,8 @@ describe("integrations FS wiring", () => {
 
     const written = await readFile(join(repo, ".claude", "settings.json"), "utf8");
     expect(written).toBe(preview.after);
-    expect(written).toContain(shimTargetPath(homedir()));
+    // Portable across machines: the unexpanded $HOME reference, never an absolute path.
+    expect(written).toContain(PORTABLE_SHIM.replaceAll('"', '\\"'));
 
     // Idempotent: a second preview reports nothing to write.
     expect(previewIntegration(repo, "claude").changed).toBe(false);

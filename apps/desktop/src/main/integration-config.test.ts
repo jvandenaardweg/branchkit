@@ -1,33 +1,48 @@
 import { describe, expect, it } from "vitest";
 import { detectClaude, detectCursor, mergeClaude, mergeCursor } from "./integration-config";
-import { claudeCreateCommand, claudeRemoveCommand, cursorSetupCommand } from "./integration-templates";
+import { CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND, PORTABLE_SHIM } from "./integration-templates";
 
-const SHIM = "/Users/u/.local/bin/pg-worktrees";
-const OLD_SHIM = "/old/place/pg-worktrees";
+/** A config written by an older build that baked the user's absolute shim path. */
+const STALE_CLAUDE = JSON.stringify({
+  hooks: {
+    WorktreeCreate: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/pg-worktrees" claude-create' }] }],
+    WorktreeRemove: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/pg-worktrees" claude-remove' }] }],
+  },
+});
+
+describe("templates", () => {
+  it("commands embed the portable, unexpanded $HOME shim reference", () => {
+    for (const command of [CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND]) {
+      expect(command).toContain(PORTABLE_SHIM);
+      expect(command).toContain("$HOME");
+      expect(command).not.toContain("/Users/");
+    }
+  });
+});
 
 describe("claude — detect", () => {
   it("classifies missing/empty, foreign-only, current, stale, and unparseable content", () => {
-    expect(detectClaude(null, SHIM)).toBe("not-configured");
-    expect(detectClaude("  ", SHIM)).toBe("not-configured");
-    expect(detectClaude(JSON.stringify({ permissions: {} }), SHIM)).toBe("not-configured");
-    expect(detectClaude(mergeClaude(null, SHIM), SHIM)).toBe("configured");
-    expect(detectClaude(mergeClaude(null, OLD_SHIM), SHIM)).toBe("stale");
-    expect(detectClaude("{ not json", SHIM)).toBe("manual");
+    expect(detectClaude(null)).toBe("not-configured");
+    expect(detectClaude("  ")).toBe("not-configured");
+    expect(detectClaude(JSON.stringify({ permissions: {} }))).toBe("not-configured");
+    expect(detectClaude(mergeClaude(null))).toBe("configured");
+    expect(detectClaude(STALE_CLAUDE)).toBe("stale");
+    expect(detectClaude("{ not json")).toBe("manual");
   });
 
   it("treats a partial install (create hook only) as stale", () => {
     const partial = JSON.stringify({
-      hooks: { WorktreeCreate: [{ hooks: [{ type: "command", command: claudeCreateCommand(SHIM) }] }] },
+      hooks: { WorktreeCreate: [{ hooks: [{ type: "command", command: CLAUDE_CREATE_COMMAND }] }] },
     });
-    expect(detectClaude(partial, SHIM)).toBe("stale");
+    expect(detectClaude(partial)).toBe("stale");
   });
 });
 
 describe("claude — merge", () => {
   it("creates the full structure from nothing", () => {
-    const merged = JSON.parse(mergeClaude(null, SHIM));
-    expect(merged.hooks.WorktreeCreate).toEqual([{ hooks: [{ type: "command", command: claudeCreateCommand(SHIM) }] }]);
-    expect(merged.hooks.WorktreeRemove).toEqual([{ hooks: [{ type: "command", command: claudeRemoveCommand(SHIM) }] }]);
+    const merged = JSON.parse(mergeClaude(null));
+    expect(merged.hooks.WorktreeCreate).toEqual([{ hooks: [{ type: "command", command: CLAUDE_CREATE_COMMAND }] }]);
+    expect(merged.hooks.WorktreeRemove).toEqual([{ hooks: [{ type: "command", command: CLAUDE_REMOVE_COMMAND }] }]);
   });
 
   it("preserves unrelated keys and foreign hooks", () => {
@@ -38,76 +53,75 @@ describe("claude — merge", () => {
         WorktreeCreate: [{ hooks: [{ type: "command", command: "./my-own-setup.sh" }] }],
       },
     });
-    const merged = JSON.parse(mergeClaude(existing, SHIM));
+    const merged = JSON.parse(mergeClaude(existing));
     expect(merged.permissions).toEqual({ allow: ["Bash(ls:*)"] });
     expect(merged.hooks.PostToolUse).toHaveLength(1);
     // The foreign WorktreeCreate hook stays; ours is appended alongside it.
     expect(merged.hooks.WorktreeCreate).toHaveLength(2);
     expect(merged.hooks.WorktreeCreate[0].hooks[0].command).toBe("./my-own-setup.sh");
-    expect(merged.hooks.WorktreeCreate[1].hooks[0].command).toBe(claudeCreateCommand(SHIM));
+    expect(merged.hooks.WorktreeCreate[1].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
   });
 
   it("replaces a stale command in place instead of duplicating", () => {
-    const stale = mergeClaude(null, OLD_SHIM);
-    const merged = JSON.parse(mergeClaude(stale, SHIM));
+    const merged = JSON.parse(mergeClaude(STALE_CLAUDE));
     expect(merged.hooks.WorktreeCreate).toHaveLength(1);
-    expect(merged.hooks.WorktreeCreate[0].hooks[0].command).toBe(claudeCreateCommand(SHIM));
-    expect(merged.hooks.WorktreeRemove[0].hooks[0].command).toBe(claudeRemoveCommand(SHIM));
+    expect(merged.hooks.WorktreeCreate[0].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
+    expect(merged.hooks.WorktreeRemove[0].hooks[0].command).toBe(CLAUDE_REMOVE_COMMAND);
   });
 
   it("is idempotent", () => {
-    const once = mergeClaude(null, SHIM);
-    expect(mergeClaude(once, SHIM)).toBe(once);
+    const once = mergeClaude(null);
+    expect(mergeClaude(once)).toBe(once);
   });
 
   it("throws (manual) on unparseable or malformed shapes", () => {
-    expect(() => mergeClaude("{ not json", SHIM)).toThrow(/not valid JSON/);
-    expect(() => mergeClaude(JSON.stringify({ hooks: "nope" }), SHIM)).toThrow(/non-object "hooks"/);
-    expect(() => mergeClaude(JSON.stringify({ hooks: { WorktreeCreate: "nope" } }), SHIM)).toThrow(/non-array/);
+    expect(() => mergeClaude("{ not json")).toThrow(/not valid JSON/);
+    expect(() => mergeClaude(JSON.stringify({ hooks: "nope" }))).toThrow(/non-object "hooks"/);
+    expect(() => mergeClaude(JSON.stringify({ hooks: { WorktreeCreate: "nope" } }))).toThrow(/non-array/);
   });
 });
 
 describe("cursor — detect", () => {
   it("classifies missing, foreign-only, current, stale, script-path, and unparseable content", () => {
-    expect(detectCursor(null, SHIM)).toBe("not-configured");
-    expect(detectCursor(JSON.stringify({ "setup-worktree": ["npm ci"] }), SHIM)).toBe("not-configured");
-    expect(detectCursor(mergeCursor(null, SHIM), SHIM)).toBe("configured");
-    expect(detectCursor(mergeCursor(null, OLD_SHIM), SHIM)).toBe("stale");
-    expect(detectCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }), SHIM)).toBe("manual");
-    expect(detectCursor("[]", SHIM)).toBe("manual");
+    expect(detectCursor(null)).toBe("not-configured");
+    expect(detectCursor(JSON.stringify({ "setup-worktree": ["npm ci"] }))).toBe("not-configured");
+    expect(detectCursor(mergeCursor(null))).toBe("configured");
+    expect(detectCursor(JSON.stringify({ "setup-worktree": ['"/Users/old/.local/bin/pg-worktrees" ensure'] }))).toBe("stale");
+    expect(detectCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }))).toBe("manual");
+    expect(detectCursor("[]")).toBe("manual");
   });
 
   it("finds our command in the platform-specific keys too", () => {
-    const unix = JSON.stringify({ "setup-worktree-unix": [cursorSetupCommand(SHIM)] });
-    expect(detectCursor(unix, SHIM)).toBe("configured");
+    const unix = JSON.stringify({ "setup-worktree-unix": [CURSOR_SETUP_COMMAND] });
+    expect(detectCursor(unix)).toBe("configured");
   });
 });
 
 describe("cursor — merge", () => {
   it("creates the array from nothing and appends after existing commands", () => {
-    expect(JSON.parse(mergeCursor(null, SHIM))).toEqual({ "setup-worktree": [cursorSetupCommand(SHIM)] });
+    expect(JSON.parse(mergeCursor(null))).toEqual({ "setup-worktree": [CURSOR_SETUP_COMMAND] });
     const existing = JSON.stringify({ "setup-worktree": ["npm ci", "cp $ROOT_WORKTREE_PATH/.env .env"] });
-    expect(JSON.parse(mergeCursor(existing, SHIM))["setup-worktree"]).toEqual([
+    expect(JSON.parse(mergeCursor(existing))["setup-worktree"]).toEqual([
       "npm ci",
       "cp $ROOT_WORKTREE_PATH/.env .env",
-      cursorSetupCommand(SHIM),
+      CURSOR_SETUP_COMMAND,
     ]);
   });
 
   it("replaces a stale command in place, wherever it lives", () => {
-    const stale = JSON.stringify({ "setup-worktree-unix": ["npm ci", cursorSetupCommand(OLD_SHIM)] });
-    const merged = JSON.parse(mergeCursor(stale, SHIM));
-    expect(merged["setup-worktree-unix"]).toEqual(["npm ci", cursorSetupCommand(SHIM)]);
+    const stale = JSON.stringify({ "setup-worktree-unix": ["npm ci", '"/Users/old/.local/bin/pg-worktrees" ensure'] });
+    const merged = JSON.parse(mergeCursor(stale));
+    expect(merged["setup-worktree-unix"]).toEqual(["npm ci", CURSOR_SETUP_COMMAND]);
     expect(merged["setup-worktree"]).toBeUndefined();
   });
 
   it("is idempotent", () => {
-    const once = mergeCursor(null, SHIM);
-    expect(mergeCursor(once, SHIM)).toBe(once);
+    const once = mergeCursor(null);
+    expect(mergeCursor(once)).toBe(once);
   });
 
   it("refuses the script-path form and invalid JSON", () => {
-    expect(() => mergeCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }), SHIM)).toThrow(/script-path form/);
-    expect(() => mergeCursor("{ nope", SHIM)).toThrow(/not valid JSON/);
+    expect(() => mergeCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }))).toThrow(/script-path form/);
+    expect(() => mergeCursor("{ nope")).toThrow(/not valid JSON/);
   });
 });

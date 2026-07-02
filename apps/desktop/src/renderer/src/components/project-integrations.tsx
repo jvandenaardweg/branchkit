@@ -211,7 +211,9 @@ function IntegrationCard({
 
       {written ? (
         <p className="rounded-lg border border-green/30 bg-green-soft px-3 py-2 text-green text-xs">
-          Wrote {status.relativePath} — commit it so teammates and agents get provisioning too.
+          Wrote {status.relativePath}. The commands reference <span className="font-mono">$HOME/.local/bin/pg-worktrees</span>, so the file
+          is portable — but before committing it, make sure teammates install the CLI too
+          {status.tool === "claude" ? " (a missing command would block Claude Code's worktree creation)" : ""}.
         </p>
       ) : null}
       {error ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{error}</p> : null}

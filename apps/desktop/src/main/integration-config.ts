@@ -16,10 +16,10 @@
  * shape we refuse to rewrite — the UI shows a copyable snippet instead).
  */
 import {
+  CLAUDE_CREATE_COMMAND,
+  CLAUDE_REMOVE_COMMAND,
   COMMAND_MARKER,
-  claudeCreateCommand,
-  claudeRemoveCommand,
-  cursorSetupCommand,
+  CURSOR_SETUP_COMMAND,
   type IntegrationTool,
 } from "./integration-templates";
 
@@ -66,11 +66,11 @@ function claudeCommandsIn(settings: Json, event: ClaudeEvent): string[] {
   });
 }
 
-function claudeCommandFor(event: ClaudeEvent, shimPath: string): string {
-  return event === "WorktreeCreate" ? claudeCreateCommand(shimPath) : claudeRemoveCommand(shimPath);
+function claudeCommandFor(event: ClaudeEvent): string {
+  return event === "WorktreeCreate" ? CLAUDE_CREATE_COMMAND : CLAUDE_REMOVE_COMMAND;
 }
 
-export function detectClaude(content: string | null, shimPath: string): IntegrationState {
+export function detectClaude(content: string | null): IntegrationState {
   if (content === null || content.trim() === "") {
     return "not-configured";
   }
@@ -82,12 +82,12 @@ export function detectClaude(content: string | null, shimPath: string): Integrat
   if (ours.every((commands) => commands.length === 0)) {
     return "not-configured";
   }
-  const current = CLAUDE_EVENTS.every((event, i) => ours[i].includes(claudeCommandFor(event, shimPath)));
+  const current = CLAUDE_EVENTS.every((event, i) => ours[i].includes(claudeCommandFor(event)));
   return current ? "configured" : "stale";
 }
 
 /** Post-merge content. Throws for shapes detectClaude classifies as "manual". */
-export function mergeClaude(content: string | null, shimPath: string): string {
+export function mergeClaude(content: string | null): string {
   const settings = content === null || content.trim() === "" ? {} : parseObject(content);
   if (!settings) {
     throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
@@ -98,7 +98,7 @@ export function mergeClaude(content: string | null, shimPath: string): string {
     throw new Error('.claude/settings.json has a non-object "hooks" key — fix it by hand, then retry');
   }
   for (const event of CLAUDE_EVENTS) {
-    const command = claudeCommandFor(event, shimPath);
+    const command = claudeCommandFor(event);
     hooks[event] ??= [];
     const entries = hooks[event] as unknown;
     if (!Array.isArray(entries)) {
@@ -129,7 +129,7 @@ export function mergeClaude(content: string | null, shimPath: string): string {
 
 const CURSOR_KEYS = ["setup-worktree", "setup-worktree-unix", "setup-worktree-windows"] as const;
 
-export function detectCursor(content: string | null, shimPath: string): IntegrationState {
+export function detectCursor(content: string | null): IntegrationState {
   if (content === null || content.trim() === "") {
     return "not-configured";
   }
@@ -147,16 +147,16 @@ export function detectCursor(content: string | null, shimPath: string): Integrat
     // we can't append a command — the user manages that script by hand.
     return typeof config["setup-worktree"] === "string" ? "manual" : "not-configured";
   }
-  return ours.includes(cursorSetupCommand(shimPath)) ? "configured" : "stale";
+  return ours.includes(CURSOR_SETUP_COMMAND) ? "configured" : "stale";
 }
 
 /** Post-merge content. Throws for shapes detectCursor classifies as "manual". */
-export function mergeCursor(content: string | null, shimPath: string): string {
+export function mergeCursor(content: string | null): string {
   const config = content === null || content.trim() === "" ? {} : parseObject(content);
   if (!config) {
     throw new Error(".cursor/worktrees.json is not valid JSON — fix it by hand, then retry");
   }
-  const command = cursorSetupCommand(shimPath);
+  const command = CURSOR_SETUP_COMMAND;
   let replaced = false;
   for (const key of CURSOR_KEYS) {
     const value = config[key];
@@ -183,10 +183,10 @@ export function mergeCursor(content: string | null, shimPath: string): string {
 // Generic dispatch
 // ---------------------------------------------------------------------------
 
-export function detectIntegration(tool: IntegrationTool, content: string | null, shimPath: string): IntegrationState {
-  return tool === "claude" ? detectClaude(content, shimPath) : detectCursor(content, shimPath);
+export function detectIntegration(tool: IntegrationTool, content: string | null): IntegrationState {
+  return tool === "claude" ? detectClaude(content) : detectCursor(content);
 }
 
-export function mergeIntegration(tool: IntegrationTool, content: string | null, shimPath: string): string {
-  return tool === "claude" ? mergeClaude(content, shimPath) : mergeCursor(content, shimPath);
+export function mergeIntegration(tool: IntegrationTool, content: string | null): string {
+  return tool === "claude" ? mergeClaude(content) : mergeCursor(content);
 }
