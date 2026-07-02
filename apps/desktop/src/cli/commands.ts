@@ -99,27 +99,29 @@ export interface RemovedArgs {
   worktree: string;
 }
 
-/** Branch of a gone worktree, recovered from git's (possibly prunable) records. */
-async function branchFromWorktreeRecords(deps: CommandDeps, repo: string, worktreePath: string): Promise<string | null> {
+/** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
+async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
   const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
-  const target = resolve(worktreePath);
-  let inTarget = false;
+  const records: Array<{ branch: string | null; path: string }> = [];
   for (const rawLine of stdout.split("\n")) {
     const line = rawLine.trim();
     if (line.startsWith("worktree ")) {
-      inTarget = resolve(line.slice("worktree ".length)) === target;
-    } else if (inTarget && line.startsWith("branch ")) {
-      return line.slice("branch ".length).replace("refs/heads/", "");
+      records.push({ branch: null, path: resolve(line.slice("worktree ".length)) });
+    } else if (line.startsWith("branch ") && records.length > 0) {
+      records[records.length - 1].branch = line.slice("branch ".length).replace("refs/heads/", "");
     }
   }
-  return null;
+  return records;
 }
 
 /**
- * Handle a removed worktree per the project's policy: `autoDrop` drops the DB
- * (falling back to a provenance mark when it is pinned), otherwise the DB is kept
- * and marked `worktreeRemovedAt` for a confident drop from the app. Unresolvable
- * situations are notes, not errors — the app's orphan sweep is the backstop.
+ * Handle a removed worktree per the project's policy: `autoDrop` drops the DB,
+ * otherwise the DB is kept and marked `worktreeRemovedAt` for a confident drop
+ * from the app. Guards mirror the app's drop surfaces: a database a SURVIVING
+ * branch still claims (slug collision) is left untouched entirely, the drop is
+ * provenance-gated to databases this tool cloned (the settings checkbox's exact
+ * promise), and pinned databases are kept. Unresolvable situations are notes,
+ * not errors — the app's orphan sweep is the backstop.
  */
 export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
   const worktree = resolve(args.worktree);
@@ -131,25 +133,35 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
   }
 
   const cli = await deps.buildCliContext(startDir, args.url);
-  const branch = worktreeExists ? await branchOrThrow(deps, worktree) : await branchFromWorktreeRecords(deps, startDir, worktree);
+  const records = await worktreeRecords(deps, startDir);
+  const branch = worktreeExists ? await branchOrThrow(deps, worktree) : (records.find((r) => r.path === worktree)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
     return;
   }
 
   const dbName = devDbNameForBranch(branch, cli.entry.naming);
+  const claimedBySurvivor = records.some(
+    (r) => r.path !== worktree && r.branch !== null && devDbNameForBranch(r.branch, cli.entry.naming) === dbName
+  );
+  if (claimedBySurvivor) {
+    note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);
+    return;
+  }
+
   if (cli.entry.provisioning.autoDrop) {
-    try {
-      await deps.dropWorktreeDb(cli.ctx, dbName);
-    } catch (error) {
-      // A pinned database must survive auto-drop; keep it and mark it instead.
-      if (error instanceof Error && error.message.includes("protected")) {
-        note(`${dbName} is protected — keeping it and marking the worktree as removed`);
-        await deps.markWorktreeRemoved(cli.ctx, dbName);
-        return;
-      }
-      throw error;
+    const meta = await deps.readDbMeta(cli.ctx.connector, dbName);
+    if (meta.protectedAt) {
+      note(`${dbName} is protected — keeping it and marking the worktree as removed`);
+      await deps.markWorktreeRemoved(cli.ctx, dbName);
+      return;
     }
+    if (!meta.clonedAt) {
+      note(`${dbName} was not cloned by pg-worktrees — keeping it and marking the worktree as removed`);
+      await deps.markWorktreeRemoved(cli.ctx, dbName);
+      return;
+    }
+    await deps.dropWorktreeDb(cli.ctx, dbName);
   } else {
     await deps.markWorktreeRemoved(cli.ctx, dbName);
   }
