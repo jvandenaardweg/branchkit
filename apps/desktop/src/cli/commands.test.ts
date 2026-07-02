@@ -1,3 +1,8 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import { FakePg } from "@pg-worktrees/core/testing/fake-pg";
 import { describe, expect, it } from "vitest";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
@@ -30,40 +35,28 @@ interface FakeOptions {
   branch?: string;
   entry?: CliProjectEntry;
   gitResults?: Record<string, string | Error>;
-  /** Meta returned by readDbMeta for non-shadow names (default: cloned-by-us provenance). */
-  meta?: Record<string, string>;
   paths?: string[];
-  provisionError?: Error;
 }
 
-function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; calls: Call[] } {
+/**
+ * Only the process boundaries are faked (context/git/fs); the core ops run for
+ * real against a FakePg, so these tests prove behavior, not argument mapping.
+ */
+function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: FakePg; calls: Call[] } {
   const calls: Call[] = [];
+  const pg = new FakePg();
   const cliEntry = options.entry ?? entry();
   const context: CliContext = {
     connectionString: "postgres://u@h/app_dev",
     connectionStringForDb: (db) => `postgres://u@h/${db}`,
     entry: cliEntry,
     mainWorktreeRoot: cliEntry.repoDir,
-    ctx: {
-      connector: {} as CliContext["ctx"]["connector"],
-      tools: { dumpRestore: () => Promise.resolve() },
-      naming: cliEntry.naming,
-      migrations: {
-        guardsPromote: false,
-        listAppliedMigrations: () => Promise.resolve(null),
-        listOnDiskMigrations: () => Promise.resolve([]),
-      },
-      onEvent: () => {},
-    },
+    ctx: { connector: pg, tools: pg, naming: cliEntry.naming, migrations: new NoneAdapter(), onEvent: () => {} },
   };
   const deps: CommandDeps = {
     buildCliContext: (startDir, url) => {
       calls.push(["context", startDir, url]);
       return Promise.resolve(context);
-    },
-    dropWorktreeDb: (_ctx, dbName) => {
-      calls.push(["drop", dbName]);
-      return Promise.resolve();
     },
     getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
     git: (args) => {
@@ -75,27 +68,21 @@ function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; calls: Call[]
       }
       return Promise.resolve(result ?? "");
     },
-    listWorktreeDbs: () => Promise.resolve(["app_wt_feature_foo", "app_wt_feature_foo_shadow"]),
-    markWorktreeRemoved: (_ctx, dbName) => {
-      calls.push(["mark", dbName]);
-      return Promise.resolve();
-    },
     pathExists: (path) => (options.paths ?? []).includes(path),
-    provisionWorktreeDb: (_ctx, dbName, req) => {
-      calls.push(["provision", dbName, { destructive: req.destructive, shadowDb: req.shadowDb, worktreePath: req.worktreePath }]);
-      if (options.provisionError) {
-        return Promise.reject(options.provisionError);
-      }
-      return Promise.resolve({ dbName, connectionString: `postgres://u@h/${dbName}`, wroteFile: `${req.worktreePath}/.env.local` });
-    },
-    readDbMeta: (_c, name) =>
-      Promise.resolve(
-        name.endsWith("_shadow")
-          ? { shadowOf: "app_wt_feature_foo" }
-          : (options.meta ?? { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" })
-      ),
   };
-  return { deps, calls };
+  return { deps, pg, calls };
+}
+
+/** Seed base + snapshot so ensure can TEMPLATE-clone without a dump/restore. */
+function seedServer(pg: FakePg): void {
+  pg.dbs.add("app_dev");
+  pg.dbs.add("app_snap");
+}
+
+/** A worktree DB with cloned-by-us provenance. */
+function seedWorktreeDb(pg: FakePg, name = "app_wt_feature_foo"): void {
+  pg.dbs.add(name);
+  pg.comments.set(name, { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
 }
 
 function collectPrint(): { print: (line: string) => void; lines: string[] } {
@@ -103,24 +90,45 @@ function collectPrint(): { print: (line: string) => void; lines: string[] } {
   return { print: (line) => lines.push(line), lines };
 }
 
+async function tmpWorktree(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "pgwt-cli-cmd-"));
+}
+
 describe("runEnsure", () => {
-  it("provisions non-destructively with the entry's injection and shadow policy", async () => {
-    const { deps, calls } = fakeDeps({
-      entry: entry({ provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: true } }),
-    });
+  it("clones from the snapshot and writes the env file into the worktree", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
 
-    await runEnsure({ worktree: "/wt", json: false }, deps, print);
+    await runEnsure({ worktree: wt, json: false }, deps, print);
 
-    expect(calls).toContainEqual(["provision", "app_wt_feature_foo", { destructive: false, shadowDb: true, worktreePath: "/wt" }]);
-    expect(lines).toEqual(["database: app_wt_feature_foo", "env: /wt/.env.local"]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({ clonedFrom: "app_snap" });
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=postgres://u@h/app_wt_feature_foo");
+    expect(lines).toEqual(["database: app_wt_feature_foo", `env: ${join(wt, ".env.local")}`]);
+  });
+
+  it("provisions the shadow DB when the project opted in", async () => {
+    const { deps, pg } = fakeDeps({
+      entry: entry({ provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: true } }),
+    });
+    seedServer(pg);
+    const wt = await tmpWorktree();
+
+    await runEnsure({ worktree: wt, json: false }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_feature_foo_shadow")).toBe(true);
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("SHADOW_DATABASE_URL=");
   });
 
   it("emits a single JSON object with --json", async () => {
-    const { deps } = fakeDeps();
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
 
-    await runEnsure({ worktree: "/wt", json: true }, deps, print);
+    await runEnsure({ worktree: wt, json: true }, deps, print);
 
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0])).toMatchObject({ dbName: "app_wt_feature_foo" });
@@ -133,47 +141,62 @@ describe("runEnsure", () => {
 });
 
 describe("runRemoved", () => {
-  it("marks (default policy) when the worktree still exists", async () => {
-    const { deps, calls } = fakeDeps({ paths: ["/wt"] });
+  it("marks (default policy) and keeps the database", async () => {
+    const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+    seedWorktreeDb(pg);
+
     await runRemoved({ worktree: "/wt" }, deps);
-    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
-    expect(calls.some(([name]) => name === "drop")).toBe(false);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({ clonedFrom: "app_snap" });
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
-  it("drops when the project opted into autoDrop", async () => {
-    const { deps, calls } = fakeDeps({
+  it("drops (with its shadow) when the project opted into autoDrop", async () => {
+    const { deps, pg } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: true } }),
+    });
+    seedWorktreeDb(pg);
+    pg.dbs.add("app_wt_feature_foo_shadow");
+    pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(pg.dbs.has("app_wt_feature_foo_shadow")).toBe(false);
+  });
+
+  it("marks instead of dropping when the database is pinned", async () => {
+    const { deps, pg } = fakeDeps({
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
     });
-    await runRemoved({ worktree: "/wt" }, deps);
-    expect(calls).toContainEqual(["drop", "app_wt_feature_foo"]);
-  });
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
 
-  it("marks instead of dropping when the database is pinned (checked first, no error round-trip)", async () => {
-    const { deps, calls } = fakeDeps({
-      paths: ["/wt"],
-      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
-      meta: { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" },
-    });
     await runRemoved({ worktree: "/wt" }, deps);
-    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
-    expect(calls.some(([name]) => name === "drop")).toBe(false);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
   it("marks instead of dropping a database pg-worktrees did not clone (no provenance)", async () => {
-    const { deps, calls } = fakeDeps({
+    const { deps, pg } = fakeDeps({
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
-      meta: {},
     });
+    pg.dbs.add("app_wt_feature_foo"); // user-made: no comment
+
     await runRemoved({ worktree: "/wt" }, deps);
-    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
-    expect(calls.some(([name]) => name === "drop")).toBe(false);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
   it("leaves a slug-collision database entirely alone while a surviving branch claims it", async () => {
     // Removed worktree /wt is on feature/foo; surviving /wt2 is on feature-foo — same slug.
-    const { deps, calls } = fakeDeps({
+    const { deps, pg } = fakeDeps({
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
       gitResults: {
@@ -181,19 +204,26 @@ describe("runRemoved", () => {
           "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt2\nbranch refs/heads/feature-foo\n\n",
       },
     });
+    seedWorktreeDb(pg);
+
     await runRemoved({ worktree: "/wt" }, deps);
-    expect(calls.some(([name]) => name === "drop" || name === "mark")).toBe(false);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
   });
 
   it("resolves the branch from git worktree records when the directory is gone", async () => {
-    const { deps, calls } = fakeDeps({
+    const { deps, pg } = fakeDeps({
       paths: [],
       gitResults: {
         "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\n",
       },
     });
+    seedWorktreeDb(pg);
+
     await runRemoved({ worktree: "/wt", repo: "/repo" }, deps);
-    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
+
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
   it("is a graceful no-op when the directory is gone and no repo was given", async () => {
@@ -204,10 +234,16 @@ describe("runRemoved", () => {
 });
 
 describe("runList", () => {
-  it("annotates shadows from provenance", async () => {
-    const { deps } = fakeDeps();
+  it("lists this project's databases with provenance tags", async () => {
+    const { deps, pg } = fakeDeps();
+    seedWorktreeDb(pg, "app_wt_feature_foo");
+    pg.dbs.add("app_wt_feature_foo_shadow");
+    pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
+    pg.dbs.add("unrelated_db");
     const { print, lines } = collectPrint();
+
     await runList({ json: false, repo: "/repo" }, deps, print);
+
     expect(lines).toEqual(["app_wt_feature_foo", "app_wt_feature_foo_shadow  (shadow of app_wt_feature_foo)"]);
   });
 });
@@ -216,29 +252,29 @@ describe("runClaudeCreate", () => {
   const payload = JSON.stringify({ worktree_request: { isolation_name: "fix-bug", base_path: "/repo" } });
 
   it("creates the worktree (new branch), provisions, and echoes ONLY the path on stdout", async () => {
-    const { deps, calls } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no such ref") } });
+    const { deps, pg, calls } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no such ref") } });
+    seedServer(pg);
     const { print, lines } = collectPrint();
 
     await runClaudeCreate(payload, deps, print);
 
     const dir = worktreeDirFor("/repo", "fix-bug");
     expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug ${dir}`]);
-    expect(calls.some(([name]) => name === "provision")).toBe(true);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true); // fake branch resolver reports feature/foo
     expect(lines).toEqual([dir]);
   });
 
   it("reuses an existing branch without -b", async () => {
-    const { deps, calls } = fakeDeps({ gitResults: { "rev-parse --verify": "abc123\n" } });
+    const { deps, pg, calls } = fakeDeps({ gitResults: { "rev-parse --verify": "abc123\n" } });
+    seedServer(pg);
     await runClaudeCreate(payload, deps, () => {});
     const dir = worktreeDirFor("/repo", "fix-bug");
     expect(calls).toContainEqual(["git", `-C /repo worktree add ${dir} fix-bug`]);
   });
 
   it("still delivers the worktree when provisioning fails (non-fatal)", async () => {
-    const { deps } = fakeDeps({
-      gitResults: { "rev-parse --verify": new Error("no such ref") },
-      provisionError: new Error("postgres is down"),
-    });
+    // Empty server: ensure fails on "base database does not exist".
+    const { deps } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no such ref") } });
     const { print, lines } = collectPrint();
 
     await runClaudeCreate(payload, deps, print);
@@ -268,8 +304,8 @@ describe("runClaudeCreate", () => {
 
   it("blocks claude-create on a traversal isolation name before any git command runs", async () => {
     const { deps, calls } = fakeDeps();
-    const payload = JSON.stringify({ worktree_request: { isolation_name: "..", base_path: "/repo" } });
-    await expect(runClaudeCreate(payload, deps, () => {})).rejects.toThrow(/invalid isolation name/);
+    const traversal = JSON.stringify({ worktree_request: { isolation_name: "..", base_path: "/repo" } });
+    await expect(runClaudeCreate(traversal, deps, () => {})).rejects.toThrow(/invalid isolation name/);
     expect(calls.some(([name]) => name === "git")).toBe(false);
   });
 });
@@ -282,9 +318,10 @@ describe("runClaudeRemove", () => {
   });
 
   it("routes to the removed flow", async () => {
-    const { deps, calls } = fakeDeps({ paths: ["/wt"] });
+    const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+    seedWorktreeDb(pg);
     await runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps);
-    expect(calls).toContainEqual(["mark", "app_wt_feature_foo"]);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 });
 

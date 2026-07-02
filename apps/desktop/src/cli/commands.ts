@@ -1,23 +1,15 @@
 /**
  * CLI command implementations. Destructive surface is deliberately tiny: `ensure`
  * and `removed` (plus their Claude Code stdin wrappers) — create/drop/promote stay
- * in the app. Every dependency with side effects is injectable for tests.
+ * in the app.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
-import { devDbNameForBranch, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
-import {
-  type DbMeta,
-  dropWorktreeDb,
-  listWorktreeDbs,
-  markWorktreeRemoved,
-  readDbMeta,
-  type WorktreeOpsContext,
-} from "@pg-worktrees/core/worktree-ops";
-import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+import { devDbNameForBranch } from "@pg-worktrees/core/worktree-naming";
+import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, readDbMeta } from "@pg-worktrees/core/worktree-ops";
+import { type ProvisionOutcome, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
 import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
@@ -27,29 +19,24 @@ const execFileAsync = promisify(execFile);
 
 export type Print = (line: string) => void;
 
+/**
+ * Only the true process boundaries are injectable (tests hand in a FakePg-backed
+ * context and a scripted git) — the core DB operations run for real, so tests
+ * prove behavior (pins respected, provenance honored) rather than argument mapping.
+ */
 export interface CommandDeps {
   buildCliContext(startDir: string, urlFlag?: string): Promise<CliContext>;
-  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
-  listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
-  markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   pathExists(path: string): boolean;
-  provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
-  readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta>;
 }
 
 export const DEFAULT_DEPS: CommandDeps = {
   buildCliContext,
-  dropWorktreeDb,
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
-  listWorktreeDbs,
-  markWorktreeRemoved,
   pathExists: existsSync,
-  provisionWorktreeDb,
-  readDbMeta,
 };
 
 function note(message: string): void {
@@ -76,7 +63,7 @@ export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DE
   const cli = await deps.buildCliContext(worktree, args.url);
   const branch = await branchOrThrow(deps, worktree);
   const dbName = devDbNameForBranch(branch, cli.entry.naming);
-  const outcome = await deps.provisionWorktreeDb(cli.ctx, dbName, {
+  const outcome = await provisionWorktreeDb(cli.ctx, dbName, {
     connectionStringForDb: cli.connectionStringForDb,
     destructive: false,
     injection: cli.entry.injection,
@@ -151,20 +138,20 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
   }
 
   if (cli.entry.provisioning.autoDrop) {
-    const meta = await deps.readDbMeta(cli.ctx.connector, dbName);
+    const meta = await readDbMeta(cli.ctx.connector, dbName);
     if (meta.protectedAt) {
       note(`${dbName} is protected — keeping it and marking the worktree as removed`);
-      await deps.markWorktreeRemoved(cli.ctx, dbName);
+      await markWorktreeRemoved(cli.ctx, dbName);
       return;
     }
     if (!meta.clonedAt) {
       note(`${dbName} was not cloned by pg-worktrees — keeping it and marking the worktree as removed`);
-      await deps.markWorktreeRemoved(cli.ctx, dbName);
+      await markWorktreeRemoved(cli.ctx, dbName);
       return;
     }
-    await deps.dropWorktreeDb(cli.ctx, dbName);
+    await dropWorktreeDb(cli.ctx, dbName);
   } else {
-    await deps.markWorktreeRemoved(cli.ctx, dbName);
+    await markWorktreeRemoved(cli.ctx, dbName);
   }
 }
 
@@ -178,10 +165,10 @@ export interface ListArgs {
 export async function runList(args: ListArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const startDir = resolve(args.repo ?? args.worktree ?? process.cwd());
   const cli = await deps.buildCliContext(startDir, args.url);
-  const names = await deps.listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
+  const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
   const rows = await Promise.all(
     names.map(async (name) => {
-      const meta = await deps.readDbMeta(cli.ctx.connector, name);
+      const meta = await readDbMeta(cli.ctx.connector, name);
       return { name, meta };
     })
   );
