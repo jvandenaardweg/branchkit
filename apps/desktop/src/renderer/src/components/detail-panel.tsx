@@ -85,7 +85,7 @@ export const DetailPanel = memo(function DetailPanel({
           onAction={onAction}
           onSetProtected={onSetProtected}
           reachable={reachable}
-          snapshotReady={Boolean(graph.snapshot) && !snapshotRebuilding}
+          snapshotReady={!snapshotRebuilding}
           worktree={wt}
         />
       );
@@ -545,7 +545,11 @@ function WorktreeDetail({
   onAction: (request: ActionRequest) => void;
   onSetProtected: (dbName: string, value: boolean) => void;
   reachable: boolean;
-  /** False while the snapshot is missing or rebuilding — nothing to clone from yet. */
+  /**
+   * False only while a rebuild is actively running — cloning then races the restore.
+   * A merely-absent snapshot must NOT gate create: core self-heals it
+   * (syncSnapshotBeforeClone builds a missing snapshot before cloning).
+   */
   snapshotReady: boolean;
   worktree: WorktreeNode;
 }) {
@@ -659,7 +663,7 @@ function WorktreeDetail({
                 </Button>
                 {snapshotReady ? null : (
                   <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
-                    Waiting for snapshot… clones are created from the snapshot DB, which isn't ready yet.
+                    Waiting for snapshot… clones are created from the snapshot DB, which is being rebuilt right now.
                   </p>
                 )}
               </>
