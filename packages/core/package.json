@@ -16,6 +16,8 @@
     "worktree:db:drop": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop",
     "worktree:db:promote": "dotenv -e ../../.env -- tsx src/worktree-db.ts promote",
     "worktree:db:list": "dotenv -e ../../.env -- tsx src/worktree-db.ts list",
+    "worktree:db:orphans": "dotenv -e ../../.env -- tsx src/worktree-db.ts orphans",
+    "worktree:db:sweep": "dotenv -e ../../.env -- tsx src/worktree-db.ts sweep",
     "test": "vitest run",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit",

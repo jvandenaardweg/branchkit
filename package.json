@@ -21,7 +21,9 @@
     "worktree:db:ensure": "pnpm --filter=@pg-worktrees/core worktree:db:ensure",
     "worktree:db:drop": "pnpm --filter=@pg-worktrees/core worktree:db:drop",
     "worktree:db:promote": "pnpm --filter=@pg-worktrees/core worktree:db:promote",
-    "worktree:db:list": "pnpm --filter=@pg-worktrees/core worktree:db:list"
+    "worktree:db:list": "pnpm --filter=@pg-worktrees/core worktree:db:list",
+    "worktree:db:orphans": "pnpm --filter=@pg-worktrees/core worktree:db:orphans",
+    "worktree:db:sweep": "pnpm --filter=@pg-worktrees/core worktree:db:sweep"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.1",

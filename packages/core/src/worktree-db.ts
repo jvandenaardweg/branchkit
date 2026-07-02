@@ -21,6 +21,8 @@
  *   drop    [name]          Drop acme_dev_<name>
  *   promote [name] [--yes]  Replace BASE_DB + snapshot with this branch's DB (backs up base first)
  *   list                    List all acme_dev_* databases
+ *   orphans                 List worktree databases whose worktree no longer exists
+ *   sweep [--yes]           Drop all orphaned worktree databases (protected ones are skipped)
  *
  * `name` defaults to the current git branch (slugified). Run from inside the
  * worktree you want to provision.
@@ -51,11 +53,13 @@ import {
   BASE_DB,
   backupDbName,
   DEV_DB_PREFIX,
+  findOrphanDbNames,
   isBackupDbName,
   MAX_IDENTIFIER_LENGTH,
   SNAPSHOT_DB,
   slugifyBranch,
 } from "./worktree-naming";
+import { parseDbMeta } from "./worktree-ops";
 
 const PG_IMAGE = process.env.PG_IMAGE ?? "postgres:16";
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
@@ -99,6 +103,19 @@ function getMainWorktreeRoot(repoDir?: string): string {
   const out = execFileSync("git", [...repoDirArgs(repoDir), "worktree", "list", "--porcelain"], { encoding: "utf8" });
   const first = out.split("\n").find((line) => line.startsWith("worktree "));
   return first ? first.slice("worktree ".length).trim() : getWorktreeRoot(repoDir);
+}
+
+/**
+ * Branches checked out across ALL worktrees (main included — the primary checkout can
+ * sit on a feature branch). Detached-HEAD worktrees have no `branch` line and are
+ * skipped, so they claim no database.
+ */
+function listWorktreeBranches(repoDir?: string): string[] {
+  const out = execFileSync("git", [...repoDirArgs(repoDir), "worktree", "list", "--porcelain"], { encoding: "utf8" });
+  return out
+    .split("\n")
+    .filter((line) => line.startsWith("branch "))
+    .map((line) => line.slice("branch ".length).replace("refs/heads/", "").trim());
 }
 
 /** Current branch of an arbitrary worktree directory (works for worktrees stored anywhere). */
@@ -623,16 +640,96 @@ async function ensureWorktreeDb(connection: Connection, targetPath: string, dbNa
   await cloneFromSnapshot(connection, targetPath, dbName);
 }
 
-function listWorktreeDbs(connection: Connection): void {
+function queryWorktreeDbNames(connection: Connection): string[] {
   // Escape backslashes first (the LIKE escape char), then LIKE wildcards so they match literally.
   const escapedPrefix = DEV_DB_PREFIX.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
   const out = runSql(connection, `SELECT datname FROM pg_database WHERE datname LIKE '${escapedPrefix}%' ESCAPE '\\' ORDER BY datname;`);
-  const names = out.trim().split("\n").filter(Boolean);
+  return out.trim().split("\n").filter(Boolean);
+}
+
+function listWorktreeDbs(connection: Connection): void {
+  const names = queryWorktreeDbNames(connection);
   if (names.length === 0) {
     console.log("no per-worktree databases found.");
     return;
   }
   console.log(names.join("\n"));
+}
+
+/** Read a database's provenance comment ({} when absent), same shape the app writes. */
+function readDbMetaCli(connection: Connection, dbName: string): ReturnType<typeof parseDbMeta> {
+  assertSafeIdentifier("database name", dbName);
+  const out = runSql(connection, `SELECT shobj_description(d.oid, 'pg_database') FROM pg_database d WHERE d.datname = '${dbName}';`);
+  return parseDbMeta(out.trim() || null);
+}
+
+/**
+ * Refuse a destructive operation while the database is pinned (protectedAt in its
+ * provenance comment, set from the desktop app). Same guard the app's ops enforce —
+ * the CLI must never be a way around a pin.
+ */
+function assertNotProtected(connection: Connection, dbName: string): void {
+  if (readDbMetaCli(connection, dbName).protectedAt) {
+    throw new Error(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it in the app first`);
+  }
+}
+
+/** Dev databases no live worktree branch claims — orphans left behind by deleted worktrees. */
+function computeOrphans(connection: Connection, repoDir?: string): string[] {
+  return findOrphanDbNames(queryWorktreeDbNames(connection), listWorktreeBranches(repoDir));
+}
+
+function listOrphanDbs(connection: Connection, repoDir?: string): void {
+  const orphans = computeOrphans(connection, repoDir);
+  if (orphans.length === 0) {
+    console.log("no orphaned databases found.");
+    return;
+  }
+  for (const name of orphans) {
+    console.log(readDbMetaCli(connection, name).protectedAt ? `${name} (protected)` : name);
+  }
+}
+
+async function sweepOrphanDbs(connection: Connection, skipConfirm: boolean, repoDir?: string): Promise<void> {
+  const orphans = computeOrphans(connection, repoDir);
+  if (orphans.length === 0) {
+    console.log("no orphaned databases found.");
+    return;
+  }
+  console.log(`orphaned databases:\n${orphans.join("\n")}`);
+  if (!skipConfirm) {
+    const confirmed = await confirmSweep(orphans.length);
+    if (!confirmed) {
+      console.log("aborted.");
+      return;
+    }
+  }
+  let dropped = 0;
+  let skipped = 0;
+  for (const name of orphans) {
+    if (readDbMetaCli(connection, name).protectedAt) {
+      console.log(`skipping ${name} — protected`);
+      skipped++;
+      continue;
+    }
+    dropDatabase(connection, name);
+    console.log(`dropped ${name}`);
+    dropped++;
+  }
+  console.log(`swept ${dropped} orphaned database(s), skipped ${skipped} protected`);
+}
+
+async function confirmSweep(count: number): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    throw new Error("refusing to sweep without confirmation in a non-interactive shell — pass --yes");
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(`This DROPS ${count} orphaned database(s) (protected ones are skipped). Continue? [y/N] `);
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
 }
 
 function resolveName(arg: string | undefined, targetPath: string): string {
@@ -720,14 +817,18 @@ async function main(): Promise<void> {
         dropBackupDb(connection, nameArg);
         break;
       }
-      case "create":
-        await createWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
+      case "create": {
+        const name = resolveName(nameArg, targetPath);
+        assertNotProtected(connection, name); // create re-clones destructively
+        await createWorktreeDb(connection, targetPath, name);
         break;
+      }
       case "ensure":
         await ensureWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
         break;
       case "drop": {
         const name = resolveName(nameArg, targetPath);
+        assertNotProtected(connection, name);
         dropDatabase(connection, name);
         console.log(`dropped ${name} (if it existed)`);
         break;
@@ -744,8 +845,16 @@ async function main(): Promise<void> {
       case "list":
         listWorktreeDbs(connection);
         break;
+      case "orphans":
+        listOrphanDbs(connection, repoDir);
+        break;
+      case "sweep":
+        await sweepOrphanDbs(connection, skipConfirm, repoDir);
+        break;
       default:
-        console.log("usage: worktree-db <refresh|backup|drop-backup|create|ensure|drop|promote|list> [name] [--worktree <path>] [--yes]");
+        console.log(
+          "usage: worktree-db <refresh|backup|drop-backup|create|ensure|drop|promote|list|orphans|sweep> [name] [--worktree <path>] [--yes]"
+        );
         process.exit(command ? 1 : 0);
     }
   } finally {
