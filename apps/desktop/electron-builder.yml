@@ -32,6 +32,23 @@ mac:
       arch: [arm64, x64]
     - target: zip
       arch: [arm64, x64]
+# Flip Electron fuses at package time (applied right before signing, once per arch).
+# https://www.electron.build/docs/tutorials/adding-electron-fuses/
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  # grantFileProtocolExtraPrivileges must stay at its default (enabled): the renderer
+  # is served from inside app.asar via loadFile, and reading asar members over file://
+  # is one of the "extra privileges" — disabling it breaks startup with
+  # ERR_FILE_NOT_FOUND. Revisit if the renderer ever moves to a custom protocol.
+  # Required for unsigned local builds on Apple Silicon: with no signing identity
+  # electron-builder skips signing, and the fuse flip otherwise leaves a broken
+  # ad-hoc signature (SIGKILL at launch). A real signing step later re-signs anyway.
+  resetAdHocDarwinSignature: true
 # electron-updater feed. Point owner/repo at the real GitHub repo before publishing.
 publish:
   provider: github
