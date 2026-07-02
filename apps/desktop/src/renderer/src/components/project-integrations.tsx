@@ -48,7 +48,7 @@ export function ProjectIntegrations({ project, onOpenGeneral, onClose }: Project
             Let coding tools provision a database branch for every worktree they create in {project.name}.
           </p>
           <div className="mt-3">
-            <ProjectTabs active="integrations" onOpenGeneral={onOpenGeneral} onOpenIntegrations={() => {}} />
+            <ProjectTabs active="integrations" onSelect={onOpenGeneral} />
           </div>
         </div>
 
