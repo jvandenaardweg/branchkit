@@ -181,16 +181,45 @@ describe("dropWorktreeDb", () => {
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE"))).toBe(false);
   });
 
-  it("drops the shadow database along with its parent", async () => {
+  it("drops the shadow database along with its parent (provenance-matched)", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
     pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await dropWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
     expect(pg.dbs.has("app_dev_wt_x_shadow")).toBe(false);
+  });
+
+  it("never drops a same-named database that is NOT this parent's shadow (branch named x_shadow)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    // A real worktree DB for a branch literally named "x_shadow" — clonedFrom, no shadowOf.
+    pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { clonedFrom: "app_snap" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await dropWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
+    expect(pg.dbs.has("app_dev_wt_x_shadow")).toBe(true);
+  });
+
+  it("keeps a pinned shadow when its parent is dropped", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x", protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await dropWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
+    expect(pg.dbs.has("app_dev_wt_x_shadow")).toBe(true);
+    expect(logText(events)).toMatch(/keeping app_dev_wt_x_shadow — protected/);
   });
 });
 

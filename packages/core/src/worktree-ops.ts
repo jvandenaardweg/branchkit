@@ -388,12 +388,19 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): P
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
-  await dropDatabase(ctx.connector, dbName);
-  // The shadow (if the project ever opted in) is useless without its parent —
-  // always drop it too. IF EXISTS makes this free when there never was one.
+  // The shadow (if the project ever opted in) is useless without its parent — drop
+  // it too, but ONLY a database whose provenance says it is this parent's shadow:
+  // a branch literally named "<x>_shadow" legitimately owns the same name, and a
+  // pinned shadow must survive like any other pinned database.
   const shadowName = shadowDbNameFor(dbName);
-  if (shadowName !== dbName) {
-    await dropDatabase(ctx.connector, shadowName);
+  const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
+  await dropDatabase(ctx.connector, dbName);
+  if (shadowMeta?.shadowOf === dbName) {
+    if (shadowMeta.protectedAt) {
+      log(ctx, `keeping ${shadowName} — protected (pinned)`);
+    } else {
+      await dropDatabase(ctx.connector, shadowName);
+    }
   }
   log(ctx, `dropped ${dbName} (if it existed)`);
 }
