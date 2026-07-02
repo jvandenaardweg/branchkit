@@ -1,10 +1,11 @@
-import type { TopologyGraph } from "@shared/domain";
+import type { OrphanNode, TopologyGraph } from "@shared/domain";
 import { memo, useMemo } from "react";
 import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
+import { Badge } from "./ui/badge";
 
 interface DashboardTableProps {
   graph: TopologyGraph;
@@ -47,7 +48,7 @@ const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-panel px-4 py-2 font
 export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
   const now = useNow();
   const sorted = useMemo(() => [...graph.worktrees].sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0)), [graph.worktrees]);
-  if (graph.worktrees.length === 0) {
+  if (graph.worktrees.length === 0 && graph.orphans.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-line bg-panel p-8 text-center text-muted text-sm">
         <p>
@@ -118,7 +119,44 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
             })}
           </tbody>
         </table>
+        {graph.orphans.length > 0 ? <OrphansSection onSelect={onSelect} orphans={graph.orphans} selectedId={selectedId} /> : null}
       </div>
     </div>
   );
 });
+
+/**
+ * Compact listing of databases no worktree claims. Rows select the orphans node —
+ * the detail panel owns the drop/protect actions, matching how backups work.
+ */
+function OrphansSection({
+  onSelect,
+  orphans,
+  selectedId,
+}: {
+  onSelect: (id: SelectionId) => void;
+  orphans: OrphanNode[];
+  selectedId: SelectionId;
+}) {
+  return (
+    <div className="border-line border-t">
+      <div className="px-4 py-2.5 font-medium text-sm text-text">Orphaned databases ({orphans.length})</div>
+      {orphans.map((orphan) => (
+        <button
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-3 border-line border-t px-4 py-2.5 text-left transition-colors hover:bg-panel-2",
+            selectedId === "orphans" && "bg-panel-2"
+          )}
+          key={orphan.name}
+          onClick={() => onSelect("orphans")}
+          type="button"
+        >
+          <span className="min-w-0 truncate font-mono text-muted text-xs">{orphan.name}</span>
+          {orphan.meta.protectedAt ? <Badge tone="green">protected</Badge> : null}
+          {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} conn</Badge> : null}
+          <span className="ml-auto whitespace-nowrap text-muted text-xs">{orphan.sizeLabel}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

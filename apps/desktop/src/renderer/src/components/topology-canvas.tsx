@@ -16,6 +16,7 @@ import { relativeTimeFromIso } from "../lib/relative-time";
 import { BackupsNode } from "./nodes/backups-node";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
+import { OrphansNode } from "./nodes/orphans-node";
 import { SummaryNode } from "./nodes/summary-node";
 import { WorktreeNode } from "./nodes/worktree-node";
 import { snapshotDriftStatus } from "./status-pill";
@@ -32,6 +33,7 @@ const EDGE_COLOR = "var(--color-line-strong)";
 const nodeTypes = {
   base: BaseNode,
   backups: BackupsNode,
+  orphans: OrphansNode,
   worktree: WorktreeNode,
   summary: SummaryNode,
 };
@@ -170,6 +172,40 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
         style: { stroke: EDGE_COLOR, strokeWidth: 1.5, opacity: dim("backups") },
         labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity: dim("backups") },
         labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity: dim("backups") },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 9,
+      });
+    }
+
+    if (graph.orphans.length > 0) {
+      // Right of the snapshot, mirroring how backups sit right of base. The dashed
+      // edge marks defunct lineage: these were cloned from the snapshot, nothing
+      // consumes them anymore.
+      flowNodes.push({
+        id: "orphans",
+        type: "orphans",
+        position: { x: cloneSourceX + NODE_W + BACKUPS_GAP, y: ROW_SNAPSHOT_Y },
+        initialWidth: NODE_W,
+        initialHeight: NODE_H,
+        selected: selectedId === "orphans",
+        style: { opacity: dim("orphans") },
+        data: {
+          count: graph.orphans.length,
+          protectedCount: graph.orphans.filter((orphan) => orphan.meta.protectedAt).length,
+          totalSizeLabel: `${graph.orphans.length} database${graph.orphans.length === 1 ? "" : "s"}`,
+        },
+      } satisfies FlowNode);
+      flowEdges.push({
+        id: "e-snapshot-orphans",
+        source: cloneSource,
+        sourceHandle: "source-right",
+        target: "orphans",
+        targetHandle: "target-left",
+        type: "smoothstep",
+        label: "orphaned",
+        style: { stroke: EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4", opacity: dim("orphans") },
+        labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity: dim("orphans") },
+        labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity: dim("orphans") },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
       });
