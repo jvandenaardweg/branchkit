@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
-import { backupBehindMain, listManagedDbs, parseDbMeta, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
+import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
@@ -81,8 +81,7 @@ export function registerIpc(): void {
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
-    const managed = await listManagedDbs(createConnector(project.baseConnectionString), project.naming);
-    return managed.map(({ name, comment }) => ({ name, pinned: Boolean(parseDbMeta(comment).protectedAt) }));
+    return listManagedDbs(createConnector(project.baseConnectionString), project.naming);
   });
   handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
   // The restore dialog's advisory "behind main" list for ONE backup, computed on

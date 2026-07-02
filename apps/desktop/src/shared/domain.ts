@@ -117,7 +117,7 @@ import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-
 // reaches the renderer bundle.
 import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
 import type { NamingConfig as NamingSettings } from "@pg-worktrees/core/worktree-naming";
-import type { DbMeta } from "@pg-worktrees/core/worktree-ops";
+import type { DbMeta, ManagedDb } from "@pg-worktrees/core/worktree-ops";
 
 export type { DbMeta, MigrationState, MigrationStatus, NamingSettings, SnapshotDrift };
 
@@ -190,12 +190,22 @@ export interface TopologyGraph {
 // ---------------------------------------------------------------------------
 
 /**
- * A snapshot-rebuilding action's live state (refresh AND promote both drop +
- * recreate the snapshot DB). Kept in main's in-memory registry and merged into
- * every pushed TopologyGraph so the window and the tray see the same story
- * regardless of which surface started the run. Failed state is lost on restart.
+ * A snapshot-rebuilding action's live state. Kept in main's in-memory registry and
+ * merged into every pushed TopologyGraph so the window and the tray see the same
+ * story regardless of which surface started the run. Failed state is lost on restart.
  */
-export type SnapshotRunState = { kind: "promote" | "refresh"; runId: string; status: "rebuilding" } | { error: string; status: "failed" };
+export type SnapshotRunState = { kind: SnapshotRebuildKind; runId: string; status: "rebuilding" } | { error: string; status: "failed" };
+
+export type SnapshotRebuildKind = "promote" | "refresh" | "restoreBackup";
+
+/**
+ * The ONE place that decides which actions drop + recreate the snapshot DB mid-run
+ * (and so must be tracked in {@link SnapshotRunState}). Extend HERE when a new op
+ * rebuilds the snapshot — action-service and the snapshot detail both key off it.
+ */
+export function snapshotRebuildKind(kind: ActionKind): SnapshotRebuildKind | null {
+  return kind === "promote" || kind === "refresh" || kind === "restoreBackup" ? kind : null;
+}
 
 export type ActionKind =
   | "backup"
@@ -246,10 +256,8 @@ export interface InjectionResult {
 
 /**
  * One database the purgeProject action would drop, for the delete-project dialog.
- * Advisory only — execution re-enumerates the catalog at run time.
+ * Advisory only — execution re-enumerates the catalog at run time. Core owns the
+ * shape (including the pinned verdict) so the dialog can never disagree with the
+ * destructive ops about what "pinned" means.
  */
-export interface PurgePreviewEntry {
-  name: string;
-  /** Pinned (`protectedAt` set) — the purge overrides the pin, so the UI must call it out. */
-  pinned: boolean;
-}
+export type PurgePreviewEntry = ManagedDb;

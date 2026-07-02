@@ -502,33 +502,69 @@ async function restoreBackup(connection: Connection, name: string, mainWorktreeP
   }
 
   if (!skipConfirm) {
-    const confirmed = await confirmRestore(name);
+    const confirmed = await confirmDestructive(
+      "restore",
+      `This OVERWRITES ${BASE_DB} and ${SNAPSHOT_DB} with ${name} (the current base is preserved as a new backup first).`
+    );
     if (!confirmed) {
       console.log("aborted.");
       return;
     }
   }
 
+  // TEMPLATE, not dump: a backup is idle, and TEMPLATE never destroys its source.
+  await replaceBaseAndSnapshot(connection, name, {
+    baseMeta: { restoredFrom: name, restoredAt: new Date().toISOString() },
+    cloneBase: "template",
+    opLabel: "restore",
+  });
+}
+
+/**
+ * Shared tail of promote and restore-backup: preserve the current BASE_DB as a NEW
+ * timestamped backup, replace BASE_DB from `source`, then re-snapshot it — so either
+ * op is reversible (undo = restore-backup the preservation backup). `backup` is
+ * assigned only after its clone succeeds, so the failure path never names a backup
+ * that doesn't exist. Mirrors worktree-ops' replaceBaseAndSnapshot.
+ */
+async function replaceBaseAndSnapshot(
+  connection: Connection,
+  source: string,
+  opts: {
+    baseMeta: Record<string, string>;
+    /** How BASE_DB is rebuilt from `source`; the caller documents why at the call site. */
+    cloneBase: "dump" | "template";
+    /** Names the operation in the failure message. */
+    opLabel: "promote" | "restore";
+  }
+): Promise<void> {
   let backup: string | null = null;
   if (databaseExists(connection, BASE_DB)) {
+    // Instant TEMPLATE clone: base is overwritten moments later anyway, so kicking
+    // its connections here is fine (unlike the standalone backup command, which stays
+    // dump/restore to leave the dev server's base connections alone).
     const preserved = backupDbName(timestamp());
-    // Same-second collision: the preservation backup would DROP the very backup
-    // being restored before cloning from it.
-    if (preserved === name) {
-      throw new Error(`"${name}" shares the current timestamp with the preservation backup — retry in a second`);
+    // Same-second collision (restoring a backup taken this second): the preservation
+    // backup would DROP the very database being restored before cloning from it.
+    if (preserved === source) {
+      throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
     }
     console.log(`preserving ${BASE_DB} -> ${preserved} (TEMPLATE)...`);
     cloneViaTemplate(connection, BASE_DB, preserved);
     console.log(`backup ready: ${preserved}`);
     backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
-    console.log(`${BASE_DB} does not exist — restoring ${name} into a fresh base (no preservation backup needed).`);
+    console.log(`${BASE_DB} does not exist — creating it from ${source} (no preservation backup needed).`);
   }
 
   try {
-    console.log(`replacing ${BASE_DB} with ${name} (TEMPLATE)...`);
-    cloneViaTemplate(connection, name, BASE_DB);
-    setDbComment(connection, BASE_DB, { restoredFrom: name, restoredAt: new Date().toISOString() });
+    console.log(`replacing ${BASE_DB} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : ""}...`);
+    if (opts.cloneBase === "template") {
+      cloneViaTemplate(connection, source, BASE_DB);
+    } else {
+      await cloneViaDump(connection, source, BASE_DB);
+    }
+    setDbComment(connection, BASE_DB, opts.baseMeta);
 
     console.log(`refreshing ${SNAPSHOT_DB} from ${BASE_DB} (TEMPLATE)...`);
     cloneViaTemplate(connection, BASE_DB, SNAPSHOT_DB);
@@ -536,30 +572,15 @@ async function restoreBackup(connection: Connection, name: string, mainWorktreeP
   } catch (error) {
     if (backup) {
       console.error(
-        `\nrestore failed after preserving ${BASE_DB} as "${backup}". ${BASE_DB} may be missing or incomplete — restore from "${backup}".`
+        `\n${opts.opLabel} failed after preserving ${BASE_DB} as "${backup}". ${BASE_DB} may be missing or incomplete — restore from it:\n  worktree-db restore-backup ${backup}`
       );
     }
     throw error;
   }
 
-  console.log(`done. ${BASE_DB} and ${SNAPSHOT_DB} now reflect ${name}.`);
+  console.log(`done. ${BASE_DB} and ${SNAPSHOT_DB} now reflect ${source}.`);
   if (backup) {
     console.log(`previous base preserved as "${backup}" — drop it once you're happy (e.g. psql -c 'DROP DATABASE "${backup}";').`);
-  }
-}
-
-async function confirmRestore(name: string): Promise<boolean> {
-  if (!process.stdin.isTTY) {
-    throw new Error("refusing to restore without confirmation in a non-interactive shell — pass --yes");
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await rl.question(
-      `This OVERWRITES ${BASE_DB} and ${SNAPSHOT_DB} with ${name} (the current base is preserved as a new backup first). Continue? [y/N] `
-    );
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    rl.close();
   }
 }
 
@@ -595,50 +616,23 @@ async function promoteWorktreeDb({
   await assertPromoteSafe(connection, source, worktreePath, mainWorktreePath);
 
   if (!skipConfirm) {
-    const confirmed = await confirmPromotion(source);
+    const confirmed = await confirmDestructive(
+      "promote",
+      `This OVERWRITES ${BASE_DB} and ${SNAPSHOT_DB} with ${source} (a backup is taken first).`
+    );
     if (!confirmed) {
       console.log("aborted.");
       return;
     }
   }
 
-  let backup: string | null = null;
-  if (databaseExists(connection, BASE_DB)) {
-    // Instant TEMPLATE clone: promote overwrites base moments later anyway, so kicking
-    // its connections here is fine (unlike the standalone backup command, which stays
-    // dump/restore to leave the dev server's base connections alone).
-    const name = backupDbName(timestamp());
-    console.log(`backing up ${BASE_DB} -> ${name} (TEMPLATE)...`);
-    cloneViaTemplate(connection, BASE_DB, name);
-    console.log(`backup ready: ${name}`);
-    backup = name; // assign only after success so the failure path never names a backup that doesn't exist
-  } else {
-    console.log(`${BASE_DB} does not exist yet — creating it from ${source} (no backup needed).`);
-  }
-
-  try {
-    // Dump/restore, NOT template: the source worktree's dev server may stay connected
-    // (pg_dump needs no exclusivity), and the source must survive the promote.
-    console.log(`replacing ${BASE_DB} with ${source}...`);
-    await cloneViaDump(connection, source, BASE_DB);
-    setDbComment(connection, BASE_DB, { promotedFrom: source, promotedAt: new Date().toISOString() });
-
-    console.log(`refreshing ${SNAPSHOT_DB} from ${BASE_DB} (TEMPLATE)...`);
-    cloneViaTemplate(connection, BASE_DB, SNAPSHOT_DB);
-    setDbComment(connection, SNAPSHOT_DB, { snapshotAt: new Date().toISOString() });
-  } catch (error) {
-    if (backup) {
-      console.error(
-        `\npromote failed after backing up ${BASE_DB} to "${backup}". ${BASE_DB} may be missing or incomplete — restore manually, e.g.:\n  psql -c 'DROP DATABASE IF EXISTS "${BASE_DB}" WITH (FORCE);'\n  then re-run promote or clone "${backup}" back into ${BASE_DB}.`
-      );
-    }
-    throw error;
-  }
-
-  console.log(`done. ${BASE_DB} and ${SNAPSHOT_DB} now reflect ${source}.`);
-  if (backup) {
-    console.log(`previous base preserved as "${backup}" — drop it once you're happy (e.g. psql -c 'DROP DATABASE "${backup}";').`);
-  }
+  // Dump/restore, NOT template: the source worktree's dev server may stay connected
+  // (pg_dump needs no exclusivity), and the source must survive the promote.
+  await replaceBaseAndSnapshot(connection, source, {
+    baseMeta: { promotedFrom: source, promotedAt: new Date().toISOString() },
+    cloneBase: "dump",
+    opLabel: "promote",
+  });
 }
 
 function timestamp(): string {
@@ -648,15 +642,14 @@ function timestamp(): string {
     .slice(0, 14);
 }
 
-async function confirmPromotion(source: string): Promise<boolean> {
+/** TTY yes/no gate shared by every destructive command; non-interactive shells must pass --yes. */
+async function confirmDestructive(action: string, prompt: string): Promise<boolean> {
   if (!process.stdin.isTTY) {
-    throw new Error("refusing to promote without confirmation in a non-interactive shell — pass --yes");
+    throw new Error(`refusing to ${action} without confirmation in a non-interactive shell — pass --yes`);
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answer = await rl.question(
-      `This OVERWRITES ${BASE_DB} and ${SNAPSHOT_DB} with ${source} (a backup is taken first). Continue? [y/N] `
-    );
+    const answer = await rl.question(`${prompt} Continue? [y/N] `);
     return /^y(es)?$/i.test(answer.trim());
   } finally {
     rl.close();
@@ -793,7 +786,7 @@ async function sweepOrphanDbs(connection: Connection, skipConfirm: boolean, repo
   }
   console.log(`orphaned databases:\n${orphans.join("\n")}`);
   if (!skipConfirm) {
-    const confirmed = await confirmSweep(orphans.length);
+    const confirmed = await confirmDestructive("sweep", `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`);
     if (!confirmed) {
       console.log("aborted.");
       return;
@@ -812,19 +805,6 @@ async function sweepOrphanDbs(connection: Connection, skipConfirm: boolean, repo
     dropped++;
   }
   console.log(`swept ${dropped} orphaned database(s), skipped ${skipped} protected`);
-}
-
-async function confirmSweep(count: number): Promise<boolean> {
-  if (!process.stdin.isTTY) {
-    throw new Error("refusing to sweep without confirmation in a non-interactive shell — pass --yes");
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await rl.question(`This DROPS ${count} orphaned database(s) (protected ones are skipped). Continue? [y/N] `);
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    rl.close();
-  }
 }
 
 function resolveName(arg: string | undefined, targetPath: string): string {

@@ -337,26 +337,61 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
     );
   }
 
+  // TEMPLATE, not dump: a backup is idle, and TEMPLATE never destroys its source.
+  await replaceBaseAndSnapshot(ctx, name, {
+    baseMeta: { restoredFrom: name, restoredAt: nowIso() },
+    cloneBase: "template",
+    opLabel: "restore",
+  });
+}
+
+/**
+ * Shared tail of {@link promoteWorktreeDb} and {@link restoreBackupDb}: preserve the
+ * current base as a NEW timestamped backup, replace base from `source`, then
+ * re-snapshot base — so either op is reversible (undo = restore the preservation
+ * backup). `backup` is assigned only after its clone succeeds, so the failure path
+ * never names a backup that doesn't exist.
+ */
+async function replaceBaseAndSnapshot(
+  ctx: WorktreeOpsContext,
+  source: string,
+  opts: {
+    baseMeta: DbMeta;
+    /** How base is rebuilt from `source`; the caller documents why at the call site. */
+    cloneBase: "dump" | "template";
+    /** Names the operation in the failure message. */
+    opLabel: "promote" | "restore";
+  }
+): Promise<void> {
+  const { baseDbName, snapshotDbName } = ctx.naming;
+
   let backup: string | null = null;
   if (await databaseExists(ctx.connector, baseDbName)) {
+    // Instant TEMPLATE clone: base is overwritten moments later anyway, so kicking
+    // its connections here is fine (unlike the standalone backup action, which stays
+    // dump/restore to leave the dev server's base connections alone).
     const preserved = backupDbName(timestamp(), ctx.naming);
-    // Same-second collision: the preservation backup would DROP the very backup
-    // being restored before cloning from it.
-    if (preserved === name) {
-      throw new Error(`"${name}" shares the current timestamp with the preservation backup — retry in a second`);
+    // Same-second collision (restoring a backup taken this second): the preservation
+    // backup would DROP the very database being restored before cloning from it.
+    if (preserved === source) {
+      throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
     }
     log(ctx, `preserving ${baseDbName} -> ${preserved} (TEMPLATE)...`);
     await cloneViaTemplate(ctx, baseDbName, preserved);
     log(ctx, `backup ready: ${preserved}`);
     backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
-    log(ctx, `${baseDbName} does not exist — restoring ${name} into a fresh base (no preservation backup needed).`);
+    log(ctx, `${baseDbName} does not exist — creating it from ${source} (no preservation backup needed).`);
   }
 
   try {
-    log(ctx, `replacing ${baseDbName} with ${name} (TEMPLATE)...`);
-    await cloneViaTemplate(ctx, name, baseDbName);
-    await setDbComment(ctx.connector, baseDbName, { restoredFrom: name, restoredAt: nowIso() });
+    log(ctx, `replacing ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : ""}...`);
+    if (opts.cloneBase === "template") {
+      await cloneViaTemplate(ctx, source, baseDbName);
+    } else {
+      await cloneViaDump(ctx, source, baseDbName);
+    }
+    await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
 
     log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
     ctx.onSnapshotRebuildStart?.();
@@ -366,13 +401,13 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
     if (backup) {
       ctx.onEvent({
         type: "error",
-        data: `restore failed after preserving ${baseDbName} as "${backup}". ${baseDbName} may be missing or incomplete — restore from "${backup}".`,
+        data: `${opts.opLabel} failed after preserving ${baseDbName} as "${backup}". ${baseDbName} may be missing or incomplete — restore from "${backup}".`,
       });
     }
     throw error;
   }
 
-  log(ctx, `done. ${baseDbName} and ${snapshotDbName} now reflect ${name}.`);
+  log(ctx, `done. ${baseDbName} and ${snapshotDbName} now reflect ${source}.`);
   if (backup) {
     log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
   }
@@ -601,45 +636,13 @@ export async function promoteWorktreeDb(
 
   await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath);
 
-  let backup: string | null = null;
-  if (await databaseExists(ctx.connector, baseDbName)) {
-    // Instant TEMPLATE clone: promote overwrites base moments later anyway, so kicking
-    // its connections here is fine (unlike the standalone backup action, which stays
-    // dump/restore to leave the dev server's base connections alone).
-    const name = backupDbName(timestamp(), ctx.naming);
-    log(ctx, `backing up ${baseDbName} -> ${name} (TEMPLATE)...`);
-    await cloneViaTemplate(ctx, baseDbName, name);
-    log(ctx, `backup ready: ${name}`);
-    backup = name; // assign only after success so the failure path never names a backup that doesn't exist
-  } else {
-    log(ctx, `${baseDbName} does not exist yet — creating it from ${source} (no backup needed).`);
-  }
-
-  try {
-    // Dump/restore, NOT template: the source worktree's dev server may stay connected
-    // (pg_dump needs no exclusivity), and the source must survive the promote.
-    log(ctx, `replacing ${baseDbName} with ${source}...`);
-    await cloneViaDump(ctx, source, baseDbName);
-    await setDbComment(ctx.connector, baseDbName, { promotedFrom: source, promotedAt: nowIso() });
-
-    log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
-    ctx.onSnapshotRebuildStart?.();
-    await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
-    await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
-  } catch (error) {
-    if (backup) {
-      ctx.onEvent({
-        type: "error",
-        data: `promote failed after backing up ${baseDbName} to "${backup}". ${baseDbName} may be missing or incomplete — restore manually from "${backup}".`,
-      });
-    }
-    throw error;
-  }
-
-  log(ctx, `done. ${baseDbName} and ${snapshotDbName} now reflect ${source}.`);
-  if (backup) {
-    log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
-  }
+  // Dump/restore, NOT template: the source worktree's dev server may stay connected
+  // (pg_dump needs no exclusivity), and the source must survive the promote.
+  await replaceBaseAndSnapshot(ctx, source, {
+    baseMeta: { promotedFrom: source, promotedAt: nowIso() },
+    cloneBase: "dump",
+    opLabel: "promote",
+  });
 }
 
 /**
@@ -662,10 +665,14 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
   });
 }
 
-/** A database this tool manages for a project, with its raw provenance comment. */
+/** A database this tool manages for a project. */
 export interface ManagedDb {
-  comment: string | null;
   name: string;
+  /**
+   * The user pinned it (`protectedAt` set) — the same predicate the destructive ops
+   * enforce. Purge overrides pins, so callers must surface this before confirming.
+   */
+  pinned: boolean;
 }
 
 /**
@@ -683,7 +690,7 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
        WHERE datname <> $1 AND (datname = $2 OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
       [naming.baseDbName, naming.snapshotDbName, devPattern, backupPattern]
     );
-    return rows.map((row) => ({ comment: row.comment, name: row.datname }));
+    return rows.map((row) => ({ name: row.datname, pinned: Boolean(parseDbMeta(row.comment).protectedAt) }));
   });
 }
 

@@ -5,7 +5,7 @@
  * fire native notifications on completion regardless of where the action was triggered.
  */
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
-import type { ActionRequest, ActionResult } from "../shared/domain";
+import { type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
@@ -79,10 +79,11 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   const controller = new AbortController();
   runControllers.set(runId, controller);
 
-  // Refresh AND promote both drop + recreate the snapshot DB; record the run so every
-  // topology consumer renders a truthful pending/failed snapshot (the catalog alone
-  // would show it as missing mid-rebuild), and re-push immediately — the poll is 8s.
-  const rebuildKind = request.kind === "refresh" || request.kind === "promote" ? request.kind : null;
+  // Snapshot-rebuilding actions drop + recreate the snapshot DB; record the run so
+  // every topology consumer renders a truthful pending/failed snapshot (the catalog
+  // alone would show it as missing mid-rebuild), and re-push immediately — the poll
+  // is 8s. Which kinds qualify is decided once, in snapshotRebuildKind.
+  const rebuildKind = snapshotRebuildKind(request.kind);
   if (rebuildKind) {
     snapshotRuns.start(projectId, rebuildKind, runId);
     topologyService.refreshNow();
