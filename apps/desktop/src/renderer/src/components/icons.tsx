@@ -29,6 +29,15 @@ export function ArchiveIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function LockIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <rect height="10" rx="2" width="14" x="5" y="11" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
 export function UnlinkIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden {...base} {...props}>
