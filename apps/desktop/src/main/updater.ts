@@ -17,7 +17,7 @@ function broadcast(status: UpdateStatus): void {
  * app isn't packaged); in packaged builds it checks on launch and exposes a manual
  * `update:check` channel plus streamed status to the renderer.
  */
-export function initUpdater(_win: BrowserWindow): void {
+export function initUpdater(): void {
   // Do not auto-download: an update is surfaced to the renderer as "available", but
   // nothing is fetched until download is explicitly triggered. Safer default while
   // the release feed and code signing are not yet finalized.

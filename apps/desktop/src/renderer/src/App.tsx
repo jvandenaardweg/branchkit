@@ -1,5 +1,6 @@
 import type { ProjectInput, ProjectSummary } from "@shared/domain";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { AppSettings } from "./components/app-settings";
 import { ProjectForm } from "./components/project-form";
 import { ProjectSidebar } from "./components/project-sidebar";
 import { SetupScreen } from "./components/setup-screen";
@@ -8,7 +9,7 @@ import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
 import { cn } from "./lib/cn";
 
-type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary };
+type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary } | { kind: "settings" };
 
 export function App() {
   const { projects, loading, reload, add, update, remove } = useProjects();
@@ -97,6 +98,7 @@ export function App() {
         activeId={activeId}
         onAdd={() => setMode({ kind: "add" })}
         onEdit={(project) => setMode({ kind: "edit", project })}
+        onOpenSettings={() => setMode({ kind: "settings" })}
         onSelect={(id) => {
           setActiveId(id);
           setMode({ kind: "view" });
@@ -147,6 +149,8 @@ export function App() {
             onDelete={handleDelete}
             onSubmit={(input) => handleEditSubmit(mode.project.id, input)}
           />
+        ) : mode.kind === "settings" ? (
+          <AppSettings onClose={() => setMode({ kind: "view" })} />
         ) : activeProject ? (
           <TopologyView key={activeProject.id} project={activeProject} />
         ) : null}

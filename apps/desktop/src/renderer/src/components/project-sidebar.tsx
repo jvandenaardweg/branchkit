@@ -9,9 +9,10 @@ interface ProjectSidebarProps {
   onSelect: (id: string) => void;
   onAdd: () => void;
   onEdit: (project: ProjectSummary) => void;
+  onOpenSettings: () => void;
 }
 
-export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit }: ProjectSidebarProps) {
+export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenSettings }: ProjectSidebarProps) {
   return (
     <aside className="flex shrink-0 flex-col border-line border-r bg-panel" style={{ width }}>
       <div className="app-drag flex h-14 shrink-0 items-center gap-2 border-line border-b pr-3 pl-20">
@@ -61,6 +62,14 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
         >
           <PlusIcon className="size-4" />
           Add project
+        </button>
+        <button
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted text-sm hover:bg-panel-2 hover:text-text"
+          onClick={onOpenSettings}
+          type="button"
+        >
+          <SettingsIcon className="size-4" />
+          Settings
         </button>
       </div>
     </aside>
