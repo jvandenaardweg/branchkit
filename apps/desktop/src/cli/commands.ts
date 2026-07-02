@@ -219,9 +219,20 @@ function parsePayload<T>(stdin: string): T {
   }
 }
 
-/** Where claude-create puts worktrees: a sibling of the repo, one dir per isolation name. */
+/**
+ * Where claude-create puts worktrees: a sibling of the repo, one dir per
+ * isolation name. The name arrives on hook stdin (untrusted), so the resolved
+ * directory must land INSIDE the worktrees parent — `..`, `.`, or an absolute
+ * name would otherwise escape it (git would reject the branch name later, but
+ * traversal safety must not be an incidental property of a downstream command).
+ */
 export function worktreeDirFor(basePath: string, isolationName: string): string {
-  return join(dirname(resolve(basePath)), `${basename(resolve(basePath))}-worktrees`, isolationName.replace(/\//g, "-"));
+  const parent = join(dirname(resolve(basePath)), `${basename(resolve(basePath))}-worktrees`);
+  const dir = resolve(parent, isolationName.replace(/\//g, "-"));
+  if (dirname(dir) !== parent || dir === parent) {
+    throw new Error(`invalid isolation name "${isolationName}" — resolves outside the worktrees directory`);
+  }
+  return dir;
 }
 
 /**

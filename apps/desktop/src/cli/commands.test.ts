@@ -256,6 +256,22 @@ describe("runClaudeCreate", () => {
   it("flattens branch slashes in the worktree directory name", () => {
     expect(worktreeDirFor("/Users/x/repo", "feat/nested/name")).toBe("/Users/x/repo-worktrees/feat-nested-name");
   });
+
+  it("rejects isolation names that resolve outside the worktrees directory", () => {
+    for (const name of ["..", ".", ""]) {
+      expect(() => worktreeDirFor("/Users/x/repo", name)).toThrow(/invalid isolation name/);
+    }
+    // Slash-flattening neutralizes path-shaped names — they stay INSIDE the parent.
+    expect(worktreeDirFor("/Users/x/repo", "../evil")).toBe("/Users/x/repo-worktrees/..-evil");
+    expect(worktreeDirFor("/Users/x/repo", "/etc/passwd")).toBe("/Users/x/repo-worktrees/-etc-passwd");
+  });
+
+  it("blocks claude-create on a traversal isolation name before any git command runs", async () => {
+    const { deps, calls } = fakeDeps();
+    const payload = JSON.stringify({ worktree_request: { isolation_name: "..", base_path: "/repo" } });
+    await expect(runClaudeCreate(payload, deps, () => {})).rejects.toThrow(/invalid isolation name/);
+    expect(calls.some(([name]) => name === "git")).toBe(false);
+  });
 });
 
 describe("runClaudeRemove", () => {
