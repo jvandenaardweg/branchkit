@@ -123,8 +123,8 @@ export interface WorktreeNode {
   dbName: string;
   dirtyCount: number;
   isCurrent: boolean;
+  /** Epoch SECONDS of the last commit (git %ct); renderers format relative labels live. */
   lastCommitAt: number | null;
-  lastCommitRelative: string | null;
   lastCommitSubject: string | null;
   meta: DbMeta;
   migrations: MigrationStatus;
@@ -138,7 +138,6 @@ export interface TopologyGraph {
   base: BaseLikeNode | null;
   /** Reason the topology could not be built (reachable=false). */
   error?: string;
-  generatedAt: string;
   /** Whether Postgres was reachable; false surfaces a friendly banner. */
   reachable: boolean;
   snapshot: BaseLikeNode | null;

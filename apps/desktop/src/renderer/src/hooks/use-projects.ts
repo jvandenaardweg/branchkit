@@ -2,12 +2,12 @@ import type { ProjectInput, ProjectSummary } from "@shared/domain";
 import { useCallback, useEffect, useState } from "react";
 
 interface ProjectsState {
-  projects: ProjectSummary[];
-  loading: boolean;
-  reload: () => Promise<void>;
   add: (input: ProjectInput) => Promise<ProjectSummary>;
-  update: (id: string, input: ProjectInput) => Promise<ProjectSummary>;
+  loading: boolean;
+  projects: ProjectSummary[];
+  reload: () => Promise<void>;
   remove: (id: string) => Promise<void>;
+  update: (id: string, input: ProjectInput) => Promise<ProjectSummary>;
 }
 
 export function useProjects(): ProjectsState {

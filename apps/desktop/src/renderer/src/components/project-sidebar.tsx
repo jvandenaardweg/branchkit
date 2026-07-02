@@ -3,13 +3,13 @@ import { cn } from "../lib/cn";
 import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 
 interface ProjectSidebarProps {
-  projects: ProjectSummary[];
   activeId: string | null;
-  width: number;
-  onSelect: (id: string) => void;
   onAdd: () => void;
   onEdit: (project: ProjectSummary) => void;
   onOpenSettings: () => void;
+  onSelect: (id: string) => void;
+  projects: ProjectSummary[];
+  width: number;
 }
 
 export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenSettings }: ProjectSidebarProps) {

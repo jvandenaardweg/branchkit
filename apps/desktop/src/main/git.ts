@@ -15,13 +15,45 @@ export interface WorktreeGitInfo {
   behind: number | null;
   dirtyCount: number;
   lastCommitAt: number | null;
-  lastCommitRelative: string | null;
   lastCommitSubject: string | null;
 }
 
 /** `git -C <repoDir>` prefix (all git ops target the managed repo, not the app's cwd). */
 function repoArgs(repoDir: string): string[] {
   return ["-C", repoDir];
+}
+
+// ---------------------------------------------------------------------------
+// Caches for repo-level lookups that rarely change. Both feed the 8s topology
+// poll, where re-running them per tick is pure waste: the default branch ref and
+// the ahead/behind base candidate are stable for the life of a checkout.
+// ---------------------------------------------------------------------------
+
+const GIT_CACHE_TTL_MS = 5 * 60_000;
+
+interface CacheEntry<T> {
+  at: number;
+  value: T;
+}
+
+/** Per worktreePath; negative (null) results are cached too — a repo without an origin/HEAD stays that way. */
+const defaultBranchRefCache = new Map<string, CacheEntry<string | null>>();
+/** `worktreePath\0baseRef` -> the candidate ref that last won. Only the NAME is cached; its rev-list still runs every tick. */
+const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
+
+function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): CacheEntry<T> | undefined {
+  const entry = map.get(key);
+  if (entry && Date.now() - entry.at < GIT_CACHE_TTL_MS) {
+    return entry;
+  }
+  map.delete(key);
+  return undefined;
+}
+
+/** Test hook. */
+export function clearGitCaches(): void {
+  defaultBranchRefCache.clear();
+  aheadBehindWinnerCache.clear();
 }
 
 /** Absolute path of the primary worktree of the managed repository. */
@@ -68,17 +100,16 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
   return worktrees;
 }
 
-async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitRelative" | "lastCommitSubject">> {
+async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "show", "-s", "--format=%ct%x00%cr%x00%s", "HEAD"]);
-    const [timestamp, relative, subject] = stdout.trim().split("\0");
+    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
+    const [timestamp, subject] = stdout.trim().split("\0");
     return {
       lastCommitAt: timestamp ? Number(timestamp) : null,
-      lastCommitRelative: relative || null,
       lastCommitSubject: subject || null,
     };
   } catch {
-    return { lastCommitAt: null, lastCommitRelative: null, lastCommitSubject: null };
+    return { lastCommitAt: null, lastCommitSubject: null };
   }
 }
 
@@ -88,23 +119,48 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
  * to {@link getWorktreeGitInfo} instead of re-running this per worktree.
  */
 export async function defaultBranchRef(worktreePath: string): Promise<string | null> {
+  const cached = cacheGet(defaultBranchRefCache, worktreePath);
+  if (cached) {
+    return cached.value;
+  }
+  let value: string | null;
   try {
     const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-    return stdout.trim().replace("refs/remotes/", "") || null;
+    value = stdout.trim().replace("refs/remotes/", "") || null;
   } catch {
-    return null;
+    value = null;
   }
+  defaultBranchRefCache.set(worktreePath, { at: Date.now(), value });
+  return value;
+}
+
+async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+  const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
+  const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);
+  return { ahead: Number.isNaN(ahead) ? null : ahead, behind: Number.isNaN(behind) ? null : behind };
 }
 
 async function aheadBehind(worktreePath: string, baseRef: string | null): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+  // The winning candidate is cached (which ref exists doesn't change tick to tick),
+  // but its rev-list still runs every call so the counts stay fresh. If the cached
+  // winner starts failing (ref deleted), fall through to the full loop.
+  const cacheKey = `${worktreePath}\0${baseRef ?? ""}`;
+  const winner = cacheGet(aheadBehindWinnerCache, cacheKey);
+  if (winner) {
+    try {
+      return await revListCounts(worktreePath, winner.value);
+    } catch {
+      aheadBehindWinnerCache.delete(cacheKey);
+    }
+  }
   // Prefer the repo's actual default branch so non-main/master mainlines (develop,
   // trunk, …) still get a divergence count; fall back to the common names.
   const candidates = [...new Set([baseRef, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
   for (const base of candidates) {
     try {
-      const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
-      const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);
-      return { ahead: Number.isNaN(ahead) ? null : ahead, behind: Number.isNaN(behind) ? null : behind };
+      const counts = await revListCounts(worktreePath, base);
+      aheadBehindWinnerCache.set(cacheKey, { at: Date.now(), value: base });
+      return counts;
     } catch {
       // try next base ref
     }
@@ -114,7 +170,9 @@ async function aheadBehind(worktreePath: string, baseRef: string | null): Promis
 
 async function dirtyCount(worktreePath: string): Promise<number> {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "status", "--porcelain"]);
+    // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
+    // the user's own git commands). Git-level flag, so it must precede the subcommand.
+    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
     return stdout.split("\n").filter((line) => line.trim()).length;
   } catch {
     return 0;
@@ -127,7 +185,11 @@ async function dirtyCount(worktreePath: string): Promise<number> {
  * back to the common main/master names).
  */
 export async function getWorktreeGitInfo(worktreePath: string, baseRef: string | null = null): Promise<WorktreeGitInfo> {
-  const [commit, divergence, dirty] = await Promise.all([lastCommit(worktreePath), aheadBehind(worktreePath, baseRef), dirtyCount(worktreePath)]);
+  const [commit, divergence, dirty] = await Promise.all([
+    lastCommit(worktreePath),
+    aheadBehind(worktreePath, baseRef),
+    dirtyCount(worktreePath),
+  ]);
   return { ...commit, ...divergence, dirtyCount: dirty };
 }
 

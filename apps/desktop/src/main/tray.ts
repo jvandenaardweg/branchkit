@@ -15,15 +15,14 @@ import * as topologyService from "./topology-service";
 import { trayStatusIcon } from "./tray-icons";
 import { buildTrayModel, relativeTime, type TrayModel, type TrayWorktreeRow } from "./tray-model";
 
-/** Don't re-poll on every hover; a fresh menu within this window is good enough. */
-const MOUSE_ENTER_REFRESH_MS = 2000;
+/** Re-poll on hover only when the cached graph is at least this stale. */
+const MOUSE_ENTER_STALE_MS = 5000;
 
 let tray: Tray | null = null;
 let showMainWindow: () => void = () => {};
 /** The action kind currently running (from the tray), shown as a transient menu row. */
 let runningKind: ActionKind | null = null;
 let runCounter = 0;
-let lastMouseEnterRefresh = 0;
 
 export function initTray(deps: { showMainWindow: () => void }): void {
   showMainWindow = deps.showMainWindow;
@@ -33,12 +32,15 @@ export function initTray(deps: { showMainWindow: () => void }): void {
   // The icon is a non-template (coloured-dot) image, so re-render on appearance changes
   // to keep the glyph legible against a light/dark menu bar.
   nativeTheme.on("updated", () => renderFromLatest());
-  // A native menu is static once set; poll when the user reaches for it so the just-opened
-  // menu reflects current state — but debounce so repeated hovers don't spam git + pg.
+  // A native menu is static once set; refresh it when the user reaches for it. The
+  // re-render from cache is free (no git/pg work) and hover is exactly when the user
+  // reads "Updated Xs ago", so it runs unconditionally; a real poll is kicked only
+  // when the cache is actually stale. Hover storms coalesce via the service's
+  // polling/queuedImmediate machinery.
   tray.on("mouse-enter", () => {
-    const now = Date.now();
-    if (now - lastMouseEnterRefresh >= MOUSE_ENTER_REFRESH_MS) {
-      lastMouseEnterRefresh = now;
+    renderFromLatest();
+    const latest = topologyService.getLatest();
+    if (!latest || Date.now() - latest.builtAt >= MOUSE_ENTER_STALE_MS) {
       topologyService.refreshNow();
     }
   });
@@ -50,7 +52,7 @@ function renderFromUpdate(update: TopologyUpdate): void {
     getConfigStore()
       .list()
       .find((p) => p.id === update.projectId) ?? null;
-  render(buildTrayModel(update.graph, project), update.projectId);
+  render(buildTrayModel(update.graph, project, update.builtAt), update.projectId);
 }
 
 function renderFromLatest(): void {
@@ -64,7 +66,7 @@ function renderFromLatest(): void {
         .list()
         .find((p) => p.id === activeId) ?? null)
     : null;
-  render(buildTrayModel(graph, project), activeId);
+  render(buildTrayModel(graph, project, latest?.builtAt ?? null), activeId);
 }
 
 function render(model: TrayModel, activeProjectId: string | null): void {
@@ -108,7 +110,7 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
     items.push({ label: "Project", submenu: projectSwitcher(projects, activeProjectId) });
   }
   items.push({ label: "Open pg-worktrees", click: () => showMainWindow() });
-  items.push({ label: `Updated ${relativeTime(model.generatedAt)}`, enabled: false });
+  items.push({ label: `Updated ${relativeTime(model.builtAt)}`, enabled: false });
   items.push({ type: "separator" });
   items.push({ role: "quit" });
   return items;

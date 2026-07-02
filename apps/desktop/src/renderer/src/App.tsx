@@ -11,17 +11,27 @@ import { cn } from "./lib/cn";
 
 type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary } | { kind: "settings" };
 
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 420;
+
 export function App() {
   const { projects, loading, reload, add, update, remove } = useProjects();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
-  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: 180, max: 420 });
+  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   // The handle floats centered in the main pane's 24px content gutter (p-6), so the drag
   // maps the sidebar edge to the cursor minus where on/near the handle the grab landed.
   const grabOffsetRef = useRef(0);
+  // Live value during a drag; committed to state ONCE on pointerup.
+  const liveSidebarWidthRef = useRef(sidebarWidth);
 
+  // During the drag the DOM is mutated directly (sidebar width, handle position,
+  // aria-valuenow) — one setState + one localStorage write per drag instead of per
+  // move. Safe against concurrent re-renders (e.g. a topology push): React only
+  // writes style/aria when the rendered value changes, and the committed state
+  // doesn't change mid-drag.
   const handleDividerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!dragging) {
       return;
@@ -30,29 +40,69 @@ export function App() {
     if (!rect) {
       return;
     }
-    setSidebarWidth(event.clientX - grabOffsetRef.current - rect.left);
+    const width = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, event.clientX - grabOffsetRef.current - rect.left));
+    liveSidebarWidthRef.current = width;
+    const sidebar = shellRef.current?.firstElementChild as HTMLElement | null;
+    if (sidebar) {
+      sidebar.style.width = `${width}px`;
+    }
+    event.currentTarget.style.left = `${width + 12}px`;
+    event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
   };
 
-  // Keep a valid active project selected as the list changes.
+  // Seeding gate: setActive must not fire before the persisted active project is restored,
+  // or the launch echo (null, then projects[0]) would clobber the persisted id and discard
+  // the startup build. `remoteActiveRef` marks an id main itself pushed (tray switch) so we
+  // don't echo it straight back; main-side same-id guards make both belt-and-braces.
+  const [seeded, setSeeded] = useState(false);
+  const remoteActiveRef = useRef<string | null>(null);
+
+  // Keep a valid active project selected as the list changes; on first load, restore the
+  // persisted active project (falling back to the first in the list).
   useEffect(() => {
-    if (projects.length === 0) {
-      setActiveId(null);
+    if (loading) {
       return;
     }
+    if (projects.length === 0) {
+      setActiveId(null);
+      setSeeded(true);
+      return;
+    }
+    if (!seeded) {
+      let cancelled = false;
+      void window.api.projects.getLastActive().then((persisted) => {
+        if (cancelled) {
+          return;
+        }
+        setActiveId((current) => current ?? (persisted && projects.some((p) => p.id === persisted) ? persisted : projects[0].id));
+        setSeeded(true);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     setActiveId((current) => (current && projects.some((p) => p.id === current) ? current : projects[0].id));
-  }, [projects]);
+  }, [projects, loading, seeded]);
 
   // Tell the main process which project is active so the tray + single topology poll
   // mirror the window (and it's restored across launches).
   useEffect(() => {
+    if (!seeded) {
+      return;
+    }
+    if (remoteActiveRef.current !== null && remoteActiveRef.current === activeId) {
+      remoteActiveRef.current = null; // consume the marker; a later local switch back must still send
+      return;
+    }
     window.api.projects.setActive(activeId);
-  }, [activeId]);
+  }, [activeId, seeded]);
 
   // Follow active-project changes pushed by main (e.g. the tray's project switcher), so the
   // window and the tray never point at different projects.
   useEffect(() => {
     return window.api.projects.onActiveChanged((id) => {
       if (id) {
+        remoteActiveRef.current = id;
         setActiveId(id);
         setMode({ kind: "view" });
       }
@@ -109,8 +159,8 @@ export function App() {
 
       <div
         aria-orientation="vertical"
-        aria-valuemax={420}
-        aria-valuemin={180}
+        aria-valuemax={SIDEBAR_MAX}
+        aria-valuemin={SIDEBAR_MIN}
         aria-valuenow={Math.round(sidebarWidth)}
         className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-center justify-center"
         onKeyDown={(event) => {
@@ -122,6 +172,7 @@ export function App() {
         onPointerDown={(event) => {
           const sidebar = shellRef.current?.firstElementChild;
           grabOffsetRef.current = sidebar ? event.clientX - sidebar.getBoundingClientRect().right : 0;
+          liveSidebarWidthRef.current = sidebarWidth; // seed so a zero-move drag commits the current value
           event.currentTarget.setPointerCapture(event.pointerId);
           setDragging(true);
         }}
@@ -129,14 +180,13 @@ export function App() {
         onPointerUp={(event) => {
           event.currentTarget.releasePointerCapture(event.pointerId);
           setDragging(false);
+          setSidebarWidth(liveSidebarWidthRef.current);
         }}
         role="separator"
         style={{ left: sidebarWidth + 12 }}
         tabIndex={0}
       >
-        <div
-          className={cn("h-16 w-1 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
-        />
+        <div className={cn("h-16 w-1 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")} />
       </div>
 
       <main className="min-w-0 flex-1">

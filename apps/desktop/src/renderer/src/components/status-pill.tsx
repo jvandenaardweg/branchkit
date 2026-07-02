@@ -1,20 +1,20 @@
 import {
   blockingMigrationCount,
   migrationPillLabel,
-  promoteSafety,
   type PromoteSafety,
-  snapshotDriftStatus,
+  promoteSafety,
   type SnapshotDriftStatus,
   type StatusTone,
+  snapshotDriftStatus,
 } from "@pg-worktrees/core/promote-presentation";
 import type { MigrationStatus } from "@shared/domain";
 import { Badge } from "./ui/badge";
 
+export type { PromoteSafety, SnapshotDriftStatus, StatusTone };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
 // core so every UI derives the same verdict from the same data. Re-exported here so
 // renderer components keep a single local import surface for status presentation.
 export { blockingMigrationCount, promoteSafety, snapshotDriftStatus };
-export type { PromoteSafety, SnapshotDriftStatus, StatusTone };
 
 export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
   const { text, tone } = migrationPillLabel(migrations);

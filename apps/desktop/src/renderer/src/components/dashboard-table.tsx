@@ -1,5 +1,8 @@
 import type { TopologyGraph } from "@shared/domain";
+import { memo, useMemo } from "react";
+import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
+import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 
@@ -41,7 +44,9 @@ function Changes({ count }: { count: number }) {
 // which would scroll away with the collapsed table borders.
 const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-panel px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--color-line)]";
 
-export function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
+export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
+  const now = useNow();
+  const sorted = useMemo(() => [...graph.worktrees].sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0)), [graph.worktrees]);
   if (graph.worktrees.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-line bg-panel p-8 text-center text-muted text-sm">
@@ -71,51 +76,49 @@ export function DashboardTable({ graph, onSelect, selectedId }: DashboardTablePr
             </tr>
           </thead>
           <tbody>
-            {[...graph.worktrees]
-              .sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0))
-              .map((wt) => {
-                const id = `wt:${wt.path}`;
-                return (
-                  <tr
-                    className={cn(
-                      "cursor-pointer border-line border-t transition-colors hover:bg-panel-2",
-                      selectedId === id && "bg-panel-2"
-                    )}
-                    key={wt.path}
-                    onClick={() => onSelect(id)}
-                  >
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <WorktreeStatusDot dbExists={wt.dbExists} />
-                        <span className="text-text">{wt.branch ?? "(detached)"}</span>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-muted" title={wt.lastCommitSubject ?? undefined}>
-                      {wt.lastCommitRelative ?? "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <AheadBehind ahead={wt.ahead} behind={wt.behind} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <Changes count={wt.dirtyCount} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted text-xs">{wt.dbExists ? wt.dbName : "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <MigrationPill migrations={wt.migrations} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-muted">{wt.dbExists ? wt.sizeLabel : "—"}</td>
-                    <td className="max-w-[280px] truncate px-4 py-2.5 text-muted text-xs" title={wt.lastCommitSubject ?? undefined}>
-                      {wt.lastCommitSubject ?? "—"}
-                    </td>
-                  </tr>
-                );
-              })}
+            {sorted.map((wt) => {
+              const id = `wt:${wt.path}`;
+              return (
+                <tr
+                  className={cn(
+                    "cursor-pointer border-line border-t transition-colors hover:bg-panel-2",
+                    selectedId === id && "bg-panel-2"
+                  )}
+                  key={wt.path}
+                  onClick={() => onSelect(id)}
+                >
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <WorktreeStatusDot dbExists={wt.dbExists} />
+                      <span className="text-text">{wt.branch ?? "(detached)"}</span>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted" title={wt.lastCommitSubject ?? undefined}>
+                    {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <AheadBehind ahead={wt.ahead} behind={wt.behind} />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <Changes count={wt.dirtyCount} />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted text-xs">{wt.dbExists ? wt.dbName : "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <MigrationPill migrations={wt.migrations} />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5">
+                    <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted">{wt.dbExists ? wt.sizeLabel : "—"}</td>
+                  <td className="max-w-[280px] truncate px-4 py-2.5 text-muted text-xs" title={wt.lastCommitSubject ?? undefined}>
+                    {wt.lastCommitSubject ?? "—"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
     </div>
   );
-}
+});

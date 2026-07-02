@@ -1,23 +1,29 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
-import { devDbNameForBranch, findSlugCollisions, isBackupDbName, type NamingConfig, parseBackupTimestamp } from "@pg-worktrees/core/worktree-naming";
+import {
+  devDbNameForBranch,
+  findSlugCollisions,
+  isBackupDbName,
+  type NamingConfig,
+  parseBackupTimestamp,
+} from "@pg-worktrees/core/worktree-naming";
 import type { BackupNode, BaseLikeNode, DbMeta, MigrationStatus, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
-import type { CatalogDb } from "./pg-client";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
+import type { CatalogDb } from "./pg-client";
 
 /** Everything buildTopology needs, injected so it can be unit-tested without a live server. */
 export interface TopologyDeps {
-  naming: NamingConfig;
   adapter: MigrationAdapter;
+  connectionStringForDb(database: string): string;
   connector: PgConnector;
-  listDatabases(): Promise<CatalogDb[]>;
-  listWorktrees(): Promise<WorktreeInfo[]>;
-  getMainWorktreeRoot(): Promise<string>;
   /** The repo's default branch ref, resolved once per build and passed to every worktree. */
   getDefaultBranchRef(worktreePath: string): Promise<string | null>;
+  getMainWorktreeRoot(): Promise<string>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
-  connectionStringForDb(database: string): string;
+  listDatabases(): Promise<CatalogDb[]>;
+  listWorktrees(): Promise<WorktreeInfo[]>;
+  naming: NamingConfig;
 }
 
 function formatSize(bytes: number): string {
@@ -74,22 +80,32 @@ async function migrationStatusFor(
 export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> {
   const { baseDbName, snapshotDbName } = deps.naming;
 
-  let databases: CatalogDb[] = [];
   let reachable = true;
   let error: string | undefined;
-  try {
-    databases = await deps.listDatabases();
-  } catch (err) {
-    reachable = false;
-    error = err instanceof Error ? err.message : "Postgres is unreachable";
-  }
-
-  const worktrees = await deps.listWorktrees().catch(() => [] as WorktreeInfo[]);
+  // Stage 1: the two independent data sources — the Postgres catalog and git's
+  // worktree list — with the same per-source degradation as before.
+  const [databases, worktrees] = await Promise.all([
+    deps.listDatabases().catch((err) => {
+      reachable = false;
+      error = err instanceof Error ? err.message : "Postgres is unreachable";
+      return [] as CatalogDb[];
+    }),
+    deps.listWorktrees().catch(() => [] as WorktreeInfo[]),
+  ]);
   const byName = new Map(databases.map((db) => [db.name, db]));
 
   const baseDb = byName.get(baseDbName);
   const snapshotDb = byName.get(snapshotDbName);
-  const drift = await snapshotDrift(deps, Boolean(baseDb), Boolean(snapshotDb));
+  const linkedWorktrees = worktrees.filter((wt) => !wt.isMain);
+  const mainWorktree = worktrees.find((wt) => wt.isMain);
+
+  // Stage 2: repo-level lookups (resolved once here rather than per worktree) plus
+  // snapshot drift. These intentionally stay uncaught, exactly as before.
+  const [drift, mainOnDisk, baseRef] = await Promise.all([
+    snapshotDrift(deps, Boolean(baseDb), Boolean(snapshotDb)),
+    mainWorktree ? deps.adapter.listOnDiskMigrations(mainWorktree.path) : Promise.resolve([] as string[]),
+    mainWorktree ? deps.getDefaultBranchRef(mainWorktree.path) : Promise.resolve(null),
+  ]);
 
   const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
     connectionString: deps.connectionStringForDb(db.name),
@@ -115,11 +131,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     }))
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
-  const linkedWorktrees = worktrees.filter((wt) => !wt.isMain);
-  const mainWorktree = worktrees.find((wt) => wt.isMain);
-  const mainOnDisk = mainWorktree ? await deps.adapter.listOnDiskMigrations(mainWorktree.path) : [];
-  // Repo-level, so resolved once here rather than per worktree inside getWorktreeGitInfo.
-  const baseRef = mainWorktree ? await deps.getDefaultBranchRef(mainWorktree.path) : null;
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
     deps.naming
@@ -148,7 +159,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
         dirtyCount: gitInfo.dirtyCount,
         isCurrent: false,
         lastCommitAt: gitInfo.lastCommitAt,
-        lastCommitRelative: gitInfo.lastCommitRelative,
         lastCommitSubject: gitInfo.lastCommitSubject,
         meta: parseMeta(db?.comment ?? null),
         migrations,
@@ -162,7 +172,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   return {
     backups,
     base,
-    generatedAt: new Date().toISOString(),
     snapshot,
     worktrees: worktreeNodes,
     reachable,

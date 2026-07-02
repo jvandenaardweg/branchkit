@@ -158,7 +158,10 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
 
   return (
     <div className="relative flex h-screen flex-col overflow-hidden bg-bg text-text">
-      <FlickeringGrid className="pointer-events-none absolute inset-0" />
+      {/* Flicker is the form-phase aesthetic; freeze it the moment work starts (testing /
+          creating / the entire snapshot stream / the failure card) so the initial dump
+          doesn't compete with a 60fps canvas. */}
+      <FlickeringGrid className="pointer-events-none absolute inset-0" paused={phase.step !== "form"} />
       {/* Keeps the frameless window draggable; anything under it can't be clicked, so the card stays padded away (py-14). */}
       <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" />
       <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">

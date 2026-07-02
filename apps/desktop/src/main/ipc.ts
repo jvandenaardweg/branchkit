@@ -31,11 +31,17 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.projectsRemove, (_event, id: string) => store.remove(id));
   ipcMain.handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
   // The project the user is now viewing: persist it (restored across launches) and repoint
-  // the single topology poll so the tray + window agree on which project is live.
+  // the single topology poll so the tray + window agree on which project is live. A same-id
+  // echo (notably the renderer's launch seed) is skipped so it can never clobber the
+  // persisted id — while a genuine empty-list null still persists.
   ipcMain.handle(IPC.projectsSetActive, (_event, id: string | null) => {
+    if (store.getLastActiveProjectId() === id) {
+      return;
+    }
     store.setLastActiveProjectId(id);
     topologyService.setActiveProject(id);
   });
+  ipcMain.handle(IPC.projectsGetLastActive, () => store.getLastActiveProjectId());
 
   // --- topology (main-process push model; the service owns the single poll) ---
   ipcMain.handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));

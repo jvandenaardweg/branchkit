@@ -18,10 +18,10 @@ import { assertSafeIdentifier, backupDbName, isBackupDbName, MAX_DEV_DB_PREFIX_L
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
-  tools: PgToolRunner;
-  naming: NamingConfig;
   migrations: MigrationAdapter;
+  naming: NamingConfig;
   onEvent: OnEvent;
+  tools: PgToolRunner;
 }
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
@@ -93,10 +93,9 @@ async function databaseExists(connector: PgConnector, dbName: string): Promise<b
 }
 
 async function dropDatabase(connector: PgConnector, dbName: string): Promise<void> {
-  if (!(await databaseExists(connector, dbName))) {
-    return;
-  }
   assertSafeIdentifier("database name", dbName);
+  // No existence pre-check: IF EXISTS already handles absence (a NOTICE, not an
+  // error), and the check cost a full connect/disconnect per drop site.
   // WITH (FORCE) (Postgres 13+) terminates remaining connections atomically,
   // avoiding a terminate -> drop race if a client reconnects in between.
   await connector.withClient("postgres", (client) => client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`));
@@ -136,6 +135,34 @@ async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: strin
   await dropDatabase(ctx.connector, toDb);
   await createEmptyDatabase(ctx.connector, toDb);
   await ctx.tools.dumpRestore(fromDb, toDb, ctx.onEvent);
+}
+
+/**
+ * Replace `toDb` with an instant filesystem-level copy of `fromDb` via
+ * `CREATE DATABASE … TEMPLATE`. Kicking the source's connections is acceptable only
+ * where the caller overwrites `fromDb` moments later (promote) or the source is the
+ * idle snapshot — which is why refreshSnapshot/backupBase (standalone actions against
+ * the live base) intentionally stay dump/restore.
+ *
+ * The terminate + CREATE run on ONE connection but as two SEPARATE statements: a
+ * combined multi-statement string runs inside an implicit transaction block, and
+ * Postgres refuses CREATE DATABASE there ("cannot run inside a transaction block")
+ * regardless of statement position — verified on both v16 and v18. Sharing the
+ * session keeps the window in which a client could reconnect to `fromDb` between
+ * the two statements to microseconds.
+ *
+ * Deliberately does NOT call assertNotReservedDb — promote's snapshot pass targets
+ * the reserved snapshot name by design. Reserved-name protection stays at the
+ * worktree-facing call sites (cloneFromSnapshot / ensureWorktreeDb / dropWorktreeDb).
+ */
+async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> {
+  assertSafeIdentifier("source database", fromDb);
+  assertSafeIdentifier("target database", toDb);
+  await dropDatabase(ctx.connector, toDb);
+  await ctx.connector.withClient("postgres", async (client) => {
+    await client.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${fromDb}' AND pid <> pg_backend_pid();`);
+    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}";`);
+  });
 }
 
 export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
@@ -249,7 +276,10 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     const behind = migrationsBehind(baseApplied, snapshotApplied);
     const ahead = migrationsBehind(snapshotApplied, baseApplied);
     if (behind.length > 0 || ahead.length > 0) {
-      log(ctx, `snapshot drifted from base (${behind.length} behind, ${ahead.length} ahead) — refreshing before clone:\n${[...behind, ...ahead].join("\n")}`);
+      log(
+        ctx,
+        `snapshot drifted from base (${behind.length} behind, ${ahead.length} ahead) — refreshing before clone:\n${[...behind, ...ahead].join("\n")}`
+      );
       await refreshSnapshot(ctx);
     }
   } catch {
@@ -265,15 +295,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promi
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
   log(ctx, `creating ${dbName} from ${snapshotDbName} (TEMPLATE)...`);
-  await dropDatabase(ctx.connector, dbName);
-  // Terminate + CREATE TEMPLATE in one statement (single session, no params) so no
-  // new client can reconnect to the snapshot in the gap and make Postgres refuse
-  // the clone with "source database is being accessed by other users".
-  await ctx.connector.withClient("postgres", (client) =>
-    client.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${snapshotDbName}' AND pid <> pg_backend_pid(); CREATE DATABASE "${dbName}" TEMPLATE "${snapshotDbName}";`
-    )
-  );
+  await cloneViaTemplate(ctx, snapshotDbName, dbName);
   await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso() });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
@@ -329,18 +351,27 @@ export async function promoteWorktreeDb(
 
   let backup: string | null = null;
   if (await databaseExists(ctx.connector, baseDbName)) {
-    backup = await backupBase(ctx);
+    // Instant TEMPLATE clone: promote overwrites base moments later anyway, so kicking
+    // its connections here is fine (unlike the standalone backup action, which stays
+    // dump/restore to leave the dev server's base connections alone).
+    const name = backupDbName(timestamp(), ctx.naming);
+    log(ctx, `backing up ${baseDbName} -> ${name} (TEMPLATE)...`);
+    await cloneViaTemplate(ctx, baseDbName, name);
+    log(ctx, `backup ready: ${name}`);
+    backup = name; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
     log(ctx, `${baseDbName} does not exist yet — creating it from ${source} (no backup needed).`);
   }
 
   try {
+    // Dump/restore, NOT template: the source worktree's dev server may stay connected
+    // (pg_dump needs no exclusivity), and the source must survive the promote.
     log(ctx, `replacing ${baseDbName} with ${source}...`);
     await cloneViaDump(ctx, source, baseDbName);
     await setDbComment(ctx.connector, baseDbName, { promotedFrom: source, promotedAt: nowIso() });
 
-    log(ctx, `refreshing ${snapshotDbName} from ${baseDbName}...`);
-    await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
+    await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
     await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
   } catch (error) {
     if (backup) {

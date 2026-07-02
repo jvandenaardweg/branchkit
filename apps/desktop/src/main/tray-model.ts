@@ -30,8 +30,8 @@ export interface TrayWorktreeRow {
 export interface TrayModel {
   /** Red-only: alert (icon turns red) for hard blockers only; count = # red worktrees. */
   attention: { alert: boolean; count: number };
-  /** Raw ISO stamp of the graph; the tray formats "updated Ns ago" at render time. */
-  generatedAt: string | null;
+  /** Epoch ms of the graph build; the tray formats "updated Ns ago" at render time. */
+  builtAt: number | null;
   headerLabel: string;
   /** Worst tone across the project — drives the colour of the tray icon's status dot. */
   overallTone: StatusTone;
@@ -54,7 +54,7 @@ function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null
   return "muted";
 }
 
-export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSummary | null): TrayModel {
+export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSummary | null, builtAt: number | null): TrayModel {
   if (!project) {
     return {
       reachable: false,
@@ -63,7 +63,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       overallTone: "muted",
       worktrees: [],
       snapshot: null,
-      generatedAt: null,
+      builtAt: null,
     };
   }
   if (!graph) {
@@ -74,7 +74,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       overallTone: "muted",
       worktrees: [],
       snapshot: null,
-      generatedAt: null,
+      builtAt: null,
     };
   }
   if (!graph.reachable) {
@@ -85,7 +85,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       overallTone: "red",
       worktrees: [],
       snapshot: null,
-      generatedAt: graph.generatedAt,
+      builtAt,
     };
   }
 
@@ -118,16 +118,16 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
     overallTone: worstTone(worktrees, snapshot?.tone ?? null),
     worktrees,
     snapshot,
-    generatedAt: graph.generatedAt,
+    builtAt,
   };
 }
 
 /** "Ns/m/h ago" for the tray's freshness footer. `nowMs` is injectable so it's testable. */
-export function relativeTime(iso: string | null, nowMs: number = Date.now()): string {
-  if (!iso) {
+export function relativeTime(builtAtMs: number | null, nowMs: number = Date.now()): string {
+  if (builtAtMs === null) {
     return "never";
   }
-  const seconds = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 1000));
+  const seconds = Math.max(0, Math.round((nowMs - builtAtMs) / 1000));
   if (seconds < 60) {
     return `${seconds}s ago`;
   }

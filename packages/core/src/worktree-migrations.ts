@@ -35,7 +35,10 @@ export function migrationsBehind(baseApplied: string[], snapshotApplied: string[
  * `migrationsRelativePath` overrides the default location so the desktop app can
  * point at any repo's migrations dir (`prisma/migrations`, etc.).
  */
-export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string = MIGRATIONS_RELATIVE_PATH): Promise<string[]> {
+export async function listOnDiskMigrations(
+  worktreePath: string,
+  migrationsRelativePath: string = MIGRATIONS_RELATIVE_PATH
+): Promise<string[]> {
   try {
     const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
     return entries

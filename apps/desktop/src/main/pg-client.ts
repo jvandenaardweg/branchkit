@@ -1,6 +1,6 @@
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
-import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import { Client, type ClientConfig } from "pg";
+import { dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { Client, type ClientConfig, Pool } from "pg";
 import type { TestConnectionResult } from "../shared/domain";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
@@ -16,7 +16,9 @@ export interface CatalogDb {
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "EHOSTUNREACH", "EAI_AGAIN"]);
 
 function isUnreachableError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && UNREACHABLE_CODES.has(String((error as { code?: unknown }).code)));
+  return Boolean(
+    error && typeof error === "object" && "code" in error && UNREACHABLE_CODES.has(String((error as { code?: unknown }).code))
+  );
 }
 
 function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
@@ -46,6 +48,15 @@ export interface ConnectorOptions {
   queryTimeoutMs?: number;
 }
 
+/** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
+function rethrowFriendlyUnreachable(error: unknown, connectionString: string, database: string): never {
+  if (isUnreachableError(error)) {
+    const config = clientConfigFor(connectionString, database);
+    throw new Error(`Could not connect to Postgres at ${config.host}:${config.port} — is the database running?`);
+  }
+  throw error;
+}
+
 /**
  * A {@link PgConnector} over the `pg` client. Each call opens a fresh connection to
  * the requested database, runs `fn`, and always closes it. Unreachable-server
@@ -59,17 +70,83 @@ export function createConnector(connectionString: string, options: ConnectorOpti
         await client.connect();
         return await fn(client as unknown as SqlClient);
       } catch (error) {
-        if (isUnreachableError(error)) {
-          const config = clientConfigFor(connectionString, database);
-          throw new Error(`Could not connect to Postgres at ${config.host}:${config.port} — is the database running?`);
-        }
-        throw error;
+        rethrowFriendlyUnreachable(error, connectionString, database);
       } finally {
         await client.end().catch(() => {
           // ignore teardown errors (e.g. connect never succeeded)
         });
       }
     },
+  };
+}
+
+/** A {@link PgConnector} that also owns disposable resources (an idle pooled connection). */
+export interface DisposableConnector extends PgConnector {
+  end(): Promise<void>;
+}
+
+/**
+ * The pooled maintenance connection died underneath us — a server restart,
+ * pg_terminate_backend, or a WITH (FORCE) drop elsewhere. Exported for tests.
+ */
+export function isConnectionDropped(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const code = "code" in error ? String((error as { code?: unknown }).code) : "";
+  if (code === "57P01" || code === "ECONNRESET" || code === "EPIPE") {
+    return true;
+  }
+  return error instanceof Error && error.message.includes("Connection terminated unexpectedly");
+}
+
+/**
+ * A {@link PgConnector} for the topology poll that pools ONLY the `postgres`
+ * maintenance connection — the one made every tick, to the one database ops never
+ * terminate or FORCE-drop. Other databases delegate to the per-call connector: a
+ * pooled connection parked on a worktree/base DB would take 57P01 kills from every
+ * op and inflate the user-visible `connections` count. A query that fails because
+ * the parked connection died is retried once on a fresh connection.
+ */
+export function createPollingConnector(connectionString: string, options: ConnectorOptions = {}): DisposableConnector {
+  const pool = new Pool({
+    ...clientConfigFor(connectionString, "postgres", options.queryTimeoutMs),
+    max: 1,
+    idleTimeoutMillis: 30_000,
+  });
+  // Idle-time errors (e.g. the server restarting while the connection is parked) must
+  // not crash the process; the next withClient just opens a fresh connection.
+  pool.on("error", () => {});
+  const fallback = createConnector(connectionString, options);
+
+  async function runOnPool<T>(fn: (client: SqlClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    let destroy = false;
+    try {
+      return await fn(client as unknown as SqlClient);
+    } catch (error) {
+      destroy = true; // the connection's state is unknown — don't park it again
+      throw error;
+    } finally {
+      client.release(destroy);
+    }
+  }
+
+  return {
+    async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+      if (database !== "postgres") {
+        return fallback.withClient(database, fn);
+      }
+      try {
+        return await runOnPool(fn);
+      } catch (error) {
+        if (isConnectionDropped(error)) {
+          return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString, "postgres"));
+        }
+        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+      }
+    },
+    end: () => pool.end(),
   };
 }
 
@@ -89,8 +166,32 @@ export async function serverMajorVersion(connector: PgConnector): Promise<number
   }
 }
 
-/** All non-template databases with size, JSON comment, and active connection count. */
-export async function listDatabases(connector: PgConnector): Promise<CatalogDb[]> {
+/**
+ * Escape LIKE wildcards (backslash first — it's the escape char) so a prefix matches
+ * literally. Same escaping as the precedent in worktree-ops.ts listWorktreeDbs.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
+}
+
+/**
+ * All non-template databases with size, JSON comment, and active connection count.
+ * With `naming`, the query is restricted to the project's namespace so
+ * pg_database_size() + the pg_stat_activity subquery don't run for every unrelated
+ * database on the server — the biggest per-tick DB cost of the topology poll. The
+ * LIKE prefixes are a superset (isBackupDbName in buildTopology stays the authority
+ * for what counts as a backup).
+ */
+export async function listDatabases(connector: PgConnector, naming?: NamingConfig): Promise<CatalogDb[]> {
+  const filter = naming ? `AND (d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\')` : "";
+  const values = naming
+    ? [
+        naming.baseDbName,
+        naming.snapshotDbName,
+        `${escapeLikePattern(naming.devDbPrefix)}%`,
+        `${escapeLikePattern(naming.baseDbName + naming.backupInfix)}%`,
+      ]
+    : undefined;
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{
       comment: string | null;
@@ -104,8 +205,9 @@ export async function listDatabases(connector: PgConnector): Promise<CatalogDb[]
          shobj_description(d.oid, 'pg_database') AS comment,
          (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections
        FROM pg_database d
-       WHERE d.datistemplate = false AND d.datallowconn = true
-       ORDER BY d.datname;`
+       WHERE d.datistemplate = false AND d.datallowconn = true ${filter}
+       ORDER BY d.datname;`,
+      values
     );
     return rows.map((row) => ({
       comment: row.comment,
@@ -134,9 +236,7 @@ export async function testConnection(connectionString: string, availableToolMajo
       const role = await client.query<{ rolcreatedb: boolean; rolsuper: boolean }>(
         "SELECT rolcreatedb, rolsuper FROM pg_roles WHERE rolname = current_user;"
       );
-      const dbExists = dbName
-        ? (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName])).rows.length > 0
-        : false;
+      const dbExists = dbName ? (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName])).rows.length > 0 : false;
       const canCreateDatabase = Boolean(role.rows[0]?.rolcreatedb || role.rows[0]?.rolsuper);
       const isSuperuser = Boolean(role.rows[0]?.rolsuper);
       const serverVersion = version.rows[0]?.server_version;

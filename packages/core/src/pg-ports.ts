@@ -10,8 +10,8 @@
 
 /** Progress/log event emitted by a long-running DB operation. */
 export interface WorktreeOpEvent {
-  type: "start" | "log" | "error" | "exit";
   data: string;
+  type: "start" | "log" | "error" | "exit";
 }
 
 export type OnEvent = (event: WorktreeOpEvent) => void;

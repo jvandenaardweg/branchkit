@@ -1,7 +1,9 @@
 import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, NamingSettings, TopologyGraph, WorktreeNode } from "@shared/domain";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { memo, useState } from "react";
+import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
+import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { reveal } from "../lib/reveal";
 import { ConnectionField } from "./connection-field";
 import { MigrationPill, snapshotDriftStatus } from "./status-pill";
@@ -18,7 +20,7 @@ interface DetailPanelProps {
   selectedId: SelectionId;
 }
 
-export function DetailPanel({ busy, graph, naming, onAction, onClose, selectedId }: DetailPanelProps) {
+export const DetailPanel = memo(function DetailPanel({ busy, graph, naming, onAction, onClose, selectedId }: DetailPanelProps) {
   let body: ReactNode = null;
   if (selectedId === "base" && graph.base) {
     body = <BaseLikeDetail busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
@@ -48,13 +50,16 @@ export function DetailPanel({ busy, graph, naming, onAction, onClose, selectedId
       </div>
     </aside>
   );
-}
+});
 
 function Field({ label, value, mono }: { label: string; mono?: boolean; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1.5">
       <span className="shrink-0 text-muted text-xs">{label}</span>
-      <span className={cn("min-w-0 truncate text-right text-text text-xs", mono && "font-mono")} title={typeof value === "string" ? value : undefined}>
+      <span
+        className={cn("min-w-0 truncate text-right text-text text-xs", mono && "font-mono")}
+        title={typeof value === "string" ? value : undefined}
+      >
         {value}
       </span>
     </div>
@@ -137,7 +142,15 @@ function BaseLikeDetail({
   );
 }
 
-function BaseBackupActions({ busy, naming, onAction }: { busy: ActionKind | null; naming: NamingSettings; onAction: (request: ActionRequest) => void }) {
+function BaseBackupActions({
+  busy,
+  naming,
+  onAction,
+}: {
+  busy: ActionKind | null;
+  naming: NamingSettings;
+  onAction: (request: ActionRequest) => void;
+}) {
   return (
     <div className="flex flex-col gap-2">
       <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })} variant="default">
@@ -155,7 +168,15 @@ function BaseBackupActions({ busy, naming, onAction }: { busy: ActionKind | null
   );
 }
 
-function SnapshotDriftActions({ busy, node, onAction }: { busy: ActionKind | null; node: BaseLikeNode; onAction: (request: ActionRequest) => void }) {
+function SnapshotDriftActions({
+  busy,
+  node,
+  onAction,
+}: {
+  busy: ActionKind | null;
+  node: BaseLikeNode;
+  onAction: (request: ActionRequest) => void;
+}) {
   const drift = snapshotDriftStatus(node.drift);
   return (
     <div className="flex flex-col gap-2">
@@ -165,14 +186,26 @@ function SnapshotDriftActions({ busy, node, onAction }: { busy: ActionKind | nul
         </Badge>
       ) : null}
       <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
-        {busy === "refresh" ? "running…" : drift.known && !drift.inSync ? `Refresh snapshot (${drift.short})` : "Refresh snapshot from base"}
+        {busy === "refresh"
+          ? "running…"
+          : drift.known && !drift.inSync
+            ? `Refresh snapshot (${drift.short})`
+            : "Refresh snapshot from base"}
       </Button>
       <p className="text-faint text-xs">Re-snapshots base into the snapshot DB so new worktrees clone the latest data.</p>
     </div>
   );
 }
 
-function BackupsDetail({ backups, busy, onAction }: { backups: BackupNode[]; busy: ActionKind | null; onAction: (request: ActionRequest) => void }) {
+function BackupsDetail({
+  backups,
+  busy,
+  onAction,
+}: {
+  backups: BackupNode[];
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+}) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const disabled = busy !== null;
 
@@ -219,7 +252,16 @@ function BackupsDetail({ backups, busy, onAction }: { backups: BackupNode[]; bus
   );
 }
 
-function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null; onAction: (request: ActionRequest) => void; worktree: WorktreeNode }) {
+function WorktreeDetail({
+  busy,
+  onAction,
+  worktree,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  worktree: WorktreeNode;
+}) {
+  const now = useNow();
   const [confirmPromote, setConfirmPromote] = useState("");
   const [confirmDrop, setConfirmDrop] = useState(false);
   const [confirmReclone, setConfirmReclone] = useState(false);
@@ -240,10 +282,15 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
       <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
         <Field label="status" value={worktree.connections > 0 ? "running" : "idle"} />
         <Field label="migrations" value={<MigrationPill migrations={migrations} />} />
-        {worktree.lastCommitRelative ? (
-          <Field label="last commit" value={<span title={worktree.lastCommitSubject ?? undefined}>{worktree.lastCommitRelative}</span>} />
+        {worktree.lastCommitAt === null ? null : (
+          <Field
+            label="last commit"
+            value={<span title={worktree.lastCommitSubject ?? undefined}>{relativeTimeFromEpochSeconds(worktree.lastCommitAt, now)}</span>}
+          />
+        )}
+        {worktree.ahead !== null && worktree.behind !== null ? (
+          <Field label="vs main" value={`+${worktree.ahead} / −${worktree.behind}`} />
         ) : null}
-        {worktree.ahead !== null && worktree.behind !== null ? <Field label="vs main" value={`+${worktree.ahead} / −${worktree.behind}`} /> : null}
         <Field label="uncommitted" value={worktree.dirtyCount > 0 ? `${worktree.dirtyCount} file(s)` : "none"} />
         {worktree.dbExists ? <Field label="size" value={worktree.sizeLabel} /> : null}
         {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
@@ -261,8 +308,8 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
 
       {worktree.slugCollisionBranches.length > 0 ? (
         <div className="rounded-lg border border-amber/30 bg-amber-soft px-3 py-2 text-amber text-xs">
-          Slug collision — branches {worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database ({worktree.dbName}).
-          Creating or re-cloning here overwrites their data.
+          Slug collision — branches {worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database (
+          {worktree.dbName}). Creating or re-cloning here overwrites their data.
         </div>
       ) : null}
 
@@ -283,11 +330,12 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
         worktree={worktree}
       />
 
-
       <div className="flex flex-col gap-2">
         {confirmReclone ? (
           <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-            <p className="text-amber text-xs">Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.</p>
+            <p className="text-amber text-xs">
+              Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.
+            </p>
             <div className="flex gap-2">
               <Button
                 className="flex-1"
@@ -318,7 +366,12 @@ function WorktreeDetail({ busy, onAction, worktree }: { busy: ActionKind | null;
         {worktree.dbExists ? (
           confirmDrop ? (
             <div className="flex gap-2">
-              <Button className="flex-1" disabled={disabled} onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })} variant="destructive">
+              <Button
+                className="flex-1"
+                disabled={disabled}
+                onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })}
+                variant="destructive"
+              >
                 {busy === "drop" ? "dropping…" : "Confirm drop"}
               </Button>
               <Button onClick={() => setConfirmDrop(false)} variant="ghost">
@@ -356,8 +409,8 @@ function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; be
       <PromoteDisabled
         explanation={
           <>
-            {behind.length} migration{behind.length === 1 ? "" : "s"} on the main checkout {behind.length === 1 ? "is" : "are"} missing from this
-            worktree entirely — promoting would regress the schema. Merge or rebase from main first, then promote.
+            {behind.length} migration{behind.length === 1 ? "" : "s"} on the main checkout {behind.length === 1 ? "is" : "are"} missing from
+            this worktree entirely — promoting would regress the schema. Merge or rebase from main first, then promote.
           </>
         }
         items={behind}

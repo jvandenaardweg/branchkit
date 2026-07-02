@@ -15,7 +15,7 @@ import type { ProjectConfig, TopologyGraph } from "../shared/domain";
 import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
-import { connectionStringForDb, createConnector, listDatabases } from "./pg-client";
+import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "./pg-client";
 import { getConfigStore } from "./store";
 import { buildTopology, type TopologyDeps } from "./topology";
 
@@ -43,6 +43,16 @@ export interface TopologyService {
   setActiveProject(id: string | null): void;
   start(): void;
   subscribe(fn: (update: TopologyUpdate) => void): () => void;
+}
+
+/**
+ * Deep equality via JSON round-trip. Deterministic because `buildTopology` constructs
+ * every object as a literal in a fixed key order (`meta` follows the stored comment
+ * string, and a changed key order there IS a real change worth pushing). Revisit if
+ * externally-ordered objects are ever merged into the graph.
+ */
+function graphsEqual(a: TopologyGraph, b: TopologyGraph): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function createTopologyService(ports: TopologyServicePorts): TopologyService {
@@ -74,12 +84,22 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     lastReachableByProject.set(projectId, reachable);
   }
 
-  /** Cache the freshly-built graph, fire the down-edge notification, and push to subscribers. */
+  /**
+   * Cache the freshly-built graph, fire the down-edge notification, and push to
+   * subscribers — but only emit when the graph actually changed, so an idle 8s poll
+   * doesn't re-render the window and rebuild the tray menu for identical data.
+   * `latest` still refreshes on every successful build (keeps ensure()'s cache warm
+   * and `builtAt` honest) and reachability is noted unconditionally (the down-edge
+   * detector must see every sample); only the emit is gated.
+   */
   function applyGraph(projectId: string, projectName: string, graph: TopologyGraph): void {
     lastPollReachable = graph.reachable;
-    latest = { projectId, graph };
+    const changed = !latest || latest.projectId !== projectId || !graphsEqual(latest.graph, graph);
+    latest = { builtAt: Date.now(), graph, projectId };
     noteReachability(projectId, projectName, graph.reachable);
-    emit(latest);
+    if (changed) {
+      emit(latest);
+    }
   }
 
   /**
@@ -167,6 +187,11 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   }
 
   function setActiveProject(id: string | null): void {
+    // Same-id echoes (the renderer's launch seed, a tray switch bouncing back through the
+    // window) must not rebuild or reset the backoff — keep `latest` warm and do nothing.
+    if (id === activeProjectId) {
+      return;
+    }
     activeProjectId = id;
     lastPollReachable = true; // reset backoff so a switch polls promptly
     if (latest && latest.projectId !== id) {
@@ -224,15 +249,31 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   };
 }
 
+/**
+ * Single-entry cache for the polling connector, keyed by connection string ONLY —
+ * deliberately not caching whole TopologyDeps: naming/migration settings can change
+ * via projects:update without the connection string changing, and a whole-deps cache
+ * would serve a stale adapter until restart. On swap the old pool is end()ed.
+ */
+let cachedConnector: { connectionString: string; connector: DisposableConnector } | null = null;
+
+function connectorFor(connectionString: string): DisposableConnector {
+  if (cachedConnector?.connectionString !== connectionString) {
+    void cachedConnector?.connector.end().catch(() => {});
+    cachedConnector = { connectionString, connector: createPollingConnector(connectionString, { queryTimeoutMs: POLL_MS }) };
+  }
+  return cachedConnector.connector;
+}
+
 /** The exact topology deps the topology:get handler used to construct (8s read timeout). */
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
-  const connector = createConnector(connectionString, { queryTimeoutMs: POLL_MS });
+  const connector = connectorFor(connectionString);
   return {
     naming: project.naming,
     adapter: buildMigrationAdapter(project.migration),
     connector,
-    listDatabases: () => listDatabases(connector),
+    listDatabases: () => listDatabases(connector, project.naming),
     listWorktrees: () => listWorktrees(project.repoDir),
     getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
