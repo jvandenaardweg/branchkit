@@ -2,7 +2,16 @@
  * The typed bridge the preload script exposes as `window.api`, plus the IPC
  * channel names shared by main + preload. One source of truth for both sides.
  */
-import type { ActionEvent, ActionRequest, ProjectInput, ProjectSummary, TestConnectionResult, TopologyGraph } from "./domain";
+import type {
+  ActionEvent,
+  ActionRequest,
+  ActionResult,
+  ProjectInput,
+  ProjectSummary,
+  RepoDirPick,
+  TestConnectionResult,
+  TopologyGraph,
+} from "./domain";
 
 export const IPC = {
   projectsList: "projects:list",
@@ -25,6 +34,8 @@ export const IPC = {
   actionEventChannel: (runId: string) => `action:event:${runId}`,
   revealPath: "reveal:path",
   gitPrune: "git:prune",
+  /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
+  setupPickRepoDir: "setup:pickRepoDir",
   updateCheck: "update:check",
   /** main -> renderer broadcast for updater status. */
   updateStatus: "update:status",
@@ -48,12 +59,14 @@ export type UpdateStatus =
 export interface ActionHandle {
   /** Request cancellation (aborts the in-process op / kills spawned tools). */
   cancel(): void;
-  /** Resolves with the final exit code (0 = success) when the action finishes. */
-  done: Promise<number>;
+  /** Resolves with the outcome (code 0 = success; `error` carries the failure message). */
+  done: Promise<ActionResult>;
   runId: string;
 }
 
 export interface Api {
+  /** Open a native folder picker and inspect the chosen repo dir; null when cancelled. */
+  pickRepoDir(): Promise<RepoDirPick | null>;
   projects: {
     list(): Promise<ProjectSummary[]>;
     add(input: ProjectInput): Promise<ProjectSummary>;
@@ -70,7 +83,7 @@ export interface Api {
   /**
    * Start an action. `onEvent` receives streamed progress. Returns a handle with
    * the runId + a cancel() function immediately, and a `done` promise that
-   * resolves with the exit code when the action finishes.
+   * resolves with the outcome when the action finishes.
    */
   runAction(projectId: string, request: ActionRequest, onEvent: (event: ActionEvent) => void): ActionHandle;
   topology: {

@@ -113,8 +113,9 @@ Postgres catalogs.
   migration/provenance/drift types are **type-only re-exports from core**, not re-declared).
 - `src/renderer/` — the React UI (components / hooks / lib). Presentation of promote-safety
   comes from `@pg-worktrees/core/promote-presentation`; do **not** re-derive it here.
-- Bundled Postgres client binaries live under `resources/pg/<arch>/` (vendored by
-  `scripts/vendor-pg-binaries.mjs`), so no Docker is required.
+- Bundled Postgres client binaries live under `resources/pg/<arch>/<major>/` (vendored by
+  `scripts/vendor-pg-binaries.mjs`; `action-service` probes the server version and the
+  runner picks the matching major via `pg-major.ts`), so no Docker is required.
 
 ### The four database roles (all on one local Postgres server)
 

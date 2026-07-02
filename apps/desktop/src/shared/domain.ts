@@ -11,32 +11,32 @@
 export type MigrationType = "prisma" | "none";
 
 export interface MigrationSettings {
-  type: MigrationType;
   /** Migrations dir relative to a worktree root (prisma only). */
   migrationsPath?: string;
+  type: MigrationType;
 }
 
 export type InjectionMode = "display" | "file";
 
 export interface InjectionSettings {
+  /** Key to set in that file (file mode). e.g. "DATABASE_URL". */
+  key?: string;
   mode: InjectionMode;
   /** File to patch, relative to a worktree root (file mode). e.g. ".env". */
   targetFile?: string;
-  /** Key to set in that file (file mode). e.g. "DATABASE_URL". */
-  key?: string;
 }
 
 /** Full per-project config, including the secret connection string (main process only). */
 export interface ProjectConfig {
-  id: string;
-  name: string;
-  /** Absolute path to the managed git repo (all git ops run with -C repoDir). */
-  repoDir: string;
   /** Secret. Persisted encrypted via safeStorage; maps to DATABASE_URL. */
   baseConnectionString: string;
-  naming: NamingSettings;
-  migration: MigrationSettings;
+  id: string;
   injection: InjectionSettings;
+  migration: MigrationSettings;
+  name: string;
+  naming: NamingSettings;
+  /** Absolute path to the managed git repo (all git ops run with -C repoDir). */
+  repoDir: string;
 }
 
 /** Everything about a project except the secret — safe to send to the renderer. */
@@ -47,37 +47,49 @@ export type ProjectSummary = Omit<ProjectConfig, "baseConnectionString"> & {
 
 /** Payload to create/update a project (secret optional on update to keep existing). */
 export interface ProjectInput {
-  name: string;
-  repoDir: string;
   baseConnectionString?: string;
-  naming: NamingSettings;
-  migration: MigrationSettings;
   injection: InjectionSettings;
+  migration: MigrationSettings;
+  name: string;
+  naming: NamingSettings;
+  repoDir: string;
+}
+
+/** Native folder pick + main-process repo inspection (first-run setup). */
+export interface RepoDirPick {
+  /** basename(path) — prefill for the project name. */
+  defaultName: string;
+  /** `<dir>/prisma/migrations` exists → default migration adapter "prisma". */
+  hasPrismaMigrations: boolean;
+  isGitRepo: boolean;
+  path: string;
 }
 
 export interface TestConnectionResult {
-  ok: boolean;
-  /** Present when ok=false. */
-  error?: string;
-  /** Server version string when reachable. */
-  serverVersion?: string;
   /** Whether the role can CREATE DATABASE. */
   canCreateDatabase?: boolean;
+  /** Present when ok=false. */
+  error?: string;
   /** Whether the role is superuser (implies terminate + create privileges). */
   isSuperuser?: boolean;
+  ok: boolean;
+  /** Server version string when reachable. */
+  serverVersion?: string;
+  /** Non-blocking compatibility warning (e.g. server newer than the bundled pg tools). */
+  warning?: string;
 }
 
 // ---------------------------------------------------------------------------
 // Topology (ported from apps/worktree-ui/lib/types.ts)
 // ---------------------------------------------------------------------------
 
+import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
 // Naming/migration/provenance/drift types are owned by @pg-worktrees/core so the read
 // side (this contract) can never drift from the write side (setDbComment / the naming
 // helpers / the migration assessment). Imported for local use and re-exported so every
 // layer keeps a single import surface. These are type-only — no runtime dependency
 // reaches the renderer bundle.
 import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
-import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
 import type { NamingConfig as NamingSettings } from "@pg-worktrees/core/worktree-naming";
 import type { DbMeta } from "@pg-worktrees/core/worktree-ops";
 
@@ -124,13 +136,13 @@ export interface WorktreeNode {
 export interface TopologyGraph {
   backups: BackupNode[];
   base: BaseLikeNode | null;
-  generatedAt: string;
-  snapshot: BaseLikeNode | null;
-  worktrees: WorktreeNode[];
-  /** Whether Postgres was reachable; false surfaces a friendly banner. */
-  reachable: boolean;
   /** Reason the topology could not be built (reachable=false). */
   error?: string;
+  generatedAt: string;
+  /** Whether Postgres was reachable; false surfaces a friendly banner. */
+  reachable: boolean;
+  snapshot: BaseLikeNode | null;
+  worktrees: WorktreeNode[];
 }
 
 // ---------------------------------------------------------------------------
@@ -140,18 +152,30 @@ export interface TopologyGraph {
 export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "promote" | "refresh";
 
 export interface ActionRequest {
+  /** Backup database name; required for dropBackup. */
+  dbName?: string;
   kind: ActionKind;
   /** Absolute worktree path; required for create/drop/promote. */
   worktreePath?: string;
-  /** Backup database name; required for dropBackup. */
-  dbName?: string;
 }
 
 export type ActionEventType = "error" | "exit" | "log" | "start";
 
 export interface ActionEvent {
-  type: ActionEventType;
   data: string;
+  type: ActionEventType;
+}
+
+/**
+ * The authoritative outcome of an action, resolved from the action:run IPC reply.
+ * The same failure is also streamed as error/exit events, but those travel on a
+ * separate channel and can lose the ordering race against this reply — renderers
+ * must read the outcome from here, not from the event stream.
+ */
+export interface ActionResult {
+  code: 0 | 1;
+  /** Failure message; present when code is 1. */
+  error?: string;
 }
 
 /** Result of injecting a per-worktree connection string after a create. */

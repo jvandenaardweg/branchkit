@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import { registerIpc } from "./ipc";
-import { pgBinDir } from "./pg-tools";
+import { availablePgMajors, pgBinDir } from "./pg-tools";
 import { initializeConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { initTray } from "./tray";
@@ -63,7 +63,10 @@ function createWindow(): BrowserWindow {
           const parsed = JSON.parse(report);
           console.log(parsed.rootChildren > 0 && parsed.hasApi ? "PGWT_SMOKE_OK" : "PGWT_SMOKE_FAIL");
           // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
-          console.log("PGWT_PGBIN", JSON.stringify({ dir: pgBinDir(), pgDump: existsSync(join(pgBinDir(), "pg_dump")) }));
+          const majors = availablePgMajors();
+          // `[].every()` is vacuously true — an empty bundle must read as a failure.
+          const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
+          console.log("PGWT_PGBIN", JSON.stringify({ majors, pgDump }));
 
           // Optional live integration: add a project (exercising safeStorage), fetch its
           // topology via IPC, then remove it. Driven entirely through window.api.

@@ -26,7 +26,9 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         return;
       }
       setBusy(request.kind);
+      let sawExit = false;
       const append = (event: ActionEvent) => {
+        sawExit ||= event.type === "exit";
         const id = nextId.current++;
         setEvents((prev) => [...prev, { ...event, id }]);
       };
@@ -34,7 +36,15 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       try {
         const handle = window.api.runAction(projectId, request, append);
         cancelRef.current = handle.cancel;
-        await handle.done;
+        const result = await handle.done;
+        // The trailing streamed error/exit can lose the IPC race against `done` and get
+        // dropped; the result is authoritative, so backfill the log's final lines.
+        if (result.code !== 0 && !sawExit) {
+          if (result.error) {
+            append({ type: "error", data: result.error });
+          }
+          append({ type: "exit", data: "1" });
+        }
       } catch (error) {
         append({ type: "error", data: error instanceof Error ? error.message : "action failed" });
       } finally {

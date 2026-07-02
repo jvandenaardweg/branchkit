@@ -5,12 +5,12 @@
  * fire native notifications on completion regardless of where the action was triggered.
  */
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import type { ActionRequest } from "../shared/domain";
+import type { ActionRequest, ActionResult } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { getBranchForPath, getMainWorktreeRoot } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyOpResult } from "./notifications";
-import { connectionStringForDb, createConnector } from "./pg-client";
+import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunner } from "./pg-tools";
 import { getConfigStore } from "./store";
 
@@ -34,38 +34,46 @@ export interface RunProjectActionArgs {
   runId: string;
 }
 
-export async function runProjectAction({ projectId, runId, request, onEvent }: RunProjectActionArgs): Promise<0 | 1> {
+export async function runProjectAction({ projectId, runId, request, onEvent }: RunProjectActionArgs): Promise<ActionResult> {
   const project = getConfigStore().get(projectId);
   if (!project) {
-    onEvent({ type: "error", data: `project not found: ${projectId}` });
+    const error = `project not found: ${projectId}`;
+    onEvent({ type: "error", data: error });
     onEvent({ type: "exit", data: "1" });
-    return 1;
+    return { code: 1, error };
   }
 
   const connectionString = project.baseConnectionString;
   const controller = new AbortController();
   runControllers.set(runId, controller);
 
-  const deps: RunActionDeps = {
-    naming: project.naming,
-    injection: project.injection,
-    connector: createConnector(connectionString),
-    tools: createPgToolRunner(connectionString, controller.signal),
-    adapter: buildMigrationAdapter(project.migration),
-    getBranchForPath,
-    getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
-    connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
-  };
+  const connector = createConnector(connectionString);
+  // Match the bundled pg_dump/pg_restore to the server's major (version-skewed
+  // tools break restores, e.g. pg_restore 18's SET transaction_timeout on a v16 server).
+  const serverMajor = await serverMajorVersion(connector);
 
   try {
+    // Built inside the try: createPgToolRunner throws when no pg tools are bundled,
+    // and that must surface as an action error, not an unhandled IPC rejection.
+    const deps: RunActionDeps = {
+      naming: project.naming,
+      injection: project.injection,
+      connector,
+      tools: createPgToolRunner(connectionString, controller.signal, serverMajor),
+      adapter: buildMigrationAdapter(project.migration),
+      getBranchForPath,
+      getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
+      connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
+    };
     await runAction(deps, request, onEvent, controller.signal);
     notifyOpResult(request.kind, 0);
-    return 0;
+    return { code: 0 };
   } catch (error) {
-    onEvent({ type: "error", data: error instanceof Error ? error.message : "action failed" });
+    const message = error instanceof Error ? error.message : "action failed";
+    onEvent({ type: "error", data: message });
     onEvent({ type: "exit", data: "1" });
     notifyOpResult(request.kind, 1);
-    return 1;
+    return { code: 1, error: message };
   } finally {
     runControllers.delete(runId);
   }

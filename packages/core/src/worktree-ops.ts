@@ -14,7 +14,7 @@
 import type { MigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
-import { assertSafeIdentifier, backupDbName, isBackupDbName, type NamingConfig } from "./worktree-naming";
+import { assertSafeIdentifier, backupDbName, isBackupDbName, MAX_DEV_DB_PREFIX_LENGTH, type NamingConfig } from "./worktree-naming";
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -35,8 +35,10 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
 export function assertNamingSafe(naming: NamingConfig): void {
   assertSafeIdentifier("baseDbName", naming.baseDbName);
   assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
-  if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > 40) {
-    throw new Error(`invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max 40) are allowed`);
+  if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
+    throw new Error(
+      `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
+    );
   }
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
     throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);

@@ -1,6 +1,8 @@
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
+import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import { Client, type ClientConfig } from "pg";
 import type { TestConnectionResult } from "../shared/domain";
+import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */
 export interface CatalogDb {
@@ -71,6 +73,22 @@ export function createConnector(connectionString: string, options: ConnectorOpti
   };
 }
 
+/**
+ * The server's Postgres major version, used to pick the matching bundled pg tools.
+ * Null when the probe fails (unreachable server) — the action itself will then
+ * surface the real connection error.
+ */
+export async function serverMajorVersion(connector: PgConnector): Promise<number | null> {
+  try {
+    return await connector.withClient("postgres", async (client) => {
+      const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+      return majorFromVersionNum(Number(rows[0].server_version_num));
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** All non-template databases with size, JSON comment, and active connection count. */
 export async function listDatabases(connector: PgConnector): Promise<CatalogDb[]> {
   return connector.withClient("postgres", async (client) => {
@@ -99,25 +117,45 @@ export async function listDatabases(connector: PgConnector): Promise<CatalogDb[]
 }
 
 /**
- * Verify the connection is usable for this tool: reachable, and the role can
- * CREATE DATABASE (essential) and ideally terminate connections (superuser).
+ * Verify the connection is usable for this tool: reachable, the URL's database
+ * (the base DB — the refresh/backup source) exists, the role can CREATE DATABASE
+ * (essential) and ideally terminate connections (superuser), and the server is
+ * not newer than the bundled pg tools (`availableToolMajors` — injected by the
+ * IPC layer; a version mismatch is a warning, not a failure). The probe itself
+ * connects to the `postgres` maintenance DB so it works regardless of the target.
  */
-export async function testConnection(connectionString: string): Promise<TestConnectionResult> {
+export async function testConnection(connectionString: string, availableToolMajors: number[] = []): Promise<TestConnectionResult> {
   const connector = createConnector(connectionString, { queryTimeoutMs: 6000 });
+  const dbName = dbNameFromConnectionString(connectionString);
   try {
     return await connector.withClient("postgres", async (client) => {
       const version = await client.query<{ server_version: string }>("SHOW server_version;");
+      const versionNum = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
       const role = await client.query<{ rolcreatedb: boolean; rolsuper: boolean }>(
         "SELECT rolcreatedb, rolsuper FROM pg_roles WHERE rolname = current_user;"
       );
+      const dbExists = dbName
+        ? (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName])).rows.length > 0
+        : false;
       const canCreateDatabase = Boolean(role.rows[0]?.rolcreatedb || role.rows[0]?.rolsuper);
       const isSuperuser = Boolean(role.rows[0]?.rolsuper);
+      const serverVersion = version.rows[0]?.server_version;
+      const serverMajor = majorFromVersionNum(Number(versionNum.rows[0]?.server_version_num));
+      let error: string | undefined;
+      if (!dbName) {
+        error = "the connection string has no database name — it becomes the base database";
+      } else if (!dbExists) {
+        error = `database "${dbName}" does not exist on this server`;
+      } else if (!canCreateDatabase) {
+        error = "role cannot CREATE DATABASE — grant it or use a superuser role";
+      }
       return {
-        ok: canCreateDatabase,
-        serverVersion: version.rows[0]?.server_version,
+        ok: !error,
+        serverVersion,
         canCreateDatabase,
         isSuperuser,
-        error: canCreateDatabase ? undefined : "role cannot CREATE DATABASE — grant it or use a superuser role",
+        warning: toolsCompatibilityWarning(serverVersion ?? "", serverMajor, availableToolMajors),
+        error,
       };
     });
   } catch (error) {

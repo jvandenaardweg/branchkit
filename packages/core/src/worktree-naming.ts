@@ -35,6 +35,8 @@ export const SNAPSHOT_DB = "acme_snapshot";
 export const DEV_DB_PREFIX = "acme_dev_";
 export const BACKUP_INFIX = "_bak_";
 export const MAX_IDENTIFIER_LENGTH = 63;
+/** Max devDbPrefix length enforced by assertNamingSafe (worktree-ops). */
+export const MAX_DEV_DB_PREFIX_LENGTH = 40;
 
 /** The legacy, acme-flavored defaults used when no config is supplied. */
 export const DEFAULT_NAMING: NamingConfig = {
@@ -74,6 +76,37 @@ export function dbNameFromConnectionString(connectionString: string): string | n
   } catch {
     return null;
   }
+}
+
+/**
+ * Default naming for a project whose base DB is `baseDbName`: strip a trailing
+ * `_development` (else `_dev`) to get the stem, then append `_snapshot` /
+ * `_dev_`. Safe by construction — the result always passes worktree-ops'
+ * assertNamingSafe. Throws if `baseDbName` is not a safe identifier.
+ */
+export function defaultNamingForBase(baseDbName: string): NamingConfig {
+  assertSafeIdentifier("baseDbName", baseDbName);
+  const stripped = baseDbName.endsWith("_development")
+    ? baseDbName.slice(0, -"_development".length)
+    : baseDbName.endsWith("_dev")
+      ? baseDbName.slice(0, -"_dev".length)
+      : baseDbName;
+  const stem = stripped || baseDbName;
+  const snapshotDbName = `${stem.slice(0, MAX_IDENTIFIER_LENGTH - "_snapshot".length)}_snapshot`;
+  // Truncating the stem can land exactly before an interior `_dev_`, making the
+  // candidate a prefix of base/snapshot — which assertNamingSafe rejects because a
+  // branch slug could then derive their exact name. Shrink until clear (≤1 step),
+  // with a fallback so the function is total.
+  let prefixStem = stem.slice(0, MAX_DEV_DB_PREFIX_LENGTH - "_dev_".length);
+  let devDbPrefix = `${prefixStem}_dev_`;
+  while (prefixStem.length > 0 && (baseDbName.startsWith(devDbPrefix) || snapshotDbName.startsWith(devDbPrefix))) {
+    prefixStem = prefixStem.slice(0, -1);
+    devDbPrefix = `${prefixStem}_dev_`;
+  }
+  if (baseDbName.startsWith(devDbPrefix) || snapshotDbName.startsWith(devDbPrefix)) {
+    devDbPrefix = "wt_dev_";
+  }
+  return { backupInfix: BACKUP_INFIX, baseDbName, devDbPrefix, snapshotDbName };
 }
 
 export function slugifyBranch(branch: string, devDbPrefix: string = DEV_DB_PREFIX): string {

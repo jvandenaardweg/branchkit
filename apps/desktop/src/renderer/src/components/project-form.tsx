@@ -262,9 +262,12 @@ function TestResultBadge({ result }: { result: TestConnectionResult }) {
     return <span className="text-red text-xs">✕ {result.error}</span>;
   }
   return (
-    <span className="text-green text-xs">
-      ✓ {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
-      {result.isSuperuser ? " · superuser" : result.canCreateDatabase ? " · can create DB" : ""}
+    <span className="text-xs">
+      <span className="text-green">
+        ✓ {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
+        {result.isSuperuser ? " · superuser" : result.canCreateDatabase ? " · can create DB" : ""}
+      </span>
+      {result.warning ? <span className="text-amber"> · {result.warning}</span> : null}
     </span>
   );
 }
