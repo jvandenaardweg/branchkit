@@ -1,15 +1,14 @@
 import { isAbsolute } from "node:path";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import { assertNamingSafe } from "@pg-worktrees/core/worktree-ops";
-import type { NamingSettings, ProjectConfig, ProjectInput, ProjectSummary, ProvisioningSettings } from "../shared/domain";
-
-/** Defaults for projects stored before provisioning settings existed (read-time, no migration). */
-export const DEFAULT_PROVISIONING: ProvisioningSettings = {
-  autoDrop: false,
-  autoEnsure: false,
-  notifyOnSuccess: true,
-  shadowDb: false,
-};
+import {
+  DEFAULT_PROVISIONING,
+  type NamingSettings,
+  type ProjectConfig,
+  type ProjectInput,
+  type ProjectSummary,
+  type ProvisioningSettings,
+} from "../shared/domain";
 
 /** On-disk shape: identical to ProjectConfig but with the secret encrypted. */
 export interface StoredProject {

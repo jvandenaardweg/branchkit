@@ -9,7 +9,9 @@
  * unmount this screen while the snapshot is still streaming. App only learns about the
  * new project via onComplete.
  */
+import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import { DEFAULT_PROVISIONING } from "@shared/domain";
 import type { RepoDirPick, TestConnectionResult } from "@shared/domain";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/cn";
@@ -139,8 +141,8 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
         baseConnectionString: connection,
         naming,
         migration: repo.hasPrismaMigrations ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
-        injection: { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
-        provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+        injection: DEFAULT_INJECTION,
+        provisioning: DEFAULT_PROVISIONING,
       });
       projectId = project.id;
     } catch (err) {

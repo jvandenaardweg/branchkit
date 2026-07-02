@@ -1,12 +1,14 @@
+import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import type {
-  InjectionMode,
-  MigrationType,
-  NamingSettings,
-  ProjectInput,
-  ProjectSummary,
-  ProvisioningSettings,
-  TestConnectionResult,
+import {
+  DEFAULT_PROVISIONING,
+  type InjectionMode,
+  type MigrationType,
+  type NamingSettings,
+  type ProjectInput,
+  type ProjectSummary,
+  type ProvisioningSettings,
+  type TestConnectionResult,
 } from "@shared/domain";
 import { type ReactNode, useState } from "react";
 import { ProjectTabs } from "./project-tabs";
@@ -27,13 +29,6 @@ const DEFAULT_NAMING = {
   snapshotDbName: "app_snapshot",
   devDbPrefix: "app_dev_",
   backupInfix: "_bak_",
-};
-
-const DEFAULT_PROVISIONING: ProvisioningSettings = {
-  autoDrop: false,
-  autoEnsure: false,
-  notifyOnSuccess: true,
-  shadowDb: false,
 };
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -95,8 +90,8 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
     migrationType: initial?.migration.type ?? "prisma",
     migrationsPath: initial?.migration.migrationsPath ?? "prisma/migrations",
     injectionMode: initial?.injection.mode ?? "display",
-    targetFile: initial?.injection.targetFile ?? ".env.local",
-    key: initial?.injection.key ?? "DATABASE_URL",
+    targetFile: initial?.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
+    key: initial?.injection.key ?? DEFAULT_INJECTION.key ?? "",
     provisioning: initial?.provisioning ?? DEFAULT_PROVISIONING,
   }));
   const setField = <K extends keyof FormState>(field: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [field]: value }));

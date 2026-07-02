@@ -13,9 +13,10 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_INJECTION } from "@pg-worktrees/core/env-injection";
+import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
+import { DEFAULT_PROVISIONING } from "../shared/domain";
 
 export type { CliProjectEntry };
 
@@ -88,6 +89,6 @@ export function fallbackEntry(repoDir: string, connectionString: string): CliPro
     naming: defaultNamingForBase(baseDbName),
     injection: DEFAULT_INJECTION,
     migration: hasPrisma ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
-    provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+    provisioning: DEFAULT_PROVISIONING,
   };
 }
