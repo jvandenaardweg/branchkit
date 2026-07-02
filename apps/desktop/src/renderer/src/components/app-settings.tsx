@@ -9,15 +9,24 @@ interface AppSettingsProps {
 export function AppSettings({ onClose }: AppSettingsProps) {
   const [state, setState] = useState<LoginItemState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // The OS is the source of truth: read on mount and re-read on window focus, so a
   // change made in System Settings (e.g. approving the login item) is picked up.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const next = await window.api.loginItem.get();
-      if (!cancelled) {
-        setState(next);
+      try {
+        const next = await window.api.loginItem.get();
+        if (!cancelled) {
+          setState(next);
+          setError(null);
+        }
+      } catch (err) {
+        console.error("loginItem.get failed:", err);
+        if (!cancelled) {
+          setError("Couldn't read the launch-at-login setting.");
+        }
       }
     };
     load();
@@ -32,6 +41,10 @@ export function AppSettings({ onClose }: AppSettingsProps) {
     setBusy(true);
     try {
       setState(await window.api.loginItem.set(openAtLogin));
+      setError(null);
+    } catch (err) {
+      console.error("loginItem.set failed:", err);
+      setError("Couldn't update the launch-at-login setting.");
     } finally {
       setBusy(false);
     }
@@ -66,6 +79,7 @@ export function AppSettings({ onClose }: AppSettingsProps) {
                   Waiting for approval — allow pg-worktrees under System Settings → General → Login Items.
                 </span>
               ) : null}
+              {error ? <span className="text-red text-xs">{error}</span> : null}
             </span>
           </label>
         </div>
