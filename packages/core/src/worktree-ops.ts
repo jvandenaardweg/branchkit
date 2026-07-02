@@ -115,6 +115,24 @@ export interface DbMeta {
 }
 
 /**
+ * Parse a database's JSON comment back into {@link DbMeta}. Tolerant of absent,
+ * non-JSON, or non-object comments (all yield {}) so a hand-edited or foreign
+ * comment can never break a reader. Shared by the app's topology and the CLI so
+ * every reader interprets provenance identically.
+ */
+export function parseDbMeta(comment: string | null): DbMeta {
+  if (!comment) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(comment);
+    return typeof parsed === "object" && parsed !== null ? (parsed as DbMeta) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Store self-describing provenance as a JSON comment on the database, read back
  * by the topology via shobj_description() — no external state store.
  */

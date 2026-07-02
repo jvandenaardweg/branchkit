@@ -153,6 +153,29 @@ export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING)
   return parseBackupTimestamp(name, cfg) !== null;
 }
 
+/**
+ * Dev-prefixed databases not claimed by any live worktree branch (and not
+ * base/snapshot/backup) — the databases whose worktree is gone. A database is
+ * claimed when ANY live branch derives its name (so slug collisions keep it
+ * alive as long as one of the colliding branches exists). Branches whose slug
+ * is empty derive the bare prefix and claim nothing.
+ */
+export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig = DEFAULT_NAMING): string[] {
+  const claimed = new Set(
+    liveBranches.filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0).map((branch) => devDbNameForBranch(branch, cfg))
+  );
+  return dbNames
+    .filter(
+      (name) =>
+        name.startsWith(cfg.devDbPrefix) &&
+        name !== cfg.baseDbName &&
+        name !== cfg.snapshotDbName &&
+        !isBackupDbName(name, cfg) &&
+        !claimed.has(name)
+    )
+    .sort();
+}
+
 /** Branches that slugify to the same dev database name (collision risk). */
 export function findSlugCollisions(branches: string[], cfg: NamingConfig = DEFAULT_NAMING): Map<string, string[]> {
   const byDb = new Map<string, string[]>();

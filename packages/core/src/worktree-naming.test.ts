@@ -6,6 +6,7 @@ import {
   dbNameFromConnectionString,
   defaultNamingForBase,
   devDbNameForBranch,
+  findOrphanDbNames,
   findSlugCollisions,
   isBackupDbName,
   MAX_DEV_DB_PREFIX_LENGTH,
@@ -74,6 +75,44 @@ describe("isBackupDbName", () => {
   it("rejects worktree and base names", () => {
     expect(isBackupDbName("acme_dev_main")).toBe(false);
     expect(isBackupDbName(BASE_DB)).toBe(false);
+  });
+});
+
+describe("findOrphanDbNames", () => {
+  const dbs = [
+    BASE_DB,
+    "acme_snapshot",
+    "acme_dev_main",
+    "acme_dev_feature_foo",
+    "acme_dev_gone_branch",
+    `${BASE_DB}_bak_20260630143022`,
+    "unrelated_db",
+  ];
+
+  it("returns dev-prefixed databases no live branch claims, sorted", () => {
+    expect(findOrphanDbNames(dbs, ["main"])).toEqual(["acme_dev_feature_foo", "acme_dev_gone_branch"]);
+  });
+
+  it("never reports base, snapshot, backup, or non-prefixed databases", () => {
+    expect(findOrphanDbNames(dbs, [])).toEqual([
+      "acme_dev_feature_foo",
+      "acme_dev_gone_branch",
+      "acme_dev_main",
+    ]);
+  });
+
+  it("treats a slug-collision database as claimed while either branch lives", () => {
+    expect(findOrphanDbNames(["acme_dev_feature_foo"], ["feature/foo"])).toEqual([]);
+    expect(findOrphanDbNames(["acme_dev_feature_foo"], ["feature-foo"])).toEqual([]);
+  });
+
+  it("does not let an empty-slug branch claim the bare prefix", () => {
+    expect(findOrphanDbNames(["acme_dev_"], ["///"])).toEqual(["acme_dev_"]);
+  });
+
+  it("respects a custom naming config", () => {
+    const names = ["myapp_wt_live", "myapp_wt_dead", "myapp_dev", "myapp_snapshot", "myapp_dev_backup_20260630143022"];
+    expect(findOrphanDbNames(names, ["live"], CUSTOM)).toEqual(["myapp_wt_dead"]);
   });
 });
 
