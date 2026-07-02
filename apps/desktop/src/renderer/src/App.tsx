@@ -20,7 +20,7 @@ const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
 
 export function App() {
-  const { projects, loading, reload, add, update, remove } = useProjects();
+  const { projects, loading, reload, update, remove } = useProjects();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
@@ -118,12 +118,6 @@ export function App() {
 
   const activeProject = projects.find((p) => p.id === activeId) ?? null;
 
-  const handleAddSubmit = async (input: ProjectInput) => {
-    const created = await add(input);
-    setActiveId(created.id);
-    setMode({ kind: "view" });
-  };
-
   const handleEditSubmit = async (id: string, input: ProjectInput) => {
     await update(id, input);
     setMode({ kind: "view" });
@@ -147,6 +141,13 @@ export function App() {
 
   if (projects.length === 0) {
     return <SetupScreen onComplete={handleSetupComplete} />;
+  }
+
+  // "Add project" reuses the first-run flow, full-window — the screen talks to
+  // window.api directly, so the project list (and this shell) stays stable while
+  // the snapshot streams; App learns about the new project via onComplete.
+  if (mode.kind === "add") {
+    return <SetupScreen onCancel={() => setMode({ kind: "view" })} onComplete={handleSetupComplete} title="Create project" />;
   }
 
   return (
@@ -197,9 +198,7 @@ export function App() {
       </div>
 
       <main className="min-w-0 flex-1">
-        {mode.kind === "add" ? (
-          <ProjectForm initial={null} onCancel={() => setMode({ kind: "view" })} onSubmit={handleAddSubmit} />
-        ) : mode.kind === "edit" && mode.tab === "general" ? (
+        {mode.kind === "edit" && mode.tab === "general" ? (
           <ProjectForm
             initial={mode.project}
             onCancel={() => setMode({ kind: "view" })}

@@ -1,35 +1,27 @@
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import {
-  DEFAULT_PROVISIONING,
-  type InjectionMode,
-  type MigrationType,
-  type NamingSettings,
-  type ProjectInput,
-  type ProjectSummary,
-  type ProvisioningSettings,
-  type TestConnectionResult,
+import type {
+  InjectionMode,
+  MigrationType,
+  NamingSettings,
+  ProjectInput,
+  ProjectSummary,
+  ProvisioningSettings,
+  TestConnectionResult,
 } from "@shared/domain";
 import { type ReactNode, useState } from "react";
 import { ProjectTabs } from "./project-tabs";
 import { Button } from "./ui/button";
 
 interface ProjectFormProps {
-  /** Existing project to edit, or null to create a new one. */
-  initial: ProjectSummary | null;
+  /** The project being edited (creation goes through SetupScreen). */
+  initial: ProjectSummary;
   onCancel: () => void;
   onDelete?: (id: string) => Promise<void>;
-  /** Present in edit mode: renders the General | Integrations tab strip. */
+  /** Renders the General | Integrations tab strip. */
   onOpenIntegrations?: () => void;
   onSubmit: (input: ProjectInput) => Promise<void>;
 }
-
-const DEFAULT_NAMING = {
-  baseDbName: "app_development",
-  snapshotDbName: "app_snapshot",
-  devDbPrefix: "app_dev_",
-  backupInfix: "_bak_",
-};
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -83,16 +75,16 @@ interface FormState {
 
 export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenIntegrations }: ProjectFormProps) {
   const [form, setForm] = useState<FormState>(() => ({
-    name: initial?.name ?? "",
-    repoDir: initial?.repoDir ?? "",
+    name: initial.name,
+    repoDir: initial.repoDir,
     connection: "",
-    naming: initial?.naming ?? DEFAULT_NAMING,
-    migrationType: initial?.migration.type ?? "prisma",
-    migrationsPath: initial?.migration.migrationsPath ?? "prisma/migrations",
-    injectionMode: initial?.injection.mode ?? "display",
-    targetFile: initial?.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
-    key: initial?.injection.key ?? DEFAULT_INJECTION.key ?? "",
-    provisioning: initial?.provisioning ?? DEFAULT_PROVISIONING,
+    naming: initial.naming,
+    migrationType: initial.migration.type,
+    migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations",
+    injectionMode: initial.injection.mode,
+    targetFile: initial.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
+    key: initial.injection.key ?? DEFAULT_INJECTION.key ?? "",
+    provisioning: initial.provisioning,
   }));
   const setField = <K extends keyof FormState>(field: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [field]: value }));
 
@@ -101,12 +93,10 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const isEdit = Boolean(initial);
-
   // The base DB is never typed — it is the database in the connection string.
   // While the connection field is blank/invalid (e.g. editing with a stored
   // secret), fall back to the name previously derived by the main process.
-  const derivedBaseDb = dbNameFromConnectionString(form.connection) ?? initial?.naming.baseDbName ?? "";
+  const derivedBaseDb = dbNameFromConnectionString(form.connection) ?? initial.naming.baseDbName;
 
   const buildInput = (): ProjectInput => ({
     name: form.name,
@@ -151,11 +141,11 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-2xl flex-col gap-5 p-8">
         <div>
-          <h1 className="font-semibold text-lg text-text">{isEdit ? "Edit project" : "Add a project"}</h1>
+          <h1 className="font-semibold text-lg text-text">Edit project</h1>
           <p className="mt-1 text-muted text-sm">
             A project pairs a git repository with the Postgres server that hosts its per-worktree databases.
           </p>
-          {isEdit && onOpenIntegrations ? (
+          {onOpenIntegrations ? (
             <div className="mt-3">
               <ProjectTabs active="general" onSelect={onOpenIntegrations} />
             </div>
@@ -174,18 +164,11 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
               value={form.repoDir}
             />
           </Row>
-          <Row
-            hint={
-              isEdit
-                ? "Leave blank to keep the stored secret. The role must be able to CREATE DATABASE."
-                : "postgres://user:pass@localhost:5432/db — stored in your OS keychain."
-            }
-            label="Base connection string"
-          >
+          <Row hint="Leave blank to keep the stored secret. The role must be able to CREATE DATABASE." label="Base connection string">
             <input
               className={inputClass}
               onChange={(e) => setField("connection", e.target.value)}
-              placeholder={isEdit && initial?.hasConnection ? "•••••• (stored)" : "postgres://postgres:postgres@localhost:5432/postgres"}
+              placeholder={initial.hasConnection ? "•••••• (stored)" : "postgres://postgres:postgres@localhost:5432/postgres"}
               type="password"
               value={form.connection}
             />
@@ -308,7 +291,7 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
 
         <div className="flex items-center justify-between">
           <div>
-            {isEdit && onDelete && initial ? (
+            {onDelete ? (
               <Button onClick={() => onDelete(initial.id)} variant="destructive">
                 Delete project
               </Button>
@@ -319,7 +302,7 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
               Cancel
             </Button>
             <Button disabled={saving} onClick={submit} variant="default">
-              {saving ? "saving…" : isEdit ? "Save changes" : "Add project"}
+              {saving ? "saving…" : "Save changes"}
             </Button>
           </div>
         </div>

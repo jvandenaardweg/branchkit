@@ -29,8 +29,32 @@ export interface MigrationAdapter {
 
 const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";
 
+/** Postgres "relation does not exist" — the `_prisma_migrations` table is absent. */
+function isMissingRelationError(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "42P01");
+}
+
 /** Default Prisma migrations location relative to a worktree root. */
 export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+
+/**
+ * True if the database has a `_prisma_migrations` table (i.e. Prisma manages it).
+ * Resolved via the connection's search_path, same as the adapter's own queries.
+ * Distinct from {@link PrismaMigrationAdapter.listAppliedMigrations}, which returns
+ * `[]` for both "table absent" and "table empty". Errors other than a missing
+ * relation (unreachable server, bad role, …) are rethrown.
+ */
+export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
+  try {
+    await connector.withClient(dbName, (client) => client.query("SELECT 1 FROM _prisma_migrations LIMIT 1;"));
+    return true;
+  } catch (error) {
+    if (isMissingRelationError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
@@ -53,7 +77,7 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
     } catch (error) {
       // A missing `_prisma_migrations` table (Postgres 42P01) genuinely means "no
       // migrations applied"; anything else is treated as unknown (null).
-      if (error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "42P01") {
+      if (isMissingRelationError(error)) {
         return [];
       }
       return null;

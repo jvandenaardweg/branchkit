@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
+import { detectPrismaMigrations, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
 import type { PgConnector, SqlClient } from "./pg-ports";
+import { FakePg } from "./testing/fake-pg";
 
 /** Connector whose single database returns a fixed query result (or throws). */
 function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
@@ -57,6 +58,29 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
   it("returns an empty list when the path does not exist", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
+  });
+});
+
+describe("detectPrismaMigrations", () => {
+  it("returns true when the _prisma_migrations table exists (even empty)", async () => {
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.applied.set("db", []);
+    expect(await detectPrismaMigrations(fake, "db")).toBe(true);
+  });
+
+  it("returns false when the table is missing (42P01)", async () => {
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.applied.set("db", "missing");
+    expect(await detectPrismaMigrations(fake, "db")).toBe(false);
+  });
+
+  it("rethrows any other error", async () => {
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.applied.set("db", "error");
+    await expect(detectPrismaMigrations(fake, "db")).rejects.toThrow("connection lost");
   });
 });
 
