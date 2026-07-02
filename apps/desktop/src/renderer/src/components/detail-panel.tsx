@@ -648,7 +648,10 @@ function WorktreeDetail({
                 <div className="flex gap-2">
                   <Button
                     className="flex-1"
-                    disabled={disabled}
+                    // snapshotReady too: a tray-initiated rebuild can start while this
+                    // confirm box is open (local busy can't see it) — don't let the
+                    // confirm race a mid-restore snapshot.
+                    disabled={disabled || !snapshotReady}
                     onClick={() => {
                       onAction({ kind: "create", worktreePath: worktree.path });
                       setConfirmReclone(false);
