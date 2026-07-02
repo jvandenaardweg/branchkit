@@ -58,6 +58,10 @@ const api: Api = {
       return () => ipcRenderer.removeListener(IPC.updateStatus, wrapped);
     },
   },
+  loginItem: {
+    get: () => ipcRenderer.invoke(IPC.loginItemGet),
+    set: (openAtLogin) => ipcRenderer.invoke(IPC.loginItemSet, openAtLogin),
+  },
 };
 
 contextBridge.exposeInMainWorld("api", api);

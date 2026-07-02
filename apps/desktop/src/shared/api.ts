@@ -39,6 +39,8 @@ export const IPC = {
   updateCheck: "update:check",
   /** main -> renderer broadcast for updater status. */
   updateStatus: "update:status",
+  loginItemGet: "login-item:get",
+  loginItemSet: "login-item:set",
 } as const;
 
 /** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
@@ -54,6 +56,15 @@ export type UpdateStatus =
   | { state: "downloading"; percent: number }
   | { state: "downloaded"; version: string }
   | { state: "error"; message: string };
+
+/** The OS is the source of truth for launch-at-login — nothing is persisted in config. */
+export interface LoginItemState {
+  /** false in dev (unpackaged) or when the OS read failed — toggle renders disabled. */
+  supported: boolean;
+  openAtLogin: boolean;
+  /** macOS 13+: registered but blocked in System Settings > Login Items. */
+  requiresApproval: boolean;
+}
 
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
 export interface ActionHandle {
@@ -96,5 +107,10 @@ export interface Api {
   update: {
     check(): Promise<void>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;
+  };
+  loginItem: {
+    get(): Promise<LoginItemState>;
+    /** Returns the freshly re-read OS state so the caller always reflects OS truth. */
+    set(openAtLogin: boolean): Promise<LoginItemState>;
   };
 }

@@ -6,6 +6,7 @@ import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import type { ConfigStore } from "./config-store";
 import { pruneWorktrees } from "./git";
+import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
 import { inspectRepoDir } from "./repo-inspect";
@@ -75,4 +76,8 @@ export function registerIpc(): void {
     await shell.openPath(path);
   });
   ipcMain.handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
+
+  // --- launch at login (the OS is the source of truth; nothing persisted in config) ---
+  ipcMain.handle(IPC.loginItemGet, () => getLoginItemState());
+  ipcMain.handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));
 }

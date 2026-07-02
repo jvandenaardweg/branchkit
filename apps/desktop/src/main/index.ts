@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import { registerIpc } from "./ipc";
+import { shouldStartHidden } from "./login-item-model";
+import { wasOpenedAtLoginLaunch } from "./login-items";
 import { availablePgMajors, pgBinDir } from "./pg-tools";
 import { initializeConfigStore } from "./store";
 import * as topologyService from "./topology-service";
@@ -10,6 +12,21 @@ import { initUpdater } from "./updater";
 
 /** Set by electron-vite in `dev`; absent in packaged/preview builds. */
 const rendererDevUrl = process.env.ELECTRON_RENDERER_URL;
+
+// Login launches start in the background: menu-bar tray only, no window, no Dock icon.
+// The activation policy must be set before `ready` to avoid a Dock-icon flash; it flips
+// to "regular" on the first window reveal and never back (so closing the window later
+// keeps the Dock icon, exactly like a manual launch).
+const startHidden = shouldStartHidden({
+  argv: process.argv,
+  env: process.env,
+  smoke: process.env.PGWT_SMOKE === "1",
+  wasOpenedAtLogin: wasOpenedAtLoginLaunch(),
+});
+if (startHidden && process.platform === "darwin") {
+  app.setActivationPolicy("accessory");
+}
+let dockHidden = startHidden;
 
 // Last-resort safety net: a long-lived DB manager must not die on a stray async
 // error (e.g. an EPIPE from a pg_dump|pg_restore pipe whose consumer exited early).
@@ -123,6 +140,11 @@ function createWindow(): BrowserWindow {
 
 /** Reveal the main window (reused by the tray's "Open pg-worktrees" item). */
 function showMainWindow(): void {
+  // Leave background (accessory) mode before showing, or the window can't take focus.
+  if (dockHidden) {
+    app.setActivationPolicy("regular");
+    dockHidden = false;
+  }
   const existing = BrowserWindow.getAllWindows()[0];
   if (existing) {
     if (existing.isMinimized()) {
@@ -143,21 +165,17 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    const [existing] = BrowserWindow.getAllWindows();
-    if (existing) {
-      if (existing.isMinimized()) {
-        existing.restore();
-      }
-      existing.focus();
-    }
+    showMainWindow();
   });
 
   app.whenReady().then(() => {
     initializeConfigStore();
     registerIpc();
 
-    const win = createWindow();
-    initUpdater(win);
+    if (!startHidden) {
+      createWindow();
+    }
+    initUpdater();
 
     // The tray keeps status glanceable when the window is closed and owns nothing the
     // smoke run needs — skip it under PGWT_SMOKE so that run stays deterministic.
@@ -177,7 +195,9 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow();
+        // Relaunching the running app (Spotlight/Finder) lands here; during a
+        // tray-only session this must also restore the Dock icon.
+        showMainWindow();
       }
     });
   });
