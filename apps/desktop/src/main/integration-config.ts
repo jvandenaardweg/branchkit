@@ -80,7 +80,9 @@ export function detectClaude(content: string | null): IntegrationState {
   }
   const ours = CLAUDE_EVENTS.map((event) => claudeCommandsIn(settings, event).filter((cmd) => cmd.includes(COMMAND_MARKER)));
   if (ours.every((commands) => commands.length === 0)) {
-    return "not-configured";
+    // A foreign WorktreeCreate hook REPLACES worktree creation — adding ours
+    // alongside it means two competing `git worktree add`s. Hands off.
+    return claudeCommandsIn(settings, "WorktreeCreate").length > 0 ? "manual" : "not-configured";
   }
   const current = CLAUDE_EVENTS.every((event, i) => ours[i].includes(claudeCommandFor(event)));
   return current ? "configured" : "stale";
@@ -117,6 +119,11 @@ export function mergeClaude(content: string | null): string {
       }
     }
     if (!replaced) {
+      if (event === "WorktreeCreate" && claudeCommandsIn(settings, event).length > 0) {
+        throw new Error(
+          ".claude/settings.json already has a WorktreeCreate hook — it replaces worktree creation, so two would conflict. Merge by hand."
+        );
+      }
       entries.push({ hooks: [{ type: "command", command }] });
     }
   }

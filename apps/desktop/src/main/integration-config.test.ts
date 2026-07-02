@@ -45,21 +45,25 @@ describe("claude — merge", () => {
     expect(merged.hooks.WorktreeRemove).toEqual([{ hooks: [{ type: "command", command: CLAUDE_REMOVE_COMMAND }] }]);
   });
 
-  it("preserves unrelated keys and foreign hooks", () => {
+  it("preserves unrelated keys and hooks on other events", () => {
     const existing = JSON.stringify({
       permissions: { allow: ["Bash(ls:*)"] },
       hooks: {
         PostToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "biome check" }] }],
-        WorktreeCreate: [{ hooks: [{ type: "command", command: "./my-own-setup.sh" }] }],
       },
     });
     const merged = JSON.parse(mergeClaude(existing));
     expect(merged.permissions).toEqual({ allow: ["Bash(ls:*)"] });
     expect(merged.hooks.PostToolUse).toHaveLength(1);
-    // The foreign WorktreeCreate hook stays; ours is appended alongside it.
-    expect(merged.hooks.WorktreeCreate).toHaveLength(2);
-    expect(merged.hooks.WorktreeCreate[0].hooks[0].command).toBe("./my-own-setup.sh");
-    expect(merged.hooks.WorktreeCreate[1].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
+    expect(merged.hooks.WorktreeCreate[0].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
+  });
+
+  it("refuses a foreign WorktreeCreate hook (two creation-replacing hooks would conflict)", () => {
+    const foreign = JSON.stringify({
+      hooks: { WorktreeCreate: [{ hooks: [{ type: "command", command: "./my-own-setup.sh" }] }] },
+    });
+    expect(detectClaude(foreign)).toBe("manual");
+    expect(() => mergeClaude(foreign)).toThrow(/already has a WorktreeCreate hook/);
   });
 
   it("replaces a stale command in place instead of duplicating", () => {
