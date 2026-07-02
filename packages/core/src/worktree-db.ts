@@ -26,9 +26,10 @@
  * worktree you want to provision.
  *
  * Connection details (host/port/user/password) are read from DATABASE_URL in
- * this worktree's root .env. Postgres client tooling runs inside an ephemeral
- * `postgres:16` container talking to host.docker.internal, so no host-side
- * psql/pg_dump install is required and it works regardless of compose project.
+ * this worktree's root .env. Postgres client tooling runs inside a single helper
+ * `postgres:16` container (started lazily per invocation, removed on exit) talking
+ * to host.docker.internal, so no host-side psql/pg_dump install is required and it
+ * works regardless of compose project.
  *
  * Env overrides:
  *   DATABASE_URL       connection to the local Postgres (preferred over the repo's .env)
@@ -175,20 +176,63 @@ function patchEnvDatabaseUrl(envPath: string, dbName: string): void {
   writeFileSync(envPath, lines.join("\n"));
 }
 
-/** Build the `docker run` argv for an ephemeral Postgres client tool. */
-function dockerPgArgs(connection: Connection, tool: string, args: string[], db: string, interactive = false): string[] {
-  // From inside the ephemeral container, "localhost" is the container itself, so a
-  // host-published Postgres must be reached via host.docker.internal instead.
+let helperContainerId: string | null = null;
+
+/**
+ * Lazily start ONE long-lived helper container for this CLI invocation, so every
+ * psql/pg_dump/pg_restore is a ~50-100ms `docker exec` instead of paying ~0.5-1.5s
+ * of `docker run` startup per statement. The postgres image's entrypoint execs
+ * non-postgres commands, so `sleep infinity` just parks the container. Lazy start
+ * means the bare usage/exit path never creates (or has to clean up) a container.
+ */
+function ensureHelperContainer(connection: Connection): string {
+  if (helperContainerId) {
+    return helperContainerId;
+  }
+  const out = execFileSync(
+    "docker",
+    [
+      "run",
+      "-d",
+      "--rm",
+      "--add-host=host.docker.internal:host-gateway",
+      "-e",
+      `PGPASSWORD=${connection.password}`,
+      PG_IMAGE,
+      "sleep",
+      "infinity",
+    ],
+    { encoding: "utf8" }
+  );
+  helperContainerId = out.trim();
+  return helperContainerId;
+}
+
+/** Remove the helper container, if one was started. Safe to call repeatedly; failures ignored. */
+function stopHelperContainer(): void {
+  if (!helperContainerId) {
+    return;
+  }
+  const id = helperContainerId;
+  helperContainerId = null;
+  try {
+    execFileSync("docker", ["rm", "-f", id], { stdio: "ignore" });
+  } catch {
+    // already gone (or the docker daemon stopped) — nothing left to clean up
+  }
+}
+
+/** Build the `docker exec` argv for a Postgres client tool inside the helper container. */
+function dockerExecArgs(connection: Connection, tool: string, args: string[], db: string, interactive = false): string[] {
+  // From inside the container, "localhost" is the container itself, so a host-published
+  // Postgres must be reached via host.docker.internal instead. PGPASSWORD comes from
+  // the container's environment (set once at `docker run`).
   const isLocalhost = connection.host === "localhost" || connection.host === "127.0.0.1";
   const targetHost = isLocalhost ? "host.docker.internal" : connection.host;
   return [
-    "run",
-    "--rm",
+    "exec",
     ...(interactive ? ["-i"] : []),
-    "--add-host=host.docker.internal:host-gateway",
-    "-e",
-    `PGPASSWORD=${connection.password}`,
-    PG_IMAGE,
+    ensureHelperContainer(connection),
     tool,
     "-h",
     targetHost,
@@ -201,9 +245,9 @@ function dockerPgArgs(connection: Connection, tool: string, args: string[], db: 
   ];
 }
 
-/** Run a Postgres client tool inside an ephemeral container against the host DB. */
+/** Run a Postgres client tool inside the helper container against the host DB. */
 function runPgTool(connection: Connection, tool: string, args: string[], db: string): string {
-  return execFileSync("docker", dockerPgArgs(connection, tool, args, db), { encoding: "utf8" });
+  return execFileSync("docker", dockerExecArgs(connection, tool, args, db), { encoding: "utf8" });
 }
 
 /** Run a SQL statement against the maintenance `postgres` database. */
@@ -211,13 +255,24 @@ function runSql(connection: Connection, sql: string): string {
   return runPgTool(connection, "psql", ["-v", "ON_ERROR_STOP=1", "-tAc", sql], "postgres");
 }
 
+/**
+ * Run several statements in ONE psql session but as separate protocol messages
+ * (one -c flag each). A single multi-statement -c string would run inside an
+ * implicit transaction block, where Postgres refuses CREATE DATABASE.
+ */
+function runSqlBatch(connection: Connection, statements: string[]): string {
+  const args = ["-v", "ON_ERROR_STOP=1", "-tA", ...statements.flatMap((sql) => ["-c", sql])];
+  return runPgTool(connection, "psql", args, "postgres");
+}
+
 /** Stream `pg_dump` from one database into `pg_restore` of another without a shell. */
 function streamDumpRestore(connection: Connection, fromDb: string, toDb: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const dump = spawn("docker", dockerPgArgs(connection, "pg_dump", ["-Fc"], fromDb), {
+    // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
+    const dump = spawn("docker", dockerExecArgs(connection, "pg_dump", ["-Fc", "--compress=0"], fromDb), {
       stdio: ["ignore", "pipe", "inherit"],
     });
-    const restore = spawn("docker", dockerPgArgs(connection, "pg_restore", ["--no-owner", "--no-privileges", "-d", toDb], "", true), {
+    const restore = spawn("docker", dockerExecArgs(connection, "pg_restore", ["--no-owner", "--no-privileges", "-d", toDb], "", true), {
       stdio: ["pipe", "inherit", "inherit"],
     });
     let dumpFailed = false;
@@ -309,7 +364,9 @@ function assertValidWorktreePath(worktreePath: string): void {
 }
 
 function dropDatabase(connection: Connection, dbName: string): void {
-  if (!databaseExists(connection, dbName)) return;
+  assertSafeIdentifier("database name", dbName);
+  // No existence pre-check: IF EXISTS already handles absence (a NOTICE, not an
+  // error), and the check cost a whole docker run per drop site.
   // WITH (FORCE) (Postgres 13+) terminates remaining connections atomically,
   // avoiding a terminate -> drop race if a dev server reconnects in between.
   runSql(connection, `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`);
@@ -331,6 +388,33 @@ async function cloneViaDump(connection: Connection, fromDb: string, toDb: string
   dropDatabase(connection, toDb);
   runSql(connection, `CREATE DATABASE "${toDb}";`);
   await streamDumpRestore(connection, fromDb, toDb);
+}
+
+/**
+ * Replace `toDb` with an instant filesystem-level copy of `fromDb` via
+ * `CREATE DATABASE … TEMPLATE`. Kicking the source's connections is acceptable only
+ * where the caller overwrites `fromDb` moments later (promote) or the source is the
+ * idle snapshot — which is why refreshSnapshot/backupBase (standalone actions against
+ * the live base) intentionally stay dump/restore.
+ *
+ * The terminate + CREATE run in ONE psql session but as two SEPARATE statements: a
+ * combined multi-statement string runs inside an implicit transaction block, and
+ * Postgres refuses CREATE DATABASE there ("cannot run inside a transaction block")
+ * regardless of statement position — verified on both v16 and v18. Sharing the
+ * session keeps the window in which a client could reconnect to `fromDb` between
+ * the two statements to microseconds.
+ *
+ * Deliberately has no reserved-name refusal — promote's snapshot pass targets the
+ * reserved snapshot name by design; protection stays at the worktree-facing call sites.
+ */
+function cloneViaTemplate(connection: Connection, fromDb: string, toDb: string): void {
+  assertSafeIdentifier("source database", fromDb);
+  assertSafeIdentifier("target database", toDb);
+  dropDatabase(connection, toDb);
+  runSqlBatch(connection, [
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${fromDb}' AND pid <> pg_backend_pid();`,
+    `CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}";`,
+  ]);
 }
 
 async function refreshSnapshot(connection: Connection): Promise<void> {
@@ -408,18 +492,27 @@ async function promoteWorktreeDb({
 
   let backup: string | null = null;
   if (databaseExists(connection, BASE_DB)) {
-    backup = await backupBase(connection);
+    // Instant TEMPLATE clone: promote overwrites base moments later anyway, so kicking
+    // its connections here is fine (unlike the standalone backup command, which stays
+    // dump/restore to leave the dev server's base connections alone).
+    const name = backupDbName(timestamp());
+    console.log(`backing up ${BASE_DB} -> ${name} (TEMPLATE)...`);
+    cloneViaTemplate(connection, BASE_DB, name);
+    console.log(`backup ready: ${name}`);
+    backup = name; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
     console.log(`${BASE_DB} does not exist yet — creating it from ${source} (no backup needed).`);
   }
 
   try {
+    // Dump/restore, NOT template: the source worktree's dev server may stay connected
+    // (pg_dump needs no exclusivity), and the source must survive the promote.
     console.log(`replacing ${BASE_DB} with ${source}...`);
     await cloneViaDump(connection, source, BASE_DB);
     setDbComment(connection, BASE_DB, { promotedFrom: source, promotedAt: new Date().toISOString() });
 
-    console.log(`refreshing ${SNAPSHOT_DB} from ${BASE_DB}...`);
-    await cloneViaDump(connection, BASE_DB, SNAPSHOT_DB);
+    console.log(`refreshing ${SNAPSHOT_DB} from ${BASE_DB} (TEMPLATE)...`);
+    cloneViaTemplate(connection, BASE_DB, SNAPSHOT_DB);
     setDbComment(connection, SNAPSHOT_DB, { snapshotAt: new Date().toISOString() });
   } catch (error) {
     if (backup) {
@@ -505,14 +598,7 @@ function patchWorktreeEnv(targetPath: string, dbName: string): void {
 async function cloneFromSnapshot(connection: Connection, targetPath: string, dbName: string): Promise<void> {
   await syncSnapshotBeforeClone(connection);
   console.log(`creating ${dbName} from ${SNAPSHOT_DB} (TEMPLATE)...`);
-  dropDatabase(connection, dbName);
-  // Terminate + CREATE TEMPLATE in one psql invocation (not two separate Docker
-  // spawns) so no new client can reconnect to SNAPSHOT_DB in the gap and make
-  // Postgres refuse the clone with "source database is being accessed by other users".
-  runSql(
-    connection,
-    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${SNAPSHOT_DB}' AND pid <> pg_backend_pid(); CREATE DATABASE "${dbName}" TEMPLATE "${SNAPSHOT_DB}";`
-  );
+  cloneViaTemplate(connection, SNAPSHOT_DB, dbName);
   setDbComment(connection, dbName, { clonedFrom: SNAPSHOT_DB, clonedAt: new Date().toISOString() });
   patchWorktreeEnv(targetPath, dbName);
   console.log("next: run `pnpm db:migrate:apply` in this worktree to layer this branch's migrations.");
@@ -616,49 +702,62 @@ async function main(): Promise<void> {
     assertValidWorktreePath(targetPath);
   }
 
-  switch (command) {
-    case "refresh":
-      await refreshSnapshot(connection);
-      break;
-    case "backup":
-      await backupBase(connection);
-      break;
-    case "drop-backup": {
-      if (!nameArg) {
-        throw new Error("backup database name required — usage: worktree-db drop-backup <name>");
+  // The helper container must not outlive the invocation, success or failure. The
+  // usage path below process.exit()s without ever starting one (lazy start), so
+  // skipping this finally there is fine.
+  try {
+    switch (command) {
+      case "refresh":
+        await refreshSnapshot(connection);
+        break;
+      case "backup":
+        await backupBase(connection);
+        break;
+      case "drop-backup": {
+        if (!nameArg) {
+          throw new Error("backup database name required — usage: worktree-db drop-backup <name>");
+        }
+        dropBackupDb(connection, nameArg);
+        break;
       }
-      dropBackupDb(connection, nameArg);
-      break;
+      case "create":
+        await createWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
+        break;
+      case "ensure":
+        await ensureWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
+        break;
+      case "drop": {
+        const name = resolveName(nameArg, targetPath);
+        dropDatabase(connection, name);
+        console.log(`dropped ${name} (if it existed)`);
+        break;
+      }
+      case "promote":
+        await promoteWorktreeDb({
+          connection,
+          mainWorktreePath,
+          skipConfirm,
+          source: resolveName(nameArg, targetPath),
+          worktreePath: targetPath,
+        });
+        break;
+      case "list":
+        listWorktreeDbs(connection);
+        break;
+      default:
+        console.log("usage: worktree-db <refresh|backup|drop-backup|create|ensure|drop|promote|list> [name] [--worktree <path>] [--yes]");
+        process.exit(command ? 1 : 0);
     }
-    case "create":
-      await createWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
-      break;
-    case "ensure":
-      await ensureWorktreeDb(connection, targetPath, resolveName(nameArg, targetPath));
-      break;
-    case "drop": {
-      const name = resolveName(nameArg, targetPath);
-      dropDatabase(connection, name);
-      console.log(`dropped ${name} (if it existed)`);
-      break;
-    }
-    case "promote":
-      await promoteWorktreeDb({
-        connection,
-        mainWorktreePath,
-        skipConfirm,
-        source: resolveName(nameArg, targetPath),
-        worktreePath: targetPath,
-      });
-      break;
-    case "list":
-      listWorktreeDbs(connection);
-      break;
-    default:
-      console.log("usage: worktree-db <refresh|backup|drop-backup|create|ensure|drop|promote|list> [name] [--worktree <path>] [--yes]");
-      process.exit(command ? 1 : 0);
+  } finally {
+    stopHelperContainer();
   }
 }
+
+// Ctrl-C mid-run (e.g. during a long refresh) must not leak the helper container.
+process.on("SIGINT", () => {
+  stopHelperContainer();
+  process.exit(130);
+});
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);

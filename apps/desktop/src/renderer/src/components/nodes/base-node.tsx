@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { LayersIcon } from "../icons";
-import { connectionsActiveLabel, snapshotDriftStatus, StatusDot, type StatusTone } from "../status-pill";
+import { connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
 

@@ -17,14 +17,14 @@ export interface MigrationAdapter {
    * `false` for {@link NoneAdapter}, which disables both.
    */
   readonly guardsPromote: boolean;
-  /** Migration folder names committed on disk in a worktree (sorted). */
-  listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
   /**
    * Migration names applied in `dbName`.
    *  - `string[]` (possibly empty) when the history table exists.
    *  - `null` when the state is unknowable (DB unreachable, or no adapter).
    */
   listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null>;
+  /** Migration folder names committed on disk in a worktree (sorted). */
+  listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
 }
 
 const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";

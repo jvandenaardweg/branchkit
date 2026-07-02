@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
+import type { NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
@@ -13,7 +14,6 @@ import {
   refreshSnapshot,
   type WorktreeOpsContext,
 } from "./worktree-ops";
-import type { NamingConfig } from "./worktree-naming";
 
 const NAMING: NamingConfig = {
   baseDbName: "app_dev",
@@ -55,12 +55,10 @@ class FakePg implements PgConnector, PgToolRunner {
 
     if (text.startsWith("SELECT datname FROM pg_database WHERE datname LIKE $1")) {
       const pattern = String(values?.[0]);
-      const prefix = pattern
-        .replace(/%$/, "")
-        .replace(/\\_/g, "_")
-        .replace(/\\%/g, "%")
-        .replace(/\\\\/g, "\\");
-      const names = Array.from(this.dbs).filter((n) => n.startsWith(prefix)).sort();
+      const prefix = pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
+      const names = Array.from(this.dbs)
+        .filter((n) => n.startsWith(prefix))
+        .sort();
       return { rows: names.map((datname) => ({ datname })) };
     }
 
@@ -75,6 +73,10 @@ class FakePg implements PgConnector, PgToolRunner {
         throw new Error("connection lost");
       }
       return { rows: state.map((migration_name) => ({ migration_name })) };
+    }
+
+    if (text.startsWith("SELECT pg_terminate_backend")) {
+      return { rows: [] };
     }
 
     if (text.includes("TEMPLATE")) {
@@ -376,8 +378,10 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
-    // Guard fires before any mutation: no backup, base untouched.
+    // Guard fires before any mutation. An empty dumps list alone no longer proves the
+    // backup never ran (it's a TEMPLATE clone now) — assert no clone/drop SQL at all.
     expect(pg.dumps).toEqual([]);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE") || s.includes("CREATE DATABASE"))).toBe(false);
   });
 
   it("blocks when the source is behind main", async () => {
@@ -416,7 +420,7 @@ describe("promoteWorktreeDb — guard", () => {
 describe("promoteWorktreeDb — success", () => {
   const paths = { source: "app_dev_wt_x", worktreePath: "/wt", mainWorktreePath: "/main" };
 
-  it("backs up base, then replaces base and snapshot from the source", async () => {
+  it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass source -> base", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
     pg.dbs.add("app_snap");
@@ -430,13 +434,32 @@ describe("promoteWorktreeDb — success", () => {
 
     const backup = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n));
     expect(backup).toBeDefined();
-    // Order: backup base, replace base from source, refresh snapshot from base.
-    expect(pg.dumps).toEqual([
-      { from: "app_dev", to: backup },
-      { from: "app_dev_wt_x", to: "app_dev" },
-      { from: "app_dev", to: "app_snap" },
-    ]);
+    // The only dump/restore is source -> base; backup + snapshot are TEMPLATE clones of base.
+    expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_dev" }]);
+    expect(pg.sqlLog.some((s) => s.includes(`CREATE DATABASE "${backup}" TEMPLATE "app_dev"`))).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap" TEMPLATE "app_dev"'))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+  });
+
+  it("stamps snapshot provenance and the backup carries base's pre-promote history", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.applied.set("app_dev", ["m1"]);
+    pg.applied.set("app_dev_wt_x", ["m1", "m2"]);
+    const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
+    const { ctx } = makeCtx(pg, adapter);
+
+    await promoteWorktreeDb(ctx, paths);
+
+    const backup = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n));
+    expect(backup).toBeDefined();
+    // The TEMPLATE backup was taken BEFORE base was replaced, so it carries base's old history…
+    expect(pg.applied.get(backup as string)).toEqual(["m1"]);
+    // …while the snapshot was TEMPLATE-cloned from the freshly-promoted base.
+    expect(pg.applied.get("app_snap")).toEqual(["m1", "m2"]);
+    expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
   });
 
   it("allows promote with the none adapter and warns that safety is unverified", async () => {

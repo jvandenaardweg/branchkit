@@ -21,6 +21,8 @@ export const IPC = {
   projectsTestConnection: "projects:testConnection",
   /** Renderer -> main: the project the user is now viewing (drives the tray + single poll). */
   projectsSetActive: "projects:setActive",
+  /** Renderer -> main: the persisted active project id, for restoring it on launch. */
+  projectsGetLastActive: "projects:getLastActive",
   topologyGet: "topology:get",
   /** Renderer -> main: force an immediate re-poll of the active project. */
   topologyRefresh: "topology:refresh",
@@ -45,6 +47,8 @@ export const IPC = {
 
 /** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
 export interface TopologyUpdate {
+  /** Epoch ms of the successful build (freshness footer / staleness gate). */
+  builtAt: number;
   graph: TopologyGraph;
   projectId: string;
 }
@@ -78,6 +82,11 @@ export interface ActionHandle {
 }
 
 export interface Api {
+  loginItem: {
+    get(): Promise<LoginItemState>;
+    /** Returns the freshly re-read OS state so the caller always reflects OS truth. */
+    set(openAtLogin: boolean): Promise<LoginItemState>;
+  };
   /** Open a native folder picker and inspect the chosen repo dir; null when cancelled. */
   pickRepoDir(): Promise<RepoDirPick | null>;
   projects: {
@@ -88,6 +97,8 @@ export interface Api {
     testConnection(connectionString: string): Promise<TestConnectionResult>;
     /** Tell main which project the user is viewing; repoints the tray + poll. */
     setActive(id: string | null): Promise<void>;
+    /** The persisted active project id (restored across launches); null when none. */
+    getLastActive(): Promise<string | null>;
     /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
     onActiveChanged(listener: (id: string | null) => void): () => void;
   };
@@ -109,10 +120,5 @@ export interface Api {
   update: {
     check(): Promise<void>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;
-  };
-  loginItem: {
-    get(): Promise<LoginItemState>;
-    /** Returns the freshly re-read OS state so the caller always reflects OS truth. */
-    set(openAtLogin: boolean): Promise<LoginItemState>;
   };
 }

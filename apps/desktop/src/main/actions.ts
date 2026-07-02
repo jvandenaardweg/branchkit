@@ -1,5 +1,6 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
+import { devDbNameForBranch, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import {
   backupBase,
   createWorktreeDb,
@@ -10,19 +11,18 @@ import {
   refreshSnapshot,
   type WorktreeOpsContext,
 } from "@pg-worktrees/core/worktree-ops";
-import { devDbNameForBranch, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import type { ActionRequest, InjectionSettings } from "../shared/domain";
 import { injectConnection } from "./injection";
 
 /** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
 export interface WorktreeOps {
-  refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
-  dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   createWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
-  ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
+  refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
 }
 
 const DEFAULT_OPS: WorktreeOps = {
@@ -36,14 +36,14 @@ const DEFAULT_OPS: WorktreeOps = {
 };
 
 export interface RunActionDeps {
-  naming: NamingConfig;
-  injection: InjectionSettings;
-  connector: PgConnector;
-  tools: PgToolRunner;
   adapter: MigrationAdapter;
+  connectionStringForDb(dbName: string): string;
+  connector: PgConnector;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(): Promise<string>;
-  connectionStringForDb(dbName: string): string;
+  injection: InjectionSettings;
+  naming: NamingConfig;
+  tools: PgToolRunner;
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {

@@ -11,6 +11,8 @@ interface FlickeringGridProps extends ComponentPropsWithoutRef<"div"> {
   gridGap?: number;
   height?: number;
   maxOpacity?: number;
+  /** Freeze on a single static frame (reuses the reduced-motion path); redrawn on resize. */
+  paused?: boolean;
   squareSize?: number;
   width?: number;
 }
@@ -24,6 +26,7 @@ export function FlickeringGrid({
   height,
   className,
   maxOpacity = 0.15,
+  paused = false,
   ...props
 }: FlickeringGridProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -103,6 +106,7 @@ export function FlickeringGrid({
       return;
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const staticFrame = reducedMotion || paused;
     let animationFrameId: number | null = null;
     let gridParams: ReturnType<typeof setupCanvas> | null = null;
 
@@ -111,7 +115,7 @@ export function FlickeringGrid({
       const newHeight = height ?? container.clientHeight;
       setCanvasSize({ width: newWidth, height: newHeight });
       gridParams = setupCanvas(canvas, newWidth, newHeight);
-      if (reducedMotion) {
+      if (staticFrame) {
         drawGrid(ctx, gridParams);
       }
     };
@@ -133,9 +137,9 @@ export function FlickeringGrid({
     const resizeObserver = new ResizeObserver(updateCanvasSize);
     resizeObserver.observe(container);
 
-    // Reduced motion: keep the static frame (redrawn on resize), skip the flicker loop.
+    // Reduced motion / paused: keep the static frame (redrawn on resize), skip the flicker loop.
     let intersectionObserver: IntersectionObserver | null = null;
-    if (!reducedMotion) {
+    if (!staticFrame) {
       intersectionObserver = new IntersectionObserver(([entry]) => setIsInView(entry.isIntersecting), { threshold: 0 });
       intersectionObserver.observe(canvas);
       if (isInView) {
@@ -150,7 +154,7 @@ export function FlickeringGrid({
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
     };
-  }, [setupCanvas, updateSquares, drawGrid, width, height, isInView]);
+  }, [setupCanvas, updateSquares, drawGrid, width, height, isInView, paused]);
 
   return (
     <div className={cn("h-full w-full", className)} ref={containerRef} {...props}>

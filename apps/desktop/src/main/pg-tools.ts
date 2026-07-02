@@ -36,7 +36,9 @@ export function pgBinDir(major: number): string {
 function toolPath(tool: PgTool, major: number): string {
   const candidate = join(pgBinDir(major), tool);
   if (!existsSync(candidate)) {
-    throw new Error(`bundled ${tool} not found at ${candidate} — pg binaries are missing for ${process.arch}. Run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`);
+    throw new Error(
+      `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${process.arch}. Run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`
+    );
   }
   return candidate;
 }
@@ -76,7 +78,8 @@ export function createPgToolRunner(connectionString: string, signal?: AbortSigna
     dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
       onEvent({ type: "log", data: `using bundled pg tools v${major}${serverMajor === null ? "" : ` for server v${serverMajor}`}` });
       return new Promise<void>((resolve, reject) => {
-        const dumpArgs = ["-h", host, "-p", port, "-U", user, "-Fc", fromDb];
+        // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
+        const dumpArgs = ["-h", host, "-p", port, "-U", user, "-Fc", "--compress=0", fromDb];
         const restoreArgs = ["-h", host, "-p", port, "-U", user, "--no-owner", "--no-privileges", "-d", toDb];
         const dump = spawn(toolPath("pg_dump", major), dumpArgs, { env, stdio: ["ignore", "pipe", "pipe"] });
         const restore = spawn(toolPath("pg_restore", major), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });

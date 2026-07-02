@@ -1,5 +1,5 @@
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
-import { type PointerEvent, useRef, useState } from "react";
+import { memo, type PointerEvent, useCallback, useRef, useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { useTopology } from "../hooks/use-topology";
@@ -13,20 +13,30 @@ import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
+const SPLIT_MIN = 0.25;
+const SPLIT_MAX = 0.85;
+
 export function TopologyView({ project }: { project: ProjectSummary }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
-  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: 0.25, max: 0.85 });
+  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
+  const topPaneRef = useRef<HTMLDivElement | null>(null);
   // The grabbed divider sits below the top pane's edge (flex gap + handle height), so the
   // drag maps the pane edge to the cursor minus where on/near the handle the grab landed.
   const grabOffsetRef = useRef(0);
+  // Live value during a drag; committed to state ONCE on pointerup.
+  const liveFractionRef = useRef(topFraction);
 
   const reachable = graph?.reachable ?? !error;
 
+  // During the drag the DOM is mutated directly (flexBasis + aria-valuenow) — one
+  // setState + one localStorage write per drag instead of per move. Safe against
+  // concurrent re-renders (e.g. a topology push): React only writes style/aria when
+  // the rendered value changes, and the committed state doesn't change mid-drag.
   const handleDividerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!dragging) {
       return;
@@ -35,8 +45,16 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
     if (!rect || rect.height === 0) {
       return;
     }
-    setTopFraction((event.clientY - grabOffsetRef.current - rect.top) / rect.height);
+    const raw = (event.clientY - grabOffsetRef.current - rect.top) / rect.height;
+    const fraction = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, raw));
+    liveFractionRef.current = fraction;
+    if (topPaneRef.current) {
+      topPaneRef.current.style.flexBasis = `${fraction * 100}%`;
+    }
+    event.currentTarget.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
   };
+
+  const handleCloseDetail = useCallback(() => setSelectedId(null), []);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -61,6 +79,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
         <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
           <div
             className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden rounded-2xl border border-line bg-panel"
+            ref={topPaneRef}
             style={{ flexBasis: `${topFraction * 100}%` }}
           >
             <div className="relative min-w-0 flex-1">
@@ -77,7 +96,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
                 graph={graph}
                 naming={project.naming}
                 onAction={run}
-                onClose={() => setSelectedId(null)}
+                onClose={handleCloseDetail}
                 selectedId={selectedId}
               />
             ) : (
@@ -100,6 +119,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
             onPointerDown={(event) => {
               const topPane = splitRef.current?.firstElementChild;
               grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
+              liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
               event.currentTarget.setPointerCapture(event.pointerId);
               setDragging(true);
             }}
@@ -107,6 +127,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
             onPointerUp={(event) => {
               event.currentTarget.releasePointerCapture(event.pointerId);
               setDragging(false);
+              setTopFraction(liveFractionRef.current);
             }}
             role="separator"
             tabIndex={0}
@@ -126,7 +147,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
   );
 }
 
-function Header({
+const Header = memo(function Header({
   graph,
   loading,
   onRefresh,
@@ -161,7 +182,7 @@ function Header({
       </div>
     </div>
   );
-}
+});
 
 function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void; showAll: boolean }) {
   return (

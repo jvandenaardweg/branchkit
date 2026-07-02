@@ -19,7 +19,6 @@ function worktree(overrides: Partial<WorktreeNode> = {}): WorktreeNode {
     dirtyCount: 0,
     isCurrent: false,
     lastCommitAt: null,
-    lastCommitRelative: null,
     lastCommitSubject: null,
     meta: {},
     migrations: migrations(),
@@ -34,7 +33,6 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
   return {
     backups: [],
     base: null,
-    generatedAt: "2026-07-01T00:00:00.000Z",
     snapshot: null,
     worktrees: [],
     reachable: true,
@@ -58,7 +56,7 @@ const PROJECT: ProjectSummary = {
 
 describe("buildTrayModel", () => {
   it("is a calm 'no project' model when none is active", () => {
-    expect(buildTrayModel(null, null)).toMatchObject({
+    expect(buildTrayModel(null, null, null)).toMatchObject({
       reachable: false,
       headerLabel: "No project configured",
       attention: { alert: false, count: 0 },
@@ -66,7 +64,7 @@ describe("buildTrayModel", () => {
   });
 
   it("alerts (red) with count 0 when Postgres is unreachable", () => {
-    const model = buildTrayModel(graph({ reachable: false, error: "down" }), PROJECT);
+    const model = buildTrayModel(graph({ reachable: false, error: "down" }), PROJECT, null);
     expect(model.reachable).toBe(false);
     expect(model.attention).toEqual({ alert: true, count: 0 });
     expect(model.headerLabel).toMatch(/unreachable/);
@@ -80,7 +78,8 @@ describe("buildTrayModel", () => {
           worktree({ branch: "b", dbExists: false, migrations: migrations({ state: "unknown" }) }),
         ],
       }),
-      PROJECT
+      PROJECT,
+      null
     );
     expect(model.attention).toEqual({ alert: false, count: 0 });
     expect(model.worktrees.map((w) => w.pill)).toEqual(["⚠ 1 pending", "no database"]);
@@ -95,19 +94,20 @@ describe("buildTrayModel", () => {
           worktree({ branch: "c", migrations: migrations() }),
         ],
       }),
-      PROJECT
+      PROJECT,
+      null
     );
     expect(model.attention).toEqual({ alert: true, count: 2 });
     expect(model.worktrees[2].promote.safe).toBe(true);
   });
 
   it("carries the worktree path (for actions) and dbName through", () => {
-    const model = buildTrayModel(graph({ worktrees: [worktree({ path: "/repo/wt-x", dbName: "app_dev_feature_x" })] }), PROJECT);
+    const model = buildTrayModel(graph({ worktrees: [worktree({ path: "/repo/wt-x", dbName: "app_dev_feature_x" })] }), PROJECT, null);
     expect(model.worktrees[0]).toMatchObject({ path: "/repo/wt-x", dbName: "app_dev_feature_x" });
   });
 
   it("surfaces the snapshot drift short-label + tone from core", () => {
-    const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT);
+    const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
 
@@ -120,7 +120,8 @@ describe("buildTrayModel", () => {
           worktree({ branch: "mid", lastCommitAt: 200 }),
         ],
       }),
-      PROJECT
+      PROJECT,
+      null
     );
     expect(model.worktrees.map((w) => w.branch)).toEqual(["new", "mid", "old"]);
   });
@@ -128,14 +129,16 @@ describe("buildTrayModel", () => {
   it("computes overallTone worst-of: red > amber > green > muted", () => {
     const red = buildTrayModel(
       graph({ worktrees: [worktree({ migrations: migrations({ state: "ahead", ahead: ["m"] }) }), worktree()] }),
-      PROJECT
+      PROJECT,
+      null
     );
     const amber = buildTrayModel(
       graph({ worktrees: [worktree({ migrations: migrations({ state: "pending", pending: ["m"] }) }), worktree()] }),
-      PROJECT
+      PROJECT,
+      null
     );
-    const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT);
-    const none = buildTrayModel(graph({ worktrees: [] }), PROJECT);
+    const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT, null);
+    const none = buildTrayModel(graph({ worktrees: [] }), PROJECT, null);
     expect(red.overallTone).toBe("red");
     expect(amber.overallTone).toBe("amber");
     expect(green.overallTone).toBe("green");
@@ -143,13 +146,20 @@ describe("buildTrayModel", () => {
   });
 
   it("an amber snapshot raises overallTone to amber even when worktrees are green", () => {
-    const model = buildTrayModel(graph({ worktrees: [worktree()], snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT);
+    const model = buildTrayModel(graph({ worktrees: [worktree()], snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
     expect(model.overallTone).toBe("amber");
   });
 
   it("is red overall when Postgres is unreachable and muted with no project", () => {
-    expect(buildTrayModel(graph({ reachable: false }), PROJECT).overallTone).toBe("red");
-    expect(buildTrayModel(null, null).overallTone).toBe("muted");
+    expect(buildTrayModel(graph({ reachable: false }), PROJECT, null).overallTone).toBe("red");
+    expect(buildTrayModel(null, null, null).overallTone).toBe("muted");
+  });
+
+  it("passes builtAt through for the freshness footer, but never for a missing graph", () => {
+    expect(buildTrayModel(graph(), PROJECT, 12_345).builtAt).toBe(12_345);
+    expect(buildTrayModel(graph({ reachable: false }), PROJECT, 12_345).builtAt).toBe(12_345);
+    // No graph → any builtAt would describe another project's build; report "never".
+    expect(buildTrayModel(null, PROJECT, 12_345).builtAt).toBeNull();
   });
 });
 
@@ -158,12 +168,12 @@ describe("relativeTime", () => {
 
   it("formats null as never and picks the right unit", () => {
     expect(relativeTime(null, now)).toBe("never");
-    expect(relativeTime("2026-07-01T11:59:30.000Z", now)).toBe("30s ago");
-    expect(relativeTime("2026-07-01T11:55:00.000Z", now)).toBe("5m ago");
-    expect(relativeTime("2026-07-01T09:00:00.000Z", now)).toBe("3h ago");
+    expect(relativeTime(Date.parse("2026-07-01T11:59:30.000Z"), now)).toBe("30s ago");
+    expect(relativeTime(Date.parse("2026-07-01T11:55:00.000Z"), now)).toBe("5m ago");
+    expect(relativeTime(Date.parse("2026-07-01T09:00:00.000Z"), now)).toBe("3h ago");
   });
 
   it("never shows negative time for a slightly-future stamp", () => {
-    expect(relativeTime("2026-07-01T12:00:01.000Z", now)).toBe("0s ago");
+    expect(relativeTime(now + 1000, now)).toBe("0s ago");
   });
 });

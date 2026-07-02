@@ -102,10 +102,7 @@ describe("runAction", () => {
 
     await runAction(makeDeps(), { kind: "promote", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
 
-    expect(calls).toContainEqual([
-      "promote",
-      { source: "app_dev_wt_feature_foo", worktreePath: "/repo/wt", mainWorktreePath: "/repo" },
-    ]);
+    expect(calls).toContainEqual(["promote", { source: "app_dev_wt_feature_foo", worktreePath: "/repo/wt", mainWorktreePath: "/repo" }]);
   });
 
   it("rejects dropBackup with a non-backup name", async () => {
@@ -120,16 +117,20 @@ describe("runAction", () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
     await expect(
-      runAction(makeDeps({ getBranchForPath: () => Promise.resolve("HEAD") }), { kind: "create", worktreePath: "/repo/wt" }, onEvent, undefined, ops)
+      runAction(
+        makeDeps({ getBranchForPath: () => Promise.resolve("HEAD") }),
+        { kind: "create", worktreePath: "/repo/wt" },
+        onEvent,
+        undefined,
+        ops
+      )
     ).rejects.toThrow(/detached HEAD/);
   });
 
   it("aborts before running when the signal is already aborted", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
-    await expect(
-      runAction(makeDeps(), { kind: "refresh" }, onEvent, AbortSignal.abort(), ops)
-    ).rejects.toThrow(/cancelled/);
+    await expect(runAction(makeDeps(), { kind: "refresh" }, onEvent, AbortSignal.abort(), ops)).rejects.toThrow(/cancelled/);
     expect(calls).toEqual([]);
   });
 });

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { blockingMigrationCount, migrationPillLabel, type MigrationStatus, promoteSafety, snapshotDriftStatus } from "./promote-presentation";
+import {
+  blockingMigrationCount,
+  type MigrationStatus,
+  migrationPillLabel,
+  promoteSafety,
+  snapshotDriftStatus,
+} from "./promote-presentation";
 
 function status(overrides: Partial<MigrationStatus>): MigrationStatus {
   return { ahead: [], behind: [], pending: [], promotable: true, state: "in_sync", guarded: true, ...overrides };
@@ -23,11 +29,19 @@ describe("promoteSafety", () => {
   });
 
   it("blocks when behind main", () => {
-    expect(promoteSafety(status({ state: "behind", behind: ["m2"] }), true)).toMatchObject({ label: "1 missing", safe: false, tone: "red" });
+    expect(promoteSafety(status({ state: "behind", behind: ["m2"] }), true)).toMatchObject({
+      label: "1 missing",
+      safe: false,
+      tone: "red",
+    });
   });
 
   it("blocks when pending on disk", () => {
-    expect(promoteSafety(status({ state: "pending", pending: ["m2"] }), true)).toMatchObject({ label: "1 pending", safe: false, tone: "amber" });
+    expect(promoteSafety(status({ state: "pending", pending: ["m2"] }), true)).toMatchObject({
+      label: "1 pending",
+      safe: false,
+      tone: "amber",
+    });
   });
 
   it("is ready when in sync with main", () => {

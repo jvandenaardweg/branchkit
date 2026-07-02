@@ -59,7 +59,9 @@ export function NodeShell({
         </div>
         {titleRight}
       </div>
-      {footer ? <div className="flex items-center gap-3 border-line border-t px-3.5 py-2 font-mono text-[11px] text-muted">{footer}</div> : null}
+      {footer ? (
+        <div className="flex items-center gap-3 border-line border-t px-3.5 py-2 font-mono text-[11px] text-muted">{footer}</div>
+      ) : null}
       <Handle className="!border-0 !bg-transparent" id="source-bottom" position={Position.Bottom} type="source" />
     </div>
   );

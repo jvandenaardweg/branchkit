@@ -10,7 +10,9 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import { useNow } from "../hooks/use-now";
+import { relativeTimeFromIso } from "../lib/relative-time";
 import { BackupsNode } from "./nodes/backups-node";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
@@ -50,18 +52,19 @@ function lineageFor(selectedId: SelectionId): Set<string> | null {
   return null;
 }
 
-export function TopologyCanvas(props: TopologyCanvasProps) {
+export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvasProps) {
   return (
     <ReactFlowProvider>
       <TopologyCanvasInner {...props} />
     </ReactFlowProvider>
   );
-}
+});
 
 function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
   const skipShowAllFit = useRef(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const now = useNow();
 
   const { nodes, edges } = useMemo(() => {
     const lineage = lineageFor(selectedId);
@@ -125,7 +128,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
             snapshotSubtitleDrift.known && !snapshotSubtitleDrift.inSync
               ? snapshotSubtitleDrift.short
               : graph.snapshot.meta.snapshotAt
-                ? `refreshed ${relativeTime(graph.snapshot.meta.snapshotAt)}`
+                ? `refreshed ${relativeTimeFromIso(graph.snapshot.meta.snapshotAt, now)}`
                 : "clone source",
         },
       } satisfies FlowNode);
@@ -152,7 +155,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
         style: { opacity: dim("backups") },
         data: {
           count: graph.backups.length,
-          latestLabel: graph.backups[0]?.createdAt ? relativeTime(graph.backups[0].createdAt) : null,
+          latestLabel: graph.backups[0]?.createdAt ? relativeTimeFromIso(graph.backups[0].createdAt, now) : null,
           totalSizeLabel: `${graph.backups.length} database${graph.backups.length === 1 ? "" : "s"}`,
         },
       } satisfies FlowNode);
@@ -215,6 +218,9 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
       const selectedIndex = visibleWorktrees.findIndex((wt) => wt.path === selectedWorktree.path);
       const selectedCenterX = selectedIndex >= 0 ? selectedIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = selectedCenterX <= cloneSourceX + NODE_W / 2;
+      // Static on purpose: this edge shows in a normal resting state (any DB-backed
+      // selection), and React Flow's dashdraw animation burns compositor time forever.
+      // A `promoteRunning` prop could restore motion for an actually-running promote.
       flowEdges.push({
         id: "e-promote",
         source: `wt:${selectedWorktree.path}`,
@@ -222,7 +228,6 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
         target: "base",
         targetHandle: exitsLeft ? "target-left" : "target-right",
         type: "smoothstep",
-        animated: true,
         label: "promote",
         style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: "#000", fontSize: 9, fontWeight: 600 },
@@ -233,7 +238,8 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
     }
 
     return { nodes: flowNodes, edges: flowEdges };
-  }, [graph, selectedId, showAll]);
+    // `now` only feeds the two relative labels — one ~10-node rebuild per minute.
+  }, [graph, selectedId, showAll, now]);
 
   useEffect(() => {
     if (skipShowAllFit.current) {
@@ -320,27 +326,11 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     targetHandle: "target-top",
     type: "smoothstep",
     label,
-    animated: pending,
+    // Not animated: the dashed stroke alone conveys "pending" without a perpetual dashdraw.
     style: { stroke: color, strokeWidth: 1.5, opacity, ...(pending ? { strokeDasharray: "5 4" } : {}) },
     labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity },
     labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity },
     labelBgPadding: [6, 3],
     labelBgBorderRadius: 9,
   };
-}
-
-function relativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diffMs / 60_000);
-  if (mins < 1) {
-    return "just now";
-  }
-  if (mins < 60) {
-    return `${mins}m ago`;
-  }
-  const hours = Math.round(mins / 60);
-  if (hours < 24) {
-    return `${hours}h ago`;
-  }
-  return `${Math.round(hours / 24)}d ago`;
 }

@@ -40,17 +40,21 @@ const GIT_INFO: WorktreeGitInfo = {
   behind: 0,
   dirtyCount: 2,
   lastCommitAt: 1_700_000_000,
-  lastCommitRelative: "2 days ago",
   lastCommitSubject: "wip",
 };
 
-function deps(overrides: Partial<TopologyDeps> & { adapter: MigrationAdapter; databases: CatalogDb[]; worktrees: WorktreeInfo[]; throwOnList?: boolean }): TopologyDeps {
+function deps(
+  overrides: Partial<TopologyDeps> & { adapter: MigrationAdapter; databases: CatalogDb[]; worktrees: WorktreeInfo[]; throwOnList?: boolean }
+): TopologyDeps {
   const { adapter, databases, worktrees, throwOnList, ...rest } = overrides;
   return {
     naming: NAMING,
     adapter,
     connector: NEVER_CONNECTOR,
-    listDatabases: () => (throwOnList ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?")) : Promise.resolve(databases)),
+    listDatabases: () =>
+      throwOnList
+        ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?"))
+        : Promise.resolve(databases),
     listWorktrees: () => Promise.resolve(worktrees),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     getDefaultBranchRef: () => Promise.resolve(null),
@@ -105,10 +109,7 @@ describe("buildTopology", () => {
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
     ];
-    const adapter = new FakeAdapter(
-      { "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] },
-      { app_dev_wt_feature: ["m1", "m2"] }
-    );
+    const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
     expect(graph.worktrees[0].migrations.state).toBe("ahead");
@@ -127,6 +128,38 @@ describe("buildTopology", () => {
     expect(graph.worktrees).toHaveLength(1);
     expect(graph.worktrees[0].dbExists).toBe(false);
     expect(graph.worktrees[0].migrations.state).toBe("unknown");
+  });
+
+  it("starts listDatabases and listWorktrees in parallel (stage 1 has no serial dependency)", async () => {
+    const calls: string[] = [];
+    let releaseDbs: (value: CatalogDb[]) => void = () => {};
+    let releaseWts: (value: WorktreeInfo[]) => void = () => {};
+    const adapter = new FakeAdapter({}, {});
+    const promise = buildTopology(
+      deps({
+        adapter,
+        databases: [],
+        worktrees: [],
+        listDatabases: () => {
+          calls.push("databases");
+          return new Promise<CatalogDb[]>((resolve) => {
+            releaseDbs = resolve;
+          });
+        },
+        listWorktrees: () => {
+          calls.push("worktrees");
+          return new Promise<WorktreeInfo[]>((resolve) => {
+            releaseWts = resolve;
+          });
+        },
+      })
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    // Both were invoked before either resolved — a serial await would show only one.
+    expect(calls).toEqual(["databases", "worktrees"]);
+    releaseDbs([]);
+    releaseWts([]);
+    await expect(promise).resolves.toMatchObject({ reachable: true });
   });
 
   it("disables drift + promote guard with the none adapter", async () => {

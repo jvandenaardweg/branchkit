@@ -27,9 +27,9 @@ describe("shouldStartHidden", () => {
   });
 
   it("PGWT_SMOKE=1 forces false even with every hidden signal set", () => {
-    expect(
-      shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_SMOKE: "1", PGWT_START_HIDDEN: "1" } }))
-    ).toBe(false);
+    expect(shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_SMOKE: "1", PGWT_START_HIDDEN: "1" } }))).toBe(
+      false
+    );
   });
 });
 

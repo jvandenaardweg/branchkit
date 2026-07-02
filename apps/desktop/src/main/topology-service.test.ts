@@ -3,8 +3,10 @@ import type { TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, TopologyGraph } from "../shared/domain";
 import { createTopologyService, type TopologyServicePorts } from "./topology-service";
 
-function graph(reachable: boolean): TopologyGraph {
-  return { backups: [], base: null, generatedAt: "2026-07-01T00:00:00.000Z", snapshot: null, worktrees: [], reachable };
+// Returns a FRESH object each call (never a shared constant) so the change-detection
+// tests exercise the deep compare — reference equality can't mask a broken graphsEqual.
+function graph(reachable: boolean, overrides: Partial<TopologyGraph> = {}): TopologyGraph {
+  return { backups: [], base: null, snapshot: null, worktrees: [], reachable, ...overrides };
 }
 
 function project(id: string): ProjectConfig {
@@ -93,6 +95,36 @@ describe("topology-service", () => {
     expect(h.state.downs).toEqual(["proj-p1"]); // recovered, no down
   });
 
+  it("skips the broadcast when a rebuilt graph is unchanged, but keeps polling", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal object every build
+
+    h.svc.start();
+    await flush();
+    expect(h.state.broadcasts).toHaveLength(1);
+    expect(typeof h.state.broadcasts[0].builtAt).toBe("number");
+
+    await h.tick();
+    await h.tick();
+    expect(h.state.broadcasts).toHaveLength(1); // unchanged → no re-emit
+    expect(h.state.pending?.ms).toBe(8000); // …but the poll cadence continues
+  });
+
+  it("broadcasts again when the rebuilt graph differs", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    const changed = graph(true, {
+      backups: [{ connectionString: "", connections: 0, createdAt: null, name: "b1", sizeLabel: "1 MB" }],
+    });
+    const seq = [graph(true), changed];
+    h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
+
+    h.svc.start();
+    await flush();
+    await h.tick();
+    expect(h.state.broadcasts).toHaveLength(2);
+    expect(h.state.broadcasts[1].graph.backups).toHaveLength(1);
+  });
+
   it("does not arm an idle timer when there is no active project", async () => {
     const h = makeService({ getInitialActiveProjectId: () => null });
     h.svc.start();
@@ -121,6 +153,28 @@ describe("topology-service", () => {
     d.resolve(graph(true));
     await expect(ensured).resolves.toEqual(graph(true));
     expect(h.svc.getLatest()?.projectId).toBe("p1");
+  });
+
+  it("treats a same-id setActiveProject as a no-op (no rebuild, cache intact)", async () => {
+    let builds = 0;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    h.svc.start();
+    await flush();
+    expect(builds).toBe(1);
+    const before = h.svc.getLatest();
+
+    h.svc.setActiveProject("p1"); // e.g. the tray switch echoing back through the window
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.broadcasts).toHaveLength(1);
+    expect(h.svc.getLatest()).toBe(before);
   });
 
   it("drops a build result that resolves after the active project changed (coalesced switch)", async () => {
