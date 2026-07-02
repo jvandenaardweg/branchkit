@@ -26,7 +26,8 @@ const startHidden = shouldStartHidden({
 if (startHidden && process.platform === "darwin") {
   app.setActivationPolicy("accessory");
 }
-let dockHidden = startHidden;
+// setActivationPolicy is macOS-only, so the reveal-time flip back must be too.
+let dockHidden = startHidden && process.platform === "darwin";
 
 // Last-resort safety net: a long-lived DB manager must not die on a stray async
 // error (e.g. an EPIPE from a pg_dump|pg_restore pipe whose consumer exited early).
@@ -140,10 +141,16 @@ function createWindow(): BrowserWindow {
 
 /** Reveal the main window (reused by the tray's "Open pg-worktrees" item). */
 function showMainWindow(): void {
-  // Leave background (accessory) mode before showing, or the window can't take focus.
+  // Leave background (accessory) mode before showing, or the app isn't activated and
+  // the window opens without focus. Clear the latch before the OS call so a failure
+  // can't wedge every future reveal — a window without focus beats no window.
   if (dockHidden) {
-    app.setActivationPolicy("regular");
     dockHidden = false;
+    try {
+      app.setActivationPolicy("regular");
+    } catch (error) {
+      console.error("setActivationPolicy(regular) failed:", error);
+    }
   }
   const existing = BrowserWindow.getAllWindows()[0];
   if (existing) {
