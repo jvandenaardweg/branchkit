@@ -31,7 +31,6 @@ process.on("unhandledRejection", (reason) => {
 let startHidden = shouldStartHidden({
   argv: process.argv,
   env: process.env,
-  smoke: process.env.PGWT_SMOKE === "1",
   wasOpenedAtLogin: wasOpenedAtLoginLaunch(),
 });
 if (startHidden && process.platform === "darwin") {

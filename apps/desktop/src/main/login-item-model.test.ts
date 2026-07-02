@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shouldStartHidden, toLoginItemState } from "./login-item-model";
 
 function input(overrides: Partial<Parameters<typeof shouldStartHidden>[0]> = {}) {
-  return { argv: [], env: {}, smoke: false, wasOpenedAtLogin: false, ...overrides };
+  return { argv: [], env: {}, wasOpenedAtLogin: false, ...overrides };
 }
 
 describe("shouldStartHidden", () => {
@@ -26,9 +26,9 @@ describe("shouldStartHidden", () => {
     expect(shouldStartHidden(input({ env: { PGWT_START_HIDDEN: "0" } }))).toBe(false);
   });
 
-  it("smoke forces false even with every hidden signal set", () => {
+  it("PGWT_SMOKE=1 forces false even with every hidden signal set", () => {
     expect(
-      shouldStartHidden(input({ smoke: true, wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_START_HIDDEN: "1" } }))
+      shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_SMOKE: "1", PGWT_START_HIDDEN: "1" } }))
     ).toBe(false);
   });
 });
