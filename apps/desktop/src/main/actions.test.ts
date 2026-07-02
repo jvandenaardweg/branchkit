@@ -33,6 +33,10 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["dropBackup", name]);
       return Promise.resolve();
     },
+    restoreBackupDb: (_ctx, name, mainWorktreePath) => {
+      calls.push(["restoreBackup", name, mainWorktreePath]);
+      return Promise.resolve();
+    },
     provisionWorktreeDb: (_ctx, dbName, req) => {
       calls.push(["provision", dbName, { destructive: req.destructive, shadowDb: req.shadowDb }]);
       // Delegate to the real injector so the file-mode test still proves runAction
@@ -51,6 +55,10 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
     promoteWorktreeDb: (_ctx, args) => {
       calls.push(["promote", args]);
       return Promise.resolve();
+    },
+    purgeProjectDbs: () => {
+      calls.push(["purgeProject"]);
+      return Promise.resolve(["app_snap"]);
     },
     sweepOrphanDbs: (_ctx, names) => {
       calls.push(["sweep", names]);
@@ -147,6 +155,25 @@ describe("runAction", () => {
     );
   });
 
+  it("restoreBackup forwards a valid backup name and the main worktree path (behind-main warning)", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "restoreBackup", dbName: "app_dev_bak_20260101000000" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["restoreBackup", "app_dev_bak_20260101000000", "/repo"]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("rejects restoreBackup with a non-backup name", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "restoreBackup", dbName: "app_dev_wt_x" }, onEvent, undefined, ops)).rejects.toThrow(
+      /valid backup database name/
+    );
+    expect(calls).toEqual([]);
+  });
+
   it("refuses to create a db for a detached HEAD worktree", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
@@ -211,6 +238,16 @@ describe("runAction", () => {
 
     expect(calls.some(([name]) => name === "sweep")).toBe(false);
     expect(events.map((e) => e.data)).toContainEqual("no orphaned databases");
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("purgeProject delegates to purgeProjectDbs and exits cleanly", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "purgeProject" }, onEvent, undefined, ops);
+
+    expect(calls).toEqual([["purgeProject"]]);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 

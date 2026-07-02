@@ -12,7 +12,14 @@ import { getMainWorktreeRoot } from "../main/git";
 import { buildMigrationAdapter } from "../main/migration-factory";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "../main/pg-client";
 import { createPgToolRunnerAt } from "../main/pg-tool-runner";
-import { type CliProjectEntry, cliProjectsPath, fallbackEntry, readCliProjects, resolveConnectionString, resolveProjectEntry } from "./config";
+import {
+  type CliProjectEntry,
+  cliProjectsPath,
+  fallbackEntry,
+  readCliProjects,
+  resolveConnectionString,
+  resolveProjectEntry,
+} from "./config";
 import { pgRootDirForCli } from "./pg-root";
 
 export interface CliContext {

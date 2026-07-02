@@ -3,6 +3,11 @@ import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 /** Sentinel values for a DB's applied-migrations state in {@link FakePg}. */
 export type AppliedState = string[] | "missing" | "error";
 
+/** Reverse of worktree-ops' escapeLikePrefix: LIKE pattern back to a literal prefix. */
+function unescapeLikePrefix(pattern: string): string {
+  return pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
+}
+
 /**
  * In-memory Postgres double implementing both the SQL connector and the
  * dump/restore tool runner. It interprets the exact statements worktree-ops emits
@@ -42,12 +47,27 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.startsWith("SELECT datname FROM pg_database WHERE datname LIKE $1")) {
-      const pattern = String(values?.[0]);
-      const prefix = pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
+      const prefix = unescapeLikePrefix(String(values?.[0]));
       const names = Array.from(this.dbs)
         .filter((n) => n.startsWith(prefix))
         .sort();
       return { rows: names.map((datname) => ({ datname })) };
+    }
+
+    // listManagedDbs: everything but base — snapshot, dev-prefix clones, backups.
+    if (text.startsWith("SELECT datname, shobj_description")) {
+      const [base, snapshot] = [String(values?.[0]), String(values?.[1])];
+      const devPrefix = unescapeLikePrefix(String(values?.[2]));
+      const backupPrefix = unescapeLikePrefix(String(values?.[3]));
+      const names = Array.from(this.dbs)
+        .filter((n) => n !== base && (n === snapshot || n.startsWith(devPrefix) || n.startsWith(backupPrefix)))
+        .sort();
+      return {
+        rows: names.map((datname) => {
+          const meta = this.comments.get(datname);
+          return { datname, comment: meta ? JSON.stringify(meta) : null };
+        }),
+      };
     }
 
     if (text.includes("_prisma_migrations")) {

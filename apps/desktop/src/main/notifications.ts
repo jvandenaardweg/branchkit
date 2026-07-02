@@ -26,6 +26,10 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
       return exit === 0
         ? { title: "Promote complete", body: "The worktree database is now the base." }
         : { title: "Promote failed", body: "The base may be partially replaced — check the backups." };
+    case "restoreBackup":
+      return exit === 0
+        ? { title: "Restore complete", body: "The base and snapshot were restored from the backup." }
+        : { title: "Restore failed", body: "The base may be partially replaced — check the backups." };
     case "refresh":
       return exit === 0 ? { title: "Snapshot refreshed", body: "The snapshot now matches the base database." } : null;
     case "backup":

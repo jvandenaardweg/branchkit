@@ -197,10 +197,21 @@ export interface TopologyGraph {
  */
 export type SnapshotRunState = { kind: "promote" | "refresh"; runId: string; status: "rebuilding" } | { error: string; status: "failed" };
 
-export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "dropOrphan" | "ensure" | "promote" | "refresh" | "sweepOrphans";
+export type ActionKind =
+  | "backup"
+  | "create"
+  | "drop"
+  | "dropBackup"
+  | "dropOrphan"
+  | "ensure"
+  | "promote"
+  | "purgeProject"
+  | "refresh"
+  | "restoreBackup"
+  | "sweepOrphans";
 
 export interface ActionRequest {
-  /** Backup or orphan database name; required for dropBackup/dropOrphan. */
+  /** Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. */
   dbName?: string;
   kind: ActionKind;
   /** Absolute worktree path; required for create/ensure/drop/promote. */
@@ -231,4 +242,14 @@ export interface InjectionResult {
   connectionString: string;
   /** File that was written (file mode), if any. */
   wroteFile?: string;
+}
+
+/**
+ * One database the purgeProject action would drop, for the delete-project dialog.
+ * Advisory only — execution re-enumerates the catalog at run time.
+ */
+export interface PurgePreviewEntry {
+  name: string;
+  /** Pinned (`protectedAt` set) — the purge overrides the pin, so the UI must call it out. */
+  pinned: boolean;
 }

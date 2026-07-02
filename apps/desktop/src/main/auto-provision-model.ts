@@ -145,9 +145,7 @@ export function ensureNotification(
   const target = injection.mode === "file" && injection.targetFile ? injection.targetFile : null;
   return (result) => {
     if (result.code === 0) {
-      return settings.notifyOnSuccess
-        ? { title: "Database ready", body: `${branchLabel}${target ? ` — ${target} updated` : ""}.` }
-        : null;
+      return settings.notifyOnSuccess ? { title: "Database ready", body: `${branchLabel}${target ? ` — ${target} updated` : ""}.` } : null;
     }
     return { title: "Auto-provision failed", body: `${branchLabel}: ${result.error ?? "unknown error"}` };
   };

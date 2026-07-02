@@ -8,6 +8,12 @@ describe("notificationFor", () => {
     expect(notificationFor("promote", 1)?.body).toMatch(/base/i);
   });
 
+  it("notifies on restore success and failure (failure warns about the base)", () => {
+    expect(notificationFor("restoreBackup", 0)?.title).toBe("Restore complete");
+    expect(notificationFor("restoreBackup", 1)).toMatchObject({ title: "Restore failed" });
+    expect(notificationFor("restoreBackup", 1)?.body).toMatch(/base/i);
+  });
+
   it("notifies on refresh/backup completion but not on their (thrown) failure", () => {
     expect(notificationFor("refresh", 0)?.title).toBe("Snapshot refreshed");
     expect(notificationFor("backup", 0)?.title).toBe("Backup ready");

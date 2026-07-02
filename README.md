@@ -14,7 +14,7 @@ reshaped into a configurable, multi-project Electron desktop app.
 - `packages/core` — shared, framework-agnostic database-branching logic: naming
   (`worktree-naming.ts`), migration assessment / drift (`worktree-migrations.ts`), the
   Docker/psql operations CLI (`worktree-db.ts`) and the in-process equivalent
-  (`worktree-ops.ts`): refresh / backup / drop-backup / create / ensure / drop / promote / list.
+  (`worktree-ops.ts`): refresh / backup / drop-backup / restore-backup / create / ensure / drop / promote / list.
 - `apps/desktop` — the Electron desktop app (main + preload + React 19 renderer). Runs DB
   operations in-process against bundled `pg_dump`/`pg_restore`. Run with `pnpm desktop`.
 
@@ -41,6 +41,7 @@ pnpm worktree:db:create   -- --worktree <path>
 pnpm worktree:db:ensure   -- --worktree <path>
 pnpm worktree:db:refresh
 pnpm worktree:db:promote  -- --worktree <path>
+pnpm worktree:db:restore-backup -- <name>
 ```
 
 ## History
