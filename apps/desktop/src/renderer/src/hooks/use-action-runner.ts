@@ -2,6 +2,8 @@ import type { ActionEvent, ActionKind, ActionRequest, ActionResult } from "@shar
 import { useCallback, useRef, useState } from "react";
 
 export interface ActivityEntry extends ActionEvent {
+  /** When the event reached the renderer (epoch ms) — effectively emit time for a local app. */
+  at: number;
   id: number;
 }
 
@@ -31,7 +33,8 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       const append = (event: ActionEvent) => {
         sawExit ||= event.type === "exit";
         const id = nextId.current++;
-        setEvents((prev) => [...prev, { ...event, id }]);
+        const at = Date.now();
+        setEvents((prev) => [...prev, { ...event, at, id }]);
       };
 
       try {

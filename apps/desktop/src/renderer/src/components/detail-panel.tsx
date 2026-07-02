@@ -1,13 +1,15 @@
-import type {
-  ActionKind,
-  ActionRequest,
-  BackupNode,
-  BaseLikeNode,
-  NamingSettings,
-  OrphanNode,
-  SnapshotRunState,
-  TopologyGraph,
-  WorktreeNode,
+import {
+  type ActionKind,
+  type ActionRequest,
+  type BackupNode,
+  type BaseLikeNode,
+  type NamingSettings,
+  type OrphanNode,
+  type SnapshotRebuildKind,
+  type SnapshotRunState,
+  snapshotRebuildKind,
+  type TopologyGraph,
+  type WorktreeNode,
 } from "@shared/domain";
 import type { ReactNode } from "react";
 import { memo, useEffect, useState } from "react";
@@ -16,6 +18,7 @@ import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { reveal } from "../lib/reveal";
+import { ActivityLine } from "./activity-log";
 import { ConnectionField } from "./connection-field";
 import { MigrationPill, snapshotDriftStatus } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
@@ -174,11 +177,15 @@ function MigrationList({ items, title, tone }: { items: string[]; title: string;
   );
 }
 
-const LOG_TONE: Record<ActivityEntry["type"], string> = {
-  start: "text-text",
-  log: "text-muted",
-  error: "text-red",
-  exit: "text-faint",
+/**
+ * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
+ * cancelling those aborts the whole operation — possibly mid-base-replace — so the
+ * cancel button names it and an extra warning is shown.
+ */
+const REBUILD_COPY: Record<SnapshotRebuildKind, { badge: string; body: string; noun: string | null }> = {
+  promote: { badge: "promoting…", body: "A promote is replacing base and re-snapshotting it.", noun: "promote" },
+  refresh: { badge: "rebuilding…", body: "Re-snapshotting base into the snapshot DB.", noun: null },
+  restoreBackup: { badge: "restoring…", body: "A backup restore is replacing base and re-snapshotting it.", noun: "restore" },
 };
 
 /**
@@ -200,10 +207,8 @@ function SnapshotRunDetail({
   onAction: (request: ActionRequest) => void;
   state: SnapshotRunState;
 }) {
-  const ownsRun = busy === "refresh" || busy === "promote";
-  // A promote also rebuilds the snapshot, but "Cancel" then aborts the PROMOTE —
-  // possibly mid-base-replace. Name the real operation so the click is informed.
-  const promoting = state.status === "rebuilding" && state.kind === "promote";
+  const ownsRun = busy !== null && snapshotRebuildKind(busy) !== null;
+  const rebuild = state.status === "rebuilding" ? REBUILD_COPY[state.kind] : null;
   // `events` accumulates across runs; every run opens with a "start" event, so tail
   // from the last one — otherwise a fresh rebuild briefly shows the previous
   // action's trailing lines (including its exit) as if they were its own.
@@ -213,14 +218,12 @@ function SnapshotRunDetail({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <SectionTitle>{name}</SectionTitle>
-        <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
-          {state.status === "rebuilding" ? (promoting ? "promoting…" : "rebuilding…") : "refresh failed"}
+        <Badge className="self-start" tone={rebuild ? "amber" : "red"}>
+          {rebuild ? rebuild.badge : "refresh failed"}
         </Badge>
         <p className="text-muted text-xs leading-relaxed">
-          {state.status === "rebuilding"
-            ? promoting
-              ? "A promote is replacing base and re-snapshotting it. New worktree databases can be created once it finishes."
-              : "Re-snapshotting base into the snapshot DB. New worktree databases can be created once it finishes."
+          {rebuild
+            ? `${rebuild.body} New worktree databases can be created once it finishes.`
             : "The last snapshot rebuild did not complete — the snapshot DB may be partial. Retry to rebuild it from base."}
         </p>
       </div>
@@ -230,22 +233,20 @@ function SnapshotRunDetail({
             tail.length > 0 ? (
               <div className="flex flex-col gap-0.5 rounded-lg border border-line bg-panel-2 px-3 py-2">
                 {tail.map((event) => (
-                  <span className={cn("truncate font-mono text-xs", LOG_TONE[event.type])} key={event.id} title={event.data}>
-                    {event.type === "exit" ? `— exit ${event.data} —` : event.data}
-                  </span>
+                  <ActivityLine className="text-xs" event={event} key={event.id} />
                 ))}
               </div>
             ) : null
           ) : (
             <p className="text-muted text-xs">Started from another surface — no live log.</p>
           )}
-          {promoting ? (
+          {rebuild?.noun ? (
             <p className="rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2 text-amber text-xs">
-              Cancelling aborts the promote — base may be left partial (a backup was taken first; restore from it if needed).
+              Cancelling aborts the {rebuild.noun} — base may be left partial (a backup was taken first; restore from it if needed).
             </p>
           ) : null}
           <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
-            {promoting ? "Cancel promote" : "Cancel"}
+            {rebuild?.noun ? `Cancel ${rebuild.noun}` : "Cancel"}
           </Button>
         </>
       ) : (
@@ -422,49 +423,48 @@ function BackupsSection({
               <span>{backup.sizeLabel}</span>
             </div>
             <ConnectionField value={backup.connectionString} />
-            {confirm?.name === backup.name && confirm.mode === "restore" ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-                <p className="text-amber text-xs">Overwrites base and snapshot; the current base is saved as a new backup first.</p>
-                {behindMain?.length ? (
-                  <MigrationList
-                    items={behindMain}
-                    title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
-                    tone="amber"
-                  />
+            {confirm?.name === backup.name ? (
+              <div
+                className={
+                  confirm.mode === "restore"
+                    ? "flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5"
+                    : "flex flex-col gap-2 pt-1"
+                }
+              >
+                {confirm.mode === "restore" ? (
+                  <>
+                    <p className="text-amber text-xs">Overwrites base and snapshot; the current base is saved as a new backup first.</p>
+                    {behindMain?.length ? (
+                      <MigrationList
+                        items={behindMain}
+                        title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+                        tone="amber"
+                      />
+                    ) : null}
+                  </>
                 ) : null}
                 <div className="flex gap-2">
                   <Button
                     className="flex-1"
                     disabled={disabled}
                     onClick={() => {
-                      onAction({ dbName: backup.name, kind: "restoreBackup" });
+                      onAction({ dbName: backup.name, kind: confirm.mode === "restore" ? "restoreBackup" : "dropBackup" });
                       setConfirm(null);
                     }}
-                    variant="snapshot"
+                    variant={confirm.mode === "restore" ? "snapshot" : "destructive"}
                   >
-                    {busy === "restoreBackup" ? "restoring…" : "Confirm restore"}
+                    {confirm.mode === "restore"
+                      ? busy === "restoreBackup"
+                        ? "restoring…"
+                        : "Confirm restore"
+                      : busy === "dropBackup"
+                        ? "deleting…"
+                        : "Confirm delete"}
                   </Button>
                   <Button disabled={disabled} onClick={() => setConfirm(null)} variant="ghost">
                     Cancel
                   </Button>
                 </div>
-              </div>
-            ) : confirm?.name === backup.name && confirm.mode === "delete" ? (
-              <div className="flex gap-2 pt-1">
-                <Button
-                  className="flex-1"
-                  disabled={disabled}
-                  onClick={() => {
-                    onAction({ dbName: backup.name, kind: "dropBackup" });
-                    setConfirm(null);
-                  }}
-                  variant="destructive"
-                >
-                  {busy === "dropBackup" ? "deleting…" : "Confirm delete"}
-                </Button>
-                <Button disabled={disabled} onClick={() => setConfirm(null)} variant="ghost">
-                  Cancel
-                </Button>
               </div>
             ) : (
               <div className="flex gap-2">
