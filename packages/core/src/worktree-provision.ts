@@ -43,10 +43,9 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
   }
 
   const outcome = injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName), shadowConnectionString);
-  if (outcome.wroteFile) {
-    const keys = [req.injection.key, shadowConnectionString && req.injection.key ? shadowKeyFor(req.injection.key) : null]
-      .filter(Boolean)
-      .join(", ");
+  // wroteFile implies file mode with a key (injectConnection's own guard).
+  if (outcome.wroteFile && req.injection.key) {
+    const keys = [req.injection.key, ...(outcome.shadowConnectionString ? [shadowKeyFor(req.injection.key)] : [])].join(", ");
     ctx.onEvent({ type: "log", data: `wrote ${keys} to ${outcome.wroteFile}` });
   }
   return { dbName, ...outcome };

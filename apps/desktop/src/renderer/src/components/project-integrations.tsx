@@ -1,4 +1,4 @@
-import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus, IntegrationTool } from "@shared/api";
+import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectTabs } from "./project-tabs";
@@ -130,7 +130,7 @@ function IntegrationCard({
     setError(null);
     setWritten(false);
     try {
-      setPreview(await window.api.integrations.preview(projectId, status.tool as IntegrationTool));
+      setPreview(await window.api.integrations.preview(projectId, status.tool));
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to build the preview");
     }
@@ -140,7 +140,7 @@ function IntegrationCard({
     setBusy(true);
     setError(null);
     try {
-      onApplied(await window.api.integrations.apply(projectId, status.tool as IntegrationTool));
+      onApplied(await window.api.integrations.apply(projectId, status.tool));
       setPreview(null);
       setWritten(true);
     } catch (err) {
