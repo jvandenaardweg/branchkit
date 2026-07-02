@@ -13,31 +13,39 @@ import { initUpdater } from "./updater";
 /** Set by electron-vite in `dev`; absent in packaged/preview builds. */
 const rendererDevUrl = process.env.ELECTRON_RENDERER_URL;
 
-// Login launches start in the background: menu-bar tray only, no window, no Dock icon.
-// The activation policy must be set before `ready` to avoid a Dock-icon flash; it flips
-// to "regular" on the first window reveal and never back (so closing the window later
-// keeps the Dock icon, exactly like a manual launch).
-const startHidden = shouldStartHidden({
-  argv: process.argv,
-  env: process.env,
-  smoke: process.env.PGWT_SMOKE === "1",
-  wasOpenedAtLogin: wasOpenedAtLoginLaunch(),
-});
-if (startHidden && process.platform === "darwin") {
-  app.setActivationPolicy("accessory");
-}
-// setActivationPolicy is macOS-only, so the reveal-time flip back must be too.
-let dockHidden = startHidden && process.platform === "darwin";
-
 // Last-resort safety net: a long-lived DB manager must not die on a stray async
 // error (e.g. an EPIPE from a pg_dump|pg_restore pipe whose consumer exited early).
 // Log and stay alive; per-action failures are already surfaced to the renderer.
+// Registered before any other startup code so pre-ready failures are covered too.
 process.on("uncaughtException", (error) => {
   console.error("uncaughtException:", error);
 });
 process.on("unhandledRejection", (reason) => {
   console.error("unhandledRejection:", reason);
 });
+
+// Login launches start in the background: menu-bar tray only, no window, no Dock icon.
+// The activation policy must be set before `ready` to avoid a Dock-icon flash; it flips
+// to "regular" on the first window reveal and never back (so closing the window later
+// keeps the Dock icon, exactly like a manual launch).
+let startHidden = shouldStartHidden({
+  argv: process.argv,
+  env: process.env,
+  smoke: process.env.PGWT_SMOKE === "1",
+  wasOpenedAtLogin: wasOpenedAtLoginLaunch(),
+});
+if (startHidden && process.platform === "darwin") {
+  try {
+    app.setActivationPolicy("accessory");
+  } catch (error) {
+    // This branch runs only on login launches, so degrade to a normal visible start —
+    // a Dock-icon flash is acceptable; a crashed, invisible app at every login is not.
+    console.error("setActivationPolicy(accessory) failed:", error);
+    startHidden = false;
+  }
+}
+// setActivationPolicy is macOS-only, so the reveal-time flip back must be too.
+let dockHidden = startHidden && process.platform === "darwin";
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
