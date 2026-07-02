@@ -105,6 +105,26 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
     items.push({ label: "Refresh snapshot", enabled: !busy, click: () => void runTrayAction(activeProjectId, { kind: "refresh" }) });
   }
 
+  // Informational — orphans never tint the icon or count toward attention.
+  if (activeProjectId && model.orphans.count > 0) {
+    const projectId = activeProjectId;
+    items.push({ type: "separator" });
+    items.push({ label: `${model.orphans.count} orphaned database${model.orphans.count === 1 ? "" : "s"}`, enabled: false });
+    if (model.orphans.sweepable > 0) {
+      items.push({
+        label: "Sweep orphaned databases…",
+        enabled: !busy,
+        click: () =>
+          confirmThenRun(
+            projectId,
+            { kind: "sweepOrphans" },
+            "Sweep",
+            `Drop ${model.orphans.sweepable} orphaned database${model.orphans.sweepable === 1 ? "" : "s"}? Protected databases are skipped.`
+          ),
+      });
+    }
+  }
+
   items.push({ type: "separator" });
   if (projects.length > 1) {
     items.push({ label: "Project", submenu: projectSwitcher(projects, activeProjectId) });

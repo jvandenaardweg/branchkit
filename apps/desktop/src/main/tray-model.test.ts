@@ -112,6 +112,37 @@ describe("buildTrayModel", () => {
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
 
+  it("counts orphans and how many are sweepable (unprotected)", () => {
+    const orphan = (name: string, protectedAt?: string) => ({
+      connectionString: "",
+      connections: 0,
+      meta: protectedAt ? { protectedAt } : {},
+      name,
+      sizeLabel: "1 MB",
+    });
+    const model = buildTrayModel(
+      graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }),
+      PROJECT,
+      null
+    );
+    expect(model.orphans).toEqual({ count: 2, sweepable: 1 });
+  });
+
+  it("never lets orphans affect the tone or attention state", () => {
+    const orphans = Array.from({ length: 5 }, (_, i) => ({
+      connectionString: "",
+      connections: 2,
+      meta: {},
+      name: `app_dev_gone_${i}`,
+      sizeLabel: "1 GB",
+    }));
+    const clean = buildTrayModel(graph({ worktrees: [worktree()] }), PROJECT, null);
+    const withOrphans = buildTrayModel(graph({ worktrees: [worktree()], orphans }), PROJECT, null);
+    expect(withOrphans.overallTone).toBe(clean.overallTone);
+    expect(withOrphans.overallTone).toBe("green");
+    expect(withOrphans.attention).toEqual({ alert: false, count: 0 });
+  });
+
   it("orders worktrees by last commit date, most recent first (matches the app)", () => {
     const model = buildTrayModel(
       graph({
