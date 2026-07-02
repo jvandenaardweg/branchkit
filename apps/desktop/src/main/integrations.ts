@@ -7,11 +7,9 @@
  * as it exists at write time — renderer-supplied content is never written.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, resolve, sep } from "node:path";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "../shared/api";
 import { getCliInstallStatus } from "./cli-install";
-import { shimTargetPath } from "./cli-install-model";
 import { detectIntegration, mergeIntegration } from "./integration-config";
 import { INTEGRATION_TOOLS, type IntegrationTool, templateFor } from "./integration-templates";
 
@@ -34,7 +32,7 @@ function readIfExists(filePath: string): string | null {
   }
 }
 
-function statusFor(repoDir: string, tool: IntegrationTool, shimPath: string): IntegrationStatus {
+function statusFor(repoDir: string, tool: IntegrationTool): IntegrationStatus {
   const template = templateFor(tool);
   const filePath = configPathFor(repoDir, tool);
   return {
@@ -43,22 +41,21 @@ function statusFor(repoDir: string, tool: IntegrationTool, shimPath: string): In
     description: template.description,
     docsUrl: template.docsUrl,
     relativePath: template.relativePath,
-    state: detectIntegration(tool, readIfExists(filePath), shimPath),
+    state: detectIntegration(tool, readIfExists(filePath)),
   };
 }
 
 export function getIntegrationsStatus(repoDir: string): IntegrationsStatus {
-  const shimPath = shimTargetPath(homedir());
   return {
     cli: getCliInstallStatus(),
-    tools: INTEGRATION_TOOLS.map((tool) => statusFor(repoDir, tool, shimPath)),
+    tools: INTEGRATION_TOOLS.map((tool) => statusFor(repoDir, tool)),
   };
 }
 
 export function previewIntegration(repoDir: string, tool: IntegrationTool): IntegrationPreview {
   const filePath = configPathFor(repoDir, tool);
   const existing = readIfExists(filePath);
-  const after = mergeIntegration(tool, existing, shimTargetPath(homedir()));
+  const after = mergeIntegration(tool, existing);
   return {
     after,
     changed: existing !== after,
@@ -71,7 +68,7 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
   const filePath = configPathFor(repoDir, tool);
   // Re-merge against the CURRENT file content — never trust a preview the
   // renderer held onto (TOCTOU: the file may have changed since).
-  const after = mergeIntegration(tool, readIfExists(filePath), shimTargetPath(homedir()));
+  const after = mergeIntegration(tool, readIfExists(filePath));
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, after);
   return getIntegrationsStatus(repoDir);
