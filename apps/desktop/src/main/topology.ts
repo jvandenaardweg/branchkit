@@ -110,15 +110,20 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const base = baseDb ? makeBaseLike(baseDb, null) : null;
   const snapshot = snapshotDb ? makeBaseLike(snapshotDb, drift) : null;
 
+  // Deliberately no per-backup migration lookups here: backups accumulate without
+  // bound, so anything per-backup would open one connection each on EVERY poll tick.
+  // The restore dialog's "behind main" hint is fetched on demand (backups:behindMain).
   const backups: BackupNode[] = databases
     .filter((db) => isBackupDbName(db.name, deps.naming))
-    .map((db) => ({
-      connectionString: deps.connectionStringForDb(db.name),
-      connections: db.connections,
-      createdAt: parseBackupTimestamp(db.name, deps.naming),
-      name: db.name,
-      sizeLabel: formatSize(db.sizeBytes),
-    }))
+    .map(
+      (db): BackupNode => ({
+        connectionString: deps.connectionStringForDb(db.name),
+        connections: db.connections,
+        createdAt: parseBackupTimestamp(db.name, deps.naming),
+        name: db.name,
+        sizeLabel: formatSize(db.sizeBytes),
+      })
+    )
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
   // Orphans: dev-prefixed databases no live worktree claims. "Claimed" spans ALL

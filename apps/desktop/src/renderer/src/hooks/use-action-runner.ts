@@ -1,4 +1,4 @@
-import type { ActionEvent, ActionKind, ActionRequest } from "@shared/domain";
+import type { ActionEvent, ActionKind, ActionRequest, ActionResult } from "@shared/domain";
 import { useCallback, useRef, useState } from "react";
 
 export interface ActivityEntry extends ActionEvent {
@@ -10,7 +10,8 @@ interface ActionRunnerState {
   cancel: () => void;
   clear: () => void;
   events: ActivityEntry[];
-  run: (request: ActionRequest) => Promise<void>;
+  /** Resolves with the action's outcome; null when the run never started (busy / no project). */
+  run: (request: ActionRequest) => Promise<ActionResult | null>;
 }
 
 export function useActionRunner(projectId: string | null, onComplete: () => void): ActionRunnerState {
@@ -21,9 +22,9 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
   const cancelRef = useRef<(() => void) | null>(null);
 
   const run = useCallback(
-    async (request: ActionRequest) => {
+    async (request: ActionRequest): Promise<ActionResult | null> => {
       if (busy || !projectId) {
-        return;
+        return null;
       }
       setBusy(request.kind);
       let sawExit = false;
@@ -45,8 +46,11 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
           }
           append({ type: "exit", data: "1" });
         }
+        return result;
       } catch (error) {
-        append({ type: "error", data: error instanceof Error ? error.message : "action failed" });
+        const message = error instanceof Error ? error.message : "action failed";
+        append({ type: "error", data: message });
+        return { code: 1, error: message };
       } finally {
         cancelRef.current = null;
         setBusy(null);

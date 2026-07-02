@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import { setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
+import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
+import { backupBehindMain, listManagedDbs, parseDbMeta, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
@@ -9,9 +10,10 @@ import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
-import { pruneWorktrees } from "./git";
+import { getMainWorktreeRoot, pruneWorktrees } from "./git";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
+import { buildMigrationAdapter } from "./migration-factory";
 import { createConnector, testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
 import { inspectRepoDir } from "./repo-inspect";
@@ -72,7 +74,36 @@ export function registerIpc(): void {
     store.remove(id);
     syncCliProjectsFile();
   });
+  // The delete dialog's advisory list of what a purgeProject action would drop;
+  // the action itself re-enumerates the catalog at execution time.
+  handle(IPC.projectsPurgePreview, async (_event, projectId: string) => {
+    const project = store.get(projectId);
+    if (!project) {
+      throw new Error(`project not found: ${projectId}`);
+    }
+    const managed = await listManagedDbs(createConnector(project.baseConnectionString), project.naming);
+    return managed.map(({ name, comment }) => ({ name, pinned: Boolean(parseDbMeta(comment).protectedAt) }));
+  });
   handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
+  // The restore dialog's advisory "behind main" list for ONE backup, computed on
+  // demand — deliberately not part of the topology poll, which would open one
+  // connection per backup on every tick.
+  handle(IPC.backupsBehindMain, async (_event, projectId: string, dbName: string) => {
+    const project = store.get(projectId);
+    if (!project) {
+      throw new Error(`project not found: ${projectId}`);
+    }
+    if (typeof dbName !== "string" || !isBackupDbName(dbName, project.naming)) {
+      throw new Error(`not a backup database: ${dbName}`);
+    }
+    const mainWorktreePath = await getMainWorktreeRoot(project.repoDir);
+    return backupBehindMain(
+      buildMigrationAdapter(project.migration),
+      createConnector(project.baseConnectionString),
+      dbName,
+      mainWorktreePath
+    );
+  });
   // The project the user is now viewing: persist it (restored across launches) and repoint
   // the single topology poll so the tray + window agree on which project is live. A same-id
   // echo (notably the renderer's launch seed) is skipped so it can never clobber the

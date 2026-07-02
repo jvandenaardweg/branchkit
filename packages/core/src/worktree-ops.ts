@@ -126,6 +126,8 @@ export interface DbMeta {
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
   protectedAt?: string;
+  restoredAt?: string;
+  restoredFrom?: string;
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
@@ -274,6 +276,106 @@ export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promi
   }
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
+}
+
+/**
+ * Migrations on the main checkout missing from a backup's applied history — the
+ * advisory "run your migrations after restoring" list. `null` = unknown (no
+ * guarding adapter, or the history/disk state is unreadable), never a blocker.
+ * Shared by {@link restoreBackupDb}'s warning and the app's restore dialog so
+ * both surfaces assess a backup identically.
+ */
+export async function backupBehindMain(
+  migrations: MigrationAdapter,
+  connector: PgConnector,
+  backupName: string,
+  mainWorktreePath: string
+): Promise<string[] | null> {
+  if (!migrations.guardsPromote) {
+    return null;
+  }
+  try {
+    const applied = await migrations.listAppliedMigrations(connector, backupName);
+    if (applied === null) {
+      return null;
+    }
+    return migrationsBehind(await migrations.listOnDiskMigrations(mainWorktreePath), applied);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Restore a backup over base (and then the snapshot), so the whole graph reflects
+ * the restored state. The current base is preserved as a NEW timestamped backup
+ * first, so a restore is always reversible (undo = restore that backup). Every
+ * copy is an instant TEMPLATE clone — `CREATE … TEMPLATE` never destroys its
+ * source, so the backup being restored survives.
+ */
+export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void> {
+  assertNamingSafe(ctx.naming);
+  assertSafeIdentifier("database name", name);
+  const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
+  if (!isBackupDbName(name, ctx.naming)) {
+    throw new Error(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+  }
+  if (name === baseDbName || name === snapshotDbName) {
+    throw new Error(`refusing to restore protected database "${name}" onto itself`);
+  }
+  if (!(await databaseExists(ctx.connector, name))) {
+    throw new Error(`backup database "${name}" does not exist — nothing to restore`);
+  }
+
+  // Warn — never block — when the backup's applied migrations are behind the main
+  // checkout: the restored base will need migrations run. Silent when unknown.
+  // Mirrors the CLI's restoreBackup, so every restore surface warns identically.
+  const behind = await backupBehindMain(ctx.migrations, ctx.connector, name, mainWorktreePath);
+  if (behind && behind.length > 0) {
+    warn(
+      ctx,
+      `"${name}" is ${behind.length} migration(s) behind the main checkout — run your migrations after restoring:\n${behind.join("\n")}`
+    );
+  }
+
+  let backup: string | null = null;
+  if (await databaseExists(ctx.connector, baseDbName)) {
+    const preserved = backupDbName(timestamp(), ctx.naming);
+    // Same-second collision: the preservation backup would DROP the very backup
+    // being restored before cloning from it.
+    if (preserved === name) {
+      throw new Error(`"${name}" shares the current timestamp with the preservation backup — retry in a second`);
+    }
+    log(ctx, `preserving ${baseDbName} -> ${preserved} (TEMPLATE)...`);
+    await cloneViaTemplate(ctx, baseDbName, preserved);
+    log(ctx, `backup ready: ${preserved}`);
+    backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
+  } else {
+    log(ctx, `${baseDbName} does not exist — restoring ${name} into a fresh base (no preservation backup needed).`);
+  }
+
+  try {
+    log(ctx, `replacing ${baseDbName} with ${name} (TEMPLATE)...`);
+    await cloneViaTemplate(ctx, name, baseDbName);
+    await setDbComment(ctx.connector, baseDbName, { restoredFrom: name, restoredAt: nowIso() });
+
+    log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
+    ctx.onSnapshotRebuildStart?.();
+    await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
+    await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+  } catch (error) {
+    if (backup) {
+      ctx.onEvent({
+        type: "error",
+        data: `restore failed after preserving ${baseDbName} as "${backup}". ${baseDbName} may be missing or incomplete — restore from "${backup}".`,
+      });
+    }
+    throw error;
+  }
+
+  log(ctx, `done. ${baseDbName} and ${snapshotDbName} now reflect ${name}.`);
+  if (backup) {
+    log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
+  }
 }
 
 async function listApplied(ctx: WorktreeOpsContext, dbName: string): Promise<string[] | null> {
@@ -540,11 +642,17 @@ export async function promoteWorktreeDb(
   }
 }
 
+/**
+ * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
+ * escape char), then the wildcards, so the prefix matches literally.
+ */
+function escapeLikePrefix(prefix: string): string {
+  return prefix.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
+}
+
 /** All per-worktree clone databases (names matching the dev prefix). */
 export async function listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]> {
-  // Escape backslashes first (the LIKE escape char), then LIKE wildcards, so the
-  // prefix matches literally.
-  const escapedPrefix = naming.devDbPrefix.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
+  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ datname: string }>(
       `SELECT datname FROM pg_database WHERE datname LIKE $1 ESCAPE '\\' ORDER BY datname;`,
@@ -552,4 +660,56 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
     );
     return rows.map((row) => row.datname);
   });
+}
+
+/** A database this tool manages for a project, with its raw provenance comment. */
+export interface ManagedDb {
+  comment: string | null;
+  name: string;
+}
+
+/**
+ * Every database this tool manages for a project EXCEPT base: the snapshot, all
+ * dev-prefix clones (shadows share the prefix, so they're included), and promote
+ * backups. One catalog query, ordered by name — the enumeration behind
+ * {@link purgeProjectDbs} and the delete-project preview.
+ */
+export async function listManagedDbs(connector: PgConnector, naming: NamingConfig): Promise<ManagedDb[]> {
+  const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
+  const backupPattern = `${escapeLikePrefix(naming.baseDbName + naming.backupInfix)}%`;
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null; datname: string }>(
+      `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+       WHERE datname <> $1 AND (datname = $2 OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
+      [naming.baseDbName, naming.snapshotDbName, devPattern, backupPattern]
+    );
+    return rows.map((row) => ({ comment: row.comment, name: row.datname }));
+  });
+}
+
+/**
+ * Drop EVERY managed database for a project — clones, shadows, the snapshot, and
+ * promote backups — leaving only base behind. Runs when the user deletes a project
+ * and opts into cleanup, so unlike every other destructive op it deliberately does
+ * NOT call assertNotReservedDb (the snapshot is a target by design) and does NOT
+ * call assertNotProtectedDb (pins are overridden; the caller's UI surfaced them
+ * before confirming). Base can never be dropped: the catalog query excludes it and
+ * an explicit per-name check refuses it structurally. Fail-fast — the first drop
+ * error aborts, and the streamed logs show what was already dropped.
+ */
+export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]> {
+  assertNamingSafe(ctx.naming);
+  const managed = await listManagedDbs(ctx.connector, ctx.naming);
+  const dropped: string[] = [];
+  for (const { name } of managed) {
+    if (name === ctx.naming.baseDbName) {
+      throw new Error(`refusing to drop "${name}": it is the base database`);
+    }
+    assertSafeIdentifier("database name", name);
+    await dropDatabase(ctx.connector, name);
+    log(ctx, `dropped ${name}`);
+    dropped.push(name);
+  }
+  log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
+  return dropped;
 }

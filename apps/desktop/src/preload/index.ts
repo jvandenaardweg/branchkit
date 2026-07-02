@@ -15,6 +15,7 @@ const api: Api = {
     add: (input) => ipcRenderer.invoke(IPC.projectsAdd, input),
     update: (id, input) => ipcRenderer.invoke(IPC.projectsUpdate, id, input),
     remove: (id) => ipcRenderer.invoke(IPC.projectsRemove, id),
+    purgePreview: (id) => ipcRenderer.invoke(IPC.projectsPurgePreview, id),
     testConnection: (connectionString) => ipcRenderer.invoke(IPC.projectsTestConnection, connectionString),
     setActive: (id) => ipcRenderer.invoke(IPC.projectsSetActive, id),
     getLastActive: () => ipcRenderer.invoke(IPC.projectsGetLastActive),
@@ -49,6 +50,7 @@ const api: Api = {
     };
   },
   cancelAction: (runId) => ipcRenderer.send(IPC.actionCancel, runId),
+  backupBehindMain: (projectId, dbName) => ipcRenderer.invoke(IPC.backupsBehindMain, projectId, dbName),
   pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),

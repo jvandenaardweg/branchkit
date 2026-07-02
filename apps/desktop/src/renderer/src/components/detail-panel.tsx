@@ -10,7 +10,7 @@ import type {
   WorktreeNode,
 } from "@shared/domain";
 import type { ReactNode } from "react";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
@@ -32,6 +32,8 @@ interface DetailPanelProps {
   onClose: () => void;
   /** Pin/unpin a worktree database; main pushes a fresh topology afterwards. */
   onSetProtected: (dbName: string, value: boolean) => void;
+  /** For on-demand lookups scoped to the project (e.g. a backup's behind-main hint). */
+  projectId: string;
   /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
   reachable: boolean;
   selectedId: SelectionId;
@@ -45,13 +47,24 @@ export const DetailPanel = memo(function DetailPanel({
   onAction,
   onClose,
   onSetProtected,
+  projectId,
   reachable,
   selectedId,
 }: DetailPanelProps) {
   const snapshotRebuilding = graph.snapshotState?.status === "rebuilding";
   let body: ReactNode = null;
   if (selectedId === "base" && graph.base) {
-    body = <BaseLikeDetail backups={graph.backups} busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
+    body = (
+      <BaseLikeDetail
+        backups={graph.backups}
+        busy={busy}
+        naming={naming}
+        node={graph.base}
+        onAction={onAction}
+        projectId={projectId}
+        variant="base"
+      />
+    );
   } else if (selectedId === "snapshot" && graph.snapshotState) {
     body = (
       <SnapshotRunDetail
@@ -69,6 +82,7 @@ export const DetailPanel = memo(function DetailPanel({
         naming={naming}
         node={graph.snapshot}
         onAction={onAction}
+        projectId={projectId}
         rebuilding={snapshotRebuilding}
         variant="snapshot"
       />
@@ -252,6 +266,7 @@ function BaseLikeDetail({
   naming,
   node,
   onAction,
+  projectId,
   rebuilding = false,
   variant,
 }: {
@@ -260,6 +275,7 @@ function BaseLikeDetail({
   naming: NamingSettings;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
+  projectId: string;
   /** True while any surface rebuilds the snapshot — local `busy` can't see tray-initiated runs. */
   rebuilding?: boolean;
   variant: "base" | "snapshot";
@@ -282,6 +298,7 @@ function BaseLikeDetail({
         <Field label="connections" value={node.connections} />
         {node.meta.snapshotAt ? <Field label="snapshot" value={new Date(node.meta.snapshotAt).toLocaleString()} /> : null}
         {node.meta.promotedFrom ? <Field label="promoted from" mono value={node.meta.promotedFrom} /> : null}
+        {node.meta.restoredFrom ? <Field label="restored from" mono value={node.meta.restoredFrom} /> : null}
       </div>
       <ConnectionField value={node.connectionString} />
       {variant === "base" ? <BaseBackupActions busy={busy} naming={naming} onAction={onAction} /> : null}
@@ -289,7 +306,7 @@ function BaseLikeDetail({
         <>
           {/* Full-bleed divider (cancels the panel's p-4) so backups read as their own section. */}
           <div className="-mx-4 border-line border-t" />
-          <BackupsSection backups={backups} busy={busy} onAction={onAction} />
+          <BackupsSection backups={backups} busy={busy} onAction={onAction} projectId={projectId} />
         </>
       ) : null}
       {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} rebuilding={rebuilding} /> : null}
@@ -358,13 +375,38 @@ function BackupsSection({
   backups,
   busy,
   onAction,
+  projectId,
 }: {
   backups: BackupNode[];
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
+  projectId: string;
 }) {
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ mode: "delete" | "restore"; name: string } | null>(null);
+  const [behindMain, setBehindMain] = useState<string[] | null>(null);
   const disabled = busy !== null;
+
+  // Advisory "behind main" hint, fetched only while a restore confirm is open (never
+  // polled — backups accumulate, so the graph deliberately doesn't carry this). The
+  // restore op itself re-warns in the activity log, so an unresolved fetch loses nothing.
+  useEffect(() => {
+    setBehindMain(null);
+    if (confirm?.mode !== "restore") {
+      return;
+    }
+    let cancelled = false;
+    window.api.backupBehindMain(projectId, confirm.name).then(
+      (behind) => {
+        if (!cancelled) {
+          setBehindMain(behind);
+        }
+      },
+      () => {} // unknown stays hidden — the hint is advisory only
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [confirm, projectId]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -380,27 +422,71 @@ function BackupsSection({
               <span>{backup.sizeLabel}</span>
             </div>
             <ConnectionField value={backup.connectionString} />
-            {confirmDelete === backup.name ? (
+            {confirm?.name === backup.name && confirm.mode === "restore" ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
+                <p className="text-amber text-xs">Overwrites base and snapshot; the current base is saved as a new backup first.</p>
+                {behindMain?.length ? (
+                  <MigrationList
+                    items={behindMain}
+                    title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+                    tone="amber"
+                  />
+                ) : null}
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => {
+                      onAction({ dbName: backup.name, kind: "restoreBackup" });
+                      setConfirm(null);
+                    }}
+                    variant="snapshot"
+                  >
+                    {busy === "restoreBackup" ? "restoring…" : "Confirm restore"}
+                  </Button>
+                  <Button disabled={disabled} onClick={() => setConfirm(null)} variant="ghost">
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : confirm?.name === backup.name && confirm.mode === "delete" ? (
               <div className="flex gap-2 pt-1">
                 <Button
                   className="flex-1"
                   disabled={disabled}
                   onClick={() => {
                     onAction({ dbName: backup.name, kind: "dropBackup" });
-                    setConfirmDelete(null);
+                    setConfirm(null);
                   }}
                   variant="destructive"
                 >
                   {busy === "dropBackup" ? "deleting…" : "Confirm delete"}
                 </Button>
-                <Button disabled={disabled} onClick={() => setConfirmDelete(null)} variant="ghost">
+                <Button disabled={disabled} onClick={() => setConfirm(null)} variant="ghost">
                   Cancel
                 </Button>
               </div>
             ) : (
-              <Button disabled={disabled} onClick={() => setConfirmDelete(backup.name)} size="sm" variant="ghost">
-                Delete backup
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  className="flex-1"
+                  disabled={disabled || confirm !== null}
+                  onClick={() => setConfirm({ mode: "restore", name: backup.name })}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Restore
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={disabled || confirm !== null}
+                  onClick={() => setConfirm({ mode: "delete", name: backup.name })}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Delete backup
+                </Button>
+              </div>
             )}
           </div>
         ))

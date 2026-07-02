@@ -7,7 +7,9 @@ import {
   dropWorktreeDb,
   listWorktreeDbs,
   promoteWorktreeDb,
+  purgeProjectDbs,
   refreshSnapshot,
+  restoreBackupDb,
   sweepOrphanDbs,
   type WorktreeOpsContext,
 } from "@pg-worktrees/core/worktree-ops";
@@ -23,7 +25,9 @@ export interface WorktreeOps {
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
   provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
+  purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
+  restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void>;
   sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }>;
 }
 
@@ -35,6 +39,8 @@ const DEFAULT_OPS: WorktreeOps = {
   listWorktreeDbs,
   promoteWorktreeDb,
   provisionWorktreeDb,
+  purgeProjectDbs,
+  restoreBackupDb,
   sweepOrphanDbs,
 };
 
@@ -140,6 +146,13 @@ export async function runAction(
       await ops.dropBackupDb(ctx, request.dbName);
       break;
     }
+    case "restoreBackup": {
+      if (!request.dbName || !isBackupDbName(request.dbName, deps.naming)) {
+        throw new Error("restoreBackup requires a valid backup database name");
+      }
+      await ops.restoreBackupDb(ctx, request.dbName, await deps.getMainWorktreeRoot());
+      break;
+    }
     case "create":
     case "ensure": {
       if (!request.worktreePath) {
@@ -184,6 +197,11 @@ export async function runAction(
       await ops.sweepOrphanDbs(ctx, orphans);
       break;
     }
+    case "purgeProject":
+      // Delete-project cleanup: drops every managed DB except base. The op
+      // enumerates the catalog itself, so the request carries no names.
+      await ops.purgeProjectDbs(ctx);
+      break;
     case "promote": {
       if (!request.worktreePath) {
         throw new Error("promote requires a worktree");

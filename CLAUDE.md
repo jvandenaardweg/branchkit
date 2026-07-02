@@ -50,6 +50,7 @@ pnpm worktree:db:refresh                      # rebuild snapshot from base (pg_d
 pnpm worktree:db:create   -- --worktree <path>   # drop + re-clone from snapshot (destructive)
 pnpm worktree:db:ensure   -- --worktree <path>   # idempotent: clone only if missing, never drops data
 pnpm worktree:db:promote  -- --worktree <path>   # replace base + snapshot with this branch's DB
+pnpm worktree:db:restore-backup -- <name>     # restore a backup over base + snapshot (preserves current base first)
 pnpm worktree:db:drop     -- --worktree <path>
 pnpm worktree:db:orphans                      # list worktree DBs whose worktree is gone
 pnpm worktree:db:sweep    -- --yes            # drop all orphaned worktree DBs (protected ones skipped)

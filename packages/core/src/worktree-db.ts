@@ -16,6 +16,7 @@
  *   refresh                 Rebuild the snapshot DB from BASE_DB (live-safe pg_dump | pg_restore)
  *   backup                  Snapshot BASE_DB to acme_development_bak_<timestamp>
  *   drop-backup <name>      Drop a timestamped backup database (refuses non-backup names)
+ *   restore-backup <name> [--yes]  Restore a backup over BASE_DB + snapshot (current base is preserved as a new backup first)
  *   create [name]           Create acme_dev_<name> from snapshot + patch this worktree's .env (destructive: re-clones)
  *   ensure [name]           Idempotent create: clone from snapshot only if missing, else just patch .env (used by worktree setup)
  *   drop    [name]          Drop acme_dev_<name>
@@ -469,6 +470,100 @@ function dropBackupDb(connection: Connection, name: string): void {
 }
 
 /**
+ * Restore a backup over BASE_DB (and then SNAPSHOT_DB), so the whole graph reflects
+ * the restored state. The current BASE_DB is preserved as a NEW timestamped backup
+ * first, so a restore is always reversible (undo = restore that backup). Every copy
+ * is an instant TEMPLATE clone — `CREATE … TEMPLATE` never destroys its source, so
+ * the backup being restored survives.
+ */
+async function restoreBackup(connection: Connection, name: string, mainWorktreePath: string, skipConfirm: boolean): Promise<void> {
+  assertSafeIdentifier("database name", name);
+  if (!isBackupDbName(name)) {
+    throw new Error(`refusing to restore "${name}" — not a backup database (expected ${BASE_DB}${BACKUP_INFIX}<timestamp>)`);
+  }
+  if (name === BASE_DB || name === SNAPSHOT_DB) {
+    throw new Error(`refusing to restore protected database "${name}" onto itself`);
+  }
+  if (!databaseExists(connection, name)) {
+    throw new Error(`backup database "${name}" does not exist — nothing to restore`);
+  }
+
+  // Warn — never block — when the backup's applied migrations are behind the main
+  // checkout: the restored base will need migrations run. Silent when unknown.
+  try {
+    const behind = migrationsBehind(await listOnDiskMigrations(mainWorktreePath), listAppliedMigrations(connection, name));
+    if (behind.length > 0) {
+      console.warn(
+        `warning: "${name}" is ${behind.length} migration(s) behind the main checkout — run your migrations after restoring:\n${behind.join("\n")}`
+      );
+    }
+  } catch {
+    // no readable migration history — cannot assess, restore proceeds unwarned
+  }
+
+  if (!skipConfirm) {
+    const confirmed = await confirmRestore(name);
+    if (!confirmed) {
+      console.log("aborted.");
+      return;
+    }
+  }
+
+  let backup: string | null = null;
+  if (databaseExists(connection, BASE_DB)) {
+    const preserved = backupDbName(timestamp());
+    // Same-second collision: the preservation backup would DROP the very backup
+    // being restored before cloning from it.
+    if (preserved === name) {
+      throw new Error(`"${name}" shares the current timestamp with the preservation backup — retry in a second`);
+    }
+    console.log(`preserving ${BASE_DB} -> ${preserved} (TEMPLATE)...`);
+    cloneViaTemplate(connection, BASE_DB, preserved);
+    console.log(`backup ready: ${preserved}`);
+    backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
+  } else {
+    console.log(`${BASE_DB} does not exist — restoring ${name} into a fresh base (no preservation backup needed).`);
+  }
+
+  try {
+    console.log(`replacing ${BASE_DB} with ${name} (TEMPLATE)...`);
+    cloneViaTemplate(connection, name, BASE_DB);
+    setDbComment(connection, BASE_DB, { restoredFrom: name, restoredAt: new Date().toISOString() });
+
+    console.log(`refreshing ${SNAPSHOT_DB} from ${BASE_DB} (TEMPLATE)...`);
+    cloneViaTemplate(connection, BASE_DB, SNAPSHOT_DB);
+    setDbComment(connection, SNAPSHOT_DB, { snapshotAt: new Date().toISOString() });
+  } catch (error) {
+    if (backup) {
+      console.error(
+        `\nrestore failed after preserving ${BASE_DB} as "${backup}". ${BASE_DB} may be missing or incomplete — restore from "${backup}".`
+      );
+    }
+    throw error;
+  }
+
+  console.log(`done. ${BASE_DB} and ${SNAPSHOT_DB} now reflect ${name}.`);
+  if (backup) {
+    console.log(`previous base preserved as "${backup}" — drop it once you're happy (e.g. psql -c 'DROP DATABASE "${backup}";').`);
+  }
+}
+
+async function confirmRestore(name: string): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    throw new Error("refusing to restore without confirmation in a non-interactive shell — pass --yes");
+  }
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(
+      `This OVERWRITES ${BASE_DB} and ${SNAPSHOT_DB} with ${name} (the current base is preserved as a new backup first). Continue? [y/N] `
+    );
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
+}
+
+/**
  * Promote a worktree DB's contents into BASE_DB (and then SNAPSHOT_DB), so future
  * worktrees and the main worktree start from this branch's data. The current
  * BASE_DB is backed up first so the operation is reversible.
@@ -817,6 +912,13 @@ async function main(): Promise<void> {
         dropBackupDb(connection, nameArg);
         break;
       }
+      case "restore-backup": {
+        if (!nameArg) {
+          throw new Error("backup database name required — usage: worktree-db restore-backup <name> [--yes]");
+        }
+        await restoreBackup(connection, nameArg, mainWorktreePath, skipConfirm);
+        break;
+      }
       case "create": {
         const name = resolveName(nameArg, targetPath);
         assertNotProtected(connection, name); // create re-clones destructively
@@ -853,7 +955,7 @@ async function main(): Promise<void> {
         break;
       default:
         console.log(
-          "usage: worktree-db <refresh|backup|drop-backup|create|ensure|drop|promote|list|orphans|sweep> [name] [--worktree <path>] [--yes]"
+          "usage: worktree-db <refresh|backup|drop-backup|restore-backup|create|ensure|drop|promote|list|orphans|sweep> [name] [--worktree <path>] [--yes]"
         );
         process.exit(command ? 1 : 0);
     }

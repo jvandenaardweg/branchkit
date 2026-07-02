@@ -10,6 +10,7 @@ import type {
   TestConnectionResult,
 } from "@shared/domain";
 import { type ReactNode, useState } from "react";
+import { DeleteProjectSection } from "./delete-project-section";
 import { ProjectTabs } from "./project-tabs";
 import { Button } from "./ui/button";
 
@@ -289,13 +290,9 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
 
         {error ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{error}</p> : null}
 
-        <div className="flex items-center justify-between">
-          <div>
-            {onDelete ? (
-              <Button onClick={() => onDelete(initial.id)} variant="destructive">
-                Delete project
-              </Button>
-            ) : null}
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            {onDelete ? <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} /> : null}
           </div>
           <div className="flex gap-2">
             <Button onClick={onCancel} variant="ghost">

@@ -17,6 +17,7 @@
     "worktree:db:refresh": "pnpm --filter=@pg-worktrees/core worktree:db:refresh",
     "worktree:db:backup": "pnpm --filter=@pg-worktrees/core worktree:db:backup",
     "worktree:db:drop-backup": "pnpm --filter=@pg-worktrees/core worktree:db:drop-backup",
+    "worktree:db:restore-backup": "pnpm --filter=@pg-worktrees/core worktree:db:restore-backup",
     "worktree:db:create": "pnpm --filter=@pg-worktrees/core worktree:db:create",
     "worktree:db:ensure": "pnpm --filter=@pg-worktrees/core worktree:db:ensure",
     "worktree:db:drop": "pnpm --filter=@pg-worktrees/core worktree:db:drop",

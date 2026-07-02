@@ -11,6 +11,7 @@
     "worktree:db:refresh": "dotenv -e ../../.env -- tsx src/worktree-db.ts refresh",
     "worktree:db:backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts backup",
     "worktree:db:drop-backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop-backup",
+    "worktree:db:restore-backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts restore-backup",
     "worktree:db:create": "dotenv -e ../../.env -- tsx src/worktree-db.ts create",
     "worktree:db:ensure": "dotenv -e ../../.env -- tsx src/worktree-db.ts ensure",
     "worktree:db:drop": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop",

@@ -1,22 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
-import type { OnEvent, PgConnector, WorktreeOpEvent } from "./pg-ports";
+import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 import type { NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
+  backupBehindMain,
   createWorktreeDb,
   dropBackupDb,
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  listManagedDbs,
   listWorktreeDbs,
   markWorktreeRemoved,
   parseDbMeta,
   promoteWorktreeDb,
+  purgeProjectDbs,
   readDbMeta,
   refreshSnapshot,
+  restoreBackupDb,
   setWorktreeDbProtected,
   sweepOrphanDbs,
   type WorktreeOpsContext,
@@ -371,6 +375,105 @@ describe("sweepOrphanDbs", () => {
   });
 });
 
+describe("listManagedDbs", () => {
+  it("returns snapshot, clones, shadows, and backups with their comments — excluding base and foreign DBs", async () => {
+    const pg = new FakePg();
+    for (const n of ["app_dev", "app_snap", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_dev_bak_20260101000000", "unrelated", "postgres"]) {
+      pg.dbs.add(n);
+    }
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap" });
+
+    const managed = await listManagedDbs(pg, NAMING);
+
+    expect(managed.map((d) => d.name)).toEqual(["app_dev_bak_20260101000000", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_snap"]);
+    expect(managed.find((d) => d.name === "app_dev_wt_x")?.comment).toBe('{"clonedFrom":"app_snap"}');
+    expect(managed.find((d) => d.name === "app_snap")?.comment).toBeNull();
+  });
+});
+
+describe("purgeProjectDbs", () => {
+  it("drops every managed database — snapshot, clones, shadows, backups, pinned included — and leaves base + foreign DBs", async () => {
+    const pg = new FakePg();
+    for (const n of [
+      "app_dev",
+      "app_snap",
+      "app_dev_wt_x",
+      "app_dev_wt_x_shadow",
+      "app_dev_wt_pinned",
+      "app_dev_bak_20260101000000",
+      "unrelated",
+    ]) {
+      pg.dbs.add(n);
+    }
+    pg.comments.set("app_dev_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    const dropped = await purgeProjectDbs(ctx);
+
+    expect(dropped).toEqual(["app_dev_bak_20260101000000", "app_dev_wt_pinned", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_snap"]);
+    expect(pg.dbs.has("app_dev")).toBe(true);
+    expect(pg.dbs.has("unrelated")).toBe(true);
+    expect(pg.dbs.has("app_snap")).toBe(false);
+    expect(pg.dbs.has("app_dev_wt_pinned")).toBe(false);
+    expect(logText(events)).toMatch(/purged 5 managed database\(s\)/);
+  });
+
+  it("structurally refuses the base name even if the catalog returns it", async () => {
+    // A connector whose enumeration (wrongly) includes base — the explicit
+    // per-name check must throw before any DROP is issued.
+    const stub: PgConnector = {
+      withClient: <T>(_db: string, fn: (client: SqlClient) => Promise<T>) =>
+        fn({
+          query: <R extends Record<string, unknown>>(text: string) => {
+            if (text.startsWith("SELECT datname, shobj_description")) {
+              return Promise.resolve({ rows: [{ comment: null, datname: "app_dev" }] as unknown as R[] });
+            }
+            throw new Error(`unexpected SQL: ${text}`);
+          },
+        }),
+    };
+    const events: WorktreeOpEvent[] = [];
+    const ctx: WorktreeOpsContext = {
+      connector: stub,
+      tools: new FakePg(),
+      naming: NAMING,
+      migrations: new NoneAdapter(),
+      onEvent: (e) => events.push(e),
+    };
+
+    await expect(purgeProjectDbs(ctx)).rejects.toThrow(/it is the base database/);
+  });
+
+  it("fails fast on an unsafe identifier from the catalog", async () => {
+    const drops: string[] = [];
+    const stub: PgConnector = {
+      withClient: <T>(_db: string, fn: (client: SqlClient) => Promise<T>) =>
+        fn({
+          query: <R extends Record<string, unknown>>(text: string) => {
+            if (text.startsWith("SELECT datname, shobj_description")) {
+              return Promise.resolve({ rows: [{ comment: null, datname: 'app_dev_wt_evil"; DROP' }] as unknown as R[] });
+            }
+            if (text.startsWith("DROP DATABASE")) {
+              drops.push(text);
+              return Promise.resolve({ rows: [] as R[] });
+            }
+            throw new Error(`unexpected SQL: ${text}`);
+          },
+        }),
+    };
+    const ctx: WorktreeOpsContext = {
+      connector: stub,
+      tools: new FakePg(),
+      naming: NAMING,
+      migrations: new NoneAdapter(),
+      onEvent: () => {},
+    };
+
+    await expect(purgeProjectDbs(ctx)).rejects.toThrow(/invalid database name/);
+    expect(drops).toEqual([]);
+  });
+});
+
 describe("assertNamingSafe — reserved-namespace overlap", () => {
   it("rejects a devDbPrefix that is a prefix of the base or snapshot name", () => {
     expect(() => assertNamingSafe({ ...NAMING, baseDbName: "app_dev_wt_main", devDbPrefix: "app_dev_wt_" })).toThrow(
@@ -468,6 +571,123 @@ describe("dropBackupDb", () => {
     await dropBackupDb(ctx, name);
 
     expect(pg.dbs.has(name)).toBe(false);
+  });
+});
+
+describe("restoreBackupDb", () => {
+  const BACKUP = "app_dev_bak_20260101000000";
+
+  it("restores base + snapshot from the backup via TEMPLATE clones only, preserving the current base", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add(BACKUP);
+    pg.applied.set("app_dev", ["m1", "m2"]);
+    pg.applied.set("app_snap", ["m1", "m2"]);
+    pg.applied.set(BACKUP, ["m1"]);
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await restoreBackupDb(ctx, BACKUP, "/main");
+
+    // All TEMPLATE — restore never dump/restores, so the lazy pg-tool runner is never provisioned.
+    expect(pg.dumps).toEqual([]);
+    // The current base was preserved as a NEW timestamped backup carrying its old history…
+    const preserved = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n) && n !== BACKUP);
+    expect(preserved).toBeDefined();
+    expect(pg.applied.get(preserved as string)).toEqual(["m1", "m2"]);
+    // …while base and snapshot now carry the backup's history.
+    expect(pg.applied.get("app_dev")).toEqual(["m1"]);
+    expect(pg.applied.get("app_snap")).toEqual(["m1"]);
+    // The restored backup survives (TEMPLATE never destroys its source).
+    expect(pg.dbs.has(BACKUP)).toBe(true);
+    expect(pg.comments.get("app_dev")).toMatchObject({ restoredFrom: BACKUP });
+    expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
+    expect(logText(events)).toMatch(/previous base preserved as/);
+  });
+
+  it("refuses a name that is not a backup", async () => {
+    const pg = new FakePg();
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await expect(restoreBackupDb(ctx, "app_dev_wt_x", "/main")).rejects.toThrow(/not a backup database/);
+    await expect(restoreBackupDb(ctx, "app_dev", "/main")).rejects.toThrow(/not a backup database/);
+  });
+
+  it("throws when the backup does not exist", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await expect(restoreBackupDb(ctx, BACKUP, "/main")).rejects.toThrow(/nothing to restore/);
+    expect(pg.dbs.has("app_dev")).toBe(true);
+  });
+
+  it("skips the preservation backup when base does not exist and still refreshes the snapshot", async () => {
+    const pg = new FakePg();
+    pg.dbs.add(BACKUP);
+    pg.applied.set(BACKUP, ["m1"]);
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await restoreBackupDb(ctx, BACKUP, "/main");
+
+    // No preservation backup was created (only the restored one matches the pattern).
+    expect(Array.from(pg.dbs).filter((n) => /^app_dev_bak_\d{14}$/.test(n))).toEqual([BACKUP]);
+    expect(pg.applied.get("app_dev")).toEqual(["m1"]);
+    expect(pg.applied.get("app_snap")).toEqual(["m1"]);
+    expect(logText(events)).toMatch(/no preservation backup needed/);
+  });
+
+  it("fires onSnapshotRebuildStart only once the snapshot is actually mutated", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    let started = false;
+    ctx.onSnapshotRebuildStart = () => {
+      started = true;
+    };
+    await expect(restoreBackupDb(ctx, BACKUP, "/main")).rejects.toThrow(/nothing to restore/);
+    expect(started).toBe(false);
+
+    pg.dbs.add(BACKUP);
+    await restoreBackupDb(ctx, BACKUP, "/main");
+    expect(started).toBe(true);
+  });
+
+  it("warns — without blocking — when the backup is behind the main checkout", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add(BACKUP);
+    const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { [BACKUP]: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+
+    await restoreBackupDb(ctx, BACKUP, "/main");
+
+    expect(logText(events)).toMatch(/warning: "app_dev_bak_20260101000000" is 1 migration\(s\) behind the main checkout/);
+    expect(pg.comments.get("app_dev")).toMatchObject({ restoredFrom: BACKUP });
+  });
+
+  it("stays silent when behind-main is unknown (none adapter)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add(BACKUP);
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+
+    await restoreBackupDb(ctx, BACKUP, "/main");
+
+    expect(logText(events)).not.toMatch(/behind the main checkout/);
+  });
+});
+
+describe("backupBehindMain", () => {
+  const BACKUP = "app_dev_bak_20260101000000";
+
+  it("lists the main-checkout migrations missing from the backup", async () => {
+    const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { [BACKUP]: ["m1"] });
+    expect(await backupBehindMain(adapter, new FakePg(), BACKUP, "/main")).toEqual(["m2"]);
+  });
+
+  it("returns null when the adapter does not guard or the history is unknown", async () => {
+    expect(await backupBehindMain(new NoneAdapter(), new FakePg(), BACKUP, "/main")).toBeNull();
+    const unknownHistory = new FakeAdapter({ "/main": ["m1"] }, { [BACKUP]: null });
+    expect(await backupBehindMain(unknownHistory, new FakePg(), BACKUP, "/main")).toBeNull();
   });
 });
 

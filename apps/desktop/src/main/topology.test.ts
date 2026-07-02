@@ -20,6 +20,8 @@ const NEVER_CONNECTOR: PgConnector = {
 
 class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote: boolean;
+  /** Every db name whose applied history was queried — the poll must never touch backups. */
+  readonly appliedQueries: string[] = [];
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
   constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>, guardsPromote = true) {
@@ -31,6 +33,7 @@ class FakeAdapter implements MigrationAdapter {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
   listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+    this.appliedQueries.push(db);
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }
 }
@@ -220,6 +223,20 @@ describe("buildTopology", () => {
     const graph = await buildTopology(deps({ adapter, databases: [], worktrees: WORKTREES, throwOnList: true }));
 
     expect(graph.orphans).toEqual([]);
+  });
+
+  it("never queries a backup's migration history from the poll (behind-main is on-demand only)", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev_bak_20260101000000", sizeBytes: 1, comment: null, connections: 0 },
+    ];
+    const adapter = new FakeAdapter({ "/repo": ["m1", "m2"] }, { app_dev: ["m1", "m2"], app_dev_bak_20260101000000: ["m1"] });
+
+    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+
+    expect(graph.backups.map((b) => b.name)).toEqual(["app_dev_bak_20260101000000"]);
+    // Backups accumulate without bound; one lookup per backup per tick is the regression this guards against.
+    expect(adapter.appliedQueries).not.toContain("app_dev_bak_20260101000000");
   });
 
   it("disables drift + promote guard with the none adapter", async () => {

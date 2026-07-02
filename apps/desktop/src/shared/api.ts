@@ -8,6 +8,7 @@ import type {
   ActionResult,
   ProjectInput,
   ProjectSummary,
+  PurgePreviewEntry,
   RepoDirPick,
   TestConnectionResult,
   TopologyGraph,
@@ -18,6 +19,8 @@ export const IPC = {
   projectsAdd: "projects:add",
   projectsUpdate: "projects:update",
   projectsRemove: "projects:remove",
+  /** Renderer -> main: the managed DBs a purgeProject action would drop (delete-project dialog). */
+  projectsPurgePreview: "projects:purgePreview",
   projectsTestConnection: "projects:testConnection",
   /** Renderer -> main: the project the user is now viewing (drives the tray + single poll). */
   projectsSetActive: "projects:setActive",
@@ -38,6 +41,8 @@ export const IPC = {
   gitPrune: "git:prune",
   /** Renderer -> main: pin/unpin a worktree database (destructive ops refuse pinned DBs). */
   dbSetProtected: "db:setProtected",
+  /** Renderer -> main: one backup's advisory "behind main" migration list (restore dialog). */
+  backupsBehindMain: "backups:behindMain",
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
   updateCheck: "update:check",
@@ -146,6 +151,12 @@ export interface ActionHandle {
 
 export interface Api {
   /**
+   * Migrations on the main checkout missing from a backup (restore dialog hint);
+   * null = unknown. Fetched on demand — deliberately not part of the polled graph,
+   * which would cost one connection per backup per tick.
+   */
+  backupBehindMain(projectId: string, dbName: string): Promise<string[] | null>;
+  /**
    * Cancel a running action by runId — works for runs this window did NOT start
    * (setup handoff, tray-initiated), unlike ActionHandle.cancel. The runId comes
    * from the pushed graph's `snapshotState`.
@@ -174,6 +185,11 @@ export interface Api {
     add(input: ProjectInput): Promise<ProjectSummary>;
     update(id: string, input: ProjectInput): Promise<ProjectSummary>;
     remove(id: string): Promise<void>;
+    /**
+     * The exact managed databases a `purgeProject` action would drop right now.
+     * Advisory (the action re-enumerates at execution time) — for the delete dialog.
+     */
+    purgePreview(id: string): Promise<PurgePreviewEntry[]>;
     testConnection(connectionString: string): Promise<TestConnectionResult>;
     /** Tell main which project the user is viewing; repoints the tray + poll. */
     setActive(id: string | null): Promise<void>;

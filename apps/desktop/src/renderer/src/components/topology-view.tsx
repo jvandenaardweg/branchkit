@@ -141,6 +141,7 @@ export function TopologyView({
                 onAction={run}
                 onClose={handleCloseDetail}
                 onSetProtected={handleSetProtected}
+                projectId={project.id}
                 reachable={reachable}
                 selectedId={selectedId}
               />
