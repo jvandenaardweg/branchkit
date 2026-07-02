@@ -97,6 +97,7 @@ export function TopologyView({ project }: { project: ProjectSummary }) {
                 naming={project.naming}
                 onAction={run}
                 onClose={handleCloseDetail}
+                reachable={reachable}
                 selectedId={selectedId}
               />
             ) : (

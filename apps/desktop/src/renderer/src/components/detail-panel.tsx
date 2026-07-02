@@ -17,21 +17,23 @@ interface DetailPanelProps {
   naming: NamingSettings;
   onAction: (request: ActionRequest) => void;
   onClose: () => void;
+  /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
+  reachable: boolean;
   selectedId: SelectionId;
 }
 
-export const DetailPanel = memo(function DetailPanel({ busy, graph, naming, onAction, onClose, selectedId }: DetailPanelProps) {
+export const DetailPanel = memo(function DetailPanel({ busy, graph, naming, onAction, onClose, reachable, selectedId }: DetailPanelProps) {
   let body: ReactNode = null;
   if (selectedId === "base" && graph.base) {
     body = <BaseLikeDetail busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
   } else if (selectedId === "snapshot" && graph.snapshot) {
     body = <BaseLikeDetail busy={busy} naming={naming} node={graph.snapshot} onAction={onAction} variant="snapshot" />;
   } else if (selectedId === "backups") {
-    body = <BackupsDetail backups={graph.backups} busy={busy} onAction={onAction} />;
+    body = <BackupsDetail backups={graph.backups} busy={busy} onAction={onAction} reachable={reachable} />;
   } else if (selectedId?.startsWith("wt:")) {
     const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
     if (wt) {
-      body = <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} worktree={wt} />;
+      body = <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} reachable={reachable} worktree={wt} />;
     }
   }
 
@@ -201,13 +203,25 @@ function BackupsDetail({
   backups,
   busy,
   onAction,
+  reachable,
 }: {
   backups: BackupNode[];
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
+  reachable: boolean;
 }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const disabled = busy !== null;
+
+  // Unreachable ⇒ the graph carries an empty database list, so "no backups" would be a lie.
+  if (!reachable) {
+    return (
+      <div className="flex flex-col gap-3">
+        <SectionTitle>Backups</SectionTitle>
+        <p className="text-muted text-xs">Backup state unknown — Postgres is unreachable.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -255,10 +269,12 @@ function BackupsDetail({
 function WorktreeDetail({
   busy,
   onAction,
+  reachable,
   worktree,
 }: {
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
+  reachable: boolean;
   worktree: WorktreeNode;
 }) {
   const now = useNow();
@@ -276,12 +292,15 @@ function WorktreeDetail({
           <SectionTitle>{worktree.branch ?? "(detached)"}</SectionTitle>
           {worktree.isCurrent ? <Badge tone="green">current</Badge> : null}
         </div>
-        <span className="font-mono text-faint text-xs">{worktree.dbExists ? worktree.dbName : "no database"}</span>
+        <span className="font-mono text-faint text-xs">
+          {/* Unreachable ⇒ dbExists is unknown (the poll saw no databases), so show the naming-derived name without an existence claim. */}
+          {reachable ? (worktree.dbExists ? worktree.dbName : "no database") : worktree.dbName}
+        </span>
       </div>
 
       <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
-        <Field label="status" value={worktree.connections > 0 ? "running" : "idle"} />
-        <Field label="migrations" value={<MigrationPill migrations={migrations} />} />
+        <Field label="status" value={reachable ? (worktree.connections > 0 ? "running" : "idle") : "unknown"} />
+        {reachable ? <Field label="migrations" value={<MigrationPill migrations={migrations} />} /> : null}
         {worktree.lastCommitAt === null ? null : (
           <Field
             label="last commit"
@@ -300,7 +319,7 @@ function WorktreeDetail({
 
       {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
 
-      {worktree.dbExists ? null : (
+      {worktree.dbExists || !reachable ? null : (
         <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
           No database yet. Create it from snapshot to start working in this worktree — the clone already includes the current schema.
         </p>
@@ -321,70 +340,78 @@ function WorktreeDetail({
         />
       ) : null}
 
-      <PromoteSection
-        busy={busy}
-        confirm={confirmPromote}
-        onChange={setConfirmPromote}
-        onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
-        ready={promoteReady}
-        worktree={worktree}
-      />
+      {reachable ? (
+        <>
+          <PromoteSection
+            busy={busy}
+            confirm={confirmPromote}
+            onChange={setConfirmPromote}
+            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
+            ready={promoteReady}
+            worktree={worktree}
+          />
 
-      <div className="flex flex-col gap-2">
-        {confirmReclone ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-            <p className="text-amber text-xs">
-              Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.
-            </p>
-            <div className="flex gap-2">
+          <div className="flex flex-col gap-2">
+            {confirmReclone ? (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
+                <p className="text-amber text-xs">
+                  Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => {
+                      onAction({ kind: "create", worktreePath: worktree.path });
+                      setConfirmReclone(false);
+                    }}
+                    variant="snapshot"
+                  >
+                    {busy === "create" ? "running…" : "Confirm re-clone"}
+                  </Button>
+                  <Button onClick={() => setConfirmReclone(false)} variant="ghost">
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
               <Button
-                className="flex-1"
                 disabled={disabled}
-                onClick={() => {
-                  onAction({ kind: "create", worktreePath: worktree.path });
-                  setConfirmReclone(false);
-                }}
+                onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
                 variant="snapshot"
               >
-                {busy === "create" ? "running…" : "Confirm re-clone"}
+                {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
               </Button>
-              <Button onClick={() => setConfirmReclone(false)} variant="ghost">
-                Cancel
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <Button
-            disabled={disabled}
-            onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
-            variant="snapshot"
-          >
-            {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
-          </Button>
-        )}
+            )}
 
-        {worktree.dbExists ? (
-          confirmDrop ? (
-            <div className="flex gap-2">
-              <Button
-                className="flex-1"
-                disabled={disabled}
-                onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })}
-                variant="destructive"
-              >
-                {busy === "drop" ? "dropping…" : "Confirm drop"}
-              </Button>
-              <Button onClick={() => setConfirmDrop(false)} variant="ghost">
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <Button disabled={disabled} onClick={() => setConfirmDrop(true)} variant="ghost">
-              Drop database
-            </Button>
-          )
-        ) : null}
-      </div>
+            {worktree.dbExists ? (
+              confirmDrop ? (
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })}
+                    variant="destructive"
+                  >
+                    {busy === "drop" ? "dropping…" : "Confirm drop"}
+                  </Button>
+                  <Button onClick={() => setConfirmDrop(false)} variant="ghost">
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button disabled={disabled} onClick={() => setConfirmDrop(true)} variant="ghost">
+                  Drop database
+                </Button>
+              )
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
+          Database state unknown — Postgres is unreachable. Actions are disabled until the connection is back.
+        </p>
+      )}
     </div>
   );
 }
