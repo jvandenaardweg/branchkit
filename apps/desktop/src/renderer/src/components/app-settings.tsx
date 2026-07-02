@@ -58,7 +58,9 @@ export function AppSettings({ onClose }: AppSettingsProps) {
               <span className="font-medium text-text text-xs">Launch at login</span>
               <span className="text-muted text-xs">Starts pg-worktrees in the menu bar at login, without opening this window.</span>
               {state && !state.supported ? (
-                <span className="text-faint text-xs">Unavailable in development builds — launch at login registers the packaged app.</span>
+                <span className="text-faint text-xs">
+                  Unavailable — development build, or the login-item state couldn't be read from macOS.
+                </span>
               ) : state?.requiresApproval ? (
                 <span className="text-amber text-xs">
                   Waiting for approval — allow pg-worktrees under System Settings → General → Login Items.
