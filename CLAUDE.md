@@ -51,6 +51,8 @@ pnpm worktree:db:create   -- --worktree <path>   # drop + re-clone from snapshot
 pnpm worktree:db:ensure   -- --worktree <path>   # idempotent: clone only if missing, never drops data
 pnpm worktree:db:promote  -- --worktree <path>   # replace base + snapshot with this branch's DB
 pnpm worktree:db:drop     -- --worktree <path>
+pnpm worktree:db:orphans                      # list worktree DBs whose worktree is gone
+pnpm worktree:db:sweep    -- --yes            # drop all orphaned worktree DBs (protected ones skipped)
 ```
 
 The CLI runs Postgres client tools (`psql`/`pg_dump`/`pg_restore`) inside an ephemeral
