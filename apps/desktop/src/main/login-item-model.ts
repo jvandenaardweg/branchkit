@@ -24,15 +24,17 @@ export function shouldStartHidden({ argv, env, wasOpenedAtLogin }: StartHiddenIn
   return wasOpenedAtLogin || argv.includes("--hidden") || env.PGWT_START_HIDDEN === "1";
 }
 
+/** Dev (unpackaged) builds and failed OS reads both land here — the toggle is disabled. */
+export const UNSUPPORTED_LOGIN_ITEM: LoginItemState = { status: "unsupported" };
+
 /**
  * Map Electron's `getLoginItemSettings()` result onto the renderer-facing state.
- * Electron reports `openAtLogin: false` while the item is pending approval, so the
- * two fields together let the UI render "checked, waiting for approval".
+ * Electron reports `openAtLogin: false` while the item is pending approval, so
+ * "pending-approval" is its own status ("checked, waiting for approval" in the UI).
  */
-export function toLoginItemState(settings: { openAtLogin: boolean; status?: string }, isPackaged: boolean): LoginItemState {
-  return {
-    supported: isPackaged,
-    openAtLogin: settings.openAtLogin,
-    requiresApproval: settings.status === "requires-approval",
-  };
+export function toLoginItemState(settings: { openAtLogin: boolean; status?: string }): LoginItemState {
+  if (settings.status === "requires-approval") {
+    return { status: "pending-approval" };
+  }
+  return { status: settings.openAtLogin ? "on" : "off" };
 }

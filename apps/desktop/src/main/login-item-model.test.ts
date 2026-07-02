@@ -34,35 +34,19 @@ describe("shouldStartHidden", () => {
 });
 
 describe("toLoginItemState", () => {
-  it("is unsupported when unpackaged", () => {
-    expect(toLoginItemState({ openAtLogin: false }, false)).toEqual({
-      supported: false,
-      openAtLogin: false,
-      requiresApproval: false,
-    });
+  it("maps an enabled login item to on", () => {
+    expect(toLoginItemState({ openAtLogin: true, status: "enabled" })).toEqual({ status: "on" });
   });
 
-  it("maps an enabled login item", () => {
-    expect(toLoginItemState({ openAtLogin: true, status: "enabled" }, true)).toEqual({
-      supported: true,
-      openAtLogin: true,
-      requiresApproval: false,
-    });
+  it("maps requires-approval to pending-approval (the OS reports openAtLogin false)", () => {
+    expect(toLoginItemState({ openAtLogin: false, status: "requires-approval" })).toEqual({ status: "pending-approval" });
   });
 
-  it("surfaces requires-approval (openAtLogin stays false while pending)", () => {
-    expect(toLoginItemState({ openAtLogin: false, status: "requires-approval" }, true)).toEqual({
-      supported: true,
-      openAtLogin: false,
-      requiresApproval: true,
-    });
+  it("maps a non-registered item to off", () => {
+    expect(toLoginItemState({ openAtLogin: false, status: "not-registered" })).toEqual({ status: "off" });
   });
 
   it("tolerates a missing status", () => {
-    expect(toLoginItemState({ openAtLogin: true }, true)).toEqual({
-      supported: true,
-      openAtLogin: true,
-      requiresApproval: false,
-    });
+    expect(toLoginItemState({ openAtLogin: true })).toEqual({ status: "on" });
   });
 });
