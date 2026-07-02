@@ -162,6 +162,66 @@ describe("buildTopology", () => {
     await expect(promise).resolves.toMatchObject({ reachable: true });
   });
 
+  it("surfaces dev databases no live worktree claims as orphans", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev_wt_gone", sizeBytes: 2048, comment: JSON.stringify({ clonedFrom: "app_snap" }), connections: 3 },
+      { name: "app_dev_bak_20260101000000", sizeBytes: 1, comment: null, connections: 0 },
+    ];
+    const adapter = new FakeAdapter({}, {});
+
+    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+
+    expect(graph.orphans).toHaveLength(1);
+    expect(graph.orphans[0]).toEqual({
+      connectionString: "postgres://u:p@localhost:5432/app_dev_wt_gone",
+      connections: 3,
+      meta: { clonedFrom: "app_snap" },
+      name: "app_dev_wt_gone",
+      sizeLabel: "2.0 KB",
+    });
+  });
+
+  it("does not report a database claimed by the main worktree's branch as an orphan", async () => {
+    const databases: CatalogDb[] = [{ name: "app_dev_wt_main", sizeBytes: 1, comment: null, connections: 0 }];
+    const adapter = new FakeAdapter({}, {});
+
+    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+
+    expect(graph.orphans).toEqual([]);
+  });
+
+  it("keeps a slug-collision database claimed while either branch lives", async () => {
+    const databases: CatalogDb[] = [{ name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0 }];
+    const worktrees: WorktreeInfo[] = [
+      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+      { path: "/repo/wt-a", branch: "feature/foo", isMain: false, head: "bbb" },
+    ];
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+
+    expect(graph.orphans).toEqual([]);
+  });
+
+  it("lets a detached-HEAD worktree claim nothing", async () => {
+    const databases: CatalogDb[] = [{ name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 }];
+    const worktrees: WorktreeInfo[] = [
+      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+      { path: "/repo/wt-feature", branch: null, isMain: false, head: "bbb" },
+    ];
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+
+    expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_feature"]);
+  });
+
+  it("reports no orphans when Postgres is unreachable", async () => {
+    const adapter = new FakeAdapter({}, {});
+    const graph = await buildTopology(deps({ adapter, databases: [], worktrees: WORKTREES, throwOnList: true }));
+
+    expect(graph.orphans).toEqual([]);
+  });
+
   it("disables drift + promote guard with the none adapter", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },

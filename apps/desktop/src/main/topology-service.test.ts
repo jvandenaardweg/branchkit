@@ -6,7 +6,7 @@ import { createTopologyService, type TopologyServicePorts } from "./topology-ser
 // Returns a FRESH object each call (never a shared constant) so the change-detection
 // tests exercise the deep compare — reference equality can't mask a broken graphsEqual.
 function graph(reachable: boolean, overrides: Partial<TopologyGraph> = {}): TopologyGraph {
-  return { backups: [], base: null, snapshot: null, worktrees: [], reachable, ...overrides };
+  return { backups: [], base: null, orphans: [], snapshot: null, worktrees: [], reachable, ...overrides };
 }
 
 function project(id: string): ProjectConfig {

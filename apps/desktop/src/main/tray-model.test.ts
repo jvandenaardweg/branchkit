@@ -33,6 +33,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
   return {
     backups: [],
     base: null,
+    orphans: [],
     snapshot: null,
     worktrees: [],
     reachable: true,
