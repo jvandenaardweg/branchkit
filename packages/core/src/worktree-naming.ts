@@ -121,6 +121,19 @@ export function devDbNameForBranch(branch: string, cfg: NamingConfig = DEFAULT_N
   return `${cfg.devDbPrefix}${slugifyBranch(branch, cfg.devDbPrefix)}`;
 }
 
+export const SHADOW_DB_SUFFIX = "_shadow";
+
+/**
+ * Name of a worktree DB's Prisma shadow database. Derived from the PARENT name
+ * (not the branch) so existing worktree names never change: the parent keeps the
+ * full 63-char budget and only the shadow truncates further to fit the suffix.
+ * Parents longer than 56 chars therefore share a shadow-name collision risk —
+ * accepted, mirroring the existing slug-collision story.
+ */
+export function shadowDbNameFor(dbName: string): string {
+  return `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
+}
+
 /** Name of a timestamped backup database created before a promote. */
 export function backupDbName(timestamp: string, cfg: NamingConfig = DEFAULT_NAMING): string {
   return `${cfg.baseDbName}${cfg.backupInfix}${timestamp}`;
@@ -158,11 +171,18 @@ export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING)
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
  * claimed when ANY live branch derives its name (so slug collisions keep it
  * alive as long as one of the colliding branches exists). Branches whose slug
- * is empty derive the bare prefix and claim nothing.
+ * is empty derive the bare prefix and claim nothing. Each live branch also
+ * claims its shadow database name, so an opt-in shadow DB is never reported as
+ * an orphan while its worktree lives — but IS orphaned (and swept) with it.
  */
 export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig = DEFAULT_NAMING): string[] {
   const claimed = new Set(
-    liveBranches.filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0).map((branch) => devDbNameForBranch(branch, cfg))
+    liveBranches
+      .filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0)
+      .flatMap((branch) => {
+        const dbName = devDbNameForBranch(branch, cfg);
+        return [dbName, shadowDbNameFor(dbName)];
+      })
   );
   return dbNames
     .filter(

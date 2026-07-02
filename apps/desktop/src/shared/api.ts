@@ -45,6 +45,11 @@ export const IPC = {
   updateStatus: "update:status",
   loginItemGet: "login-item:get",
   loginItemSet: "login-item:set",
+  cliStatus: "cli:status",
+  cliInstall: "cli:install",
+  integrationsStatus: "integrations:status",
+  integrationsPreview: "integrations:preview",
+  integrationsApply: "integrations:apply",
 } as const;
 
 /** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
@@ -62,6 +67,62 @@ export type UpdateStatus =
   | { state: "downloading"; percent: number }
   | { state: "downloaded"; version: string }
   | { state: "error"; message: string };
+
+/** Install state of the `pg-worktrees` PATH shim (the disk is the source of truth). */
+export interface CliInstallStatus {
+  /** Present when an install attempt failed; human-readable with a manual fallback. */
+  error?: string;
+  installed: boolean;
+  /** Whether the shim's directory is on the interactive PATH (hooks don't need it — they embed the absolute path). */
+  onPath: boolean;
+  /**
+   * "unavailable": no CLI bundle on disk (dev build without `pnpm build:cli`).
+   * "stale": a file exists at the target but points at a different/missing bundle
+   * (or is foreign) — reinstalling overwrites it.
+   */
+  state: "installed" | "not-installed" | "stale" | "unavailable";
+  /** Absolute shim path (~/.local/bin/pg-worktrees). */
+  target: string;
+}
+
+// ---------------------------------------------------------------------------
+// Integrations (hook config for Claude Code / Cursor, written into the managed repo)
+// ---------------------------------------------------------------------------
+
+export type IntegrationTool = "claude" | "cursor";
+
+/**
+ * "configured": our current hook commands are present. "stale": a pg-worktrees
+ * command exists but points at a different shim path (or is partial) — writing
+ * repairs it in place. "manual": the file can't be merged safely (unparseable,
+ * or Cursor's script-path form) — the UI shows guidance instead of a Write button.
+ */
+export type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
+
+export interface IntegrationStatus {
+  description: string;
+  docsUrl: string;
+  label: string;
+  /** Config file relative to the repo root (display only; main derives real paths itself). */
+  relativePath: string;
+  state: IntegrationState;
+  tool: IntegrationTool;
+}
+
+export interface IntegrationsStatus {
+  /** Shim install state — cards gate their Write button on it. */
+  cli: CliInstallStatus;
+  tools: IntegrationStatus[];
+}
+
+/** What `integrations:apply` WOULD write (informational — apply re-merges at write time). */
+export interface IntegrationPreview {
+  after: string;
+  /** False when the file already contains exactly this content. */
+  changed: boolean;
+  exists: boolean;
+  relativePath: string;
+}
 
 /** The OS is the source of truth for launch-at-login — nothing is persisted in config. */
 export interface LoginItemState {
@@ -84,6 +145,17 @@ export interface ActionHandle {
 }
 
 export interface Api {
+  cli: {
+    /** Write (or repair) the ~/.local/bin/pg-worktrees shim; returns the fresh status. */
+    install(): Promise<CliInstallStatus>;
+    status(): Promise<CliInstallStatus>;
+  };
+  integrations: {
+    /** Merge our hooks into the tool's config file in the project's repo; returns fresh statuses. */
+    apply(projectId: string, tool: IntegrationTool): Promise<IntegrationsStatus>;
+    preview(projectId: string, tool: IntegrationTool): Promise<IntegrationPreview>;
+    status(projectId: string): Promise<IntegrationsStatus>;
+  };
   loginItem: {
     get(): Promise<LoginItemState>;
     /** Returns the freshly re-read OS state so the caller always reflects OS truth. */
@@ -106,14 +178,14 @@ export interface Api {
   };
   prune(projectId: string): Promise<string[]>;
   reveal(path: string): Promise<void>;
-  /** Pin (or unpin) a worktree database; a fresh topology is pushed afterwards. */
-  setDbProtected(projectId: string, dbName: string, value: boolean): Promise<void>;
   /**
    * Start an action. `onEvent` receives streamed progress. Returns a handle with
    * the runId + a cancel() function immediately, and a `done` promise that
    * resolves with the outcome when the action finishes.
    */
   runAction(projectId: string, request: ActionRequest, onEvent: (event: ActionEvent) => void): ActionHandle;
+  /** Pin (or unpin) a worktree database; a fresh topology is pushed afterwards. */
+  setDbProtected(projectId: string, dbName: string, value: boolean): Promise<void>;
   topology: {
     get(projectId: string): Promise<TopologyGraph>;
     /** Force an immediate re-poll of the active project. */

@@ -35,18 +35,23 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
         ? { title: "Orphans swept", body: "Orphaned worktree databases were dropped." }
         : { title: "Sweep failed", body: "The orphan sweep did not complete." };
     default:
-      // create / drop / dropBackup succeed fast (surfaced in-app) → silent on success, but a
-      // FAILURE must not be invisible — a tray-initiated op has no activity log to fall back on.
+      // create / ensure / drop / dropBackup succeed fast (surfaced in-app) → silent on success,
+      // but a FAILURE must not be invisible — a tray-initiated op has no activity log to fall
+      // back on. (Auto-provision success notifications are the backstop service's own copy.)
       return exit === 1 ? { title: `${kind} failed`, body: `The ${kind} action did not complete.` } : null;
   }
 }
 
-export function notifyOpResult(kind: ActionKind, exit: 0 | 1): void {
-  const spec = notificationFor(kind, exit);
+/** Fire a native notification (no-op for null specs and unsigned dev builds). */
+export function showNotification(spec: NotificationSpec | null): void {
   if (!spec || !Notification.isSupported()) {
     return;
   }
   new Notification(spec).show();
+}
+
+export function notifyOpResult(kind: ActionKind, exit: 0 | 1): void {
+  showNotification(notificationFor(kind, exit));
 }
 
 export function notifyDbDown(projectName: string): void {

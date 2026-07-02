@@ -1,0 +1,66 @@
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { shimTargetPath } from "./cli-install-model";
+
+// integrations.ts reaches electron through cli-install (bundled CLI path lookup);
+// stub just enough for a dev-build shape ("unavailable" CLI is fine here).
+vi.mock("electron", () => ({
+  app: { isPackaged: false, getAppPath: () => "/nonexistent" },
+}));
+
+const { applyIntegration, getIntegrationsStatus, previewIntegration } = await import("./integrations");
+
+async function tmpRepo(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "pgwt-integrations-"));
+}
+
+describe("integrations FS wiring", () => {
+  it("status → preview → apply → configured, end to end on disk", async () => {
+    const repo = await tmpRepo();
+
+    const before = getIntegrationsStatus(repo);
+    expect(before.tools.map((t) => [t.tool, t.state])).toEqual([
+      ["claude", "not-configured"],
+      ["cursor", "not-configured"],
+    ]);
+
+    const preview = previewIntegration(repo, "claude");
+    expect(preview.exists).toBe(false);
+    expect(preview.changed).toBe(true);
+    expect(preview.after).toContain("WorktreeCreate");
+
+    const after = applyIntegration(repo, "claude");
+    expect(after.tools.find((t) => t.tool === "claude")?.state).toBe("configured");
+
+    const written = await readFile(join(repo, ".claude", "settings.json"), "utf8");
+    expect(written).toBe(preview.after);
+    expect(written).toContain(shimTargetPath(homedir()));
+
+    // Idempotent: a second preview reports nothing to write.
+    expect(previewIntegration(repo, "claude").changed).toBe(false);
+  });
+
+  it("apply merges into a pre-existing file without losing foreign keys", async () => {
+    const repo = await tmpRepo();
+    const claudeDir = join(repo, ".claude");
+    await mkdir(claudeDir);
+    await writeFile(join(claudeDir, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } }, null, 2));
+
+    applyIntegration(repo, "claude");
+
+    const merged = JSON.parse(await readFile(join(claudeDir, "settings.json"), "utf8"));
+    expect(merged.permissions).toEqual({ allow: ["Bash(ls:*)"] });
+    expect(merged.hooks.WorktreeCreate).toHaveLength(1);
+  });
+
+  it("cursor apply creates .cursor/worktrees.json and detection sees it", async () => {
+    const repo = await tmpRepo();
+    const after = applyIntegration(repo, "cursor");
+    expect(after.tools.find((t) => t.tool === "cursor")?.state).toBe("configured");
+    const written = JSON.parse(await readFile(join(repo, ".cursor", "worktrees.json"), "utf8"));
+    expect(written["setup-worktree"]).toHaveLength(1);
+    expect(written["setup-worktree"][0]).toContain("ensure --worktree");
+  });
+});

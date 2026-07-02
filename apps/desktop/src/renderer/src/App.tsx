@@ -2,6 +2,7 @@ import type { ProjectInput, ProjectSummary } from "@shared/domain";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { AppSettings } from "./components/app-settings";
 import { ProjectForm } from "./components/project-form";
+import { ProjectIntegrations } from "./components/project-integrations";
 import { ProjectSidebar } from "./components/project-sidebar";
 import { SetupScreen } from "./components/setup-screen";
 import { TopologyView } from "./components/topology-view";
@@ -9,7 +10,12 @@ import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
 import { cn } from "./lib/cn";
 
-type Mode = { kind: "view" } | { kind: "add" } | { kind: "edit"; project: ProjectSummary } | { kind: "settings" };
+type Mode =
+  | { kind: "view" }
+  | { kind: "add" }
+  | { kind: "edit"; project: ProjectSummary }
+  | { kind: "integrations"; project: ProjectSummary }
+  | { kind: "settings" };
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
@@ -199,12 +205,23 @@ export function App() {
             initial={mode.project}
             onCancel={() => setMode({ kind: "view" })}
             onDelete={handleDelete}
+            onOpenIntegrations={() => setMode({ kind: "integrations", project: mode.project })}
             onSubmit={(input) => handleEditSubmit(mode.project.id, input)}
+          />
+        ) : mode.kind === "integrations" ? (
+          <ProjectIntegrations
+            onClose={() => setMode({ kind: "view" })}
+            onOpenGeneral={() => setMode({ kind: "edit", project: mode.project })}
+            project={mode.project}
           />
         ) : mode.kind === "settings" ? (
           <AppSettings onClose={() => setMode({ kind: "view" })} />
         ) : activeProject ? (
-          <TopologyView key={activeProject.id} project={activeProject} />
+          <TopologyView
+            key={activeProject.id}
+            onOpenIntegrations={() => setMode({ kind: "integrations", project: activeProject })}
+            project={activeProject}
+          />
         ) : null}
       </main>
     </div>

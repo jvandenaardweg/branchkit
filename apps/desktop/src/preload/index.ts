@@ -64,6 +64,15 @@ const api: Api = {
     get: () => ipcRenderer.invoke(IPC.loginItemGet),
     set: (openAtLogin) => ipcRenderer.invoke(IPC.loginItemSet, openAtLogin),
   },
+  cli: {
+    status: () => ipcRenderer.invoke(IPC.cliStatus),
+    install: () => ipcRenderer.invoke(IPC.cliInstall),
+  },
+  integrations: {
+    status: (projectId) => ipcRenderer.invoke(IPC.integrationsStatus, projectId),
+    preview: (projectId, tool) => ipcRenderer.invoke(IPC.integrationsPreview, projectId, tool),
+    apply: (projectId, tool) => ipcRenderer.invoke(IPC.integrationsApply, projectId, tool),
+  },
 };
 
 contextBridge.exposeInMainWorld("api", api);

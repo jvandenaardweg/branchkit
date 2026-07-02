@@ -139,7 +139,8 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
         baseConnectionString: connection,
         naming,
         migration: repo.hasPrismaMigrations ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
-        injection: { mode: "display" },
+        injection: { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
+        provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
       });
       projectId = project.id;
     } catch (err) {
@@ -233,6 +234,10 @@ export function SetupScreen({ onComplete }: { onComplete: (projectId: string) =>
                     <div className="flex gap-3">
                       <dt className="w-20 shrink-0 text-muted">branches</dt>
                       <dd className="truncate font-mono text-text">{naming ? `${naming.devDbPrefix}<slug>` : "—"}</dd>
+                    </div>
+                    <div className="flex gap-3">
+                      <dt className="w-20 shrink-0 text-muted">env</dt>
+                      <dd className="truncate font-mono text-text">.env.local · DATABASE_URL</dd>
                     </div>
                   </dl>
                 </div>

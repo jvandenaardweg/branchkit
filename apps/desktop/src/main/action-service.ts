@@ -9,7 +9,7 @@ import type { ActionRequest, ActionResult } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
-import { notifyOpResult } from "./notifications";
+import { type NotificationSpec, notifyOpResult, showNotification } from "./notifications";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunner } from "./pg-tools";
 import { getConfigStore } from "./store";
@@ -27,6 +27,11 @@ export function cancel(runId: string): void {
 }
 
 export interface RunProjectActionArgs {
+  /**
+   * Overrides the default per-kind completion notification (auto-provision runs
+   * bring their own copy). Return null to stay silent for that outcome.
+   */
+  notify?: (result: ActionResult) => NotificationSpec | null;
   /** Progress sink: the renderer's per-run channel, or a tray listener. */
   onEvent: OnEvent;
   projectId: string;
@@ -58,7 +63,7 @@ function createLazyPgToolRunner(connectionString: string, signal: AbortSignal, c
   };
 }
 
-export async function runProjectAction({ projectId, runId, request, onEvent }: RunProjectActionArgs): Promise<ActionResult> {
+export async function runProjectAction({ projectId, runId, request, onEvent, notify }: RunProjectActionArgs): Promise<ActionResult> {
   const project = getConfigStore().get(projectId);
   if (!project) {
     const error = `project not found: ${projectId}`;
@@ -87,6 +92,7 @@ export async function runProjectAction({ projectId, runId, request, onEvent }: R
     const deps: RunActionDeps = {
       naming: project.naming,
       injection: project.injection,
+      provisioning: project.provisioning,
       connector,
       tools: createLazyPgToolRunner(connectionString, controller.signal, connector),
       adapter: buildMigrationAdapter(project.migration),
@@ -96,14 +102,24 @@ export async function runProjectAction({ projectId, runId, request, onEvent }: R
       connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
     };
     await runAction(deps, request, onEvent, controller.signal);
-    notifyOpResult(request.kind, 0);
-    return { code: 0 };
+    const result: ActionResult = { code: 0 };
+    if (notify) {
+      showNotification(notify(result));
+    } else {
+      notifyOpResult(request.kind, 0);
+    }
+    return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : "action failed";
     onEvent({ type: "error", data: message });
     onEvent({ type: "exit", data: "1" });
-    notifyOpResult(request.kind, 1);
-    return { code: 1, error: message };
+    const result: ActionResult = { code: 1, error: message };
+    if (notify) {
+      showNotification(notify(result));
+    } else {
+      notifyOpResult(request.kind, 1);
+    }
+    return result;
   } finally {
     runControllers.delete(runId);
   }

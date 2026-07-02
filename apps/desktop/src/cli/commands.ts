@@ -1,0 +1,302 @@
+/**
+ * CLI command implementations. Destructive surface is deliberately tiny: `ensure`
+ * and `removed` (plus their Claude Code stdin wrappers) — create/drop/promote stay
+ * in the app. Every dependency with side effects is injectable for tests.
+ */
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import type { PgConnector } from "@pg-worktrees/core/pg-ports";
+import { devDbNameForBranch, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import {
+  type DbMeta,
+  dropWorktreeDb,
+  listWorktreeDbs,
+  markWorktreeRemoved,
+  readDbMeta,
+  type WorktreeOpsContext,
+} from "@pg-worktrees/core/worktree-ops";
+import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+import { getBranchForPath } from "../main/git";
+import { buildCliContext, type CliContext } from "./context";
+
+const execFileAsync = promisify(execFile);
+
+export type Print = (line: string) => void;
+
+export interface CommandDeps {
+  buildCliContext(startDir: string, urlFlag?: string): Promise<CliContext>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  getBranchForPath(worktreePath: string): Promise<string>;
+  /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
+  git(args: string[]): Promise<string>;
+  listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
+  markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  pathExists(path: string): boolean;
+  provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
+  readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta>;
+}
+
+export const DEFAULT_DEPS: CommandDeps = {
+  buildCliContext,
+  dropWorktreeDb,
+  getBranchForPath,
+  git: async (args) => (await execFileAsync("git", args)).stdout,
+  listWorktreeDbs,
+  markWorktreeRemoved,
+  pathExists: existsSync,
+  provisionWorktreeDb,
+  readDbMeta,
+};
+
+function note(message: string): void {
+  process.stderr.write(`${message}\n`);
+}
+
+async function branchOrThrow(deps: CommandDeps, worktreePath: string): Promise<string> {
+  const branch = await deps.getBranchForPath(worktreePath);
+  if (branch === "HEAD") {
+    throw new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
+  }
+  return branch;
+}
+
+export interface EnsureArgs {
+  json: boolean;
+  url?: string;
+  worktree: string;
+}
+
+/** Idempotent provisioning of the worktree's database (+ env, + optional shadow). */
+export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<ProvisionOutcome> {
+  const worktree = resolve(args.worktree);
+  const cli = await deps.buildCliContext(worktree, args.url);
+  const branch = await branchOrThrow(deps, worktree);
+  const dbName = devDbNameForBranch(branch, cli.entry.naming);
+  const outcome = await deps.provisionWorktreeDb(cli.ctx, dbName, {
+    connectionStringForDb: cli.connectionStringForDb,
+    destructive: false,
+    injection: cli.entry.injection,
+    shadowDb: cli.entry.provisioning.shadowDb,
+    worktreePath: worktree,
+  });
+  if (args.json) {
+    print(JSON.stringify(outcome));
+  } else {
+    print(`database: ${outcome.dbName}`);
+    if (outcome.wroteFile) {
+      print(`env: ${outcome.wroteFile}`);
+    }
+  }
+  return outcome;
+}
+
+export interface RemovedArgs {
+  repo?: string;
+  url?: string;
+  worktree: string;
+}
+
+/** Branch of a gone worktree, recovered from git's (possibly prunable) records. */
+async function branchFromWorktreeRecords(deps: CommandDeps, repo: string, worktreePath: string): Promise<string | null> {
+  const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
+  const target = resolve(worktreePath);
+  let inTarget = false;
+  for (const rawLine of stdout.split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("worktree ")) {
+      inTarget = resolve(line.slice("worktree ".length)) === target;
+    } else if (inTarget && line.startsWith("branch ")) {
+      return line.slice("branch ".length).replace("refs/heads/", "");
+    }
+  }
+  return null;
+}
+
+/**
+ * Handle a removed worktree per the project's policy: `autoDrop` drops the DB
+ * (falling back to a provenance mark when it is pinned), otherwise the DB is kept
+ * and marked `worktreeRemovedAt` for a confident drop from the app. Unresolvable
+ * situations are notes, not errors — the app's orphan sweep is the backstop.
+ */
+export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
+  const worktree = resolve(args.worktree);
+  const worktreeExists = deps.pathExists(worktree);
+  const startDir = worktreeExists ? worktree : args.repo ? resolve(args.repo) : null;
+  if (!startDir) {
+    note(`worktree ${worktree} no longer exists and no --repo was given — leaving cleanup to the app's orphan sweep`);
+    return;
+  }
+
+  const cli = await deps.buildCliContext(startDir, args.url);
+  const branch = worktreeExists ? await branchOrThrow(deps, worktree) : await branchFromWorktreeRecords(deps, startDir, worktree);
+  if (!branch) {
+    note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
+    return;
+  }
+
+  const dbName = devDbNameForBranch(branch, cli.entry.naming);
+  if (cli.entry.provisioning.autoDrop) {
+    try {
+      await deps.dropWorktreeDb(cli.ctx, dbName);
+    } catch (error) {
+      // A pinned database must survive auto-drop; keep it and mark it instead.
+      if (error instanceof Error && error.message.includes("protected")) {
+        note(`${dbName} is protected — keeping it and marking the worktree as removed`);
+        await deps.markWorktreeRemoved(cli.ctx, dbName);
+        return;
+      }
+      throw error;
+    }
+  } else {
+    await deps.markWorktreeRemoved(cli.ctx, dbName);
+  }
+}
+
+export interface ListArgs {
+  json: boolean;
+  repo?: string;
+  url?: string;
+  worktree?: string;
+}
+
+export async function runList(args: ListArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
+  const startDir = resolve(args.repo ?? args.worktree ?? process.cwd());
+  const cli = await deps.buildCliContext(startDir, args.url);
+  const names = await deps.listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
+  const rows = await Promise.all(
+    names.map(async (name) => {
+      const meta = await deps.readDbMeta(cli.ctx.connector, name);
+      return { name, meta };
+    })
+  );
+  if (args.json) {
+    print(JSON.stringify(rows));
+    return;
+  }
+  for (const { name, meta } of rows) {
+    const tags = [
+      meta.shadowOf ? `shadow of ${meta.shadowOf}` : null,
+      meta.protectedAt ? "protected" : null,
+      meta.worktreeRemovedAt ? "worktree removed" : null,
+    ].filter(Boolean);
+    print(tags.length ? `${name}  (${tags.join(", ")})` : name);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Claude Code hook wrappers (JSON on stdin; see code.claude.com/docs/en/hooks)
+// ---------------------------------------------------------------------------
+
+interface WorktreeCreatePayload {
+  worktree_request?: { base_path?: string; isolation_name?: string };
+}
+
+interface WorktreeRemovePayload {
+  worktree_path?: string;
+}
+
+function parsePayload<T>(stdin: string): T {
+  try {
+    return JSON.parse(stdin) as T;
+  } catch {
+    throw new Error("expected a JSON payload on stdin (this command is meant to run as a Claude Code hook)");
+  }
+}
+
+/** Where claude-create puts worktrees: a sibling of the repo, one dir per isolation name. */
+export function worktreeDirFor(basePath: string, isolationName: string): string {
+  return join(dirname(resolve(basePath)), `${basename(resolve(basePath))}-worktrees`, isolationName.replace(/\//g, "-"));
+}
+
+/**
+ * Claude Code `WorktreeCreate` hook body: this REPLACES git's default worktree
+ * creation, so it must run `git worktree add` itself and echo the new path as the
+ * ONLY stdout line. A DB provisioning failure is non-fatal by design — a broken
+ * database must never strand a created worktree or block the agent from coding.
+ * Only a git failure (nothing was created) may make the hook exit non-zero.
+ */
+export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
+  const payload = parsePayload<WorktreeCreatePayload>(stdin);
+  const basePath = payload.worktree_request?.base_path;
+  const name = payload.worktree_request?.isolation_name;
+  if (!basePath || !name) {
+    throw new Error("WorktreeCreate payload is missing worktree_request.base_path / isolation_name");
+  }
+
+  const dir = worktreeDirFor(basePath, name);
+  const branchExists = await deps
+    .git(["-C", basePath, "rev-parse", "--verify", "--quiet", `refs/heads/${name}`])
+    .then(() => true)
+    .catch(() => false);
+  const addArgs = branchExists ? ["worktree", "add", dir, name] : ["worktree", "add", "-b", name, dir];
+  const gitOutput = await deps.git(["-C", basePath, ...addArgs]);
+  if (gitOutput.trim()) {
+    note(gitOutput.trim());
+  }
+
+  try {
+    await runEnsure({ worktree: dir, json: false }, deps, note);
+  } catch (error) {
+    note(`warning: worktree created but database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  print(dir);
+}
+
+/** Claude Code `WorktreeRemove` hook body. Never fails — exit codes are ignored anyway. */
+export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
+  try {
+    const payload = parsePayload<WorktreeRemovePayload>(stdin);
+    if (!payload.worktree_path) {
+      note("WorktreeRemove payload has no worktree_path — nothing to do");
+      return;
+    }
+    await runRemoved({ worktree: payload.worktree_path }, deps);
+  } catch (error) {
+    note(`warning: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hook config snippets
+// ---------------------------------------------------------------------------
+
+export function shimPath(): string {
+  return join(homedir(), ".local", "bin", "pg-worktrees");
+}
+
+export function hookSnippet(tool: string, shim: string = shimPath()): string {
+  switch (tool) {
+    case "claude":
+      return [
+        "Merge into .claude/settings.json:",
+        JSON.stringify(
+          {
+            hooks: {
+              WorktreeCreate: [{ hooks: [{ type: "command", command: `"${shim}" claude-create` }] }],
+              WorktreeRemove: [{ hooks: [{ type: "command", command: `"${shim}" claude-remove` }] }],
+            },
+          },
+          null,
+          2
+        ),
+      ].join("\n");
+    case "cursor":
+      return [
+        "Merge into .cursor/worktrees.json (runs inside the new worktree):",
+        JSON.stringify({ "setup-worktree": [`"${shim}" ensure --worktree "$(pwd)"`] }, null, 2),
+      ].join("\n");
+    case "conductor":
+      return [
+        "Merge into .conductor/settings.toml:",
+        "[scripts]",
+        `setup = '"${shim}" ensure --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+        `archive = '"${shim}" removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+      ].join("\n");
+    default:
+      throw new Error(`unknown tool "${tool}" — expected claude, cursor, or conductor`);
+  }
+}

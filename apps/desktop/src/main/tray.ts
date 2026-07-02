@@ -164,7 +164,9 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
     sub.push({
       label: "Create database",
       enabled: !busy,
-      click: () => void runTrayAction(projectId, { kind: "create", worktreePath: wt.path }),
+      // ensure, not create: same outcome when the DB is missing, but never destructive
+      // if a DB appeared between the tray render and the click.
+      click: () => void runTrayAction(projectId, { kind: "ensure", worktreePath: wt.path }),
     });
   }
   sub.push({

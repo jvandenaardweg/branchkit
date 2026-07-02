@@ -16,14 +16,22 @@ export interface MigrationSettings {
   type: MigrationType;
 }
 
-export type InjectionMode = "display" | "file";
+// Injection types are owned by @pg-worktrees/core (the injector runs there, shared
+// with the CLI); re-exported type-only like the naming/provenance types below.
+import type { InjectionMode, InjectionSettings } from "@pg-worktrees/core/env-injection";
 
-export interface InjectionSettings {
-  /** Key to set in that file (file mode). e.g. "DATABASE_URL". */
-  key?: string;
-  mode: InjectionMode;
-  /** File to patch, relative to a worktree root (file mode). e.g. ".env". */
-  targetFile?: string;
+export type { InjectionMode, InjectionSettings };
+
+/** Automatic provisioning behavior for a project's worktree databases. */
+export interface ProvisioningSettings {
+  /** Drop a clone when its worktree disappears (protected DBs are never dropped). */
+  autoDrop: boolean;
+  /** Poll backstop: provision new worktrees the app notices without a database. */
+  autoEnsure: boolean;
+  /** Notify on auto-provision success (failures always notify). */
+  notifyOnSuccess: boolean;
+  /** Also provision `<db>_shadow` and inject SHADOW_<key>. */
+  shadowDb: boolean;
 }
 
 /** Full per-project config, including the secret connection string (main process only). */
@@ -35,6 +43,7 @@ export interface ProjectConfig {
   migration: MigrationSettings;
   name: string;
   naming: NamingSettings;
+  provisioning: ProvisioningSettings;
   /** Absolute path to the managed git repo (all git ops run with -C repoDir). */
   repoDir: string;
 }
@@ -52,6 +61,7 @@ export interface ProjectInput {
   migration: MigrationSettings;
   name: string;
   naming: NamingSettings;
+  provisioning: ProvisioningSettings;
   repoDir: string;
 }
 
@@ -161,13 +171,13 @@ export interface TopologyGraph {
 // Actions
 // ---------------------------------------------------------------------------
 
-export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "dropOrphan" | "promote" | "refresh" | "sweepOrphans";
+export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "dropOrphan" | "ensure" | "promote" | "refresh" | "sweepOrphans";
 
 export interface ActionRequest {
   /** Backup or orphan database name; required for dropBackup/dropOrphan. */
   dbName?: string;
   kind: ActionKind;
-  /** Absolute worktree path; required for create/drop/promote. */
+  /** Absolute worktree path; required for create/ensure/drop/promote. */
   worktreePath?: string;
 }
 

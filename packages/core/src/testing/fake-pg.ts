@@ -1,0 +1,120 @@
+import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
+
+/** Sentinel values for a DB's applied-migrations state in {@link FakePg}. */
+export type AppliedState = string[] | "missing" | "error";
+
+/**
+ * In-memory Postgres double implementing both the SQL connector and the
+ * dump/restore tool runner. It interprets the exact statements worktree-ops emits
+ * so tests exercise the real SQL, not a hand-rolled shortcut. Shared by the
+ * worktree-ops and worktree-provision test suites.
+ */
+export class FakePg implements PgConnector, PgToolRunner {
+  dbs = new Set<string>();
+  comments = new Map<string, Record<string, string>>();
+  applied = new Map<string, AppliedState>();
+  sqlLog: string[] = [];
+  dumps: Array<{ from: string; to: string }> = [];
+
+  withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+    const client: SqlClient = {
+      query: <R extends Record<string, unknown>>(text: string, values?: unknown[]) =>
+        this.run(database, text, values) as unknown as Promise<{ rows: R[] }>,
+    };
+    return fn(client);
+  }
+
+  private async run(database: string, text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    this.sqlLog.push(text);
+
+    if (text.startsWith("SELECT 1 FROM pg_database WHERE datname = $1")) {
+      const name = String(values?.[0]);
+      return { rows: this.dbs.has(name) ? [{ one: 1 }] : [] };
+    }
+
+    if (text.startsWith("SELECT shobj_description")) {
+      const name = String(values?.[0]);
+      if (!this.dbs.has(name)) {
+        return { rows: [] };
+      }
+      const meta = this.comments.get(name);
+      return { rows: [{ comment: meta ? JSON.stringify(meta) : null }] };
+    }
+
+    if (text.startsWith("SELECT datname FROM pg_database WHERE datname LIKE $1")) {
+      const pattern = String(values?.[0]);
+      const prefix = pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
+      const names = Array.from(this.dbs)
+        .filter((n) => n.startsWith(prefix))
+        .sort();
+      return { rows: names.map((datname) => ({ datname })) };
+    }
+
+    if (text.includes("_prisma_migrations")) {
+      const state = this.applied.get(database);
+      if (state === undefined || state === "missing") {
+        const err = new Error('relation "_prisma_migrations" does not exist') as Error & { code: string };
+        err.code = "42P01";
+        throw err;
+      }
+      if (state === "error") {
+        throw new Error("connection lost");
+      }
+      return { rows: state.map((migration_name) => ({ migration_name })) };
+    }
+
+    if (text.startsWith("SELECT pg_terminate_backend")) {
+      return { rows: [] };
+    }
+
+    if (text.includes("TEMPLATE")) {
+      const match = text.match(/CREATE DATABASE "([^"]+)" TEMPLATE "([^"]+)"/);
+      if (!match) {
+        throw new Error(`fake: unparseable TEMPLATE statement: ${text}`);
+      }
+      const [, db, snap] = match;
+      this.dbs.add(db);
+      const snapApplied = this.applied.get(snap);
+      this.applied.set(db, Array.isArray(snapApplied) ? [...snapApplied] : []);
+      return { rows: [] };
+    }
+
+    if (text.startsWith("CREATE DATABASE")) {
+      const name = text.match(/CREATE DATABASE "([^"]+)"/)?.[1];
+      if (name) {
+        this.dbs.add(name);
+        this.applied.set(name, []);
+      }
+      return { rows: [] };
+    }
+
+    if (text.startsWith("DROP DATABASE")) {
+      const name = text.match(/DROP DATABASE IF EXISTS "([^"]+)"/)?.[1];
+      if (name) {
+        this.dbs.delete(name);
+        this.applied.delete(name);
+        this.comments.delete(name);
+      }
+      return { rows: [] };
+    }
+
+    if (text.startsWith("COMMENT ON DATABASE")) {
+      const name = text.match(/COMMENT ON DATABASE "([^"]+)"/)?.[1];
+      const raw = text.slice(text.indexOf("IS '") + 4, text.lastIndexOf("';")).replace(/''/g, "'");
+      if (name) {
+        this.comments.set(name, JSON.parse(raw));
+      }
+      return { rows: [] };
+    }
+
+    throw new Error(`fake: unhandled SQL: ${text}`);
+  }
+
+  dumpRestore(from: string, to: string): Promise<void> {
+    this.dumps.push({ from, to });
+    const src = this.applied.get(from);
+    this.applied.set(to, Array.isArray(src) ? [...src] : []);
+    this.dbs.add(to);
+    return Promise.resolve();
+  }
+}

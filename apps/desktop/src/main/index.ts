@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, session, shell } from "electron";
 import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
+import { startAutoProvisionService } from "./auto-provision-service";
+import { syncCliProjectsFile } from "./cli-config";
 import { registerIpc } from "./ipc";
 import { shouldStartHidden } from "./login-item-model";
 import { wasOpenedAtLoginLaunch } from "./login-items";
@@ -202,6 +204,8 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
 
     initializeConfigStore();
     registerIpc();
+    // Keep the CLI's settings export fresh across app updates and hand-edits.
+    syncCliProjectsFile();
 
     if (!startHidden) {
       createWindow();
@@ -212,6 +216,8 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     // smoke run needs — skip it under PGWT_SMOKE so that run stays deterministic.
     if (process.env.PGWT_SMOKE !== "1") {
       initTray({ showMainWindow });
+      // Subscribe before start() so the backstop sees the very first push too.
+      startAutoProvisionService();
       topologyService.start();
     }
 

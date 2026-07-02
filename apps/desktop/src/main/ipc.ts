@@ -6,8 +6,11 @@ import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
+import { syncCliProjectsFile } from "./cli-config";
+import { getCliInstallStatus, installCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
 import { pruneWorktrees } from "./git";
+import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { createConnector, testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
@@ -55,9 +58,20 @@ export function registerIpc(): void {
 
   // --- projects ---
   handle(IPC.projectsList, () => store.list());
-  handle(IPC.projectsAdd, (_event, input: ProjectInput) => store.add(input));
-  handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => store.update(id, input));
-  handle(IPC.projectsRemove, (_event, id: string) => store.remove(id));
+  handle(IPC.projectsAdd, (_event, input: ProjectInput) => {
+    const summary = store.add(input);
+    syncCliProjectsFile();
+    return summary;
+  });
+  handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => {
+    const summary = store.update(id, input);
+    syncCliProjectsFile();
+    return summary;
+  });
+  handle(IPC.projectsRemove, (_event, id: string) => {
+    store.remove(id);
+    syncCliProjectsFile();
+  });
   handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
   // The project the user is now viewing: persist it (restored across launches) and repoint
   // the single topology poll so the tray + window agree on which project is live. A same-id
@@ -131,4 +145,19 @@ export function registerIpc(): void {
   // --- launch at login ---
   handle(IPC.loginItemGet, () => getLoginItemState());
   handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));
+
+  // --- command-line tool shim ---
+  handle(IPC.cliStatus, () => getCliInstallStatus());
+  handle(IPC.cliInstall, () => installCliShim());
+
+  // --- integrations (hook config written into the managed repo) ---
+  // Paths are derived main-side from the project's repoDir + fixed relative
+  // constants; the tool value is validated against the literal union.
+  handle(IPC.integrationsStatus, (_event, projectId: string) => getIntegrationsStatus(requireRepoDir(store, projectId)));
+  handle(IPC.integrationsPreview, (_event, projectId: string, tool: unknown) =>
+    previewIntegration(requireRepoDir(store, projectId), assertIntegrationTool(tool))
+  );
+  handle(IPC.integrationsApply, (_event, projectId: string, tool: unknown) =>
+    applyIntegration(requireRepoDir(store, projectId), assertIntegrationTool(tool))
+  );
 }
