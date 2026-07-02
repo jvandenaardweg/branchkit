@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
   type CommandDeps,
   hookSnippet,
@@ -272,12 +273,17 @@ describe("runClaudeRemove", () => {
 });
 
 describe("hookSnippet", () => {
-  it("embeds the shim path for every tool and rejects unknown tools", () => {
+  it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
     for (const tool of ["claude", "cursor", "conductor"]) {
-      expect(hookSnippet(tool, "/home/u/.local/bin/pg-worktrees")).toContain("/home/u/.local/bin/pg-worktrees");
+      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/pg-worktrees");
     }
-    expect(hookSnippet("claude", "/shim")).toContain("WorktreeCreate");
-    expect(hookSnippet("cursor", "/shim")).toContain("setup-worktree");
+    expect(hookSnippet("claude")).toContain("WorktreeCreate");
+    expect(hookSnippet("cursor")).toContain("setup-worktree");
     expect(() => hookSnippet("zed")).toThrow(/unknown tool/);
+  });
+
+  it("claude/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
+    expect(hookSnippet("claude")).toContain(mergeClaude(null).trimEnd());
+    expect(hookSnippet("cursor")).toContain(mergeCursor(null).trimEnd());
   });
 });
