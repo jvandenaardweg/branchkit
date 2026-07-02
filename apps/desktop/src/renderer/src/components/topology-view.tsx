@@ -1,5 +1,5 @@
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
-import { memo, type PointerEvent, useCallback, useRef, useState } from "react";
+import { memo, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { useTopology } from "../hooks/use-topology";
@@ -17,11 +17,34 @@ import { Button } from "./ui/button";
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
 
-export function TopologyView({ project, onOpenIntegrations }: { onOpenIntegrations?: () => void; project: ProjectSummary }) {
+export function TopologyView({
+  autoStartRefresh = false,
+  onAutoRefreshStarted,
+  onOpenIntegrations,
+  project,
+}: {
+  /** Kick a snapshot refresh on mount — the setup screen's handoff for a freshly created project. */
+  autoStartRefresh?: boolean;
+  onAutoRefreshStarted?: () => void;
+  onOpenIntegrations?: () => void;
+  project: ProjectSummary;
+}) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
+
+  // Ref guard, not just the effect deps: StrictMode double-invokes effects and
+  // useActionRunner's busy guard is state-based, so without it two refreshes launch.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStartRefresh || autoStarted.current) {
+      return;
+    }
+    autoStarted.current = true;
+    onAutoRefreshStarted?.();
+    void run({ kind: "refresh" });
+  }, [autoStartRefresh, onAutoRefreshStarted, run]);
   const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -98,7 +121,13 @@ export function TopologyView({ project, onOpenIntegrations }: { onOpenIntegratio
             <div className="relative min-w-0 flex-1">
               <CanvasChrome down={!reachable} project={project} />
               {graph ? (
-                <TopologyCanvas graph={graph} onSelect={setSelectedId} selectedId={selectedId} showAll={showAll} />
+                <TopologyCanvas
+                  graph={graph}
+                  onSelect={setSelectedId}
+                  selectedId={selectedId}
+                  showAll={showAll}
+                  snapshotName={project.naming.snapshotDbName}
+                />
               ) : (
                 <CanvasFallback error={error} loading={loading} />
               )}
@@ -106,6 +135,7 @@ export function TopologyView({ project, onOpenIntegrations }: { onOpenIntegratio
             {graph ? (
               <DetailPanel
                 busy={busy}
+                events={events}
                 graph={graph}
                 naming={project.naming}
                 onAction={run}

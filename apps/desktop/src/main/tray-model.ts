@@ -109,12 +109,20 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
   // amber (pending / stale / unverified) and muted (no database) do NOT light the icon.
   const redCount = worktrees.filter((w) => w.promote.tone === "red").length;
 
-  const snapshot = graph.snapshot
-    ? (() => {
-        const drift = snapshotDriftStatus(graph.snapshot.drift);
-        return { label: drift.short, tone: drift.tone };
-      })()
-    : null;
+  // A live rebuild (refresh or promote) outranks catalog truth: mid-promote the snapshot
+  // DB is briefly dropped, and "refreshing…" is the honest story either way. Muted so an
+  // in-progress rebuild never tints the icon; a failure is red.
+  const snapshot: TrayModel["snapshot"] =
+    graph.snapshotState?.status === "rebuilding"
+      ? { label: "refreshing…", tone: "muted" }
+      : graph.snapshotState?.status === "failed"
+        ? { label: "refresh failed", tone: "red" }
+        : graph.snapshot
+          ? (() => {
+              const drift = snapshotDriftStatus(graph.snapshot.drift);
+              return { label: drift.short, tone: drift.tone };
+            })()
+          : null;
 
   return {
     reachable: true,

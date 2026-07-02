@@ -1,5 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
-import { LayersIcon } from "../icons";
+import { LayersIcon, RefreshIcon } from "../icons";
 import { connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
@@ -8,6 +8,13 @@ type BaseFlowNode = Extract<FlowNode, { type: "base" }>;
 
 function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: StatusTone } {
   if (data.role === "snapshot") {
+    // A live rebuild outranks drift: mid-rebuild the catalog row is stale or missing.
+    if (data.runState?.status === "rebuilding") {
+      return { status: "rebuilding from base", tone: "muted" };
+    }
+    if (data.runState?.status === "failed") {
+      return { status: data.runState.error, tone: "red" };
+    }
     const drift = snapshotDriftStatus(data.drift ?? null);
     return { status: drift.summary, tone: drift.tone };
   }
@@ -30,7 +37,13 @@ export function BaseNode({ data, selected }: NodeProps<BaseFlowNode>) {
       selected={selected}
       subtitle={data.subtitle}
       title={data.name}
-      titleRight={<StatusDot title={status} tone={tone} />}
+      titleRight={
+        data.runState?.status === "rebuilding" ? (
+          <RefreshIcon className="size-3.5 animate-spin text-muted" />
+        ) : (
+          <StatusDot title={status} tone={tone} />
+        )
+      }
     />
   );
 }

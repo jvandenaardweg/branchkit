@@ -5,11 +5,13 @@ import type {
   BaseLikeNode,
   NamingSettings,
   OrphanNode,
+  SnapshotRunState,
   TopologyGraph,
   WorktreeNode,
 } from "@shared/domain";
 import type { ReactNode } from "react";
 import { memo, useState } from "react";
+import type { ActivityEntry } from "../hooks/use-action-runner";
 import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
@@ -22,6 +24,8 @@ import { Button } from "./ui/button";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
+  /** This window's streamed action log — the snapshot detail tails it while it owns the rebuild. */
+  events: ActivityEntry[];
   graph: TopologyGraph;
   naming: NamingSettings;
   onAction: (request: ActionRequest) => void;
@@ -35,6 +39,7 @@ interface DetailPanelProps {
 
 export const DetailPanel = memo(function DetailPanel({
   busy,
+  events,
   graph,
   naming,
   onAction,
@@ -43,20 +48,46 @@ export const DetailPanel = memo(function DetailPanel({
   reachable,
   selectedId,
 }: DetailPanelProps) {
+  const snapshotRebuilding = graph.snapshotState?.status === "rebuilding";
   let body: ReactNode = null;
   if (selectedId === "base" && graph.base) {
-    body = <BaseLikeDetail busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
+    body = <BaseLikeDetail backups={graph.backups} busy={busy} naming={naming} node={graph.base} onAction={onAction} variant="base" />;
+  } else if (selectedId === "snapshot" && graph.snapshotState) {
+    body = (
+      <SnapshotRunDetail
+        busy={busy}
+        events={events}
+        name={graph.snapshot?.name ?? naming.snapshotDbName}
+        onAction={onAction}
+        state={graph.snapshotState}
+      />
+    );
   } else if (selectedId === "snapshot" && graph.snapshot) {
-    body = <BaseLikeDetail busy={busy} naming={naming} node={graph.snapshot} onAction={onAction} variant="snapshot" />;
-  } else if (selectedId === "backups") {
-    body = <BackupsDetail backups={graph.backups} busy={busy} onAction={onAction} reachable={reachable} />;
+    body = (
+      <BaseLikeDetail
+        busy={busy}
+        naming={naming}
+        node={graph.snapshot}
+        onAction={onAction}
+        rebuilding={snapshotRebuilding}
+        variant="snapshot"
+      />
+    );
   } else if (selectedId === "orphans") {
     body = <OrphansDetail busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />;
   } else if (selectedId?.startsWith("wt:")) {
     const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
     if (wt) {
       body = (
-        <WorktreeDetail busy={busy} key={wt.path} onAction={onAction} onSetProtected={onSetProtected} reachable={reachable} worktree={wt} />
+        <WorktreeDetail
+          busy={busy}
+          key={wt.path}
+          onAction={onAction}
+          onSetProtected={onSetProtected}
+          reachable={reachable}
+          snapshotReady={Boolean(graph.snapshot) && !snapshotRebuilding}
+          worktree={wt}
+        />
       );
     }
   }
@@ -129,17 +160,93 @@ function MigrationList({ items, title, tone }: { items: string[]; title: string;
   );
 }
 
+const LOG_TONE: Record<ActivityEntry["type"], string> = {
+  start: "text-text",
+  log: "text-muted",
+  error: "text-red",
+  exit: "text-faint",
+};
+
+/**
+ * The snapshot node's detail while a rebuild is running or after it failed. The live
+ * log only streams to the window that started the run (busy is set there); a run
+ * started from another surface (tray, CLI-less future hooks) still shows state +
+ * Cancel via the graph's runId, just without a log.
+ */
+function SnapshotRunDetail({
+  busy,
+  events,
+  name,
+  onAction,
+  state,
+}: {
+  busy: ActionKind | null;
+  events: ActivityEntry[];
+  name: string;
+  onAction: (request: ActionRequest) => void;
+  state: SnapshotRunState;
+}) {
+  const ownsRun = busy === "refresh" || busy === "promote";
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <SectionTitle>{name}</SectionTitle>
+        <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
+          {state.status === "rebuilding" ? "rebuilding…" : "refresh failed"}
+        </Badge>
+        <p className="text-muted text-xs leading-relaxed">
+          {state.status === "rebuilding"
+            ? "Re-snapshotting base into the snapshot DB. New worktree databases can be created once it finishes."
+            : "The last snapshot rebuild did not complete — the snapshot DB may be partial. Retry to rebuild it from base."}
+        </p>
+      </div>
+      {state.status === "rebuilding" ? (
+        <>
+          {ownsRun ? (
+            events.length > 0 ? (
+              <div className="flex flex-col gap-0.5 rounded-lg border border-line bg-panel-2 px-3 py-2">
+                {events.slice(-6).map((event) => (
+                  <span className={cn("truncate font-mono text-xs", LOG_TONE[event.type])} key={event.id} title={event.data}>
+                    {event.type === "exit" ? `— exit ${event.data} —` : event.data}
+                  </span>
+                ))}
+              </div>
+            ) : null
+          ) : (
+            <p className="text-muted text-xs">Started from another surface — no live log.</p>
+          )}
+          <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{state.error}</p>
+          <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
+            Retry snapshot refresh
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function BaseLikeDetail({
+  backups = [],
   busy,
   naming,
   node,
   onAction,
+  rebuilding = false,
   variant,
 }: {
+  backups?: BackupNode[];
   busy: ActionKind | null;
   naming: NamingSettings;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
+  /** True while any surface rebuilds the snapshot — local `busy` can't see tray-initiated runs. */
+  rebuilding?: boolean;
   variant: "base" | "snapshot";
 }) {
   return (
@@ -163,7 +270,14 @@ function BaseLikeDetail({
       </div>
       <ConnectionField value={node.connectionString} />
       {variant === "base" ? <BaseBackupActions busy={busy} naming={naming} onAction={onAction} /> : null}
-      {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} /> : null}
+      {variant === "base" ? (
+        <>
+          {/* Full-bleed divider (cancels the panel's p-4) so backups read as their own section. */}
+          <div className="-mx-4 border-line border-t" />
+          <BackupsSection backups={backups} busy={busy} onAction={onAction} />
+        </>
+      ) : null}
+      {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} rebuilding={rebuilding} /> : null}
     </div>
   );
 }
@@ -198,10 +312,12 @@ function SnapshotDriftActions({
   busy,
   node,
   onAction,
+  rebuilding,
 }: {
   busy: ActionKind | null;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
+  rebuilding: boolean;
 }) {
   const drift = snapshotDriftStatus(node.drift);
   return (
@@ -211,7 +327,7 @@ function SnapshotDriftActions({
           {drift.inSync ? `✓ ${drift.summary}` : `▲ ${drift.summary}`}
         </Badge>
       ) : null}
-      <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
+      <Button disabled={busy !== null || rebuilding} onClick={() => onAction({ kind: "refresh" })} variant="default">
         {busy === "refresh"
           ? "running…"
           : drift.known && !drift.inSync
@@ -223,35 +339,23 @@ function SnapshotDriftActions({
   );
 }
 
-function BackupsDetail({
+function BackupsSection({
   backups,
   busy,
   onAction,
-  reachable,
 }: {
   backups: BackupNode[];
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
-  reachable: boolean;
 }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const disabled = busy !== null;
-
-  // Unreachable ⇒ the graph carries an empty database list, so "no backups" would be a lie.
-  if (!reachable) {
-    return (
-      <div className="flex flex-col gap-3">
-        <SectionTitle>Backups</SectionTitle>
-        <p className="text-muted text-xs">Backup state unknown — Postgres is unreachable.</p>
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle>Backups ({backups.length})</SectionTitle>
       {backups.length === 0 ? (
-        <p className="text-muted text-xs">No backups yet. Create one from the base node, or promote takes one automatically.</p>
+        <p className="text-muted text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
       ) : (
         backups.map((backup) => (
           <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2" key={backup.name}>
@@ -399,7 +503,13 @@ function OrphansDetail({
                 ) : (
                   <div className="flex gap-2">
                     {pinned ? null : (
-                      <Button className="flex-1" disabled={disabled} onClick={() => setConfirmDelete(orphan.name)} size="sm" variant="ghost">
+                      <Button
+                        className="flex-1"
+                        disabled={disabled}
+                        onClick={() => setConfirmDelete(orphan.name)}
+                        size="sm"
+                        variant="ghost"
+                      >
                         Drop database
                       </Button>
                     )}
@@ -428,12 +538,15 @@ function WorktreeDetail({
   onAction,
   onSetProtected,
   reachable,
+  snapshotReady,
   worktree,
 }: {
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
   onSetProtected: (dbName: string, value: boolean) => void;
   reachable: boolean;
+  /** False while the snapshot is missing or rebuilding — nothing to clone from yet. */
+  snapshotReady: boolean;
   worktree: WorktreeNode;
 }) {
   const now = useNow();
@@ -536,13 +649,20 @@ function WorktreeDetail({
                 </div>
               </div>
             ) : (
-              <Button
-                disabled={disabled || pinned}
-                onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
-                variant="snapshot"
-              >
-                {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
-              </Button>
+              <>
+                <Button
+                  disabled={disabled || pinned || !snapshotReady}
+                  onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
+                  variant="snapshot"
+                >
+                  {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+                </Button>
+                {snapshotReady ? null : (
+                  <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
+                    Waiting for snapshot… clones are created from the snapshot DB, which isn't ready yet.
+                  </p>
+                )}
+              </>
             )}
 
             {worktree.dbExists ? (

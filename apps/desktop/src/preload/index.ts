@@ -48,6 +48,7 @@ const api: Api = {
       cancel: () => ipcRenderer.send(IPC.actionCancel, runId),
     };
   },
+  cancelAction: (runId) => ipcRenderer.send(IPC.actionCancel, runId),
   pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),

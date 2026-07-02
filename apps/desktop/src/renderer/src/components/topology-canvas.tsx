@@ -13,7 +13,6 @@ import {
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
-import { BackupsNode } from "./nodes/backups-node";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
 import { OrphansNode } from "./nodes/orphans-node";
@@ -24,7 +23,7 @@ import { snapshotDriftStatus } from "./status-pill";
 const NODE_W = 260;
 const NODE_H = 96;
 const GAP = 48;
-const BACKUPS_GAP = 96;
+const SIDE_GAP = 96;
 const ROW_SNAPSHOT_Y = 180;
 const ROW_WT_Y = 380;
 
@@ -32,7 +31,6 @@ const EDGE_COLOR = "var(--color-line-strong)";
 
 const nodeTypes = {
   base: BaseNode,
-  backups: BackupsNode,
   orphans: OrphansNode,
   worktree: WorktreeNode,
   summary: SummaryNode,
@@ -45,6 +43,8 @@ interface TopologyCanvasProps {
   onSelect: (id: SelectionId) => void;
   selectedId: SelectionId;
   showAll: boolean;
+  /** Naming-derived snapshot DB name — the node's title while the DB doesn't exist yet (first build / mid-promote drop). */
+  snapshotName: string;
 }
 
 function lineageFor(selectedId: SelectionId): Set<string> | null {
@@ -62,7 +62,7 @@ export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvas
   );
 });
 
-function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyCanvasProps) {
+function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
   const skipShowAllFit = useRef(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -108,10 +108,15 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
       } satisfies FlowNode);
     }
 
-    const cloneSource = graph.snapshot ? "snapshot" : "base";
+    // A rebuild in flight (or failed) keeps the snapshot node rendered even while the
+    // DB is absent from the catalog — first build AND the mid-promote drop window —
+    // so the node never flickers to missing and clone edges keep their source.
+    const snapshotState = graph.snapshotState ?? null;
+    const showSnapshotNode = Boolean(graph.snapshot) || snapshotState !== null;
+    const cloneSource = showSnapshotNode ? "snapshot" : "base";
 
-    if (graph.snapshot) {
-      const snapshotSubtitleDrift = snapshotDriftStatus(graph.snapshot.drift);
+    if (showSnapshotNode) {
+      const snapshotSubtitleDrift = snapshotDriftStatus(graph.snapshot?.drift ?? null);
       flowNodes.push({
         id: "snapshot",
         type: "base",
@@ -121,70 +126,48 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
         selected: selectedId === "snapshot",
         style: { opacity: dim("snapshot") },
         data: {
-          connections: graph.snapshot.connections,
-          drift: graph.snapshot.drift,
-          name: graph.snapshot.name,
+          connections: graph.snapshot?.connections ?? 0,
+          drift: graph.snapshot?.drift ?? null,
+          name: graph.snapshot?.name ?? snapshotName,
           role: "snapshot",
-          sizeLabel: graph.snapshot.sizeLabel,
+          runState: snapshotState,
+          sizeLabel: graph.snapshot?.sizeLabel ?? "—",
           subtitle:
-            snapshotSubtitleDrift.known && !snapshotSubtitleDrift.inSync
-              ? snapshotSubtitleDrift.short
-              : graph.snapshot.meta.snapshotAt
-                ? `refreshed ${relativeTimeFromIso(graph.snapshot.meta.snapshotAt, now)}`
-                : "clone source",
+            snapshotState?.status === "rebuilding"
+              ? // "creating" when the DB isn't in the catalog yet — covers the first
+                // build AND the mid-promote drop window, without inspecting the kind.
+                graph.snapshot
+                ? "refreshing snapshot…"
+                : "creating snapshot…"
+              : snapshotState?.status === "failed"
+                ? "snapshot refresh failed"
+                : snapshotSubtitleDrift.known && !snapshotSubtitleDrift.inSync
+                  ? snapshotSubtitleDrift.short
+                  : graph.snapshot?.meta.snapshotAt
+                    ? `refreshed ${relativeTimeFromIso(graph.snapshot.meta.snapshotAt, now)}`
+                    : "clone source",
         },
       } satisfies FlowNode);
+      // No label: the snapshot's subtitle already carries freshness/drift, and
+      // "refresh" (the action name) read as a UI verb rather than a relationship.
       flowEdges.push(
         flowEdge({
           id: "e-base-snapshot",
           source: "base",
           target: "snapshot",
-          label: "refresh",
           color: EDGE_COLOR,
           opacity: dim("snapshot"),
         })
       );
     }
 
-    if (graph.base) {
-      flowNodes.push({
-        id: "backups",
-        type: "backups",
-        position: { x: baseX + NODE_W + BACKUPS_GAP, y: 0 },
-        initialWidth: NODE_W,
-        initialHeight: NODE_H,
-        selected: selectedId === "backups",
-        style: { opacity: dim("backups") },
-        data: {
-          count: graph.backups.length,
-          latestLabel: graph.backups[0]?.createdAt ? relativeTimeFromIso(graph.backups[0].createdAt, now) : null,
-          totalSizeLabel: `${graph.backups.length} database${graph.backups.length === 1 ? "" : "s"}`,
-        },
-      } satisfies FlowNode);
-      flowEdges.push({
-        id: "e-base-backups",
-        source: "base",
-        sourceHandle: "source-right",
-        target: "backups",
-        targetHandle: "target-left",
-        type: "smoothstep",
-        label: "backup",
-        style: { stroke: EDGE_COLOR, strokeWidth: 1.5, opacity: dim("backups") },
-        labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity: dim("backups") },
-        labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity: dim("backups") },
-        labelBgPadding: [6, 3],
-        labelBgBorderRadius: 9,
-      });
-    }
-
     if (graph.orphans.length > 0) {
-      // Right of the snapshot, mirroring how backups sit right of base. The dashed
-      // edge marks defunct lineage: these were cloned from the snapshot, nothing
-      // consumes them anymore.
+      // Right of the snapshot. The dashed edge marks defunct lineage: these were
+      // cloned from the snapshot, nothing consumes them anymore.
       flowNodes.push({
         id: "orphans",
         type: "orphans",
-        position: { x: cloneSourceX + NODE_W + BACKUPS_GAP, y: ROW_SNAPSHOT_Y },
+        position: { x: cloneSourceX + NODE_W + SIDE_GAP, y: ROW_SNAPSHOT_Y },
         initialWidth: NODE_W,
         initialHeight: NODE_H,
         selected: selectedId === "orphans",
@@ -274,7 +257,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
     }
 
     return { nodes: flowNodes, edges: flowEdges };
-    // `now` only feeds the two relative labels — one ~10-node rebuild per minute.
+    // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
   }, [graph, selectedId, showAll, now]);
 
   useEffect(() => {
@@ -346,7 +329,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll }: TopologyC
 interface EdgeOptions {
   color: string;
   id: string;
-  label: string;
+  label?: string;
   opacity: number;
   pending?: boolean;
   source: string;
@@ -361,12 +344,16 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     target,
     targetHandle: "target-top",
     type: "smoothstep",
-    label,
     // Not animated: the dashed stroke alone conveys "pending" without a perpetual dashdraw.
     style: { stroke: color, strokeWidth: 1.5, opacity, ...(pending ? { strokeDasharray: "5 4" } : {}) },
-    labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity },
-    labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity },
-    labelBgPadding: [6, 3],
-    labelBgBorderRadius: 9,
+    ...(label
+      ? {
+          label,
+          labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity },
+          labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity },
+          labelBgPadding: [6, 3] as [number, number],
+          labelBgBorderRadius: 9,
+        }
+      : {}),
   };
 }

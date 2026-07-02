@@ -12,7 +12,9 @@ import { buildMigrationAdapter } from "./migration-factory";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunner } from "./pg-tools";
+import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
+import * as topologyService from "./topology-service";
 
 /** Per-run AbortControllers so an action can be cancelled from either surface. */
 const runControllers = new Map<string, AbortController>();
@@ -77,6 +79,15 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   const controller = new AbortController();
   runControllers.set(runId, controller);
 
+  // Refresh AND promote both drop + recreate the snapshot DB; record the run so every
+  // topology consumer renders a truthful pending/failed snapshot (the catalog alone
+  // would show it as missing mid-rebuild), and re-push immediately — the poll is 8s.
+  const rebuildKind = request.kind === "refresh" || request.kind === "promote" ? request.kind : null;
+  if (rebuildKind) {
+    snapshotRuns.start(projectId, rebuildKind, runId);
+    topologyService.refreshNow();
+  }
+
   const connector = createConnector(connectionString);
 
   try {
@@ -103,11 +114,17 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
       connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
     };
     await runAction(deps, request, onEvent, controller.signal);
+    if (rebuildKind) {
+      snapshotRuns.succeed(projectId, runId);
+    }
     const result: ActionResult = { code: 0 };
     showNotification(notifier(result));
     return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : "action failed";
+    if (rebuildKind) {
+      snapshotRuns.fail(projectId, runId, message);
+    }
     onEvent({ type: "error", data: message });
     onEvent({ type: "exit", data: "1" });
     const result: ActionResult = { code: 1, error: message };
@@ -115,5 +132,8 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     return result;
   } finally {
     runControllers.delete(runId);
+    if (rebuildKind) {
+      topologyService.refreshNow();
+    }
   }
 }

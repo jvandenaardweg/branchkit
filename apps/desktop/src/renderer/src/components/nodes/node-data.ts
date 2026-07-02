@@ -1,4 +1,4 @@
-import type { SnapshotDrift, WorktreeNode } from "@shared/domain";
+import type { SnapshotDrift, SnapshotRunState, WorktreeNode } from "@shared/domain";
 import type { Node } from "@xyflow/react";
 
 export interface BaseLikeNodeData {
@@ -7,15 +7,10 @@ export interface BaseLikeNodeData {
   name: string;
   promoteHighlight?: boolean;
   role: "base" | "snapshot";
+  /** Live rebuild state (snapshot role only) — outranks drift for status/spinner. */
+  runState?: SnapshotRunState | null;
   sizeLabel: string;
   subtitle: string;
-  [key: string]: unknown;
-}
-
-export interface BackupsNodeData {
-  count: number;
-  latestLabel: string | null;
-  totalSizeLabel: string;
   [key: string]: unknown;
 }
 
@@ -38,7 +33,6 @@ export interface SummaryNodeData {
 
 export type FlowNode =
   | Node<BaseLikeNodeData, "base">
-  | Node<BackupsNodeData, "backups">
   | Node<OrphansNodeData, "orphans">
   | Node<WorktreeNodeData, "worktree">
   | Node<SummaryNodeData, "summary">;
