@@ -113,6 +113,17 @@ export interface BackupNode {
   sizeLabel: string;
 }
 
+/** A worktree-clone database whose worktree no longer exists. */
+export interface OrphanNode {
+  connectionString: string;
+  /** Active connections; the drop UI warns these will be terminated. */
+  connections: number;
+  /** Provenance comment; `protectedAt` marks the database pinned. */
+  meta: DbMeta;
+  name: string;
+  sizeLabel: string;
+}
+
 export interface WorktreeNode {
   ahead: number | null;
   behind: number | null;
@@ -138,6 +149,8 @@ export interface TopologyGraph {
   base: BaseLikeNode | null;
   /** Reason the topology could not be built (reachable=false). */
   error?: string;
+  /** Dev databases no live worktree claims (empty when unreachable). */
+  orphans: OrphanNode[];
   /** Whether Postgres was reachable; false surfaces a friendly banner. */
   reachable: boolean;
   snapshot: BaseLikeNode | null;
@@ -148,10 +161,10 @@ export interface TopologyGraph {
 // Actions
 // ---------------------------------------------------------------------------
 
-export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "promote" | "refresh";
+export type ActionKind = "backup" | "create" | "drop" | "dropBackup" | "dropOrphan" | "promote" | "refresh" | "sweepOrphans";
 
 export interface ActionRequest {
-  /** Backup database name; required for dropBackup. */
+  /** Backup or orphan database name; required for dropBackup/dropOrphan. */
   dbName?: string;
   kind: ActionKind;
   /** Absolute worktree path; required for create/drop/promote. */

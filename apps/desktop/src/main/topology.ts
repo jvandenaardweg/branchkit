@@ -3,12 +3,14 @@ import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
 import {
   devDbNameForBranch,
+  findOrphanDbNames,
   findSlugCollisions,
   isBackupDbName,
   type NamingConfig,
   parseBackupTimestamp,
 } from "@pg-worktrees/core/worktree-naming";
-import type { BackupNode, BaseLikeNode, DbMeta, MigrationStatus, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
+import { parseDbMeta } from "@pg-worktrees/core/worktree-ops";
+import type { BackupNode, BaseLikeNode, MigrationStatus, OrphanNode, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 import type { CatalogDb } from "./pg-client";
 
@@ -34,18 +36,6 @@ function formatSize(bytes: number): string {
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** exponent;
   return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-}
-
-function parseMeta(comment: string | null): DbMeta {
-  if (!comment) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(comment);
-    return typeof parsed === "object" && parsed !== null ? (parsed as DbMeta) : {};
-  } catch {
-    return {};
-  }
 }
 
 async function snapshotDrift(deps: TopologyDeps, baseExists: boolean, snapshotExists: boolean): Promise<SnapshotDrift | null> {
@@ -112,7 +102,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     connections: db.connections,
     drift: nodeDrift,
     exists: true,
-    meta: parseMeta(db.comment),
+    meta: parseDbMeta(db.comment),
     name: db.name,
     sizeLabel: formatSize(db.sizeBytes),
   });
@@ -130,6 +120,25 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       sizeLabel: formatSize(db.sizeBytes),
     }))
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+
+  // Orphans: dev-prefixed databases no live worktree claims. "Claimed" spans ALL
+  // worktrees (main included — the primary checkout can sit on a feature branch);
+  // detached-HEAD worktrees have no branch and claim nothing.
+  const claimedBranches = worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : []));
+  const orphans: OrphanNode[] = findOrphanDbNames(
+    databases.map((db) => db.name),
+    claimedBranches,
+    deps.naming
+  ).map((name) => {
+    const db = byName.get(name) as CatalogDb;
+    return {
+      connectionString: deps.connectionStringForDb(name),
+      connections: db.connections,
+      meta: parseDbMeta(db.comment),
+      name,
+      sizeLabel: formatSize(db.sizeBytes),
+    };
+  });
 
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
@@ -160,7 +169,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
         isCurrent: false,
         lastCommitAt: gitInfo.lastCommitAt,
         lastCommitSubject: gitInfo.lastCommitSubject,
-        meta: parseMeta(db?.comment ?? null),
+        meta: parseDbMeta(db?.comment ?? null),
         migrations,
         path: wt.path,
         sizeLabel: formatSize(db?.sizeBytes ?? 0),
@@ -172,6 +181,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   return {
     backups,
     base,
+    orphans,
     snapshot,
     worktrees: worktreeNodes,
     reachable,
