@@ -33,6 +33,8 @@ export interface TrayModel {
   /** Epoch ms of the graph build; the tray formats "updated Ns ago" at render time. */
   builtAt: number | null;
   headerLabel: string;
+  /** Informational only — orphans never affect overallTone or attention. */
+  orphans: { count: number; sweepable: number };
   /** Worst tone across the project — drives the colour of the tray icon's status dot. */
   overallTone: StatusTone;
   reachable: boolean;
@@ -60,6 +62,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "No project configured",
       attention: { alert: false, count: 0 },
+      orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
       snapshot: null,
@@ -71,6 +74,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: `${project.name}: loading…`,
       attention: { alert: false, count: 0 },
+      orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
       snapshot: null,
@@ -82,6 +86,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "Postgres unreachable — is the database running?",
       attention: { alert: true, count: 0 },
+      orphans: { count: 0, sweepable: 0 },
       overallTone: "red",
       worktrees: [],
       snapshot: null,
@@ -115,6 +120,10 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
     reachable: true,
     headerLabel: "Connected",
     attention: { alert: redCount > 0, count: redCount },
+    orphans: {
+      count: graph.orphans.length,
+      sweepable: graph.orphans.filter((orphan) => !orphan.meta.protectedAt).length,
+    },
     overallTone: worstTone(worktrees, snapshot?.tone ?? null),
     worktrees,
     snapshot,
