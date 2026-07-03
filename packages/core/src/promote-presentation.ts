@@ -148,6 +148,19 @@ export interface CollationMismatch {
 }
 
 /**
+ * Decide whether a base-like DB's recorded collation version differs from what the
+ * server's collation library actually provides. A mismatch requires BOTH versions to
+ * be known and differ — PG < 15 reports null (no datcollversion), which must read as
+ * "no mismatch", never amber.
+ */
+export function detectCollationMismatch(recorded: string | null, actual: string | null): CollationMismatch | null {
+  if (recorded && actual && recorded !== actual) {
+    return { actual, recorded };
+  }
+  return null;
+}
+
+/**
  * Tone + label for a collation-version mismatch. Always amber — the mismatch is
  * repairable and advisory, so it must never read as an alert. Null in, null out
  * (no mismatch → no UI).

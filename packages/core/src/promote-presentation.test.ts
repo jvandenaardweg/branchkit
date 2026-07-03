@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   blockingMigrationCount,
   collationStatus,
+  detectCollationMismatch,
   type MigrationStatus,
   migrationPillLabel,
   promoteSafety,
@@ -86,6 +87,22 @@ describe("collationStatus", () => {
 
   it("labels a mismatch amber with recorded → actual", () => {
     expect(collationStatus({ recorded: "2.36", actual: "2.41" })).toEqual({ label: "2.36 → 2.41", tone: "amber" });
+  });
+});
+
+describe("detectCollationMismatch", () => {
+  it("returns null when either version is unknown (PG < 15 reports nulls)", () => {
+    expect(detectCollationMismatch(null, null)).toBeNull();
+    expect(detectCollationMismatch("2.36", null)).toBeNull();
+    expect(detectCollationMismatch(null, "2.41")).toBeNull();
+  });
+
+  it("returns null when both versions are known and equal", () => {
+    expect(detectCollationMismatch("2.36", "2.36")).toBeNull();
+  });
+
+  it("returns recorded/actual when both are known and differ", () => {
+    expect(detectCollationMismatch("2.36", "2.41")).toEqual({ recorded: "2.36", actual: "2.41" });
   });
 });
 
