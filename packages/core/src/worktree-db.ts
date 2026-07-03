@@ -641,7 +641,9 @@ async function promoteWorktreeDb({
   try {
     setDbComment(connection, source, { ...readDbMetaCli(connection, source), lastPromotedAt: new Date().toISOString() });
   } catch (error) {
-    console.warn(`warning: promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
+    console.warn(
+      `warning: promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`
+    );
   }
 }
 
