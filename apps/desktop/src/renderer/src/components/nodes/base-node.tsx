@@ -37,7 +37,7 @@ export function BaseNode({ data, selected }: NodeProps<BaseFlowNode>) {
         </div>
       }
       icon={<LayersIcon className="size-5" />}
-      promoteHighlight={data.role === "base" ? data.promoteHighlight : undefined}
+      promoteHighlight={data.promoteHighlight}
       selected={selected}
       subtitle={data.subtitle}
       title={data.name}

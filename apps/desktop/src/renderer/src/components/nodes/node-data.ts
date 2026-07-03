@@ -7,7 +7,10 @@ export interface BaseLikeNodeData {
   connections: number;
   drift?: SnapshotDrift | null;
   name: string;
-  /** Promote-flow accent while a DB-backed worktree is selected: gold when promotable, neutral gray when blocked. */
+  /**
+   * Promote-flow accent while a DB-backed worktree is selected: gold when promotable
+   * (base + snapshot), neutral gray when blocked (base only).
+   */
   promoteHighlight?: "amber" | "neutral";
   /** Base role only: a promote is replacing this DB right now — show the receiving state. */
   receivingPromote?: boolean;
