@@ -932,6 +932,10 @@ function PromoteDisabled({ explanation, items }: { explanation: ReactNode; items
   );
 }
 
+// Deliberately shown twice when there's no migration guard: as a persistent panel
+// warning and echoed at the point of no return inside the confirm dialog.
+const UNVERIFIED_PROMOTE_NOTE = "No migration adapter — schema safety can't be verified, but promote is allowed.";
+
 function PromoteControl({
   branch,
   busy,
@@ -946,7 +950,7 @@ function PromoteControl({
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-2">
-      {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
+      {unverified ? <Notice tone="amber">{UNVERIFIED_PROMOTE_NOTE}</Notice> : null}
       <Button disabled={busy !== null} onClick={() => setOpen(true)} variant="snapshot">
         {busy === "promote" ? "promoting…" : "Promote to base"}
       </Button>
@@ -968,7 +972,7 @@ function PromoteControl({
         title="Promote to base?"
         tone="snapshot"
       >
-        {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
+        {unverified ? <Notice tone="amber">{UNVERIFIED_PROMOTE_NOTE}</Notice> : null}
       </ConfirmDialog>
     </div>
   );
