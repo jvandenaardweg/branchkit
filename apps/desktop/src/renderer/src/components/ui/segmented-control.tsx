@@ -12,11 +12,11 @@ interface SegmentedControlProps<T extends string> {
 
 export function SegmentedControl<T extends string>({ className, leading, onValueChange, options, value }: SegmentedControlProps<T>) {
   return (
-    <div className={cn("flex w-fit items-center overflow-hidden rounded-lg border border-line bg-panel-2 text-xs", className)}>
-      {leading ? <span className="border-line border-r px-3 py-1.5 text-muted">{leading}</span> : null}
+    <div className={cn("flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-line bg-panel-2 text-xs", className)}>
+      {leading ? <span className="flex items-center border-line border-r px-3 text-muted">{leading}</span> : null}
       {options.map((option) => (
         <button
-          className={cn("px-3 py-1.5", option.value === value ? "bg-panel-3 text-text" : "text-muted hover:text-text")}
+          className={cn("flex items-center px-3", option.value === value ? "bg-panel-3 text-text" : "text-muted hover:text-text")}
           key={option.value}
           onClick={option.value === value ? undefined : () => onValueChange(option.value)}
           type="button"

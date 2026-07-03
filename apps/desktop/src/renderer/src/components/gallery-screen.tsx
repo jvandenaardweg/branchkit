@@ -146,8 +146,8 @@ function SelectSection() {
           />
         </Field>
         <Field hint="Inline variant inside a labeled shell." label="Inline variant">
-          <div className="flex w-fit items-center overflow-hidden rounded-lg border border-line bg-panel-2">
-            <span className="border-line border-r px-3 py-1.5 text-muted text-xs">Worktree</span>
+          <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-line bg-panel-2">
+            <span className="flex items-center border-line border-r px-3 text-muted text-xs">Worktree</span>
             <Select
               mono={false}
               onValueChange={setInline}
