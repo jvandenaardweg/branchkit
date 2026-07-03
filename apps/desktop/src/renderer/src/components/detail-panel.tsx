@@ -447,7 +447,7 @@ function BackupsSection({
                 disabled={disabled}
                 onClick={() => setConfirm({ mode: "restore", name: backup.name })}
                 size="sm"
-                variant="ghost"
+                variant="outline"
               >
                 Restore
               </Button>
@@ -456,7 +456,7 @@ function BackupsSection({
                 disabled={disabled}
                 onClick={() => setConfirm({ mode: "delete", name: backup.name })}
                 size="sm"
-                variant="ghost"
+                variant="outline"
               >
                 Delete backup
               </Button>
