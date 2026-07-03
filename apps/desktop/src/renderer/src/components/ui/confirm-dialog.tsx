@@ -69,7 +69,7 @@ export function ConfirmDialog({
           <Button disabled={busy || confirmDisabled || typeGateLocked} onClick={onConfirm} variant={tone === "snapshot" ? "snapshot" : "destructive"}>
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
-          <Button disabled={busy} onClick={() => onOpenChange(false)} variant="ghost">
+          <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">
             Cancel
           </Button>
         </DialogActions>
