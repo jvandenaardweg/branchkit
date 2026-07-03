@@ -7,6 +7,8 @@ import { LockIcon } from "./icons";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 import { Badge } from "./ui/badge";
+import { Card } from "./ui/card";
+import { EmptyState } from "./ui/empty-state";
 
 interface DashboardTableProps {
   graph: TopologyGraph;
@@ -51,16 +53,20 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
   const sorted = useMemo(() => [...graph.worktrees].sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0)), [graph.worktrees]);
   if (graph.worktrees.length === 0 && graph.orphans.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center rounded-2xl border border-line bg-panel p-8 text-center text-muted text-sm">
-        <p>
-          No linked worktrees. Add one with <code className="text-text">git worktree add</code>.
-        </p>
-      </div>
+      <EmptyState
+        className="min-h-0 flex-1"
+        title={
+          <>
+            No linked worktrees. Add one with <code className="text-text">git worktree add</code>.
+          </>
+        }
+        variant="card"
+      />
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-panel">
+    <Card className="flex min-h-0 flex-1 flex-col overflow-hidden" variant="shell">
       <div className="shrink-0 border-line border-b px-4 py-2.5 font-medium text-sm text-text">Worktrees ({graph.worktrees.length})</div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[1000px] text-sm">
@@ -131,7 +137,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
         </table>
         {graph.orphans.length > 0 ? <OrphansSection onSelect={onSelect} orphans={graph.orphans} selectedId={selectedId} /> : null}
       </div>
-    </div>
+    </Card>
   );
 });
 

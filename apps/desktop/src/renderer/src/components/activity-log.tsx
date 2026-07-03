@@ -3,6 +3,7 @@ import type { ActivityEntry } from "../hooks/use-action-runner";
 import { cn } from "../lib/cn";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
   start: "text-text",
@@ -72,45 +73,49 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   if (!expanded) {
     const shown = displayEvent(events);
     return (
-      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 text-xs">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
-        <ActivityLine className="min-w-0 flex-1" event={shown} />
-        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-          Clear
-        </Button>
-        {toggle}
-      </div>
+      <Card className="shrink-0 text-xs" padding="none">
+        <div className="flex items-center gap-2 px-3 py-1.5">
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
+          <ActivityLine className="min-w-0 flex-1" event={shown} />
+          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+            Clear
+          </Button>
+          {toggle}
+        </div>
+      </Card>
     );
   }
 
   // Expanded: full scrollback, capped to part of the bottom pane so the dashboard
   // table below stays visible; the list scrolls inside.
   return (
-    <div className="flex max-h-[45%] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-panel text-xs">
-      <div className="flex shrink-0 items-center gap-2 border-line border-b px-3 py-1.5">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
-        <span className="min-w-0 flex-1 truncate font-medium text-text">
-          Activity <span className="font-normal text-faint">· {events.length} event(s)</span>
-        </span>
-        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-          Clear
-        </Button>
-        {toggle}
+    <Card className="max-h-[45%] shrink-0 overflow-hidden text-xs" padding="none">
+      <div className="flex min-h-0 flex-col">
+        <div className="flex shrink-0 items-center gap-2 border-line border-b px-3 py-1.5">
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
+          <span className="min-w-0 flex-1 truncate font-medium text-text">
+            Activity <span className="font-normal text-faint">· {events.length} event(s)</span>
+          </span>
+          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+            Clear
+          </Button>
+          {toggle}
+        </div>
+        <div
+          className="flex flex-col gap-0.5 overflow-y-auto px-3 py-2"
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            stickToEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          }}
+          ref={scrollRef}
+        >
+          {events.map((event) => (
+            // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
+            // once the list hits max-h; keep line height and let the container scroll.
+            <ActivityLine className="shrink-0" event={event} key={event.id} />
+          ))}
+        </div>
       </div>
-      <div
-        className="flex flex-col gap-0.5 overflow-y-auto px-3 py-2"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          stickToEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-        }}
-        ref={scrollRef}
-      >
-        {events.map((event) => (
-          // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
-          // once the list hits max-h; keep line height and let the container scroll.
-          <ActivityLine className="shrink-0" event={event} key={event.id} />
-        ))}
-      </div>
-    </div>
+    </Card>
   );
 }

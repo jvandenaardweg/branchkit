@@ -9,6 +9,7 @@ import { SetupScreen } from "./components/setup-screen";
 import { TopologyView } from "./components/topology-view";
 import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
+import { EmptyState } from "./components/ui/empty-state";
 import { cn } from "./lib/cn";
 
 type Mode =
@@ -141,7 +142,7 @@ export function App() {
   };
 
   if (loading) {
-    return <div className="flex h-screen items-center justify-center bg-bg text-muted text-sm">Loading…</div>;
+    return <EmptyState className="h-screen bg-bg" title="Loading…" />;
   }
 
   if (projects.length === 0) {

@@ -7,12 +7,18 @@ import { cn } from "../lib/cn";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
-import { ChevronDownIcon, RefreshIcon } from "./icons";
+import { RefreshIcon } from "./icons";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { EmptyState } from "./ui/empty-state";
+import { Notice } from "./ui/notice";
+import { SectionHeader } from "./ui/section-header";
+import { SegmentedControl } from "./ui/segmented-control";
+import { Select } from "./ui/select";
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
@@ -48,7 +54,7 @@ export function TopologyView({
   const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const topPaneRef = useRef<HTMLDivElement | null>(null);
+  const topPaneRef = useRef<HTMLElement | null>(null);
   // The grabbed divider sits below the top pane's edge (flex gap + handle height), so the
   // drag maps the pane edge to the cursor minus where on/near the handle the grab landed.
   const grabOffsetRef = useRef(0);
@@ -105,18 +111,19 @@ export function TopologyView({
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
         {graph && !graph.reachable ? (
-          <div className="shrink-0 rounded-xl border border-red/30 bg-red-soft px-4 py-2.5 text-red text-sm">
+          <Notice className="shrink-0" size="md" tone="red">
             Postgres unreachable — {graph.error ?? "check the project's connection string."}
-          </div>
+          </Notice>
         ) : null}
 
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
 
         <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
-          <div
-            className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden rounded-2xl border border-line bg-panel"
+          <Card
+            className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden"
             ref={topPaneRef}
             style={{ flexBasis: `${topFraction * 100}%` }}
+            variant="shell"
           >
             <div className="relative min-w-0 flex-1">
               <CanvasChrome down={!reachable} project={project} />
@@ -148,7 +155,7 @@ export function TopologyView({
             ) : (
               <DetailPanelPlaceholder error={error} loading={loading} />
             )}
-          </div>
+          </Card>
 
           <div
             aria-orientation="horizontal"
@@ -215,7 +222,7 @@ const Header = memo(function Header({
   return (
     <div className="app-drag flex h-14 shrink-0 items-center justify-between border-line border-b px-6">
       <div className="flex items-center gap-2.5">
-        <h1 className="font-semibold text-lg text-text">{project.name}</h1>
+        <SectionHeader title={project.name} />
       </div>
 
       <div className="app-no-drag flex items-center gap-2">
@@ -232,23 +239,15 @@ const Header = memo(function Header({
 
 function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void; showAll: boolean }) {
   return (
-    <div className="flex items-center overflow-hidden rounded-lg border border-line bg-panel-2 text-xs">
-      <span className="border-line border-r px-3 py-1.5 text-muted">Show</span>
-      <button
-        className={cn("px-3 py-1.5", showAll ? "text-muted hover:text-text" : "bg-panel-3 text-text")}
-        onClick={() => onChange(false)}
-        type="button"
-      >
-        With DB
-      </button>
-      <button
-        className={cn("px-3 py-1.5", showAll ? "bg-panel-3 text-text" : "text-muted hover:text-text")}
-        onClick={() => onChange(true)}
-        type="button"
-      >
-        All
-      </button>
-    </div>
+    <SegmentedControl
+      leading="Show"
+      onValueChange={(value) => onChange(value === "all")}
+      options={[
+        { label: "With DB", value: "db" },
+        { label: "All", value: "all" },
+      ]}
+      value={showAll ? "all" : "db"}
+    />
   );
 }
 
@@ -264,21 +263,16 @@ function WorktreeSelector({
   return (
     <div className="flex items-center overflow-hidden rounded-lg border border-line bg-panel-2">
       <span className="border-line border-r px-3 py-1.5 text-muted text-xs">Worktree</span>
-      <div className="relative flex items-center">
-        <select
-          className="appearance-none bg-transparent py-1.5 pr-8 pl-3 text-sm text-text outline-none"
-          onChange={(event) => onSelect(event.target.value || null)}
-          value={selectedId ?? ""}
-        >
-          <option value="">all</option>
-          {graph?.worktrees.map((wt) => (
-            <option key={wt.path} value={`wt:${wt.path}`}>
-              {wt.branch ?? wt.path}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-2 size-4 text-muted" />
-      </div>
+      <Select
+        mono={false}
+        onValueChange={(value) => onSelect(value || null)}
+        options={[
+          { label: "all", value: "" },
+          ...(graph?.worktrees.map((wt) => ({ label: wt.branch ?? wt.path, value: `wt:${wt.path}` })) ?? []),
+        ]}
+        value={selectedId?.startsWith("wt:") ? selectedId : ""}
+        variant="inline"
+      />
     </div>
   );
 }
@@ -338,21 +332,11 @@ function DetailPanelPlaceholder({ error, loading }: { error: string | null; load
       <div className="flex h-[52px] shrink-0 items-center border-line border-b px-4">
         <span className="font-medium text-sm text-text">Details</span>
       </div>
-      <div className="flex flex-1 items-center justify-center p-6 text-center text-sm">
-        {loading ? <span className="text-muted">Loading topology…</span> : <span className="text-red">{error ?? "No data"}</span>}
-      </div>
+      <EmptyState className="flex-1 p-6" title={loading ? "Loading topology…" : (error ?? "No data")} tone={loading ? "muted" : "red"} />
     </aside>
   );
 }
 
 function CanvasFallback({ error, loading }: { error: string | null; loading: boolean }) {
-  return (
-    <div className="flex h-full items-center justify-center">
-      {loading ? (
-        <p className="text-muted text-sm">loading topology…</p>
-      ) : (
-        <p className="max-w-md text-center text-red text-sm">{error ?? "no data"}</p>
-      )}
-    </div>
-  );
+  return <EmptyState className="h-full" title={loading ? "loading topology…" : (error ?? "no data")} tone={loading ? "muted" : "red"} />;
 }
