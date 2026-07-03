@@ -12,7 +12,7 @@ export const DialogRoot = AlertDialog.Root;
 export function DialogPopup({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <AlertDialog.Portal>
-      <AlertDialog.Backdrop className="fixed inset-0 bg-black/60 transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+      <AlertDialog.Backdrop className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
       <AlertDialog.Popup
         className={cn(
           "fixed top-1/2 left-1/2 flex w-full max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl border border-line bg-panel p-4 shadow-xl outline-none",
