@@ -66,12 +66,7 @@ export function ConfirmDialog({
           </div>
         ) : null}
         <DialogActions>
-          <Button
-            className="flex-1"
-            disabled={busy || confirmDisabled || typeGateLocked}
-            onClick={onConfirm}
-            variant={tone === "snapshot" ? "snapshot" : "destructive"}
-          >
+          <Button disabled={busy || confirmDisabled || typeGateLocked} onClick={onConfirm} variant={tone === "snapshot" ? "snapshot" : "destructive"}>
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
           <Button disabled={busy} onClick={() => onOpenChange(false)} variant="ghost">
