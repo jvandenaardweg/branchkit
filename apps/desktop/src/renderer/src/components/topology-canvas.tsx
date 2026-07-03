@@ -22,8 +22,8 @@ import { snapshotDriftStatus } from "./status-pill";
 const NODE_W = 260;
 const NODE_H = 96;
 const GAP = 48;
-const ROW_SNAPSHOT_Y = 180;
-const ROW_WT_Y = 380;
+const ROW_SNAPSHOT_Y = 144;
+const ROW_WT_Y = 300;
 
 const EDGE_COLOR = "var(--color-line-strong)";
 
