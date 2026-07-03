@@ -13,7 +13,14 @@ import {
   type StatusTone,
   snapshotDriftStatus,
 } from "@pg-worktrees/core/promote-presentation";
-import type { ProjectSummary, TopologyGraph } from "../shared/domain";
+import type { ProjectSummary, SnapshotRebuildKind, TopologyGraph } from "../shared/domain";
+
+/** Failed-rebuild label per kind, so a failed restore/promote never reads as "refresh". */
+const FAILED_SNAPSHOT_LABEL: Record<SnapshotRebuildKind, string> = {
+  promote: "promote failed",
+  refresh: "refresh failed",
+  restoreBackup: "restore failed",
+};
 
 export interface TrayWorktreeRow {
   branch: string;
@@ -116,7 +123,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
     graph.snapshotState?.status === "rebuilding"
       ? { label: "refreshing…", tone: "muted" }
       : graph.snapshotState?.status === "failed"
-        ? { label: "refresh failed", tone: "red" }
+        ? { label: FAILED_SNAPSHOT_LABEL[graph.snapshotState.kind], tone: "red" }
         : graph.snapshot
           ? (() => {
               const drift = snapshotDriftStatus(graph.snapshot.drift);

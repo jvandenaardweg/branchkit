@@ -133,8 +133,21 @@ describe("buildTrayModel", () => {
   });
 
   it("shows a red 'refresh failed' snapshot after a failed rebuild", () => {
-    const model = buildTrayModel(graph({ snapshot: null, snapshotState: { error: "boom", status: "failed" } }), PROJECT, null);
+    const model = buildTrayModel(
+      graph({ snapshot: null, snapshotState: { error: "boom", kind: "refresh", status: "failed" } }),
+      PROJECT,
+      null
+    );
     expect(model.snapshot).toEqual({ label: "refresh failed", tone: "red" });
+  });
+
+  it("names the failed op for a non-refresh rebuild (restore, not 'refresh')", () => {
+    const model = buildTrayModel(
+      graph({ snapshot: null, snapshotState: { error: "boom", kind: "restoreBackup", status: "failed" } }),
+      PROJECT,
+      null
+    );
+    expect(model.snapshot).toEqual({ label: "restore failed", tone: "red" });
   });
 
   it("falls back to the drift status when no rebuild state is present", () => {
