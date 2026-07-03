@@ -109,10 +109,11 @@ export function SetupScreen({
         baseConnectionString: connection,
         naming,
         // Either signal picks Prisma: the fresh probe of the base DB (not the possibly
-        // stale debounced one) or the repo's prisma/migrations directory.
+        // stale debounced one) or a migrations dir found in the repo — whose real
+        // location wins over the conventional default.
         migration:
-          test.detectedMigration === "prisma" || repo.hasPrismaMigrations
-            ? { type: "prisma", migrationsPath: "prisma/migrations" }
+          test.detectedMigration === "prisma" || repo.prismaMigrationsPath
+            ? { type: "prisma", migrationsPath: repo.prismaMigrationsPath ?? "prisma/migrations" }
             : { type: "none" },
         injection: DEFAULT_INJECTION,
         provisioning: DEFAULT_PROVISIONING,
@@ -209,11 +210,13 @@ export function SetupScreen({
                 <div className="flex gap-3">
                   <dt className="w-20 shrink-0 text-muted">migrations</dt>
                   <dd className="truncate font-mono text-text">
-                    {connectionCheck?.detectedMigration === "prisma" || repo?.hasPrismaMigrations
-                      ? "Prisma"
-                      : connectionCheck?.detectedMigration === "none"
-                        ? "none detected"
-                        : "—"}
+                    {repo?.prismaMigrationsPath
+                      ? `Prisma · ${repo.prismaMigrationsPath}`
+                      : connectionCheck?.detectedMigration === "prisma"
+                        ? "Prisma"
+                        : connectionCheck?.detectedMigration === "none"
+                          ? "none detected"
+                          : "—"}
                   </dd>
                 </div>
               </dl>

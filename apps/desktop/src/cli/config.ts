@@ -14,6 +14,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
+import { findPrismaMigrationsPath } from "@pg-worktrees/core/migration-adapter";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
 import { DEFAULT_PROVISIONING } from "../shared/domain";
@@ -83,12 +84,12 @@ export function fallbackEntry(repoDir: string, connectionString: string): CliPro
   if (!baseDbName) {
     throw new Error("connection string has no database name");
   }
-  const hasPrisma = existsSync(join(repoDir, "prisma", "migrations"));
+  const migrationsPath = findPrismaMigrationsPath(repoDir);
   return {
     repoDir,
     naming: defaultNamingForBase(baseDbName),
     injection: DEFAULT_INJECTION,
-    migration: hasPrisma ? { type: "prisma", migrationsPath: "prisma/migrations" } : { type: "none" },
+    migration: migrationsPath ? { type: "prisma", migrationsPath } : { type: "none" },
     provisioning: DEFAULT_PROVISIONING,
   };
 }

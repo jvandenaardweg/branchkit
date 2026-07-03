@@ -83,13 +83,15 @@ describe("resolveProjectEntry", () => {
 });
 
 describe("fallbackEntry", () => {
-  it("derives naming from the URL and detects prisma migrations", async () => {
+  it("derives naming from the URL and finds the prisma migrations path", async () => {
     const dir = await tmp();
-    await mkdir(join(dir, "prisma", "migrations"), { recursive: true });
+    const migrationsDir = join(dir, "packages", "db", "prisma", "migrations");
+    await mkdir(migrationsDir, { recursive: true });
+    await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
     const fallback = fallbackEntry(dir, "postgres://u@h/myapp_development");
     expect(fallback.naming.baseDbName).toBe("myapp_development");
     expect(fallback.naming.snapshotDbName).toBe("myapp_snapshot");
-    expect(fallback.migration).toEqual({ type: "prisma", migrationsPath: "prisma/migrations" });
+    expect(fallback.migration).toEqual({ type: "prisma", migrationsPath: "packages/db/prisma/migrations" });
     expect(fallback.injection).toEqual({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" });
     expect(fallback.provisioning.autoDrop).toBe(false);
   });

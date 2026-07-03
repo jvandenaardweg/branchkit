@@ -4,7 +4,9 @@ import { join } from "node:path";
 /** Path to Prisma migrations, relative to a worktree root. */
 export const MIGRATIONS_RELATIVE_PATH = "packages/database/prisma/schema/migrations";
 
-const MIGRATION_DIR_PATTERN = /^\d{14}_/;
+// Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
+// optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
+export const MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
 
 export type MigrationState = "ahead" | "behind" | "in_sync" | "pending" | "unknown";
 
