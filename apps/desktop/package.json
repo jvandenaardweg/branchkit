@@ -28,6 +28,7 @@
     "pg": "^8.16.3"
   },
   "devDependencies": {
+    "@base-ui/react": "1.6.0",
     "@biomejs/biome": "2.5.1",
     "@pg-worktrees/core": "workspace:*",
     "@tailwindcss/vite": "^4.3.1",
