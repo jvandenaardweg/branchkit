@@ -43,7 +43,7 @@ export function BaseNode({ data, selected }: NodeProps<BaseFlowNode>) {
       title={data.name}
       titleRight={
         data.receivingPromote ? (
-          <DownloadIcon className="size-3.5 animate-drift-down text-amber" />
+          <DownloadIcon className="size-3.5 animate-pulse text-amber" />
         ) : data.runState?.status === "rebuilding" ? (
           <RefreshIcon className="size-3.5 animate-spin text-muted" />
         ) : (

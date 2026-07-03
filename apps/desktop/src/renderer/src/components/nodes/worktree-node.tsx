@@ -29,7 +29,7 @@ export function WorktreeNode({ data, selected }: NodeProps<WorktreeFlowNode>) {
       title={worktree.branch ?? "(detached)"}
       titleRight={
         data.promoting ? (
-          <UploadIcon className="size-3.5 animate-drift-up text-amber" />
+          <UploadIcon className="size-3.5 animate-pulse text-amber" />
         ) : (
           <WorktreeStatusDot dbExists={worktree.dbExists} />
         )
