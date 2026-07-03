@@ -8,7 +8,8 @@ import {
   snapshotDriftStatus,
 } from "@pg-worktrees/core/promote-presentation";
 import type { MigrationStatus } from "@shared/domain";
-import { Badge } from "./ui/badge";
+import { Badge, DOT_TONES } from "./ui/badge";
+import { Tooltip } from "./ui/tooltip";
 
 export type { PromoteSafety, SnapshotDriftStatus, StatusTone };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
@@ -21,15 +22,12 @@ export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
   return <Badge tone={tone}>{text}</Badge>;
 }
 
-const DOT_TONE: Record<StatusTone, string> = {
-  green: "bg-green",
-  amber: "bg-amber",
-  red: "bg-red",
-  muted: "bg-faint",
-};
-
 export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) {
-  return <span className={`inline-block size-2 rounded-full ${DOT_TONE[tone]}`} title={title} />;
+  return (
+    <Tooltip content={title}>
+      <span className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} />
+    </Tooltip>
+  );
 }
 
 /** Worktree liveness: muted when there's no DB yet, green when the DB exists. */
@@ -56,9 +54,11 @@ export function connectionsActiveLabel(count: number): string {
 export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
   const safety = promoteSafety(migrations, dbExists);
   return (
-    <Badge title={safety.title} tone={safety.tone}>
-      {safety.icon} {safety.label}
-    </Badge>
+    <Tooltip content={safety.title}>
+      <Badge tone={safety.tone}>
+        {safety.icon} {safety.label}
+      </Badge>
+    </Tooltip>
   );
 }
 
@@ -73,8 +73,10 @@ export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migr
     return null;
   }
   return (
-    <Badge className="size-4 justify-center p-0 text-[10px] leading-none" title={safety.title} tone={safety.tone}>
-      {count}
-    </Badge>
+    <Tooltip content={safety.title}>
+      <Badge className="size-4 justify-center p-0 text-[10px] leading-none" tone={safety.tone}>
+        {count}
+      </Badge>
+    </Tooltip>
   );
 }

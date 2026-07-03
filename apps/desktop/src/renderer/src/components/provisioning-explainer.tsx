@@ -1,4 +1,5 @@
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 
 const STEPS: Array<{ body: string; title: string }> = [
   {
@@ -27,10 +28,14 @@ const STEPS: Array<{ body: string; title: string }> = [
 export function ProvisioningExplainer({ compact = false, onOpenIntegrations }: { compact?: boolean; onOpenIntegrations?: () => void }) {
   const steps = compact ? STEPS.slice(0, 3) : STEPS;
   return (
-    <div className="rounded-xl border border-line bg-panel-2 p-4">
-      <p className="font-medium text-text text-xs">{compact ? "No worktree databases yet" : "How zero-click provisioning works"}</p>
-      {compact ? <p className="mt-1 text-muted text-xs">Set up an integration once and every new worktree gets its own database:</p> : null}
-      <ol className="mt-3 flex flex-col gap-2.5">
+    <Card padding="md" variant="inset">
+      <div>
+        <p className="font-medium text-text text-xs">{compact ? "No worktree databases yet" : "How zero-click provisioning works"}</p>
+        {compact ? (
+          <p className="mt-1 text-muted text-xs">Set up an integration once and every new worktree gets its own database:</p>
+        ) : null}
+      </div>
+      <ol className="flex flex-col gap-2.5">
         {steps.map((step, index) => (
           <li className="flex items-start gap-2.5" key={step.title}>
             <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-panel-3 font-medium text-[10px] text-muted">
@@ -44,10 +49,10 @@ export function ProvisioningExplainer({ compact = false, onOpenIntegrations }: {
         ))}
       </ol>
       {compact && onOpenIntegrations ? (
-        <Button className="mt-3" onClick={onOpenIntegrations} size="sm" variant="outline">
+        <Button className="self-start" onClick={onOpenIntegrations} size="sm" variant="outline">
           Set up integrations
         </Button>
       ) : null}
-    </div>
+    </Card>
   );
 }

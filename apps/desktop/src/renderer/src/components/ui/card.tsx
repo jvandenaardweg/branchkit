@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "../../lib/cn";
 
 type Variant = "default" | "inset" | "shell";
@@ -28,12 +28,19 @@ interface CardProps extends HTMLAttributes<HTMLElement> {
   /** Renders a `<legend>` — use with `as="fieldset"`. */
   legend?: ReactNode;
   padding?: Padding;
+  ref?: Ref<HTMLElement>;
   variant?: Variant;
 }
 
-export function Card({ as: Tag = "div", children, className, legend, padding, variant = "default", ...props }: CardProps) {
+export function Card({ as: Tag = "div", children, className, legend, padding, ref, variant = "default", ...props }: CardProps) {
   return (
-    <Tag className={cn(VARIANTS[variant], PADDINGS[padding ?? VARIANT_PADDING[variant]], className)} {...props}>
+    <Tag
+      className={cn(VARIANTS[variant], PADDINGS[padding ?? VARIANT_PADDING[variant]], className)}
+      // The `as` union makes JSX demand an intersection of all three tags' ref types,
+      // which no single Ref<T> satisfies — the public prop stays typed Ref<HTMLElement>.
+      ref={ref as never}
+      {...props}
+    >
       {legend ? <legend className="px-1 text-muted text-xs">{legend}</legend> : null}
       {children}
     </Tag>

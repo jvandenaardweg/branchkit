@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "./ui/button";
+import { Tooltip } from "./ui/tooltip";
 
 export function PruneButton({ projectId, onPruned }: { projectId: string; onPruned: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -23,14 +24,11 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
   return (
     <div className="flex items-center gap-2">
       {message ? <span className="text-faint text-xs">{message}</span> : null}
-      <Button
-        disabled={busy}
-        onClick={prune}
-        title="Remove git records for worktrees whose folder was deleted. Does not delete any files."
-        variant="ghost"
-      >
-        {busy ? "pruning…" : "Prune stale"}
-      </Button>
+      <Tooltip content="Remove git records for worktrees whose folder was deleted. Does not delete any files.">
+        <Button disabled={busy} onClick={prune} variant="ghost">
+          {busy ? "pruning…" : "Prune stale"}
+        </Button>
+      </Tooltip>
     </div>
   );
 }
