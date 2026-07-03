@@ -7,6 +7,7 @@ import { NodeShell } from "./node-shell";
 type BaseFlowNode = Extract<FlowNode, { type: "base" }>;
 
 function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: StatusTone } {
+  const collation = collationStatus(data.collationMismatch ?? null);
   if (data.role === "snapshot") {
     // A live rebuild outranks drift: mid-rebuild the catalog row is stale or missing.
     if (data.runState?.status === "rebuilding") {
@@ -15,10 +16,13 @@ function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: Sta
     if (data.runState?.status === "failed") {
       return { status: data.runState.error, tone: "red" };
     }
+    // A mismatch (repairable by refreshing from base) outranks drift, matching the detail panel.
+    if (collation) {
+      return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
+    }
     const drift = snapshotDriftStatus(data.drift ?? null);
     return { status: drift.summary, tone: drift.tone };
   }
-  const collation = collationStatus(data.collationMismatch ?? null);
   if (collation) {
     return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
   }

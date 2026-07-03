@@ -144,6 +144,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         selected: selectedId === "snapshot",
         style: { opacity: dim("snapshot") },
         data: {
+          collationMismatch: graph.snapshot?.collationMismatch,
           connections: graph.snapshot?.connections ?? 0,
           drift: graph.snapshot?.drift ?? null,
           name: graph.snapshot?.name ?? snapshotName,
