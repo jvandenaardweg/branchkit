@@ -20,6 +20,7 @@ import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { reveal } from "../lib/reveal";
 import { ActivityLine } from "./activity-log";
 import { ConnectionField } from "./connection-field";
+import { CheckIcon, CopyIcon } from "./icons";
 import { MigrationPill, snapshotDriftStatus } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 import { Badge } from "./ui/badge";
@@ -28,6 +29,7 @@ import { Card } from "./ui/card";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { Notice } from "./ui/notice";
 import { SectionTitle } from "./ui/section-header";
+import { Tooltip } from "./ui/tooltip";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
@@ -146,18 +148,35 @@ function Field({ label, value, mono }: { label: string; mono?: boolean; value: R
 }
 
 function PathField({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable — the reveal button still works
+    }
+  };
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted text-xs">{label}</span>
-      <button
-        className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-text text-xs hover:text-green hover:underline"
-        dir="rtl"
-        onClick={() => reveal(value)}
-        title={`Open in file manager: ${value}`}
-        type="button"
-      >
-        <bdi>{value}</bdi>
-      </button>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-text text-xs hover:text-green hover:underline"
+          dir="rtl"
+          onClick={() => reveal(value)}
+          title={`Open in file manager: ${value}`}
+          type="button"
+        >
+          <bdi>{value}</bdi>
+        </button>
+        <Tooltip content="Copy path">
+          <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-text" onClick={copy} type="button">
+            {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
+          </button>
+        </Tooltip>
+      </div>
     </div>
   );
 }
