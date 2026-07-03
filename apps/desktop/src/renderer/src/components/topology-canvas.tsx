@@ -140,6 +140,9 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
           connections: graph.snapshot?.connections ?? 0,
           drift: graph.snapshot?.drift ?? null,
           name: graph.snapshot?.name ?? snapshotName,
+          // Joins the gold promote flow only when promote is actually possible —
+          // blocked promotes keep the snapshot neutral.
+          promoteHighlight: promoteFlowActive && promotable ? ("amber" as const) : undefined,
           role: "snapshot",
           runState: snapshotState,
           sizeLabel: graph.snapshot?.sizeLabel ?? "—",
@@ -161,10 +164,12 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
       } satisfies FlowNode);
       // No label: the snapshot's subtitle already carries freshness/drift, and
       // "refresh" (the action name) read as a UI verb rather than a relationship.
-      // Mid-promote the snapshot is rebuilt from the freshly-promoted base, so the
-      // edge joins the gold animated promote flow (worktree → base → snapshot).
+      // The snapshot is part of the promote flow (it's rebuilt from the promoted
+      // base), so the edge goes gold with it: animated while a promote runs, static
+      // gold while a promotable worktree is merely selected, gray otherwise.
+      const promoteGold = promoteRun ? "running" : promoteFlowActive && promotable ? "resting" : null;
       flowEdges.push(
-        promoteRun
+        promoteGold
           ? {
               id: "e-base-snapshot",
               source: "base",
@@ -172,7 +177,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
               target: "snapshot",
               targetHandle: "target-top",
               type: "smoothstep",
-              animated: true,
+              animated: promoteGold === "running",
               style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4", opacity: dim("snapshot") },
             }
           : flowEdge({
