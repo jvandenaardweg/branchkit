@@ -1,0 +1,30 @@
+import { Field as BaseField } from "@base-ui/react/field";
+import type { ReactNode } from "react";
+import { cn } from "../../lib/cn";
+
+interface FieldProps {
+  children: ReactNode;
+  className?: string;
+  error?: ReactNode;
+  hint?: ReactNode;
+  label: ReactNode;
+}
+
+/**
+ * Labeled form field: label › control › hint › error, with id/aria wiring handled
+ * by Base UI (the control auto-registers when it's a ui/Input, Select, or Checkbox).
+ */
+export function Field({ children, className, error, hint, label }: FieldProps) {
+  return (
+    <BaseField.Root className={cn("flex flex-col gap-1", className)} invalid={Boolean(error)}>
+      <BaseField.Label className="font-medium text-text text-xs">{label}</BaseField.Label>
+      {children}
+      {hint ? <BaseField.Description className="text-faint text-xs">{hint}</BaseField.Description> : null}
+      {error ? (
+        <BaseField.Error className="text-red text-xs" match>
+          {error}
+        </BaseField.Error>
+      ) : null}
+    </BaseField.Root>
+  );
+}
