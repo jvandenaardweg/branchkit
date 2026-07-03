@@ -858,7 +858,12 @@ function PromoteControl({
       <ConfirmDialog
         confirmDisabled={busy !== null}
         confirmLabel="Promote to base"
-        description="Promote overwrites base + snapshot (a backup is taken first)."
+        description={
+          <>
+            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base — main
+            and new branches start from them. The current base is saved as a backup first.
+          </>
+        }
         onConfirm={() => {
           onConfirm();
           setOpen(false);
@@ -867,7 +872,6 @@ function PromoteControl({
         open={open}
         title="Promote to base?"
         tone="snapshot"
-        typeToConfirm={{ expected: branch, prompt: "Type the branch name to confirm:" }}
       >
         {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
       </ConfirmDialog>
