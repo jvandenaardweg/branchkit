@@ -666,6 +666,7 @@ function WorktreeDetail({
         {worktree.dbExists ? <Field label="size" value={worktree.sizeLabel} /> : null}
         {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
         {worktree.meta.clonedAt ? <Field label="cloned" value={new Date(worktree.meta.clonedAt).toLocaleString()} /> : null}
+        {worktree.meta.lastPromotedAt ? <Field label="last promoted" value={new Date(worktree.meta.lastPromotedAt).toLocaleString()} /> : null}
         <PathField label="path" value={worktree.path} />
       </Card>
 

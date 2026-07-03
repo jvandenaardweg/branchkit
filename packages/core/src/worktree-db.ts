@@ -395,7 +395,7 @@ function dropDatabase(connection: Connection, dbName: string): void {
  * reads this via shobj_description() so it can show "cloned from snapshot 2h ago"
  * etc. without any external state store.
  */
-function setDbComment(connection: Connection, dbName: string, meta: Record<string, string>): void {
+function setDbComment(connection: Connection, dbName: string, meta: Record<string, string | undefined>): void {
   const json = JSON.stringify(meta).replace(/'/g, "''");
   runSql(connection, `COMMENT ON DATABASE "${dbName}" IS '${json}';`);
 }
@@ -633,6 +633,10 @@ async function promoteWorktreeDb({
     cloneBase: "dump",
     opLabel: "promote",
   });
+
+  // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
+  // clonedAt/protectedAt survive. Same stamp the app's promote writes.
+  setDbComment(connection, source, { ...readDbMetaCli(connection, source), lastPromotedAt: new Date().toISOString() });
 }
 
 function timestamp(): string {

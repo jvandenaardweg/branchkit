@@ -122,6 +122,12 @@ async function dropDatabase(connector: PgConnector, dbName: string): Promise<voi
 export interface DbMeta {
   clonedAt?: string;
   clonedFrom?: string;
+  /**
+   * On a worktree DB: when it was last promoted into base. Unlike base's
+   * promotedFrom (which only names the most recent promote), this survives later
+   * promotes by other branches — the durable "already promoted" mark.
+   */
+  lastPromotedAt?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -262,6 +268,29 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   await cloneViaDump(ctx, baseDbName, name);
   log(ctx, `backup ready: ${name}`);
   return name;
+}
+
+/**
+ * Repair the base DB after the server's collation library changed underneath it
+ * (e.g. a glibc upgrade in the Postgres Docker image): Postgres then refuses
+ * `CREATE DATABASE … TEMPLATE base` — step 1 of promote, backup, and snapshot
+ * refresh — with a "collation version mismatch" error. REINDEX rebuilds every
+ * index that could be affected, then REFRESH COLLATION VERSION updates the
+ * recorded stamp. Base only: snapshot and worktree DBs self-heal by being
+ * recreated. REINDEX must run connected to the target database and outside a
+ * transaction (each withClient statement is autocommit).
+ */
+export async function repairCollation(ctx: WorktreeOpsContext): Promise<void> {
+  assertNamingSafe(ctx.naming);
+  const { baseDbName } = ctx.naming;
+  if (!(await databaseExists(ctx.connector, baseDbName))) {
+    throw new Error(`base database "${baseDbName}" does not exist — nothing to repair`);
+  }
+  log(ctx, `reindexing ${baseDbName} (may take a while on large databases)...`);
+  await ctx.connector.withClient(baseDbName, (client) => client.query(`REINDEX DATABASE "${baseDbName}";`));
+  log(ctx, "refreshing collation version...");
+  await ctx.connector.withClient("postgres", (client) => client.query(`ALTER DATABASE "${baseDbName}" REFRESH COLLATION VERSION;`));
+  log(ctx, `collation repaired: ${baseDbName}`);
 }
 
 export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
@@ -643,6 +672,12 @@ export async function promoteWorktreeDb(
     cloneBase: "dump",
     opLabel: "promote",
   });
+
+  // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
+  // clonedAt/protectedAt survive. Base's promotedFrom is overwritten by the next
+  // promote/restore; this stamp is what "was this branch ever promoted?" reads.
+  const sourceMeta = await readDbMeta(ctx.connector, source);
+  await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso() });
 }
 
 /**
