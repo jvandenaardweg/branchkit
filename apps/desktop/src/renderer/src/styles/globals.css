@@ -36,6 +36,12 @@ body,
   height: 100%;
 }
 
+/* Base UI portals (tooltips, dialogs, select popups) render as #root siblings; an
+ * isolated stacking context keeps every in-app z-index below them. */
+#root {
+  isolation: isolate;
+}
+
 html,
 body {
   margin: 0;
