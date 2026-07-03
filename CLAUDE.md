@@ -195,7 +195,9 @@ The renderer has an in-repo design system in `apps/desktop/src/renderer/src/comp
 1. **Primitives first.** Never hand-roll a control that exists in `components/ui/`:
    `Button`, `Badge`, `Input`/`InputGroup`, `Field`, `Checkbox`/`CheckboxField`, `Select`,
    `Card`, `Notice`, `SectionHeader`/`SectionTitle`, `EmptyState`, `SegmentedControl`,
-   `Tooltip`, `Page`, `ConfirmDialog` (+ the `dialog.tsx` parts it composes).
+   `Tooltip`, `Toast` (`useToast`; action outcomes fire automatically via
+   `use-action-runner` + `shared/action-outcome`), `Page`, `ConfirmDialog` (+ the
+   `dialog.tsx` parts it composes).
 2. **`className` on a primitive is layout-only** (`flex-1`, `w-full`, `mt-2`, `shrink-0`);
    visual variation goes through props (`variant` / `tone` / `padding` / `size` / `mono`).
    `cn` is a naive join — conflicting Tailwind utilities are resolved by stylesheet order,
