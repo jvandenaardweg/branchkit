@@ -2,13 +2,16 @@ import type { ActionKind, ActionRequest, CollationMismatch, WorktreeNode } from 
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
-import { relativeTimeFromEpochSeconds } from "../../lib/relative-time";
+import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
-import { MigrationPill } from "../status-pill";
+import { EllipsisIcon } from "../icons";
+import { connectionsActiveLabel, MigrationPill, StatusDot, worktreeStatus } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { Menu, MenuItem, MenuSeparator } from "../ui/menu";
 import { Notice } from "../ui/notice";
 import { SectionTitle } from "../ui/section-header";
 import { Field, MigrationList, PathField } from "./fields";
@@ -40,16 +43,34 @@ export function WorktreeDetail({
   const [confirmDrop, setConfirmDrop] = useState(false);
   const [confirmReclone, setConfirmReclone] = useState(false);
   const disabled = busy !== null;
-  const { migrations } = worktree;
-  const pinned = Boolean(worktree.meta.protectedAt);
+  const { meta, migrations } = worktree;
+  const pinned = Boolean(meta.protectedAt);
+  const statusLabel = reachable ? (worktree.dbExists ? (worktree.connections > 0 ? "running" : "idle") : "no database") : "unknown";
 
   return (
     <div className="flex flex-col gap-4">
       <div>
         <div className="flex items-center gap-2">
-          <SectionTitle>{worktree.branch ?? "(detached)"}</SectionTitle>
+          <SectionTitle className="min-w-0 truncate">{worktree.branch ?? "(detached)"}</SectionTitle>
           {worktree.isCurrent ? <Badge tone="green">current</Badge> : null}
           {worktree.dbExists && pinned ? <Badge tone="green">protected</Badge> : null}
+          {reachable && worktree.dbExists ? (
+            <Menu
+              trigger={
+                <Button aria-label="More actions" className="ml-auto shrink-0" size="sm" variant="ghost">
+                  <EllipsisIcon />
+                </Button>
+              }
+            >
+              <MenuItem disabled={disabled} onClick={() => onSetProtected(worktree.dbName, !pinned)}>
+                {pinned ? "Unprotect database" : "Protect database"}
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="destructive">
+                Drop database…
+              </MenuItem>
+            </Menu>
+          ) : null}
         </div>
         <span className="font-mono text-faint text-xs">
           {/* Unreachable ⇒ dbExists is unknown (the poll saw no databases), so show the naming-derived name without an existence claim. */}
@@ -57,24 +78,49 @@ export function WorktreeDetail({
         </span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
+        <StatusDot title={statusLabel} tone={worktreeStatus(worktree).tone} />
+        <span>{statusLabel}</span>
+        {/* Without a DB the pill would just echo the "no database" label. */}
+        {reachable && worktree.dbExists ? <MigrationPill migrations={migrations} /> : null}
+        {worktree.dbExists ? <span>{worktree.sizeLabel}</span> : null}
+        {worktree.connections > 0 ? <span>{connectionsActiveLabel(worktree.connections)}</span> : null}
+      </div>
+
       <Card variant="inset">
-        <Field label="status" value={reachable ? (worktree.connections > 0 ? "running" : "idle") : "unknown"} />
-        {reachable ? <Field label="migrations" value={<MigrationPill migrations={migrations} />} /> : null}
-        {worktree.lastCommitAt === null ? null : (
-          <Field
-            label="last commit"
-            value={<span title={worktree.lastCommitSubject ?? undefined}>{relativeTimeFromEpochSeconds(worktree.lastCommitAt, now)}</span>}
-          />
-        )}
-        {worktree.ahead !== null && worktree.behind !== null ? (
-          <Field label="vs main" value={`+${worktree.ahead} / −${worktree.behind}`} />
-        ) : null}
-        <Field label="uncommitted" value={worktree.dirtyCount > 0 ? `${worktree.dirtyCount} file(s)` : "none"} />
-        {worktree.dbExists ? <Field label="size" value={worktree.sizeLabel} /> : null}
-        {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
-        {worktree.meta.clonedAt ? <Field label="cloned" value={new Date(worktree.meta.clonedAt).toLocaleString()} /> : null}
-        {worktree.meta.lastPromotedAt ? (
-          <Field label="last promoted" value={new Date(worktree.meta.lastPromotedAt).toLocaleString()} />
+        {meta.clonedFrom || meta.clonedAt || meta.lastPromotedAt ? (
+          <>
+            {meta.clonedFrom || meta.clonedAt ? (
+              <p className="text-text text-xs">
+                {meta.clonedFrom ? (
+                  <>
+                    cloned from <span className="font-mono">{meta.clonedFrom}</span>
+                  </>
+                ) : (
+                  "cloned"
+                )}
+                {meta.clonedAt ? <> · {relativeTimeFromIso(meta.clonedAt, now)}</> : null}
+              </p>
+            ) : null}
+            {meta.clonedAt || meta.lastPromotedAt ? (
+              <Collapsible label="history">
+                {meta.clonedAt ? (
+                  <Field
+                    label="cloned"
+                    value={<span title={new Date(meta.clonedAt).toLocaleString()}>{relativeTimeFromIso(meta.clonedAt, now)}</span>}
+                  />
+                ) : null}
+                {meta.lastPromotedAt ? (
+                  <Field
+                    label="last promoted"
+                    value={
+                      <span title={new Date(meta.lastPromotedAt).toLocaleString()}>{relativeTimeFromIso(meta.lastPromotedAt, now)}</span>
+                    }
+                  />
+                ) : null}
+              </Collapsible>
+            ) : null}
+          </>
         ) : null}
         <PathField label="path" value={worktree.path} />
       </Card>
@@ -147,38 +193,27 @@ export function WorktreeDetail({
               tone="snapshot"
             />
 
-            {worktree.dbExists ? (
-              <>
-                <Button disabled={disabled} onClick={() => onSetProtected(worktree.dbName, !pinned)} variant="outline">
-                  {pinned ? "Unprotect database" : "Protect database"}
-                </Button>
-                {pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
-              </>
-            ) : null}
+            {worktree.dbExists && pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
 
             {worktree.dbExists ? (
-              <>
-                <Button disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="destructive">
-                  Drop database
-                </Button>
-                <ConfirmDialog
-                  confirmDisabled={disabled}
-                  confirmLabel="Confirm drop"
-                  description={
-                    <>
-                      <span className="font-mono">{worktree.dbName}</span> is dropped. All branch-local data is lost.
-                    </>
-                  }
-                  onConfirm={() => {
-                    onAction({ kind: "drop", worktreePath: worktree.path });
-                    setConfirmDrop(false);
-                  }}
-                  onOpenChange={setConfirmDrop}
-                  open={confirmDrop}
-                  title="Drop database?"
-                  tone="destructive"
-                />
-              </>
+              // Triggered from the header ⋯ menu; lives here so it sits inside the reachable branch.
+              <ConfirmDialog
+                confirmDisabled={disabled}
+                confirmLabel="Confirm drop"
+                description={
+                  <>
+                    <span className="font-mono">{worktree.dbName}</span> is dropped. All branch-local data is lost.
+                  </>
+                }
+                onConfirm={() => {
+                  onAction({ kind: "drop", worktreePath: worktree.path });
+                  setConfirmDrop(false);
+                }}
+                onOpenChange={setConfirmDrop}
+                open={confirmDrop}
+                title="Drop database?"
+                tone="destructive"
+              />
             ) : null}
           </div>
         </>

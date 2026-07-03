@@ -1,12 +1,15 @@
 import { useState } from "react";
+import { EllipsisIcon } from "./icons";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Checkbox, CheckboxField } from "./ui/checkbox";
+import { Collapsible } from "./ui/collapsible";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { EmptyState } from "./ui/empty-state";
 import { Field } from "./ui/field";
 import { Input, InputGroup } from "./ui/input";
+import { Menu, MenuItem, MenuSeparator } from "./ui/menu";
 import { Notice } from "./ui/notice";
 import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
@@ -40,6 +43,8 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <SelectSection />
       <CheckboxSection />
       <SegmentedSection />
+      <MenuSection />
+      <CollapsibleSection />
       <CardsSection />
       <EmptyStateSection />
       <TooltipSection />
@@ -214,6 +219,52 @@ function SegmentedSection() {
         ]}
         value={show}
       />
+    </Card>
+  );
+}
+
+function MenuSection() {
+  return (
+    <Card>
+      <SectionTitle>Menu</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Menu
+          trigger={
+            <Button aria-label="More actions" size="sm" variant="ghost">
+              <EllipsisIcon />
+            </Button>
+          }
+        >
+          <MenuItem onClick={() => {}}>Protect database</MenuItem>
+          <MenuItem onClick={() => {}}>Reveal in file manager</MenuItem>
+          <MenuSeparator />
+          <MenuItem disabled onClick={() => {}}>
+            Disabled item
+          </MenuItem>
+          <MenuItem onClick={() => {}} variant="destructive">
+            Drop database…
+          </MenuItem>
+        </Menu>
+        <span className="text-muted text-xs">Overflow menu for rare/secondary actions. Keyboard: arrows, Enter, Esc.</span>
+      </div>
+    </Card>
+  );
+}
+
+function CollapsibleSection() {
+  return (
+    <Card>
+      <SectionTitle>Collapsible</SectionTitle>
+      <Card variant="inset">
+        <Collapsible label="history">
+          <p className="text-muted text-xs">Closed by default — the chevron rotates and the height animates open.</p>
+        </Collapsible>
+      </Card>
+      <Card variant="inset">
+        <Collapsible defaultOpen label="history">
+          <p className="text-muted text-xs">This one starts open via defaultOpen.</p>
+        </Collapsible>
+      </Card>
     </Card>
   );
 }
