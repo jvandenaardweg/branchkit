@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectPrismaMigrations, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
+import { detectPrismaMigrations, findPrismaMigrationsPath, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 
@@ -48,16 +48,57 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
     const migrationsDir = join(root, "custom/migrations");
     await mkdir(join(migrationsDir, "20260101000000_init"), { recursive: true });
     await mkdir(join(migrationsDir, "20260201000000_add_users"), { recursive: true });
+    await mkdir(join(migrationsDir, "20260301000000"), { recursive: true });
     await mkdir(join(migrationsDir, "not_a_migration"), { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
 
     const adapter = new PrismaMigrationAdapter("custom/migrations");
-    expect(await adapter.listOnDiskMigrations(root)).toEqual(["20260101000000_init", "20260201000000_add_users"]);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["20260101000000_init", "20260201000000_add_users", "20260301000000"]);
   });
 
   it("returns an empty list when the path does not exist", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
+  });
+});
+
+describe("findPrismaMigrationsPath", () => {
+  it("finds a nested migrations dir by its migration_lock.toml", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const migrationsDir = join(root, "packages/database/prisma/schema/migrations");
+    await mkdir(migrationsDir, { recursive: true });
+    await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
+    expect(findPrismaMigrationsPath(root)).toBe("packages/database/prisma/schema/migrations");
+  });
+
+  it("prefers the shallowest match", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    for (const dir of ["prisma/migrations", "packages/db/prisma/migrations"]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
+    }
+    expect(findPrismaMigrationsPath(root)).toBe("prisma/migrations");
+  });
+
+  it("accepts a migrations dir with timestamped entries but no lock file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await mkdir(join(root, "prisma/migrations/20260101000000_init"), { recursive: true });
+    expect(findPrismaMigrationsPath(root)).toBe("prisma/migrations");
+  });
+
+  it("ignores node_modules and hidden directories", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    for (const dir of ["node_modules/some-pkg/prisma/migrations", ".cache/prisma/migrations"]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
+    }
+    expect(findPrismaMigrationsPath(root)).toBeNull();
+  });
+
+  it("returns null when the repo has no migrations dir", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await mkdir(join(root, "src/lib"), { recursive: true });
+    expect(findPrismaMigrationsPath(root)).toBeNull();
   });
 });
 

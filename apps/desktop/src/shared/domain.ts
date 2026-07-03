@@ -83,10 +83,10 @@ export interface ProjectInput {
 export interface RepoDirPick {
   /** basename(path) — prefill for the project name. */
   defaultName: string;
-  /** `<dir>/prisma/migrations` exists → default migration adapter "prisma". */
-  hasPrismaMigrations: boolean;
   isGitRepo: boolean;
   path: string;
+  /** Repo-relative path of the Prisma migrations dir found by searching the repo; null → default adapter "none". */
+  prismaMigrationsPath: string | null;
 }
 
 export interface TestConnectionResult {

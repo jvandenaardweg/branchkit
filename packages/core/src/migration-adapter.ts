@@ -8,8 +8,10 @@
  * warning. Whenever a real adapter is present, the ahead/behind/pending promote
  * semantics from {@link ./worktree-migrations} are enforced.
  */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { PgConnector } from "./pg-ports";
-import { listOnDiskMigrations } from "./worktree-migrations";
+import { listOnDiskMigrations, MIGRATION_DIR_PATTERN } from "./worktree-migrations";
 
 export interface MigrationAdapter {
   /**
@@ -36,6 +38,68 @@ function isMissingRelationError(error: unknown): boolean {
 
 /** Default Prisma migrations location relative to a worktree root. */
 export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+
+/** Directory entry as seen by {@link findPrismaMigrationsPath}; injectable so tests never touch the real fs. */
+export interface DirEntry {
+  isDirectory: boolean;
+  name: string;
+}
+export type ListDirEntries = (path: string) => DirEntry[];
+
+function readDirEntries(path: string): DirEntry[] {
+  try {
+    return readdirSync(path, { withFileTypes: true }).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
+  } catch {
+    return [];
+  }
+}
+
+const SEARCH_SKIP_DIRS = new Set(["node_modules"]);
+const SEARCH_MAX_DEPTH = 6;
+const SEARCH_MAX_DIRS = 2000;
+
+/**
+ * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
+ * `migrations` holding timestamped entries counts too (lock file gitignored).
+ */
+function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
+  if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
+    return true;
+  }
+  return name === "migrations" && entries.some((entry) => entry.isDirectory && MIGRATION_DIR_PATTERN.test(entry.name));
+}
+
+/**
+ * Search a repo for its Prisma migrations directory (`prisma/migrations`,
+ * `packages/db/prisma/schema/migrations`, …) so project creation can record the real
+ * path instead of guessing the default. Breadth-first with hidden dirs and
+ * node_modules skipped, so the shallowest match wins; depth/size capped to stay fast
+ * on huge trees. Returns the repo-relative path, or null when the repo has none.
+ */
+export function findPrismaMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): string | null {
+  const queue: Array<{ depth: number; name: string; rel: string }> = [{ depth: 0, name: "", rel: "" }];
+  let visited = 0;
+  while (queue.length > 0) {
+    const dir = queue.shift();
+    visited += 1;
+    if (!dir || visited > SEARCH_MAX_DIRS) {
+      break;
+    }
+    const entries = list(dir.rel ? join(repoDir, dir.rel) : repoDir);
+    if (dir.rel && isPrismaMigrationsDir(dir.name, entries)) {
+      return dir.rel;
+    }
+    if (dir.depth >= SEARCH_MAX_DEPTH) {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
+        queue.push({ depth: dir.depth + 1, name: entry.name, rel: dir.rel ? `${dir.rel}/${entry.name}` : entry.name });
+      }
+    }
+  }
+  return null;
+}
 
 /**
  * True if the database has a `_prisma_migrations` table (i.e. Prisma manages it).
