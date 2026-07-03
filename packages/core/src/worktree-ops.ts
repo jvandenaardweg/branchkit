@@ -676,8 +676,14 @@ export async function promoteWorktreeDb(
   // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
   // clonedAt/protectedAt survive. Base's promotedFrom is overwritten by the next
   // promote/restore; this stamp is what "was this branch ever promoted?" reads.
-  const sourceMeta = await readDbMeta(ctx.connector, source);
-  await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso() });
+  // Best-effort: base + snapshot are already replaced by this point, so a failure
+  // to write this advisory comment must NOT surface the promote as failed.
+  try {
+    const sourceMeta = await readDbMeta(ctx.connector, source);
+    await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso() });
+  } catch (error) {
+    warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 /**
