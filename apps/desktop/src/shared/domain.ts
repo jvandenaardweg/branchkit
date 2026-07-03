@@ -196,7 +196,15 @@ export interface TopologyGraph {
  * merged into every pushed TopologyGraph so the window and the tray see the same
  * story regardless of which surface started the run. Failed state is lost on restart.
  */
-export type SnapshotRunState = { kind: SnapshotRebuildKind; runId: string; status: "rebuilding" } | { error: string; status: "failed" };
+export type SnapshotRunState =
+  | {
+      kind: SnapshotRebuildKind;
+      runId: string;
+      /** Promote only: the worktree being promoted, so every surface can animate source → base. */
+      sourceWorktreePath?: string;
+      status: "rebuilding";
+    }
+  | { error: string; status: "failed" };
 
 export type SnapshotRebuildKind = "promote" | "refresh" | "restoreBackup";
 

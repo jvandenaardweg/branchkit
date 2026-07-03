@@ -85,7 +85,8 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   // is 8s. Which kinds qualify is decided once, in snapshotRebuildKind.
   const rebuildKind = snapshotRebuildKind(request.kind);
   if (rebuildKind) {
-    snapshotRuns.start(projectId, rebuildKind, runId);
+    // Promote carries its source so the canvas can animate worktree → base.
+    snapshotRuns.start(projectId, rebuildKind, runId, request.kind === "promote" ? request.worktreePath : undefined);
     topologyService.refreshNow();
   }
   // Flipped by core the moment the snapshot DB is actually dropped for rebuild.

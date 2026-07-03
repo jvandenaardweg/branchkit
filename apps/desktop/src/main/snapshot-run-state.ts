@@ -30,9 +30,9 @@ export function createSnapshotRunRegistry(): SnapshotRunRegistry {
   }
 
   return {
-    start(projectId, kind, runId) {
+    start(projectId, kind, runId, sourceWorktreePath) {
       // Fixed key order: graphs are compared via JSON.stringify in topology-service.
-      states.set(projectId, { kind, runId, status: "rebuilding" });
+      states.set(projectId, { kind, runId, sourceWorktreePath, status: "rebuilding" });
     },
     succeed(projectId, runId) {
       if (isCurrentRun(projectId, runId)) {

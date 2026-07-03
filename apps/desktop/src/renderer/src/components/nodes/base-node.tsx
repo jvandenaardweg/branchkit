@@ -1,5 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
-import { LayersIcon, RefreshIcon } from "../icons";
+import { DownloadIcon, LayersIcon, RefreshIcon } from "../icons";
 import { collationStatus, connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
@@ -42,7 +42,9 @@ export function BaseNode({ data, selected }: NodeProps<BaseFlowNode>) {
       subtitle={data.subtitle}
       title={data.name}
       titleRight={
-        data.runState?.status === "rebuilding" ? (
+        data.receivingPromote ? (
+          <DownloadIcon className="size-3.5 animate-drift-down text-amber" />
+        ) : data.runState?.status === "rebuilding" ? (
           <RefreshIcon className="size-3.5 animate-spin text-muted" />
         ) : (
           <StatusDot title={status} tone={tone} />

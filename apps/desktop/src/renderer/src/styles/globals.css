@@ -28,6 +28,40 @@
   --color-red-soft: #3a1a1a;
 
   --font-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, monospace;
+
+  /* Directional "data moving" loops for the in-flight promote icons. */
+  --animate-drift-up: drift-up 1.2s ease-in-out infinite;
+  --animate-drift-down: drift-down 1.2s ease-in-out infinite;
+
+  @keyframes drift-up {
+    0% {
+      transform: translateY(3px);
+      opacity: 0.35;
+    }
+    50% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-3px);
+      opacity: 0.35;
+    }
+  }
+
+  @keyframes drift-down {
+    0% {
+      transform: translateY(-3px);
+      opacity: 0.35;
+    }
+    50% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(3px);
+      opacity: 0.35;
+    }
+  }
 }
 
 html,

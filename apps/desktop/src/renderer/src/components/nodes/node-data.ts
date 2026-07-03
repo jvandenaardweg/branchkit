@@ -9,6 +9,8 @@ export interface BaseLikeNodeData {
   name: string;
   /** Promote-flow accent while a DB-backed worktree is selected: gold when promotable, neutral gray when blocked. */
   promoteHighlight?: "amber" | "neutral";
+  /** Base role only: a promote is replacing this DB right now — show the receiving state. */
+  receivingPromote?: boolean;
   role: "base" | "snapshot";
   /** Live rebuild state (snapshot role only) — outranks drift for status/spinner. */
   runState?: SnapshotRunState | null;
@@ -18,6 +20,8 @@ export interface BaseLikeNodeData {
 }
 
 export interface WorktreeNodeData {
+  /** This worktree's DB is being promoted into base right now — show the sending state. */
+  promoting?: boolean;
   worktree: WorktreeNode;
   [key: string]: unknown;
 }
