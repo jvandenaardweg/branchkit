@@ -702,7 +702,9 @@ function WorktreeDetail({
             <Button
               disabled={disabled || pinned || !snapshotReady}
               onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
-              variant="snapshot"
+              // With a DB, Promote is the primary action — keep re-clone quieter so only
+              // one filled button competes. Without a DB, create *is* the primary action.
+              variant={worktree.dbExists ? "outline" : "snapshot"}
             >
               {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
             </Button>
@@ -732,7 +734,16 @@ function WorktreeDetail({
 
             {worktree.dbExists ? (
               <>
-                <Button disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="ghost">
+                <Button disabled={disabled} onClick={() => onSetProtected(worktree.dbName, !pinned)} variant="outline">
+                  {pinned ? "Unprotect database" : "Protect database"}
+                </Button>
+                {pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
+              </>
+            ) : null}
+
+            {worktree.dbExists ? (
+              <>
+                <Button disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="destructive">
                   Drop database
                 </Button>
                 <ConfirmDialog
@@ -752,15 +763,6 @@ function WorktreeDetail({
                   title="Drop database?"
                   tone="destructive"
                 />
-              </>
-            ) : null}
-
-            {worktree.dbExists ? (
-              <>
-                <Button disabled={disabled} onClick={() => onSetProtected(worktree.dbName, !pinned)} variant="ghost">
-                  {pinned ? "Unprotect database" : "Protect database"}
-                </Button>
-                {pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
               </>
             ) : null}
           </div>
@@ -850,11 +852,11 @@ function PromoteControl({
     <div className="flex flex-col gap-2">
       {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
       <Button disabled={busy !== null} onClick={() => setOpen(true)} variant="snapshot">
-        {busy === "promote" ? "promoting…" : "Promote to base + snapshot"}
+        {busy === "promote" ? "promoting…" : "Promote to base"}
       </Button>
       <ConfirmDialog
         confirmDisabled={busy !== null}
-        confirmLabel="Promote to base + snapshot"
+        confirmLabel="Promote to base"
         description="Promote overwrites base + snapshot (a backup is taken first)."
         onConfirm={() => {
           onConfirm();
@@ -862,7 +864,7 @@ function PromoteControl({
         }}
         onOpenChange={setOpen}
         open={open}
-        title="Promote to base + snapshot?"
+        title="Promote to base?"
         tone="snapshot"
         typeToConfirm={{ expected: branch, prompt: "Type the branch name to confirm:" }}
       >
