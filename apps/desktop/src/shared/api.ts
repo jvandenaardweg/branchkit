@@ -38,6 +38,8 @@ export const IPC = {
   /** Renderer -> main: begin receiving events for a runId. Reply channel is `action:event:<runId>`. */
   actionEventChannel: (runId: string) => `action:event:${runId}`,
   revealPath: "reveal:path",
+  /** Renderer -> main: copy text via Electron's clipboard (navigator.clipboard is denied in the sandbox). */
+  clipboardWriteText: "clipboard:writeText",
   gitPrune: "git:prune",
   /** Renderer -> main: pin/unpin a worktree database (destructive ops refuse pinned DBs). */
   dbSetProtected: "db:setProtected",
@@ -198,6 +200,8 @@ export interface Api {
     /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
     onActiveChanged(listener: (id: string | null) => void): () => void;
   };
+  /** Copy text to the system clipboard (via main — the sandboxed renderer can't). */
+  copyText(text: string): Promise<void>;
   prune(projectId: string): Promise<string[]>;
   reveal(path: string): Promise<void>;
   /**
