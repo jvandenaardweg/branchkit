@@ -75,10 +75,31 @@ const WORKTREES: WorktreeInfo[] = [
 describe("buildTopology", () => {
   it("assembles base, snapshot, backups, and worktree nodes when reachable", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1024, comment: JSON.stringify({ snapshotAt: "2026-06-01T00:00:00Z" }), connections: 1 },
-      { name: "app_snap", sizeBytes: 512, comment: null, connections: 0 },
-      { name: "app_dev_wt_feature", sizeBytes: 2048, comment: JSON.stringify({ clonedFrom: "app_snap" }), connections: 0 },
-      { name: "app_dev_bak_20260101000000", sizeBytes: 4096, comment: null, connections: 0 },
+      {
+        name: "app_dev",
+        sizeBytes: 1024,
+        comment: JSON.stringify({ snapshotAt: "2026-06-01T00:00:00Z" }),
+        connections: 1,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+      { name: "app_snap", sizeBytes: 512, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      {
+        name: "app_dev_wt_feature",
+        sizeBytes: 2048,
+        comment: JSON.stringify({ clonedFrom: "app_snap" }),
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+      {
+        name: "app_dev_bak_20260101000000",
+        sizeBytes: 4096,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
     ];
     const adapter = new FakeAdapter(
       { "/repo": ["m1"], "/repo/wt-feature": ["m1"] },
@@ -108,9 +129,9 @@ describe("buildTopology", () => {
 
   it("reports a worktree ahead of main as not promotable", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
 
@@ -167,11 +188,25 @@ describe("buildTopology", () => {
 
   it("surfaces dev databases no live worktree claims as orphans", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_dev_wt_gone", sizeBytes: 2048, comment: JSON.stringify({ clonedFrom: "app_snap" }), connections: 3 },
-      { name: "app_dev_bak_20260101000000", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      {
+        name: "app_dev_wt_gone",
+        sizeBytes: 2048,
+        comment: JSON.stringify({ clonedFrom: "app_snap" }),
+        connections: 3,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+      {
+        name: "app_dev_bak_20260101000000",
+        sizeBytes: 1,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
     ];
     const adapter = new FakeAdapter({}, {});
 
@@ -188,7 +223,9 @@ describe("buildTopology", () => {
   });
 
   it("does not report a database claimed by the main worktree's branch as an orphan", async () => {
-    const databases: CatalogDb[] = [{ name: "app_dev_wt_main", sizeBytes: 1, comment: null, connections: 0 }];
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_main", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
     const adapter = new FakeAdapter({}, {});
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
@@ -197,7 +234,9 @@ describe("buildTopology", () => {
   });
 
   it("keeps a slug-collision database claimed while either branch lives", async () => {
-    const databases: CatalogDb[] = [{ name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0 }];
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
     const worktrees: WorktreeInfo[] = [
       { path: "/repo", branch: "main", isMain: true, head: "aaa" },
       { path: "/repo/wt-a", branch: "feature/foo", isMain: false, head: "bbb" },
@@ -208,7 +247,9 @@ describe("buildTopology", () => {
   });
 
   it("lets a detached-HEAD worktree claim nothing", async () => {
-    const databases: CatalogDb[] = [{ name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 }];
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
     const worktrees: WorktreeInfo[] = [
       { path: "/repo", branch: "main", isMain: true, head: "aaa" },
       { path: "/repo/wt-feature", branch: null, isMain: false, head: "bbb" },
@@ -227,8 +268,15 @@ describe("buildTopology", () => {
 
   it("never queries a backup's migration history from the poll (behind-main is on-demand only)", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_dev_bak_20260101000000", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      {
+        name: "app_dev_bak_20260101000000",
+        sizeBytes: 1,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
     ];
     const adapter = new FakeAdapter({ "/repo": ["m1", "m2"] }, { app_dev: ["m1", "m2"], app_dev_bak_20260101000000: ["m1"] });
 
@@ -241,13 +289,35 @@ describe("buildTopology", () => {
 
   it("disables drift + promote guard with the none adapter", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0 },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0 },
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
 
     expect(graph.snapshot?.drift).toBeNull();
     expect(graph.worktrees[0].migrations.guarded).toBe(false);
+  });
+
+  it("flags a collation version mismatch on base and snapshot when recorded and actual differ", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },
+    ];
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
+
+    expect(graph.base?.collationMismatch).toEqual({ recorded: "2.36", actual: "2.41" });
+    expect(graph.snapshot?.collationMismatch).toEqual({ recorded: "2.36", actual: "2.41" });
+  });
+
+  it("reports no collation mismatch when versions match or are unknown (PG < 15)", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.41", actualCollversion: "2.41" },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
+
+    expect(graph.base?.collationMismatch).toBeNull();
+    expect(graph.snapshot?.collationMismatch).toBeNull();
   });
 });

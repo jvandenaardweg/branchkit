@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   blockingMigrationCount,
+  collationStatus,
   type MigrationStatus,
   migrationPillLabel,
   promoteSafety,
@@ -75,6 +76,16 @@ describe("snapshotDriftStatus", () => {
     expect(snapshotDriftStatus({ ahead: 2, behind: 1 }).short).toBe("diverged");
     expect(snapshotDriftStatus({ ahead: 0, behind: 3 }).short).toBe("3 behind base");
     expect(snapshotDriftStatus({ ahead: 2, behind: 0 }).short).toBe("2 ahead · stale");
+  });
+});
+
+describe("collationStatus", () => {
+  it("is null when there is no mismatch", () => {
+    expect(collationStatus(null)).toBeNull();
+  });
+
+  it("labels a mismatch amber with recorded → actual", () => {
+    expect(collationStatus({ recorded: "2.36", actual: "2.41" })).toEqual({ label: "2.36 → 2.41", tone: "amber" });
   });
 });
 

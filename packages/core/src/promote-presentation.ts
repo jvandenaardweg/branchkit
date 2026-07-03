@@ -141,6 +141,24 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
   return { icon: "✓", label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
 }
 
+/** A base-like DB's recorded collation version vs what the server's library actually provides (PG 15+). */
+export interface CollationMismatch {
+  actual: string;
+  recorded: string;
+}
+
+/**
+ * Tone + label for a collation-version mismatch. Always amber — the mismatch is
+ * repairable and advisory, so it must never read as an alert. Null in, null out
+ * (no mismatch → no UI).
+ */
+export function collationStatus(mismatch: CollationMismatch | null): { label: string; tone: StatusTone } | null {
+  if (!mismatch) {
+    return null;
+  }
+  return { label: `${mismatch.recorded} → ${mismatch.actual}`, tone: "amber" };
+}
+
 /** The count of blocking migrations for a promote (ahead → behind → pending), or 0 if none. */
 export function blockingMigrationCount(migrations: MigrationStatus): number {
   if (migrations.ahead.length > 0) {

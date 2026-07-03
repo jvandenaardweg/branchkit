@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { LayersIcon, RefreshIcon } from "../icons";
-import { connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
+import { collationStatus, connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
 
@@ -17,6 +17,10 @@ function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: Sta
     }
     const drift = snapshotDriftStatus(data.drift ?? null);
     return { status: drift.summary, tone: drift.tone };
+  }
+  const collation = collationStatus(data.collationMismatch ?? null);
+  if (collation) {
+    return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
   }
   return { status: "up", tone: "green" };
 }

@@ -15,7 +15,7 @@ export interface SnapshotRunRegistry {
   fail(projectId: string, runId: string, error: string): void;
   get(projectId: string): SnapshotRunState | null;
   /** Mark a rebuild as running. Overwrites a failed state (retry). */
-  start(projectId: string, kind: SnapshotRebuildKind, runId: string): void;
+  start(projectId: string, kind: SnapshotRebuildKind, runId: string, sourceWorktreePath?: string): void;
   /** Clear the entry — ignored unless the current state is a rebuild with the same runId. */
   succeed(projectId: string, runId: string): void;
 }

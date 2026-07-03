@@ -109,7 +109,7 @@ export interface TestConnectionResult {
 // Topology (ported from apps/worktree-ui/lib/types.ts)
 // ---------------------------------------------------------------------------
 
-import type { MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
+import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
 // Naming/migration/provenance/drift types are owned by @pg-worktrees/core so the read
 // side (this contract) can never drift from the write side (setDbComment / the naming
 // helpers / the migration assessment). Imported for local use and re-exported so every
@@ -119,9 +119,11 @@ import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
 import type { NamingConfig as NamingSettings } from "@pg-worktrees/core/worktree-naming";
 import type { DbMeta, ManagedDb } from "@pg-worktrees/core/worktree-ops";
 
-export type { DbMeta, MigrationState, MigrationStatus, NamingSettings, SnapshotDrift };
+export type { CollationMismatch, DbMeta, MigrationState, MigrationStatus, NamingSettings, SnapshotDrift };
 
 export interface BaseLikeNode {
+  /** Recorded vs actual collation library version when they differ; null in sync or on PG < 15. */
+  collationMismatch: CollationMismatch | null;
   connectionString: string;
   connections: number;
   drift: SnapshotDrift | null;
@@ -217,6 +219,7 @@ export type ActionKind =
   | "promote"
   | "purgeProject"
   | "refresh"
+  | "repairCollation"
   | "restoreBackup"
   | "sweepOrphans";
 

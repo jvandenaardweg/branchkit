@@ -98,6 +98,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         selected: selectedId === "base",
         style: { opacity: dim("base") },
         data: {
+          collationMismatch: graph.base.collationMismatch,
           connections: graph.base.connections,
           name: graph.base.name,
           promoteHighlight: promoteFlowActive ? (promotable ? ("amber" as const) : ("neutral" as const)) : undefined,

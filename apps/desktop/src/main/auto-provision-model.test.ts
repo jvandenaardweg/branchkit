@@ -43,7 +43,16 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
     base: null,
     orphans: [],
     reachable: true,
-    snapshot: { connectionString: "", connections: 0, drift: null, exists: true, meta: {}, name: "app_snap", sizeLabel: "" },
+    snapshot: {
+      collationMismatch: null,
+      connectionString: "",
+      connections: 0,
+      drift: null,
+      exists: true,
+      meta: {},
+      name: "app_snap",
+      sizeLabel: "",
+    },
     worktrees: [],
     ...overrides,
   };

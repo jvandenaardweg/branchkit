@@ -42,7 +42,16 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
 }
 
 function snapshotNode(drift: BaseLikeNode["drift"]): BaseLikeNode {
-  return { connectionString: "", connections: 0, drift, exists: true, meta: {}, name: "app_snap", sizeLabel: "1 MB" };
+  return {
+    collationMismatch: null,
+    connectionString: "",
+    connections: 0,
+    drift,
+    exists: true,
+    meta: {},
+    name: "app_snap",
+    sizeLabel: "1 MB",
+  };
 }
 
 const PROJECT: ProjectSummary = {

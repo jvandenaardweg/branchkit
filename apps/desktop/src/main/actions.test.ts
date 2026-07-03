@@ -25,6 +25,10 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["refresh"]);
       return Promise.resolve();
     },
+    repairCollation: () => {
+      calls.push(["repairCollation"]);
+      return Promise.resolve();
+    },
     backupBase: () => {
       calls.push(["backup"]);
       return Promise.resolve("app_dev_bak_20260101000000");
@@ -248,6 +252,16 @@ describe("runAction", () => {
     await runAction(makeDeps(), { kind: "purgeProject" }, onEvent, undefined, ops);
 
     expect(calls).toEqual([["purgeProject"]]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("repairCollation dispatches to the collation repair op and exits cleanly", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "repairCollation" }, onEvent, undefined, ops);
+
+    expect(calls).toEqual([["repairCollation"]]);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
