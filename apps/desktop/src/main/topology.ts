@@ -1,5 +1,6 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
+import { detectCollationMismatch } from "@pg-worktrees/core/promote-presentation";
 import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
 import {
   devDbNameForBranch,
@@ -98,12 +99,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   ]);
 
   const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
-    // Mismatch only when BOTH versions are known and differ — PG < 15 reports
-    // nulls (no datcollversion), which must read as "no mismatch", not amber.
-    collationMismatch:
-      db.recordedCollversion && db.actualCollversion && db.recordedCollversion !== db.actualCollversion
-        ? { actual: db.actualCollversion, recorded: db.recordedCollversion }
-        : null,
+    collationMismatch: detectCollationMismatch(db.recordedCollversion, db.actualCollversion),
     connectionString: deps.connectionStringForDb(db.name),
     connections: db.connections,
     drift: nodeDrift,
