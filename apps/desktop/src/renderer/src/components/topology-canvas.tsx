@@ -17,7 +17,7 @@ import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
 import { SummaryNode } from "./nodes/summary-node";
 import { WorktreeNode } from "./nodes/worktree-node";
-import { snapshotDriftStatus } from "./status-pill";
+import { promoteSafety, snapshotDriftStatus } from "./status-pill";
 
 const NODE_W = 260;
 const NODE_H = 96;
@@ -205,6 +205,8 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
       const selectedIndex = visibleWorktrees.findIndex((wt) => wt.path === selectedWorktree.path);
       const selectedCenterX = selectedIndex >= 0 ? selectedIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = selectedCenterX <= cloneSourceX + NODE_W / 2;
+      // Same verdict as the detail panel + tray — always from core's promote-presentation.
+      const promotable = promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe;
       // Static on purpose: this edge shows in a normal resting state (any DB-backed
       // selection), and React Flow's dashdraw animation burns compositor time forever.
       // A `promoteRunning` prop could restore motion for an actually-running promote.
@@ -215,7 +217,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         target: "base",
         targetHandle: exitsLeft ? "target-left" : "target-right",
         type: "smoothstep",
-        label: "promote",
+        label: promotable ? "promote" : "promote disabled",
         style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: "#000", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: "var(--color-amber)", fillOpacity: 1 },
