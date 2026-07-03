@@ -371,6 +371,8 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     target,
     targetHandle: "target-top",
     type: "smoothstep",
+    // Every edge points the way the data flows (base → snapshot → worktree).
+    markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
     // Not animated: the dashed stroke alone conveys "pending" without a perpetual dashdraw.
     style: { stroke: color, strokeWidth: 1.5, opacity, ...(pending ? { strokeDasharray: "5 4" } : {}) },
     ...(label
