@@ -7,7 +7,7 @@ type Variant = "default" | "inline";
 const TRIGGERS: Record<Variant, string> = {
   default:
     "flex items-center justify-between gap-1 rounded-md border border-line bg-panel px-2.5 py-1.5 text-text text-xs outline-none focus:border-line-selected disabled:cursor-not-allowed disabled:opacity-40",
-  inline: "flex items-center gap-1 bg-transparent py-1.5 pr-3 pl-3 text-sm text-text outline-none",
+  inline: "flex items-center gap-1 bg-transparent py-1.5 pr-3 pl-3 text-text text-xs outline-none",
 };
 
 interface SelectProps<T extends string> {
