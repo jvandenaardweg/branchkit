@@ -5,7 +5,8 @@ export interface BaseLikeNodeData {
   connections: number;
   drift?: SnapshotDrift | null;
   name: string;
-  promoteHighlight?: boolean;
+  /** Promote-flow accent while a DB-backed worktree is selected: gold when promotable, neutral gray when blocked. */
+  promoteHighlight?: "amber" | "neutral";
   role: "base" | "snapshot";
   /** Live rebuild state (snapshot role only) — outranks drift for status/spinner. */
   runState?: SnapshotRunState | null;
