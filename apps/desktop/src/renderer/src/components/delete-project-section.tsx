@@ -3,6 +3,9 @@ import { useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { ActivityLine } from "./activity-log";
 import { Button } from "./ui/button";
+import { CheckboxField } from "./ui/checkbox";
+import { ConfirmDialog } from "./ui/confirm-dialog";
+import { Notice } from "./ui/notice";
 
 interface DeleteProjectSectionProps {
   baseDbName: string;
@@ -13,16 +16,15 @@ interface DeleteProjectSectionProps {
 const noop = () => {};
 
 /**
- * The delete-project control: an arm/confirm flow with an opt-in checkbox that
- * also drops every managed database (clones, shadows, snapshot, backups — pins
+ * The delete-project control: a ConfirmDialog with an opt-in checkbox that also
+ * drops every managed database (clones, shadows, snapshot, backups — pins
  * overridden) before removing the project. The drop runs as a `purgeProject`
  * action first; the project is only removed when it succeeds, so a failure
  * leaves the remaining databases visible and retryable.
  */
 export function DeleteProjectSection({ baseDbName, onDelete, projectId }: DeleteProjectSectionProps) {
-  const [armed, setArmed] = useState(false);
+  const [open, setOpen] = useState(false);
   const [dropDbs, setDropDbs] = useState(false);
-  const [typed, setTyped] = useState("");
   const [preview, setPreview] = useState<PurgePreviewEntry[] | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -61,47 +63,53 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
     }
   };
 
-  if (!armed) {
-    return (
-      <Button onClick={() => setArmed(true)} variant="destructive">
+  return (
+    <>
+      <Button onClick={() => setOpen(true)} variant="destructive">
         Delete project
       </Button>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-      <p className="text-amber text-xs">
-        Deleting removes this project from the app. Its databases stay on Postgres unless you also drop them below.
-      </p>
-
-      <label className="flex items-start gap-2">
-        <input
+      <ConfirmDialog
+        busy={busy}
+        busyLabel={runner.busy === null ? "deleting…" : "dropping databases…"}
+        confirmLabel={dropDbs ? "Drop databases + delete project" : "Confirm delete"}
+        description="Deleting removes this project from the app. Its databases stay on Postgres unless you also drop them below."
+        onConfirm={confirm}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) {
+            setDropDbs(false);
+            runner.clear();
+          }
+        }}
+        open={open}
+        title="Delete project?"
+        tone="destructive"
+        typeToConfirm={
+          dropDbs ? { expected: baseDbName, prompt: "Type the base database name to confirm dropping these databases:" } : undefined
+        }
+      >
+        <CheckboxField
           checked={dropDbs}
-          className="mt-0.5 accent-amber"
           disabled={busy}
-          onChange={(e) => toggleDropDbs(e.target.checked)}
-          type="checkbox"
+          hint={
+            <>
+              Drops every worktree clone (including shadows), the snapshot, and promote backups — protected databases too. The base database{" "}
+              <span className="font-mono">{baseDbName}</span> is never dropped.
+            </>
+          }
+          label="Also drop managed databases"
+          onCheckedChange={toggleDropDbs}
         />
-        <span className="flex flex-col gap-0.5">
-          <span className="font-medium text-text text-xs">Also drop managed databases</span>
-          <span className="text-faint text-xs">
-            Drops every worktree clone (including shadows), the snapshot, and promote backups — protected databases too. The base database{" "}
-            <span className="font-mono">{baseDbName}</span> is never dropped.
-          </span>
-        </span>
-      </label>
 
-      {dropDbs ? (
-        <>
-          {previewError ? (
+        {dropDbs ? (
+          previewError ? (
             <p className="text-red text-xs">{previewError}</p>
           ) : preview === null ? (
             <p className="text-faint text-xs">listing databases…</p>
           ) : preview.length === 0 ? (
             <p className="text-faint text-xs">No managed databases found — only the project entry will be removed.</p>
           ) : (
-            <ul className="flex flex-col gap-0.5 rounded-md bg-panel px-2 py-1.5 font-mono text-text text-xs">
+            <ul className="flex flex-col gap-0.5 rounded-md bg-panel-2 px-2 py-1.5 font-mono text-text text-xs">
               {preview.map((entry) => (
                 <li className="truncate" key={entry.name} title={entry.name}>
                   {entry.name}
@@ -109,50 +117,19 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
                 </li>
               ))}
             </ul>
-          )}
-          <p className="text-amber text-xs">Type the base database name to confirm dropping these databases:</p>
-          <input
-            className="rounded-md border border-line bg-panel px-2 py-1.5 font-mono text-text text-xs outline-none focus:border-amber"
-            onChange={(e) => setTyped(e.target.value)}
-            placeholder={baseDbName}
-            value={typed}
-          />
-        </>
-      ) : null}
+          )
+        ) : null}
 
-      {runner.events.length > 0 ? (
-        <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-panel px-2 py-1.5 font-mono text-xs">
-          {runner.events.map((event) => (
-            <ActivityLine className="shrink-0" event={event} key={event.id} />
-          ))}
-        </div>
-      ) : null}
+        {runner.events.length > 0 ? (
+          <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-panel-2 px-2 py-1.5 font-mono text-xs">
+            {runner.events.map((event) => (
+              <ActivityLine className="shrink-0" event={event} key={event.id} />
+            ))}
+          </div>
+        ) : null}
 
-      {deleteError ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{deleteError}</p> : null}
-
-      <div className="flex gap-2">
-        <Button className="flex-1" disabled={busy || (dropDbs && typed !== baseDbName)} onClick={confirm} variant="destructive">
-          {runner.busy === null
-            ? deleting
-              ? "deleting…"
-              : dropDbs
-                ? "Drop databases + delete project"
-                : "Confirm delete"
-            : "dropping databases…"}
-        </Button>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setArmed(false);
-            setDropDbs(false);
-            setTyped("");
-            runner.clear();
-          }}
-          variant="ghost"
-        >
-          Cancel
-        </Button>
-      </div>
-    </div>
+        {deleteError ? <Notice tone="red">{deleteError}</Notice> : null}
+      </ConfirmDialog>
+    </>
   );
 }
