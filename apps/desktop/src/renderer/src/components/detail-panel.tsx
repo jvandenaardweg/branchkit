@@ -860,7 +860,7 @@ function PromoteControl({
         confirmLabel="Promote to base"
         description={
           <>
-            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base — main
+            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base, so main
             and new branches start from them. The current base is saved as a backup first.
           </>
         }
