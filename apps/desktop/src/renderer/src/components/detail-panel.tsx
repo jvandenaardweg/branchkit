@@ -200,12 +200,36 @@ function MigrationList({ items, title, tone }: { items: string[]; title: string;
 /**
  * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
  * cancelling those aborts the whole operation — possibly mid-base-replace — so the
- * cancel button names it and an extra warning is shown.
+ * cancel button names it and an extra warning is shown. `failedBadge`/`failedBody`
+ * name the op that failed, so a failed restore/promote never reads as "refresh".
  */
-const REBUILD_COPY: Record<SnapshotRebuildKind, { badge: string; body: string; noun: string | null }> = {
-  promote: { badge: "promoting…", body: "A promote is replacing base and re-snapshotting it.", noun: "promote" },
-  refresh: { badge: "rebuilding…", body: "Re-snapshotting base into the snapshot DB.", noun: null },
-  restoreBackup: { badge: "restoring…", body: "A backup restore is replacing base and re-snapshotting it.", noun: "restore" },
+const REBUILD_COPY: Record<
+  SnapshotRebuildKind,
+  { badge: string; body: string; failedBadge: string; failedBody: string; noun: string | null }
+> = {
+  promote: {
+    badge: "promoting…",
+    body: "A promote is replacing base and re-snapshotting it.",
+    failedBadge: "promote failed",
+    failedBody:
+      "The promote did not complete — base may be partial (a backup was taken first; restore from it if needed). Rebuilding the snapshot re-syncs it to base.",
+    noun: "promote",
+  },
+  refresh: {
+    badge: "rebuilding…",
+    body: "Re-snapshotting base into the snapshot DB.",
+    failedBadge: "refresh failed",
+    failedBody: "The last snapshot rebuild did not complete — the snapshot DB may be partial. Rebuild it from base.",
+    noun: null,
+  },
+  restoreBackup: {
+    badge: "restoring…",
+    body: "A backup restore is replacing base and re-snapshotting it.",
+    failedBadge: "restore failed",
+    failedBody:
+      "The restore did not complete — base may be partial (a backup was taken first; restore from it if needed). Rebuilding the snapshot re-syncs it to base.",
+    noun: "restore",
+  },
 };
 
 /**
@@ -228,7 +252,7 @@ function SnapshotRunDetail({
   state: SnapshotRunState;
 }) {
   const ownsRun = busy !== null && snapshotRebuildKind(busy) !== null;
-  const rebuild = state.status === "rebuilding" ? REBUILD_COPY[state.kind] : null;
+  const copy = REBUILD_COPY[state.kind];
   // `events` accumulates across runs; every run opens with a "start" event, so tail
   // from the last one — otherwise a fresh rebuild briefly shows the previous
   // action's trailing lines (including its exit) as if they were its own.
@@ -238,13 +262,11 @@ function SnapshotRunDetail({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <SectionTitle>{name}</SectionTitle>
-        <Badge className="self-start" tone={rebuild ? "amber" : "red"}>
-          {rebuild ? rebuild.badge : "refresh failed"}
+        <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
+          {state.status === "rebuilding" ? copy.badge : copy.failedBadge}
         </Badge>
         <p className="text-muted text-xs leading-relaxed">
-          {rebuild
-            ? `${rebuild.body} New worktree databases can be created once it finishes.`
-            : "The last snapshot rebuild did not complete — the snapshot DB may be partial. Retry to rebuild it from base."}
+          {state.status === "rebuilding" ? `${copy.body} New worktree databases can be created once it finishes.` : copy.failedBody}
         </p>
       </div>
       {state.status === "rebuilding" ? (
@@ -260,20 +282,20 @@ function SnapshotRunDetail({
           ) : (
             <p className="text-muted text-xs">Started from another surface — no live log.</p>
           )}
-          {rebuild?.noun ? (
+          {copy.noun ? (
             <Notice tone="amber">
-              Cancelling aborts the {rebuild.noun} — base may be left partial (a backup was taken first; restore from it if needed).
+              Cancelling aborts the {copy.noun} — base may be left partial (a backup was taken first; restore from it if needed).
             </Notice>
           ) : null}
           <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
-            {rebuild?.noun ? `Cancel ${rebuild.noun}` : "Cancel"}
+            {copy.noun ? `Cancel ${copy.noun}` : "Cancel"}
           </Button>
         </>
       ) : (
         <>
           <Notice tone="red">{state.error}</Notice>
           <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
-            Retry snapshot refresh
+            Rebuild snapshot from base
           </Button>
         </>
       )}

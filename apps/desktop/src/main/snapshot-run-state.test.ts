@@ -14,7 +14,7 @@ describe("snapshot-run-state", () => {
     const reg = createSnapshotRunRegistry();
     reg.start("p1", "promote", "run1");
     reg.fail("p1", "run1", "pg_restore exploded");
-    expect(reg.get("p1")).toEqual({ error: "pg_restore exploded", status: "failed" });
+    expect(reg.get("p1")).toEqual({ error: "pg_restore exploded", kind: "promote", status: "failed" });
   });
 
   it("ignores a stale-runId settle so an old run can't clobber a newer run's state", () => {
@@ -32,7 +32,7 @@ describe("snapshot-run-state", () => {
     reg.start("p1", "refresh", "run1");
     reg.fail("p1", "run1", "boom");
     reg.succeed("p1", "run1"); // duplicate settle after the failure landed
-    expect(reg.get("p1")).toEqual({ error: "boom", status: "failed" });
+    expect(reg.get("p1")).toEqual({ error: "boom", kind: "refresh", status: "failed" });
   });
 
   it("keeps projects isolated", () => {

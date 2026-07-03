@@ -40,8 +40,12 @@ export function createSnapshotRunRegistry(): SnapshotRunRegistry {
       }
     },
     fail(projectId, runId, error) {
-      if (isCurrentRun(projectId, runId)) {
-        states.set(projectId, { error, status: "failed" });
+      const current = states.get(projectId);
+      // Carry the kind forward so the detail panel can name the op that failed
+      // (a failed restore/promote must not read as "refresh"). Fixed key order:
+      // graphs are compared via JSON.stringify in topology-service.
+      if (current?.status === "rebuilding" && current.runId === runId) {
+        states.set(projectId, { error, kind: current.kind, status: "failed" });
       }
     },
     get(projectId) {

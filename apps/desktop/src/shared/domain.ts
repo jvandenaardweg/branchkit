@@ -204,7 +204,7 @@ export type SnapshotRunState =
       sourceWorktreePath?: string;
       status: "rebuilding";
     }
-  | { error: string; status: "failed" };
+  | { error: string; kind: SnapshotRebuildKind; status: "failed" };
 
 export type SnapshotRebuildKind = "promote" | "refresh" | "restoreBackup";
 
