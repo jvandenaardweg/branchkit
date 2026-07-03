@@ -16,28 +16,17 @@ import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 import type { RepoDirPick, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { cn } from "../lib/cn";
+import { useEffect, useMemo, useState } from "react";
 import { FlickeringGrid } from "./flickering-grid";
 import { CircleCheckIcon, LayersIcon, RefreshIcon } from "./icons";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { Field } from "./ui/field";
+import { Input } from "./ui/input";
+import { Notice } from "./ui/notice";
+import { SectionHeader } from "./ui/section-header";
 
 type SetupPhase = { step: "form"; error: string | null } | { step: "submitting" };
-
-const inputClass = "rounded-md border border-line bg-panel px-2.5 py-1.5 font-mono text-text text-xs outline-none focus:border-green";
-
-function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    // The control is rendered via {children} and wrapped by this label (a valid
-    // accessible association); the rule can't see through the opaque children prop.
-    // biome-ignore lint/a11y/noLabelWithoutControl: control is provided via children
-    <label className="flex flex-col gap-1">
-      <span className="font-medium text-text text-xs">{label}</span>
-      {children}
-      {hint ? <span className="text-faint text-xs">{hint}</span> : null}
-    </label>
-  );
-}
 
 export function SetupScreen({
   onComplete,
@@ -152,34 +141,40 @@ export function SetupScreen({
       {/* Keeps the frameless window draggable; anything under it can't be clicked, so the card stays padded away (py-14). */}
       <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" />
       <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">
-        <div className="w-full max-w-md rounded-2xl border border-line bg-panel p-8 shadow-[0_25px_100px_25px_rgba(0,0,0,0.65)]">
+        <Card className="w-full max-w-md p-8 shadow-[0_25px_100px_25px_rgba(0,0,0,0.65)]" variant="shell">
           <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-2 text-green">
             <LayersIcon className="size-7" />
           </div>
-          <h1 className="mt-4 text-center font-semibold text-lg">{title}</h1>
-          <p className="mt-1 text-center text-muted text-sm">Branch your database the way you branch code.</p>
+          <SectionHeader align="center" className="mt-4" description="Branch your database the way you branch code." title={title} />
           <div className="mt-8 flex flex-col gap-3">
             <Field label="Project name">
-              <input className={inputClass} onChange={(e) => setName(e.target.value)} placeholder="My App" value={name} />
+              <Input onChange={(e) => setName(e.target.value)} placeholder="My App" value={name} />
             </Field>
-            <Field label="Repository directory">
+            <Field
+              error={repo && !repo.isGitRepo ? "Not a git repository — choose the repo root." : undefined}
+              label="Repository directory"
+            >
               <div className="flex gap-2">
-                <input
-                  className={cn(inputClass, "min-w-0 flex-1")}
-                  placeholder="Choose your repo folder"
-                  readOnly
-                  value={repo?.path ?? ""}
-                />
+                <Input className="min-w-0 flex-1" placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} />
                 <Button onClick={browse} variant="outline">
                   Browse…
                 </Button>
               </div>
-              {repo && !repo.isGitRepo ? <span className="text-red text-xs">Not a git repository — choose the repo root.</span> : null}
             </Field>
-            <Field hint="Stored encrypted in the OS keychain." label="Connection string">
+            <Field
+              error={
+                connection && !naming
+                  ? "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
+                  : connectionCheck && !connectionCheck.ok
+                    ? `✕ ${connectionCheck.error}`
+                    : undefined
+              }
+              hint="Stored encrypted in the OS keychain."
+              label="Connection string"
+            >
               <div className="relative">
-                <input
-                  className={cn(inputClass, "w-full pr-8")}
+                <Input
+                  className="w-full pr-8"
                   onChange={(e) => setConnection(e.target.value)}
                   placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
                   value={connection}
@@ -190,21 +185,11 @@ export function SetupScreen({
                   <CircleCheckIcon className="absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-green" />
                 ) : null}
               </div>
-              {connection && !naming ? (
-                <span className="text-red text-xs">
-                  Enter a postgres:// URL whose database name uses only letters, digits, and underscores.
-                </span>
-              ) : connectionCheck && !connectionCheck.ok ? (
-                <span className="text-red text-xs">✕ {connectionCheck.error}</span>
-              ) : connectionCheck?.warning ? (
-                <span className="rounded-lg border border-amber/30 bg-amber-soft px-3 py-2 text-amber text-xs">
-                  {connectionCheck.warning}
-                </span>
-              ) : null}
+              {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
             </Field>
-            <div className="rounded-lg border border-line bg-panel-2 p-3">
+            <Card variant="inset">
               <p className="text-muted text-xs">You'll get</p>
-              <dl className="mt-2 flex flex-col gap-1 text-xs">
+              <dl className="flex flex-col gap-1 text-xs">
                 <div className="flex gap-3">
                   <dt className="w-20 shrink-0 text-muted">base</dt>
                   <dd className="truncate font-mono text-text">{naming?.baseDbName ?? "—"}</dd>
@@ -232,10 +217,8 @@ export function SetupScreen({
                   </dd>
                 </div>
               </dl>
-            </div>
-            {phase.step === "form" && phase.error ? (
-              <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{phase.error}</p>
-            ) : null}
+            </Card>
+            {phase.step === "form" && phase.error ? <Notice tone="red">{phase.error}</Notice> : null}
             <div className="flex gap-2">
               {onCancel ? (
                 <Button className="flex-1" onClick={onCancel} variant="outline">
@@ -247,7 +230,7 @@ export function SetupScreen({
               </Button>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   );
