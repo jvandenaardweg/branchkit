@@ -31,6 +31,9 @@ const EDGE_COLOR = "var(--color-line-strong)";
 /** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
 const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-amber)", width: 14, height: 14 } as const;
 
+/** Gray sibling for the blocked promote edge — same direction story, disabled tone. */
+const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--color-line-selected)", width: 14, height: 14 } as const;
+
 const nodeTypes = {
   base: BaseNode,
   worktree: WorktreeNode,
@@ -255,7 +258,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         // during a run or a DB-backed selection, so the compositor cost is bounded).
         animated: opts.animated,
         label: opts.label,
-        ...(gold ? { markerEnd: PROMOTE_ARROW } : {}),
+        markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
         style: { stroke: gold ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: gold ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
