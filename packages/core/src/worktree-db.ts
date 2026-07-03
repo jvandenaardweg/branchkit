@@ -635,8 +635,14 @@ async function promoteWorktreeDb({
   });
 
   // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
-  // clonedAt/protectedAt survive. Same stamp the app's promote writes.
-  setDbComment(connection, source, { ...readDbMetaCli(connection, source), lastPromotedAt: new Date().toISOString() });
+  // clonedAt/protectedAt survive. Same stamp the app's promote writes. Best-effort:
+  // base + snapshot are already replaced, so a failed comment must not read as a
+  // failed promote.
+  try {
+    setDbComment(connection, source, { ...readDbMetaCli(connection, source), lastPromotedAt: new Date().toISOString() });
+  } catch (error) {
+    console.warn(`warning: promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 function timestamp(): string {
