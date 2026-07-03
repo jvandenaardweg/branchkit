@@ -135,6 +135,26 @@ export function PlusIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function EllipsisIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </svg>
+  );
+}
+
+export function InfoIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  );
+}
+
 export function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden {...base} {...props}>

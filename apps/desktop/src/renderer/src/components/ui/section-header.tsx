@@ -30,6 +30,6 @@ export function SectionHeader({ actions, align = "start", className, description
 }
 
 /** Panel-level heading (h2), shared by detail-panel sections and the gallery. */
-export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-1 font-medium text-sm text-text">{children}</h2>;
+export function SectionTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return <h2 className={cn("mb-1 font-medium text-sm text-text", className)}>{children}</h2>;
 }
