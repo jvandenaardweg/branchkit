@@ -228,7 +228,7 @@ const Header = memo(function Header({
       <div className="app-no-drag flex items-center gap-2">
         <ShowToggle onChange={onShowAllChange} showAll={showAll} />
         <PruneButton onPruned={onRefresh} projectId={project.id} />
-        <Button disabled={loading} onClick={onRefresh} variant="ghost">
+        <Button disabled={loading} onClick={onRefresh} variant="outline">
           <RefreshIcon className={cn(loading && "animate-spin")} />
         </Button>
         <WorktreeSelector graph={graph} onSelect={onSelect} selectedId={selectedId} />
