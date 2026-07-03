@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Badge, DOT_TONES, type Tone, TONES } from "./ui/badge";
+import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 import { Checkbox, CheckboxField } from "./ui/checkbox";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { EmptyState } from "./ui/empty-state";
@@ -13,7 +14,6 @@ import { SegmentedControl } from "./ui/segmented-control";
 import { Select } from "./ui/select";
 import { useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
-import { Card } from "./ui/card";
 
 const BUTTON_VARIANTS = ["default", "outline", "ghost", "destructive", "snapshot"] as const;
 const BADGE_TONES = Object.keys(TONES) as Tone[];
@@ -81,6 +81,14 @@ function BadgesSection() {
           </Badge>
         ))}
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {BADGE_TONES.map((tone) => (
+          <Badge key={tone} size="count" tone={tone}>
+            {tone.charAt(0).toUpperCase()}
+          </Badge>
+        ))}
+        <span className="text-muted text-xs">size="count" — fixed 16px circle for a single number/glyph</span>
+      </div>
       <div className="flex items-center gap-3">
         {BADGE_TONES.map((tone) => (
           <span className="flex items-center gap-1.5 text-muted text-xs" key={tone}>
@@ -121,7 +129,10 @@ function FormSection() {
       <Field hint="InputGroup: bare input + adjacent button under one border." label="Input group">
         <InputGroup>
           <Input readOnly value="postgres://postgres@localhost:5432/app_dev" variant="bare" />
-          <button className="flex shrink-0 items-center border-line border-l px-2 text-muted text-xs hover:bg-panel-2 hover:text-text" type="button">
+          <button
+            className="flex shrink-0 items-center border-line border-l px-2 text-muted text-xs hover:bg-panel-2 hover:text-text"
+            type="button"
+          >
             copy
           </button>
         </InputGroup>
@@ -257,11 +268,16 @@ function ToastSection() {
     <Card>
       <SectionTitle>Toast</SectionTitle>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => toast({ description: "The worktree database is now the base.", title: "Promote complete" })} variant="outline">
+        <Button
+          onClick={() => toast({ description: "The worktree database is now the base.", title: "Promote complete" })}
+          variant="outline"
+        >
           Success toast
         </Button>
         <Button
-          onClick={() => toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", tone: "red" })}
+          onClick={() =>
+            toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", tone: "red" })
+          }
           variant="outline"
         >
           Failure toast

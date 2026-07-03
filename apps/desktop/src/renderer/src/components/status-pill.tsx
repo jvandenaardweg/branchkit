@@ -75,7 +75,7 @@ export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migr
   }
   return (
     <Tooltip content={safety.title}>
-      <Badge className="size-4 justify-center p-0 text-[10px] leading-none" tone={safety.tone}>
+      <Badge size="count" tone={safety.tone}>
         {count}
       </Badge>
     </Tooltip>

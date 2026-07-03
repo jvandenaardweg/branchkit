@@ -7,9 +7,9 @@ import { ProjectIntegrations } from "./components/project-integrations";
 import { ProjectSidebar } from "./components/project-sidebar";
 import { SetupScreen } from "./components/setup-screen";
 import { TopologyView } from "./components/topology-view";
+import { EmptyState } from "./components/ui/empty-state";
 import { usePersistedNumber } from "./hooks/use-persisted-number";
 import { useProjects } from "./hooks/use-projects";
-import { EmptyState } from "./components/ui/empty-state";
 import { cn } from "./lib/cn";
 
 type Mode =
@@ -142,7 +142,11 @@ export function App() {
   };
 
   if (loading) {
-    return <EmptyState className="h-screen bg-bg" title="Loading…" />;
+    return (
+      <div className="h-screen bg-bg">
+        <EmptyState className="h-full" title="Loading…" />
+      </div>
+    );
   }
 
   if (projects.length === 0) {
