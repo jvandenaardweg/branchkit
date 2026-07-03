@@ -207,6 +207,8 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
       const exitsLeft = selectedCenterX <= cloneSourceX + NODE_W / 2;
       // Same verdict as the detail panel + tray — always from core's promote-presentation.
       const promotable = promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe;
+      // Blocked promotes render grayed + static: gold and motion are reserved for
+      // "promote is possible", matching how disabled controls read elsewhere.
       flowEdges.push({
         id: "e-promote",
         source: `wt:${selectedWorktree.path}`,
@@ -216,11 +218,11 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         type: "smoothstep",
         // dashdraw flows the dashes worktree → base while the edge is visible (only
         // when a DB-backed worktree is selected, so the compositor cost is bounded).
-        animated: true,
+        animated: promotable,
         label: promotable ? "promote" : "promote disabled",
-        style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
-        labelStyle: { fill: "#000", fontSize: 9, fontWeight: 600 },
-        labelBgStyle: { fill: "var(--color-amber)", fillOpacity: 1 },
+        style: { stroke: promotable ? "var(--color-amber)" : "var(--color-line-strong)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        labelStyle: { fill: promotable ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
+        labelBgStyle: { fill: promotable ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
       });
