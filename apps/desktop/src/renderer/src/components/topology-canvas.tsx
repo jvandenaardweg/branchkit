@@ -216,11 +216,11 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
     }
 
     /** The gold worktree → base edge, positioned from the source's row slot. */
-    const promoteEdge = (sourcePath: string, opts: { animated: boolean; label: string; running: boolean }): Edge => {
+    const promoteEdge = (sourcePath: string, opts: { animated: boolean; gold: boolean; label: string }): Edge => {
       const sourceIndex = visibleWorktrees.findIndex((wt) => wt.path === sourcePath);
       const sourceCenterX = sourceIndex >= 0 ? sourceIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = sourceCenterX <= cloneSourceX + NODE_W / 2;
-      const gold = opts.running || opts.animated;
+      const { gold } = opts;
       return {
         id: "e-promote",
         source: `wt:${sourcePath}`,
@@ -242,16 +242,16 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
 
     if (promoteRun?.sourceWorktreePath && visibleWorktrees.some((wt) => wt.path === promoteRun.sourceWorktreePath)) {
       // A promote is running: the live edge outranks the selection-driven one.
-      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: true, label: "promoting…", running: true }));
+      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: true, gold: true, label: "promoting…" }));
     } else if (promoteFlowActive && selectedWorktree) {
-      // Blocked promotes render grayed + static: gold and motion are reserved for
-      // "promote is possible", matching how disabled controls read elsewhere. The gray
-      // matches the nodes' selected border (line-selected) so line + borders read as one.
+      // Resting selection edge is static — motion is reserved for an actually-running
+      // promote (above). Blocked promotes render grayed; the gray matches the nodes'
+      // selected border (line-selected) so line + borders read as one.
       flowEdges.push(
         promoteEdge(selectedWorktree.path, {
-          animated: promotable,
+          animated: false,
+          gold: promotable,
           label: promotable ? "promote" : "promote disabled",
-          running: false,
         })
       );
     }
