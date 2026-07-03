@@ -20,6 +20,10 @@ export class FakePg implements PgConnector, PgToolRunner {
   applied = new Map<string, AppliedState>();
   sqlLog: string[] = [];
   dumps: Array<{ from: string; to: string }> = [];
+  /** REINDEX DATABASE calls: which DB was reindexed, over which connection. */
+  reindexed: Array<{ connection: string; db: string }> = [];
+  /** ALTER DATABASE … REFRESH COLLATION VERSION calls: which DB, over which connection. */
+  collationRefreshed: Array<{ connection: string; db: string }> = [];
 
   withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
     const client: SqlClient = {
@@ -115,6 +119,24 @@ export class FakePg implements PgConnector, PgToolRunner {
         this.applied.delete(name);
         this.comments.delete(name);
       }
+      return { rows: [] };
+    }
+
+    if (text.startsWith("REINDEX DATABASE")) {
+      const name = text.match(/REINDEX DATABASE "([^"]+)"/)?.[1];
+      if (!name) {
+        throw new Error(`fake: unparseable REINDEX statement: ${text}`);
+      }
+      this.reindexed.push({ connection: database, db: name });
+      return { rows: [] };
+    }
+
+    if (text.includes("REFRESH COLLATION VERSION")) {
+      const name = text.match(/ALTER DATABASE "([^"]+)" REFRESH COLLATION VERSION/)?.[1];
+      if (!name) {
+        throw new Error(`fake: unparseable REFRESH COLLATION VERSION statement: ${text}`);
+      }
+      this.collationRefreshed.push({ connection: database, db: name });
       return { rows: [] };
     }
 

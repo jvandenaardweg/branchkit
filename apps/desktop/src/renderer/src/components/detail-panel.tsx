@@ -3,6 +3,7 @@ import {
   type ActionRequest,
   type BackupNode,
   type BaseLikeNode,
+  type CollationMismatch,
   type NamingSettings,
   type OrphanNode,
   type SnapshotRebuildKind,
@@ -22,7 +23,7 @@ import { reveal } from "../lib/reveal";
 import { ActivityLine } from "./activity-log";
 import { ConnectionField } from "./connection-field";
 import { CheckIcon, CopyIcon } from "./icons";
-import { MigrationPill, snapshotDriftStatus } from "./status-pill";
+import { collationStatus, MigrationPill, snapshotDriftStatus } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -104,6 +105,7 @@ export const DetailPanel = memo(function DetailPanel({
     if (wt) {
       body = (
         <WorktreeDetail
+          baseCollationMismatch={graph.base?.collationMismatch ?? null}
           busy={busy}
           key={wt.path}
           onAction={onAction}
@@ -315,11 +317,24 @@ function BaseLikeDetail({
       <Card variant="inset">
         <Field label="size" value={node.sizeLabel} />
         <Field label="connections" value={node.connections} />
+        {node.collationMismatch ? (
+          <Field label="collation" value={<span className="text-amber">{collationStatus(node.collationMismatch)?.label}</span>} />
+        ) : null}
         {node.meta.snapshotAt ? <Field label="snapshot" value={new Date(node.meta.snapshotAt).toLocaleString()} /> : null}
         {node.meta.promotedFrom ? <Field label="promoted from" mono value={node.meta.promotedFrom} /> : null}
         {node.meta.restoredFrom ? <Field label="restored from" mono value={node.meta.restoredFrom} /> : null}
       </Card>
       <ConnectionField value={node.connectionString} />
+      {node.collationMismatch ? (
+        variant === "base" ? (
+          <CollationRepairSection busy={busy} mismatch={node.collationMismatch} onAction={onAction} />
+        ) : (
+          <Notice tone="amber">
+            Collation version mismatch — created under collation library {node.collationMismatch.recorded}, the server now provides{" "}
+            {node.collationMismatch.actual}. Refresh the snapshot from base (below) to rebuild it.
+          </Notice>
+        )
+      ) : null}
       {variant === "base" ? <BaseBackupActions busy={busy} naming={naming} onAction={onAction} /> : null}
       {variant === "base" ? (
         <>
@@ -329,6 +344,48 @@ function BaseLikeDetail({
         </>
       ) : null}
       {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} rebuilding={rebuilding} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Base-only: the collation-mismatch notice plus the one-click repair (REINDEX +
+ * REFRESH COLLATION VERSION). Amber ConfirmDialog, no typeToConfirm — the repair
+ * is non-destructive, but it rewrites every index so it should not fire on a
+ * stray click.
+ */
+function CollationRepairSection({
+  busy,
+  mismatch,
+  onAction,
+}: {
+  busy: ActionKind | null;
+  mismatch: CollationMismatch;
+  onAction: (request: ActionRequest) => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <Notice tone="amber">
+        Collation version mismatch — created under collation library {mismatch.recorded}, the server now provides {mismatch.actual}. Backup,
+        promote, and snapshot refresh will fail until repaired.
+      </Notice>
+      <Button disabled={busy !== null} onClick={() => setConfirm(true)} variant="snapshot">
+        {busy === "repairCollation" ? "running…" : "Repair collation"}
+      </Button>
+      <ConfirmDialog
+        confirmDisabled={busy !== null}
+        confirmLabel="Repair collation"
+        description="Rebuilds every index in the base database (REINDEX), then refreshes its recorded collation version. This can take a while on large databases and briefly locks each table while its indexes rebuild."
+        onConfirm={() => {
+          onAction({ kind: "repairCollation" });
+          setConfirm(false);
+        }}
+        onOpenChange={setConfirm}
+        open={confirm}
+        title="Repair collation?"
+        tone="snapshot"
+      />
     </div>
   );
 }
@@ -564,7 +621,13 @@ function OrphansDetail({
                       Drop database
                     </Button>
                   )}
-                  <Button className="flex-1" disabled={disabled} onClick={() => onSetProtected(orphan.name, !pinned)} size="sm" variant="ghost">
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => onSetProtected(orphan.name, !pinned)}
+                    size="sm"
+                    variant="ghost"
+                  >
                     {pinned ? "Unprotect" : "Protect"}
                   </Button>
                 </div>
@@ -610,6 +673,7 @@ function OrphansDetail({
 }
 
 function WorktreeDetail({
+  baseCollationMismatch,
   busy,
   onAction,
   onSetProtected,
@@ -617,6 +681,8 @@ function WorktreeDetail({
   snapshotReady,
   worktree,
 }: {
+  /** Base's collation mismatch (if any) — promote is blocked until it is repaired. */
+  baseCollationMismatch: CollationMismatch | null;
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
   onSetProtected: (dbName: string, value: boolean) => void;
@@ -666,7 +732,9 @@ function WorktreeDetail({
         {worktree.dbExists ? <Field label="size" value={worktree.sizeLabel} /> : null}
         {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
         {worktree.meta.clonedAt ? <Field label="cloned" value={new Date(worktree.meta.clonedAt).toLocaleString()} /> : null}
-        {worktree.meta.lastPromotedAt ? <Field label="last promoted" value={new Date(worktree.meta.lastPromotedAt).toLocaleString()} /> : null}
+        {worktree.meta.lastPromotedAt ? (
+          <Field label="last promoted" value={new Date(worktree.meta.lastPromotedAt).toLocaleString()} />
+        ) : null}
         <PathField label="path" value={worktree.path} />
       </Card>
 
@@ -697,7 +765,12 @@ function WorktreeDetail({
 
       {reachable ? (
         <>
-          <PromoteSection busy={busy} onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })} worktree={worktree} />
+          <PromoteSection
+            baseCollationMismatch={baseCollationMismatch}
+            busy={busy}
+            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
+            worktree={worktree}
+          />
 
           <div className="flex flex-col gap-2">
             <Button
@@ -882,13 +955,16 @@ function PromoteControl({
 /**
  * The promote area for a worktree: nothing without a DB, an "unverified" control
  * when there's no migration guard, a blocked notice when migrations are out of
- * sync, or the confirm control when it's safe to promote.
+ * sync or base needs a collation repair, or the confirm control when it's safe
+ * to promote.
  */
 function PromoteSection({
+  baseCollationMismatch,
   busy,
   onConfirm,
   worktree,
 }: {
+  baseCollationMismatch: CollationMismatch | null;
   busy: ActionKind | null;
   onConfirm: () => void;
   worktree: WorktreeNode;
@@ -899,6 +975,11 @@ function PromoteSection({
   const { migrations } = worktree;
   if (migrations.guarded && !migrations.promotable) {
     return <PromoteDisabledNotice ahead={migrations.ahead} behind={migrations.behind} pending={migrations.pending} />;
+  }
+  // Promote's first step (the preservation backup) would hard-fail on the mismatch,
+  // so replace the button with the pointer to the fix. Amber, not red — repairable.
+  if (baseCollationMismatch) {
+    return <Notice tone="amber">Base has a collation version mismatch — repair it from the base panel first, then promote.</Notice>;
   }
   return <PromoteControl branch={worktree.branch ?? ""} busy={busy} onConfirm={onConfirm} unverified={!migrations.guarded} />;
 }

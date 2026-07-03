@@ -10,14 +10,21 @@ const NAMING: NamingConfig = {
   backupInfix: "_bak_",
 };
 
-/** A connector that records the (database, text, values) of the single query it serves. */
-function captureConnector(rows: Record<string, unknown>[] = []) {
+/**
+ * A connector that records the (database, text, values) of the catalog query it
+ * serves. The version pre-query (SHOW server_version_num) is answered from
+ * `serverVersionNum` and not captured, so assertions target the catalog SQL.
+ */
+function captureConnector(rows: Record<string, unknown>[] = [], serverVersionNum = "160000") {
   const captured: { database?: string; text?: string; values?: unknown[] } = {};
   const connector: PgConnector = {
     withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       captured.database = database;
       const client: SqlClient = {
         query: <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
+          if (text.startsWith("SHOW server_version_num")) {
+            return Promise.resolve({ rows: [{ server_version_num: serverVersionNum }] as unknown as R[] });
+          }
           captured.text = text;
           captured.values = values;
           return Promise.resolve({ rows: rows as R[] });
@@ -46,8 +53,27 @@ describe("listDatabases", () => {
   });
 
   it("maps catalog rows to numeric fields", async () => {
-    const { connector } = captureConnector([{ name: "app_dev", size_bytes: "1024", comment: null, connections: "2" }]);
-    await expect(listDatabases(connector, NAMING)).resolves.toEqual([{ comment: null, connections: 2, name: "app_dev", sizeBytes: 1024 }]);
+    const { connector } = captureConnector([
+      { name: "app_dev", size_bytes: "1024", comment: null, connections: "2", recorded_collversion: "2.36", actual_collversion: "2.41" },
+    ]);
+    await expect(listDatabases(connector, NAMING)).resolves.toEqual([
+      { actualCollversion: "2.41", comment: null, connections: 2, name: "app_dev", recordedCollversion: "2.36", sizeBytes: 1024 },
+    ]);
+  });
+
+  it("selects the collation version columns on PG 15+", async () => {
+    const { captured, connector } = captureConnector([], "150000");
+    await listDatabases(connector, NAMING);
+    expect(captured.text).toContain("d.datcollversion");
+    expect(captured.text).toContain("pg_database_collation_actual_version(d.oid)");
+  });
+
+  it("selects NULL collation versions on PG < 15 (columns/functions don't exist there)", async () => {
+    const { captured, connector } = captureConnector([{ name: "app_dev", size_bytes: "1", comment: null, connections: "0" }], "140012");
+    const dbs = await listDatabases(connector, NAMING);
+    expect(captured.text).not.toContain("datcollversion");
+    expect(captured.text).not.toContain("pg_database_collation_actual_version");
+    expect(dbs[0]).toMatchObject({ actualCollversion: null, recordedCollversion: null });
   });
 });
 

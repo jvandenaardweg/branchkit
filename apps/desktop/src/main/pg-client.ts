@@ -9,9 +9,13 @@ import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */
 export interface CatalogDb {
+  /** What the server's collation library actually provides; null on PG < 15. */
+  actualCollversion: string | null;
   comment: string | null;
   connections: number;
   name: string;
+  /** Collation version stamped at CREATE DATABASE time (datcollversion); null on PG < 15. */
+  recordedCollversion: string | null;
   sizeBytes: number;
 }
 
@@ -196,16 +200,28 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       ]
     : undefined;
   return connector.withClient("postgres", async (client) => {
+    // datcollversion / pg_database_collation_actual_version() exist only on PG 15+.
+    // The parser rejects an unknown column/function outright (a CASE can't hide it),
+    // so the SQL is built conditionally — an unguarded reference would fail the whole
+    // poll on PG 13/14 and read as "unreachable".
+    const { rows: versionRows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+    const collationColumns =
+      Number(versionRows[0]?.server_version_num) >= 150_000
+        ? "d.datcollversion AS recorded_collversion,\n         pg_database_collation_actual_version(d.oid) AS actual_collversion,"
+        : "NULL AS recorded_collversion,\n         NULL AS actual_collversion,";
     const { rows } = await client.query<{
+      actual_collversion: string | null;
       comment: string | null;
       connections: string;
       name: string;
+      recorded_collversion: string | null;
       size_bytes: string;
     }>(
       `SELECT
          d.datname AS name,
          pg_database_size(d.datname) AS size_bytes,
          shobj_description(d.oid, 'pg_database') AS comment,
+         ${collationColumns}
          (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections
        FROM pg_database d
        WHERE d.datistemplate = false AND d.datallowconn = true ${filter}
@@ -213,9 +229,11 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       values
     );
     return rows.map((row) => ({
+      actualCollversion: row.actual_collversion ?? null,
       comment: row.comment,
       connections: Number(row.connections),
       name: row.name,
+      recordedCollversion: row.recorded_collversion ?? null,
       sizeBytes: Number(row.size_bytes),
     }));
   });

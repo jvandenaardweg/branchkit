@@ -30,6 +30,12 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
       return exit === 0 ? { title: "Snapshot refreshed", body: "The snapshot now matches the base database." } : null;
     case "backup":
       return exit === 0 ? { title: "Backup ready", body: "A timestamped backup of the base database was created." } : null;
+    case "repairCollation":
+      // Explicit on BOTH outcomes: the default case is silent on success, but a
+      // repair that finished (or didn't) is exactly what the user is waiting on.
+      return exit === 0
+        ? { title: "Collation repaired", body: "The base database was reindexed and its collation version refreshed." }
+        : { title: "Collation repair failed", body: "The base database's collation version was not repaired." };
     case "sweepOrphans":
       return exit === 0
         ? { title: "Orphans swept", body: "Orphaned worktree databases were dropped." }

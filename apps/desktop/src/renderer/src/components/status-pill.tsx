@@ -1,5 +1,6 @@
 import {
   blockingMigrationCount,
+  collationStatus,
   migrationPillLabel,
   type PromoteSafety,
   promoteSafety,
@@ -15,7 +16,7 @@ export type { PromoteSafety, SnapshotDriftStatus, StatusTone };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
 // core so every UI derives the same verdict from the same data. Re-exported here so
 // renderer components keep a single local import surface for status presentation.
-export { blockingMigrationCount, promoteSafety, snapshotDriftStatus };
+export { blockingMigrationCount, collationStatus, promoteSafety, snapshotDriftStatus };
 
 export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
   const { text, tone } = migrationPillLabel(migrations);

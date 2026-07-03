@@ -9,6 +9,7 @@ import {
   promoteWorktreeDb,
   purgeProjectDbs,
   refreshSnapshot,
+  repairCollation,
   restoreBackupDb,
   sweepOrphanDbs,
   type WorktreeOpsContext,
@@ -27,12 +28,14 @@ export interface WorktreeOps {
   provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
   purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
+  repairCollation(ctx: WorktreeOpsContext): Promise<void>;
   restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void>;
   sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }>;
 }
 
 const DEFAULT_OPS: WorktreeOps = {
   refreshSnapshot,
+  repairCollation,
   backupBase,
   dropBackupDb,
   dropWorktreeDb,
@@ -138,6 +141,9 @@ export async function runAction(
       break;
     case "backup":
       await ops.backupBase(ctx);
+      break;
+    case "repairCollation":
+      await ops.repairCollation(ctx);
       break;
     case "dropBackup": {
       if (!request.dbName || !isBackupDbName(request.dbName, deps.naming)) {

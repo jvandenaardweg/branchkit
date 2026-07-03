@@ -1,7 +1,9 @@
-import type { SnapshotDrift, SnapshotRunState, WorktreeNode } from "@shared/domain";
+import type { CollationMismatch, SnapshotDrift, SnapshotRunState, WorktreeNode } from "@shared/domain";
 import type { Node } from "@xyflow/react";
 
 export interface BaseLikeNodeData {
+  /** Base role only: turns the status dot amber while the mismatch is unrepaired. */
+  collationMismatch?: CollationMismatch | null;
   connections: number;
   drift?: SnapshotDrift | null;
   name: string;

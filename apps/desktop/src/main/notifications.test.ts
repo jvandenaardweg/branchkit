@@ -21,6 +21,11 @@ describe("notificationFor", () => {
     expect(notificationFor("backup", 1)).toBeNull();
   });
 
+  it("notifies on collation repair success and failure", () => {
+    expect(notificationFor("repairCollation", 0)?.title).toBe("Collation repaired");
+    expect(notificationFor("repairCollation", 1)?.title).toBe("Collation repair failed");
+  });
+
   it("stays silent on fast-op success but surfaces their FAILURE (tray has no activity log)", () => {
     expect(notificationFor("create", 0)).toBeNull();
     expect(notificationFor("drop", 0)).toBeNull();
