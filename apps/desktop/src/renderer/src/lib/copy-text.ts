@@ -5,8 +5,7 @@
  */
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await window.api.copyText(text);
-    return true;
+    return await window.api.copyText(text);
   } catch {
     return false;
   }

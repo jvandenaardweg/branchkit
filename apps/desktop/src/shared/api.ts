@@ -169,6 +169,11 @@ export interface Api {
     install(): Promise<CliInstallStatus>;
     status(): Promise<CliInstallStatus>;
   };
+  /**
+   * Copy text to the system clipboard (via main — the sandboxed renderer can't).
+   * Resolves true only when the clipboard actually holds the text after the write.
+   */
+  copyText(text: string): Promise<boolean>;
   integrations: {
     /** Merge our hooks into the tool's config file in the project's repo; returns fresh statuses. */
     apply(projectId: string, tool: IntegrationTool): Promise<IntegrationsStatus>;
@@ -200,8 +205,6 @@ export interface Api {
     /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
     onActiveChanged(listener: (id: string | null) => void): () => void;
   };
-  /** Copy text to the system clipboard (via main — the sandboxed renderer can't). */
-  copyText(text: string): Promise<void>;
   prune(projectId: string): Promise<string[]>;
   reveal(path: string): Promise<void>;
   /**

@@ -146,10 +146,13 @@ export function registerIpc(): void {
   });
 
   // --- clipboard ---
-  handle(IPC.clipboardWriteText, (_event, text: string) => {
-    if (typeof text === "string") {
-      clipboard.writeText(text);
+  handle(IPC.clipboardWriteText, (_event, text: string): boolean => {
+    if (typeof text !== "string") {
+      return false;
     }
+    clipboard.writeText(text);
+    // Confirm the write landed so the renderer only shows "copied ✓" when it did.
+    return clipboard.readText() === text;
   });
 
   // --- reveal / prune ---
