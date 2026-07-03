@@ -1,0 +1,35 @@
+import type { ReactNode } from "react";
+import { cn } from "../../lib/cn";
+
+interface SectionHeaderProps {
+  /** Rendered right of the title block (e.g. a tab strip). */
+  actions?: ReactNode;
+  align?: "center" | "start";
+  className?: string;
+  description?: ReactNode;
+  title: ReactNode;
+}
+
+/** Screen-level heading: h1 + optional description + optional actions row. */
+export function SectionHeader({ actions, align = "start", className, description, title }: SectionHeaderProps) {
+  const block = (
+    <div className={align === "center" ? "text-center" : undefined}>
+      <h1 className="font-semibold text-lg text-text">{title}</h1>
+      {description ? <p className="mt-1 text-muted text-sm">{description}</p> : null}
+    </div>
+  );
+  if (!actions) {
+    return <div className={className}>{block}</div>;
+  }
+  return (
+    <div className={cn("flex items-start justify-between gap-4", className)}>
+      {block}
+      {actions}
+    </div>
+  );
+}
+
+/** Panel-level heading (h2), shared by detail-panel sections and the gallery. */
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h2 className="mb-1 font-medium text-sm text-text">{children}</h2>;
+}

@@ -12,6 +12,15 @@ export const TONES: Record<Tone, string> = {
   muted: "bg-panel-3 text-muted",
 };
 
+/** Solid-background dot classes for the same tones (status dots and swatches). */
+export const DOT_TONES: Record<Tone, string> = {
+  green: "bg-green",
+  amber: "bg-amber",
+  red: "bg-red",
+  purple: "bg-purple",
+  muted: "bg-faint",
+};
+
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: Tone;
 }
