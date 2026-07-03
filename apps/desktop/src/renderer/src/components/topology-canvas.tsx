@@ -172,11 +172,12 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
       // No label: the snapshot's subtitle already carries freshness/drift, and
       // "refresh" (the action name) read as a UI verb rather than a relationship.
       // The snapshot is part of the promote flow (it's rebuilt from the promoted
-      // base), so the edge goes gold with it: animated while a promote runs, static
-      // gold while a promotable worktree is merely selected, gray otherwise.
-      const promoteGold = promoteRun ? "running" : promoteFlowActive && promotable ? "resting" : null;
+      // base), so the edge changes with it: animated gold while a promote runs,
+      // static gold while a promotable worktree is selected, dashed disabled-gray
+      // while the selection is blocked, plain gray otherwise.
+      const promoteState = promoteRun ? "running" : promoteFlowActive ? (promotable ? "resting" : "blocked") : null;
       flowEdges.push(
-        promoteGold
+        promoteState
           ? {
               id: "e-base-snapshot",
               source: "base",
@@ -184,9 +185,14 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
               target: "snapshot",
               targetHandle: "target-top",
               type: "smoothstep",
-              animated: promoteGold === "running",
-              markerEnd: PROMOTE_ARROW,
-              style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4", opacity: dim("snapshot") },
+              animated: promoteState === "running",
+              markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
+              style: {
+                stroke: promoteState === "blocked" ? "var(--color-line-selected)" : "var(--color-amber)",
+                strokeWidth: 1.5,
+                strokeDasharray: "5 4",
+                opacity: dim("snapshot"),
+              },
             }
           : flowEdge({
               id: "e-base-snapshot",
