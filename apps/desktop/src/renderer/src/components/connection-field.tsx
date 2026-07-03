@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { copyText } from "../lib/copy-text";
 import { CheckIcon, CopyIcon } from "./icons";
 import { Input, InputGroup } from "./ui/input";
 
@@ -6,12 +7,9 @@ export function ConnectionField({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
+    if (await copyText(value)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // clipboard unavailable — selecting still works
     }
   };
 

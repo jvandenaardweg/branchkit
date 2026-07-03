@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
-import { BrowserWindow, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
+import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
 import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
@@ -143,6 +143,13 @@ export function registerIpc(): void {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     const dir = result.canceled ? undefined : result.filePaths[0];
     return dir ? inspectRepoDir(dir) : null;
+  });
+
+  // --- clipboard ---
+  handle(IPC.clipboardWriteText, (_event, text: string) => {
+    if (typeof text === "string") {
+      clipboard.writeText(text);
+    }
   });
 
   // --- reveal / prune ---

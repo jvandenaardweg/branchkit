@@ -16,6 +16,7 @@ import { memo, useEffect, useState } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { useNow } from "../hooks/use-now";
 import { cn } from "../lib/cn";
+import { copyText } from "../lib/copy-text";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { reveal } from "../lib/reveal";
 import { ActivityLine } from "./activity-log";
@@ -150,12 +151,9 @@ function Field({ label, value, mono }: { label: string; mono?: boolean; value: R
 function PathField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
+    if (await copyText(value)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // clipboard unavailable — the reveal button still works
     }
   };
   return (
