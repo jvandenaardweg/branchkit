@@ -228,7 +228,7 @@ function EmptyStateSection() {
       <SectionTitle>EmptyState</SectionTitle>
       <EmptyState description="Optional description line." title="Plain empty state" />
       <EmptyState title="Red tone for errors" tone="red" />
-      <EmptyState description="Card variant wraps the message in a bordered shell." title="No linked worktrees" variant="card" />
+      <EmptyState description="Card variant wraps the message in a dashed shell." title="No linked worktrees" variant="card" />
     </Card>
   );
 }

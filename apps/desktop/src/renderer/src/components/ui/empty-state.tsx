@@ -16,7 +16,7 @@ export function EmptyState({ className, description, title, tone = "muted", vari
       className={cn(
         "flex items-center justify-center text-center text-sm",
         tone === "red" ? "text-red" : "text-muted",
-        variant === "card" && "rounded-2xl border border-line bg-panel p-8",
+        variant === "card" && "rounded-2xl border border-line border-dashed bg-panel p-8",
         className
       )}
     >
