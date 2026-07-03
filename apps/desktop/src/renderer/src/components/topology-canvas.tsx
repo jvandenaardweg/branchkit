@@ -4,6 +4,7 @@ import {
   BackgroundVariant,
   Controls,
   type Edge,
+  MarkerType,
   type Node,
   type NodeMouseHandler,
   ReactFlow,
@@ -26,6 +27,9 @@ const ROW_SNAPSHOT_Y = 144;
 const ROW_WT_Y = 300;
 
 const EDGE_COLOR = "var(--color-line-strong)";
+
+/** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
+const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-amber)", width: 14, height: 14 } as const;
 
 const nodeTypes = {
   base: BaseNode,
@@ -178,6 +182,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
               targetHandle: "target-top",
               type: "smoothstep",
               animated: promoteGold === "running",
+              markerEnd: PROMOTE_ARROW,
               style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4", opacity: dim("snapshot") },
             }
           : flowEdge({
@@ -250,6 +255,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         // during a run or a DB-backed selection, so the compositor cost is bounded).
         animated: opts.animated,
         label: opts.label,
+        ...(gold ? { markerEnd: PROMOTE_ARROW } : {}),
         style: { stroke: gold ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: gold ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
