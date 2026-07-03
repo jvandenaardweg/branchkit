@@ -7,7 +7,8 @@ interface NodeShellProps {
   accent: "amber" | "green" | "muted" | "purple";
   footer?: ReactNode;
   icon: ReactNode;
-  promoteHighlight?: boolean;
+  /** Promote-flow accent (base node): gold when promotable, neutral gray when blocked. */
+  promoteHighlight?: "amber" | "neutral";
   selected?: boolean;
   selectedTone?: "amber" | "default";
   subtitle: ReactNode;
@@ -21,11 +22,16 @@ const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, strin
   amber: "border-amber-bright",
 };
 
+const HIGHLIGHT_BORDER: Record<NonNullable<NodeShellProps["promoteHighlight"]>, string> = {
+  amber: "border-amber-bright",
+  neutral: "border-line-selected",
+};
+
 export function NodeShell({
   accent,
   footer,
   icon,
-  promoteHighlight = false,
+  promoteHighlight,
   selected,
   selectedTone = "default",
   subtitle,
@@ -37,7 +43,11 @@ export function NodeShell({
     <div
       className={cn(
         "rounded-xl border bg-panel-2 shadow-lg transition-colors",
-        promoteHighlight ? "border-amber-bright" : selected ? SELECTED_BORDER[selectedTone] : "border-line hover:border-line-strong"
+        promoteHighlight
+          ? HIGHLIGHT_BORDER[promoteHighlight]
+          : selected
+            ? SELECTED_BORDER[selectedTone]
+            : "border-line hover:border-line-strong"
       )}
       style={{ width }}
     >

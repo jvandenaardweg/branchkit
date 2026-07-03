@@ -100,7 +100,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         data: {
           connections: graph.base.connections,
           name: graph.base.name,
-          promoteHighlight: promotable,
+          promoteHighlight: promoteFlowActive ? (promotable ? ("amber" as const) : ("neutral" as const)) : undefined,
           role: "base",
           sizeLabel: graph.base.sizeLabel,
           subtitle: "authoritative local data",
