@@ -187,6 +187,36 @@ template to have zero active connections and the dev server is always connected 
 - Tooling: **Biome** (via `ultracite`) for lint/format — 2-space indent, line width 140,
   double quotes, semicolons. **Vitest** for tests.
 
+## Desktop renderer UI conventions
+
+The renderer has an in-repo design system in `apps/desktop/src/renderer/src/components/ui/`
+(styled on the `globals.css` tokens, behavior from **Base UI** — `@base-ui/react`).
+
+1. **Primitives first.** Never hand-roll a control that exists in `components/ui/`:
+   `Button`, `Badge`, `Input`/`InputGroup`, `Field`, `Checkbox`/`CheckboxField`, `Select`,
+   `Card`, `Notice`, `SectionHeader`/`SectionTitle`, `EmptyState`, `SegmentedControl`,
+   `Tooltip`, `Page`, `ConfirmDialog` (+ the `dialog.tsx` parts it composes).
+2. **`className` on a primitive is layout-only** (`flex-1`, `w-full`, `mt-2`, `shrink-0`);
+   visual variation goes through props (`variant` / `tone` / `padding` / `size` / `mono`).
+   `cn` is a naive join — conflicting Tailwind utilities are resolved by stylesheet order,
+   not class order, so overriding a primitive's visual classes is undefined behavior.
+3. **Token rules.** Surfaces: `bg-panel` page card, `bg-panel-2` nested/inset, `bg-panel-3`
+   hover/active. Radii: `rounded-2xl` screen shells, `rounded-xl` page cards + dialogs,
+   `rounded-lg` inset/nested cards + segmented shells, `rounded-md` controls. Focus is
+   always neutral (`focus:border-line-selected`); green/amber/red are status tones — never
+   use them for focus states.
+4. **`Tone`/`TONES`/`DOT_TONES` live in `ui/badge.tsx`**; use `Notice` for red/amber/green
+   callout blocks instead of hand-built border/bg/text combos.
+5. **Destructive or irreversible actions confirm via `ConfirmDialog`** (tone
+   `destructive` = red for data loss, `snapshot` = amber for base/snapshot overwrites; use
+   `typeToConfirm` for the highest-stakes ones). No inline arm/confirm boxes. Compose the
+   `ui/dialog.tsx` parts directly only when ConfirmDialog can't express the flow.
+6. **`Tooltip` is for explanatory hover content only**; truncated-text reveal keeps the
+   native `title=` attribute.
+7. **The gallery is the contract**: `gallery-screen.tsx` (dev-only, sidebar footer →
+   "Components") must show every primitive and variant — new ones are added there in the
+   same change.
+
 ---
 
 # Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
