@@ -161,14 +161,27 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
       } satisfies FlowNode);
       // No label: the snapshot's subtitle already carries freshness/drift, and
       // "refresh" (the action name) read as a UI verb rather than a relationship.
+      // Mid-promote the snapshot is rebuilt from the freshly-promoted base, so the
+      // edge joins the gold animated promote flow (worktree → base → snapshot).
       flowEdges.push(
-        flowEdge({
-          id: "e-base-snapshot",
-          source: "base",
-          target: "snapshot",
-          color: EDGE_COLOR,
-          opacity: dim("snapshot"),
-        })
+        promoteRun
+          ? {
+              id: "e-base-snapshot",
+              source: "base",
+              sourceHandle: "source-bottom",
+              target: "snapshot",
+              targetHandle: "target-top",
+              type: "smoothstep",
+              animated: true,
+              style: { stroke: "var(--color-amber)", strokeWidth: 1.5, strokeDasharray: "5 4", opacity: dim("snapshot") },
+            }
+          : flowEdge({
+              id: "e-base-snapshot",
+              source: "base",
+              target: "snapshot",
+              color: EDGE_COLOR,
+              opacity: dim("snapshot"),
+            })
       );
     }
 
