@@ -21,15 +21,17 @@ export const DOT_TONES: Record<Tone, string> = {
   muted: "bg-faint",
 };
 
+/** `count` is a fixed 16px circle for a single number/glyph; `default` is the padded chip. */
+const BADGE_SIZES = {
+  default: "gap-1 px-2 py-0.5 text-xs",
+  count: "size-4 justify-center text-[10px] leading-none",
+} as const;
+
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
+  size?: keyof typeof BADGE_SIZES;
   tone?: Tone;
 }
 
-export function Badge({ className, tone = "muted", ...props }: BadgeProps) {
-  return (
-    <span
-      className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs", TONES[tone], className)}
-      {...props}
-    />
-  );
+export function Badge({ className, size = "default", tone = "muted", ...props }: BadgeProps) {
+  return <span className={cn("inline-flex items-center rounded-full font-medium", BADGE_SIZES[size], TONES[tone], className)} {...props} />;
 }

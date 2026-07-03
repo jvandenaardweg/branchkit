@@ -73,8 +73,8 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   if (!expanded) {
     const shown = displayEvent(events);
     return (
-      <Card className="shrink-0 text-xs" padding="none">
-        <div className="flex items-center gap-2 px-3 py-1.5">
+      <Card className="shrink-0" padding="none">
+        <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
           {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
           <ActivityLine className="min-w-0 flex-1" event={shown} />
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
@@ -89,8 +89,8 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   // Expanded: full scrollback, capped to part of the bottom pane so the dashboard
   // table below stays visible; the list scrolls inside.
   return (
-    <Card className="max-h-[45%] shrink-0 overflow-hidden text-xs" padding="none">
-      <div className="flex min-h-0 flex-col">
+    <Card className="max-h-[45%] shrink-0 overflow-hidden" padding="none">
+      <div className="flex min-h-0 flex-col text-xs">
         <div className="flex shrink-0 items-center gap-2 border-line border-b px-3 py-1.5">
           {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
           <span className="min-w-0 flex-1 truncate font-medium text-text">
