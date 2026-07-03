@@ -24,6 +24,10 @@ import { MigrationPill, snapshotDriftStatus } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { ConfirmDialog } from "./ui/confirm-dialog";
+import { Notice } from "./ui/notice";
+import { SectionTitle } from "./ui/section-header";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
@@ -126,9 +130,10 @@ export const DetailPanel = memo(function DetailPanel({
   );
 });
 
+// Row spacing comes from the wrapping Card's flex gap, so rows carry no padding.
 function Field({ label, value, mono }: { label: string; mono?: boolean; value: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-1.5">
+    <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted text-xs">{label}</span>
       <span
         className={cn("min-w-0 truncate text-right text-text text-xs", mono && "font-mono")}
@@ -142,7 +147,7 @@ function Field({ label, value, mono }: { label: string; mono?: boolean; value: R
 
 function PathField({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-1.5">
+    <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted text-xs">{label}</span>
       <button
         className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-text text-xs hover:text-green hover:underline"
@@ -155,10 +160,6 @@ function PathField({ label, value }: { label: string; value: string }) {
       </button>
     </div>
   );
-}
-
-function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-1 font-medium text-sm text-text">{children}</h2>;
 }
 
 function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
@@ -231,19 +232,19 @@ function SnapshotRunDetail({
         <>
           {ownsRun ? (
             tail.length > 0 ? (
-              <div className="flex flex-col gap-0.5 rounded-lg border border-line bg-panel-2 px-3 py-2">
+              <Card variant="inset">
                 {tail.map((event) => (
                   <ActivityLine className="text-xs" event={event} key={event.id} />
                 ))}
-              </div>
+              </Card>
             ) : null
           ) : (
             <p className="text-muted text-xs">Started from another surface — no live log.</p>
           )}
           {rebuild?.noun ? (
-            <p className="rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2 text-amber text-xs">
+            <Notice tone="amber">
               Cancelling aborts the {rebuild.noun} — base may be left partial (a backup was taken first; restore from it if needed).
-            </p>
+            </Notice>
           ) : null}
           <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
             {rebuild?.noun ? `Cancel ${rebuild.noun}` : "Cancel"}
@@ -251,7 +252,7 @@ function SnapshotRunDetail({
         </>
       ) : (
         <>
-          <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{state.error}</p>
+          <Notice tone="red">{state.error}</Notice>
           <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
             Retry snapshot refresh
           </Button>
@@ -294,13 +295,13 @@ function BaseLikeDetail({
             : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."}
         </p>
       </div>
-      <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
+      <Card variant="inset">
         <Field label="size" value={node.sizeLabel} />
         <Field label="connections" value={node.connections} />
         {node.meta.snapshotAt ? <Field label="snapshot" value={new Date(node.meta.snapshotAt).toLocaleString()} /> : null}
         {node.meta.promotedFrom ? <Field label="promoted from" mono value={node.meta.promotedFrom} /> : null}
         {node.meta.restoredFrom ? <Field label="restored from" mono value={node.meta.restoredFrom} /> : null}
-      </div>
+      </Card>
       <ConnectionField value={node.connectionString} />
       {variant === "base" ? <BaseBackupActions busy={busy} naming={naming} onAction={onAction} /> : null}
       {variant === "base" ? (
@@ -416,81 +417,66 @@ function BackupsSection({
         <p className="text-muted text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
       ) : (
         backups.map((backup) => (
-          <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2" key={backup.name}>
+          <Card key={backup.name} variant="inset">
             <div className="truncate font-mono text-text text-xs">{backup.name}</div>
             <div className="flex justify-between text-faint text-xs">
               <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
               <span>{backup.sizeLabel}</span>
             </div>
             <ConnectionField value={backup.connectionString} />
-            {confirm?.name === backup.name ? (
-              <div
-                className={
-                  confirm.mode === "restore"
-                    ? "flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5"
-                    : "flex flex-col gap-2 pt-1"
-                }
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={disabled}
+                onClick={() => setConfirm({ mode: "restore", name: backup.name })}
+                size="sm"
+                variant="ghost"
               >
-                {confirm.mode === "restore" ? (
-                  <>
-                    <p className="text-amber text-xs">Overwrites base and snapshot; the current base is saved as a new backup first.</p>
-                    {behindMain?.length ? (
-                      <MigrationList
-                        items={behindMain}
-                        title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
-                        tone="amber"
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-                <div className="flex gap-2">
-                  <Button
-                    className="flex-1"
-                    disabled={disabled}
-                    onClick={() => {
-                      onAction({ dbName: backup.name, kind: confirm.mode === "restore" ? "restoreBackup" : "dropBackup" });
-                      setConfirm(null);
-                    }}
-                    variant={confirm.mode === "restore" ? "snapshot" : "destructive"}
-                  >
-                    {confirm.mode === "restore"
-                      ? busy === "restoreBackup"
-                        ? "restoring…"
-                        : "Confirm restore"
-                      : busy === "dropBackup"
-                        ? "deleting…"
-                        : "Confirm delete"}
-                  </Button>
-                  <Button disabled={disabled} onClick={() => setConfirm(null)} variant="ghost">
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <Button
-                  className="flex-1"
-                  disabled={disabled || confirm !== null}
-                  onClick={() => setConfirm({ mode: "restore", name: backup.name })}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Restore
-                </Button>
-                <Button
-                  className="flex-1"
-                  disabled={disabled || confirm !== null}
-                  onClick={() => setConfirm({ mode: "delete", name: backup.name })}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Delete backup
-                </Button>
-              </div>
-            )}
-          </div>
+                Restore
+              </Button>
+              <Button
+                className="flex-1"
+                disabled={disabled}
+                onClick={() => setConfirm({ mode: "delete", name: backup.name })}
+                size="sm"
+                variant="ghost"
+              >
+                Delete backup
+              </Button>
+            </div>
+          </Card>
         ))
       )}
+      <ConfirmDialog
+        confirmDisabled={disabled}
+        confirmLabel={confirm?.mode === "restore" ? "Confirm restore" : "Confirm delete"}
+        description={
+          confirm ? (
+            <>
+              <span className="font-mono">{confirm.name}</span>
+              {confirm.mode === "restore" ? " — overwrites base and snapshot; the current base is saved as a new backup first." : null}
+            </>
+          ) : undefined
+        }
+        onConfirm={() => {
+          if (confirm) {
+            onAction({ dbName: confirm.name, kind: confirm.mode === "restore" ? "restoreBackup" : "dropBackup" });
+          }
+          setConfirm(null);
+        }}
+        onOpenChange={(next) => !next && setConfirm(null)}
+        open={confirm !== null}
+        title={confirm?.mode === "restore" ? "Restore backup?" : "Delete backup?"}
+        tone={confirm?.mode === "restore" ? "snapshot" : "destructive"}
+      >
+        {confirm?.mode === "restore" && behindMain?.length ? (
+          <MigrationList
+            items={behindMain}
+            title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+            tone="amber"
+          />
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -524,6 +510,7 @@ function OrphansDetail({
 
   const sweepable = orphans.filter((orphan) => !orphan.meta.protectedAt);
   const sweepConnections = sweepable.reduce((sum, orphan) => sum + orphan.connections, 0);
+  const deleteTarget = orphans.find((orphan) => orphan.name === confirmDelete) ?? null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -536,39 +523,14 @@ function OrphansDetail({
       ) : (
         <>
           {sweepable.length > 0 ? (
-            confirmSweep ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-                <p className="text-amber text-xs">
-                  Drop {sweepable.length} orphaned database{sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.
-                  {sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    className="flex-1"
-                    disabled={disabled}
-                    onClick={() => {
-                      onAction({ kind: "sweepOrphans" });
-                      setConfirmSweep(false);
-                    }}
-                    variant="destructive"
-                  >
-                    {busy === "sweepOrphans" ? "sweeping…" : "Confirm sweep"}
-                  </Button>
-                  <Button disabled={disabled} onClick={() => setConfirmSweep(false)} variant="ghost">
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button disabled={disabled} onClick={() => setConfirmSweep(true)} variant="default">
-                {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
-              </Button>
-            )
+            <Button disabled={disabled} onClick={() => setConfirmSweep(true)} variant="default">
+              {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
+            </Button>
           ) : null}
           {orphans.map((orphan) => {
             const pinned = Boolean(orphan.meta.protectedAt);
             return (
-              <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2" key={orphan.name}>
+              <Card key={orphan.name} variant="inset">
                 <div className="truncate font-mono text-text text-xs">{orphan.name}</div>
                 <div className="flex items-center justify-between text-faint text-xs">
                   <span>{orphan.meta.clonedAt ? `cloned ${new Date(orphan.meta.clonedAt).toLocaleString()}` : "unknown origin"}</span>
@@ -579,55 +541,51 @@ function OrphansDetail({
                   {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} active connection(s)</Badge> : null}
                 </div>
                 <ConnectionField value={orphan.connectionString} />
-                {confirmDelete === orphan.name && !pinned ? (
-                  <div className="flex flex-col gap-2 pt-1">
-                    {orphan.connections > 0 ? (
-                      <p className="text-amber text-xs">{orphan.connections} active connection(s) will be terminated.</p>
-                    ) : null}
-                    <div className="flex gap-2">
-                      <Button
-                        className="flex-1"
-                        disabled={disabled}
-                        onClick={() => {
-                          onAction({ dbName: orphan.name, kind: "dropOrphan" });
-                          setConfirmDelete(null);
-                        }}
-                        variant="destructive"
-                      >
-                        {busy === "dropOrphan" ? "dropping…" : "Confirm drop"}
-                      </Button>
-                      <Button disabled={disabled} onClick={() => setConfirmDelete(null)} variant="ghost">
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    {pinned ? null : (
-                      <Button
-                        className="flex-1"
-                        disabled={disabled}
-                        onClick={() => setConfirmDelete(orphan.name)}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        Drop database
-                      </Button>
-                    )}
-                    <Button
-                      className="flex-1"
-                      disabled={disabled}
-                      onClick={() => onSetProtected(orphan.name, !pinned)}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {pinned ? "Unprotect" : "Protect"}
+                <div className="flex gap-2">
+                  {pinned ? null : (
+                    <Button className="flex-1" disabled={disabled} onClick={() => setConfirmDelete(orphan.name)} size="sm" variant="ghost">
+                      Drop database
                     </Button>
-                  </div>
-                )}
-              </div>
+                  )}
+                  <Button className="flex-1" disabled={disabled} onClick={() => onSetProtected(orphan.name, !pinned)} size="sm" variant="ghost">
+                    {pinned ? "Unprotect" : "Protect"}
+                  </Button>
+                </div>
+              </Card>
             );
           })}
+          <ConfirmDialog
+            confirmDisabled={disabled}
+            confirmLabel="Confirm sweep"
+            description={`Drop ${sweepable.length} orphaned database${sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
+            onConfirm={() => {
+              onAction({ kind: "sweepOrphans" });
+              setConfirmSweep(false);
+            }}
+            onOpenChange={setConfirmSweep}
+            open={confirmSweep}
+            title="Sweep orphaned databases?"
+            tone="destructive"
+          />
+          <ConfirmDialog
+            confirmDisabled={disabled}
+            confirmLabel="Confirm drop"
+            description={deleteTarget ? <span className="font-mono">{deleteTarget.name}</span> : undefined}
+            onConfirm={() => {
+              if (deleteTarget) {
+                onAction({ dbName: deleteTarget.name, kind: "dropOrphan" });
+              }
+              setConfirmDelete(null);
+            }}
+            onOpenChange={(next) => !next && setConfirmDelete(null)}
+            open={deleteTarget !== null && !deleteTarget.meta.protectedAt}
+            title="Drop database?"
+            tone="destructive"
+          >
+            {deleteTarget && deleteTarget.connections > 0 ? (
+              <Notice tone="amber">{deleteTarget.connections} active connection(s) will be terminated.</Notice>
+            ) : null}
+          </ConfirmDialog>
         </>
       )}
     </div>
@@ -655,11 +613,9 @@ function WorktreeDetail({
   worktree: WorktreeNode;
 }) {
   const now = useNow();
-  const [confirmPromote, setConfirmPromote] = useState("");
   const [confirmDrop, setConfirmDrop] = useState(false);
   const [confirmReclone, setConfirmReclone] = useState(false);
   const disabled = busy !== null;
-  const promoteReady = confirmPromote === (worktree.branch ?? "");
   const { migrations } = worktree;
   const pinned = Boolean(worktree.meta.protectedAt);
 
@@ -677,7 +633,7 @@ function WorktreeDetail({
         </span>
       </div>
 
-      <div className="rounded-lg border border-line bg-panel-2 px-3 py-1">
+      <Card variant="inset">
         <Field label="status" value={reachable ? (worktree.connections > 0 ? "running" : "idle") : "unknown"} />
         {reachable ? <Field label="migrations" value={<MigrationPill migrations={migrations} />} /> : null}
         {worktree.lastCommitAt === null ? null : (
@@ -694,21 +650,23 @@ function WorktreeDetail({
         {worktree.meta.clonedFrom ? <Field label="cloned from" mono value={worktree.meta.clonedFrom} /> : null}
         {worktree.meta.clonedAt ? <Field label="cloned" value={new Date(worktree.meta.clonedAt).toLocaleString()} /> : null}
         <PathField label="path" value={worktree.path} />
-      </div>
+      </Card>
 
       {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
 
       {worktree.dbExists || !reachable ? null : (
-        <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
-          No database yet. Create it from snapshot to start working in this worktree — the clone already includes the current schema.
-        </p>
+        <Card variant="inset">
+          <p className="text-muted text-xs">
+            No database yet. Create it from snapshot to start working in this worktree — the clone already includes the current schema.
+          </p>
+        </Card>
       )}
 
       {worktree.slugCollisionBranches.length > 0 ? (
-        <div className="rounded-lg border border-amber/30 bg-amber-soft px-3 py-2 text-amber text-xs">
+        <Notice tone="amber">
           Slug collision — branches {worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database (
           {worktree.dbName}). Creating or re-cloning here overwrites their data.
-        </div>
+        </Notice>
       ) : null}
 
       {worktree.dbExists && migrations.pending.length > 0 ? (
@@ -721,78 +679,63 @@ function WorktreeDetail({
 
       {reachable ? (
         <>
-          <PromoteSection
-            busy={busy}
-            confirm={confirmPromote}
-            onChange={setConfirmPromote}
-            onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
-            ready={promoteReady}
-            worktree={worktree}
-          />
+          <PromoteSection busy={busy} onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })} worktree={worktree} />
 
           <div className="flex flex-col gap-2">
-            {confirmReclone ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-                <p className="text-amber text-xs">
-                  Re-cloning drops {worktree.dbName} and replaces it from snapshot. All branch-local data is lost.
+            <Button
+              disabled={disabled || pinned || !snapshotReady}
+              onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
+              variant="snapshot"
+            >
+              {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+            </Button>
+            {snapshotReady ? null : (
+              <Card variant="inset">
+                <p className="text-muted text-xs">
+                  Waiting for snapshot… clones are created from the snapshot DB, which is being rebuilt right now.
                 </p>
-                <div className="flex gap-2">
-                  <Button
-                    className="flex-1"
-                    // snapshotReady too: a tray-initiated rebuild can start while this
-                    // confirm box is open (local busy can't see it) — don't let the
-                    // confirm race a mid-restore snapshot.
-                    disabled={disabled || !snapshotReady}
-                    onClick={() => {
-                      onAction({ kind: "create", worktreePath: worktree.path });
-                      setConfirmReclone(false);
-                    }}
-                    variant="snapshot"
-                  >
-                    {busy === "create" ? "running…" : "Confirm re-clone"}
-                  </Button>
-                  <Button onClick={() => setConfirmReclone(false)} variant="ghost">
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <Button
-                  disabled={disabled || pinned || !snapshotReady}
-                  onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
-                  variant="snapshot"
-                >
-                  {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
-                </Button>
-                {snapshotReady ? null : (
-                  <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
-                    Waiting for snapshot… clones are created from the snapshot DB, which is being rebuilt right now.
-                  </p>
-                )}
-              </>
+              </Card>
             )}
+            <ConfirmDialog
+              // snapshotReady too: a tray-initiated rebuild can start while this
+              // dialog is open (local busy can't see it) — don't let the confirm
+              // race a mid-restore snapshot.
+              confirmDisabled={disabled || !snapshotReady}
+              confirmLabel="Confirm re-clone"
+              description={`Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.`}
+              onConfirm={() => {
+                onAction({ kind: "create", worktreePath: worktree.path });
+                setConfirmReclone(false);
+              }}
+              onOpenChange={setConfirmReclone}
+              open={confirmReclone}
+              title="Re-clone from snapshot?"
+              tone="snapshot"
+            />
 
             {worktree.dbExists ? (
-              confirmDrop ? (
-                <div className="flex gap-2">
-                  <Button
-                    className="flex-1"
-                    disabled={disabled}
-                    onClick={() => onAction({ kind: "drop", worktreePath: worktree.path })}
-                    variant="destructive"
-                  >
-                    {busy === "drop" ? "dropping…" : "Confirm drop"}
-                  </Button>
-                  <Button onClick={() => setConfirmDrop(false)} variant="ghost">
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
+              <>
                 <Button disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="ghost">
                   Drop database
                 </Button>
-              )
+                <ConfirmDialog
+                  confirmDisabled={disabled}
+                  confirmLabel="Confirm drop"
+                  description={
+                    <>
+                      <span className="font-mono">{worktree.dbName}</span> is dropped. All branch-local data is lost.
+                    </>
+                  }
+                  onConfirm={() => {
+                    onAction({ kind: "drop", worktreePath: worktree.path });
+                    setConfirmDrop(false);
+                  }}
+                  onOpenChange={setConfirmDrop}
+                  open={confirmDrop}
+                  title="Drop database?"
+                  tone="destructive"
+                />
+              </>
             ) : null}
 
             {worktree.dbExists ? (
@@ -806,9 +749,11 @@ function WorktreeDetail({
           </div>
         </>
       ) : (
-        <p className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-muted text-xs">
-          Database state unknown — Postgres is unreachable. Actions are disabled until the connection is back.
-        </p>
+        <Card variant="inset">
+          <p className="text-muted text-xs">
+            Database state unknown — Postgres is unreachable. Actions are disabled until the connection is back.
+          </p>
+        </Card>
       )}
     </div>
   );
@@ -856,7 +801,7 @@ function PromoteDisabledNotice({ ahead, behind, pending }: { ahead: string[]; be
 
 function PromoteDisabled({ explanation, items }: { explanation: ReactNode; items?: string[] }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">
+    <Notice className="flex flex-col gap-1.5" tone="red">
       <p className="font-medium">Promote disabled</p>
       <p>{explanation}</p>
       {items?.length ? (
@@ -868,42 +813,44 @@ function PromoteDisabled({ explanation, items }: { explanation: ReactNode; items
           ))}
         </ul>
       ) : null}
-    </div>
+    </Notice>
   );
 }
 
 function PromoteControl({
   branch,
   busy,
-  confirm,
-  onChange,
   onConfirm,
-  ready,
   unverified,
 }: {
   branch: string;
   busy: ActionKind | null;
-  confirm: string;
-  onChange: (value: string) => void;
   onConfirm: () => void;
-  ready: boolean;
   unverified?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-amber/30 bg-amber-soft/40 px-3 py-2.5">
-      {unverified ? (
-        <p className="text-amber text-xs">No migration adapter — schema safety can't be verified, but promote is allowed.</p>
-      ) : null}
-      <p className="text-amber text-xs">Promote overwrites base + snapshot (a backup is taken first). Type the branch name to confirm:</p>
-      <input
-        className="rounded-md border border-line bg-panel px-2 py-1.5 font-mono text-text text-xs outline-none focus:border-amber"
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={branch}
-        value={confirm}
-      />
-      <Button disabled={!ready || busy !== null} onClick={onConfirm} variant="snapshot">
+    <div className="flex flex-col gap-2">
+      {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
+      <Button disabled={busy !== null} onClick={() => setOpen(true)} variant="snapshot">
         {busy === "promote" ? "promoting…" : "Promote to base + snapshot"}
       </Button>
+      <ConfirmDialog
+        confirmDisabled={busy !== null}
+        confirmLabel="Promote to base + snapshot"
+        description="Promote overwrites base + snapshot (a backup is taken first)."
+        onConfirm={() => {
+          onConfirm();
+          setOpen(false);
+        }}
+        onOpenChange={setOpen}
+        open={open}
+        title="Promote to base + snapshot?"
+        tone="snapshot"
+        typeToConfirm={{ expected: branch, prompt: "Type the branch name to confirm:" }}
+      >
+        {unverified ? <Notice tone="amber">No migration adapter — schema safety can't be verified, but promote is allowed.</Notice> : null}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -915,17 +862,11 @@ function PromoteControl({
  */
 function PromoteSection({
   busy,
-  confirm,
-  onChange,
   onConfirm,
-  ready,
   worktree,
 }: {
   busy: ActionKind | null;
-  confirm: string;
-  onChange: (value: string) => void;
   onConfirm: () => void;
-  ready: boolean;
   worktree: WorktreeNode;
 }) {
   if (!worktree.dbExists) {
@@ -935,15 +876,5 @@ function PromoteSection({
   if (migrations.guarded && !migrations.promotable) {
     return <PromoteDisabledNotice ahead={migrations.ahead} behind={migrations.behind} pending={migrations.pending} />;
   }
-  return (
-    <PromoteControl
-      branch={worktree.branch ?? ""}
-      busy={busy}
-      confirm={confirm}
-      onChange={onChange}
-      onConfirm={onConfirm}
-      ready={ready}
-      unverified={!migrations.guarded}
-    />
-  );
+  return <PromoteControl branch={worktree.branch ?? ""} busy={busy} onConfirm={onConfirm} unverified={!migrations.guarded} />;
 }
