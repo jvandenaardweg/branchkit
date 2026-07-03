@@ -84,6 +84,9 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
 
     const selectedWorktree = selectedId?.startsWith("wt:") ? graph.worktrees.find((wt) => `wt:${wt.path}` === selectedId) : undefined;
     const promoteFlowActive = Boolean(selectedWorktree?.dbExists);
+    // Same verdict as the detail panel + tray — always from core's promote-presentation.
+    const promotable =
+      promoteFlowActive && selectedWorktree ? promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe : false;
 
     if (graph.base) {
       flowNodes.push({
@@ -97,7 +100,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         data: {
           connections: graph.base.connections,
           name: graph.base.name,
-          promoteHighlight: promoteFlowActive,
+          promoteHighlight: promotable,
           role: "base",
           sizeLabel: graph.base.sizeLabel,
           subtitle: "authoritative local data",
@@ -205,10 +208,9 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
       const selectedIndex = visibleWorktrees.findIndex((wt) => wt.path === selectedWorktree.path);
       const selectedCenterX = selectedIndex >= 0 ? selectedIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = selectedCenterX <= cloneSourceX + NODE_W / 2;
-      // Same verdict as the detail panel + tray — always from core's promote-presentation.
-      const promotable = promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe;
       // Blocked promotes render grayed + static: gold and motion are reserved for
-      // "promote is possible", matching how disabled controls read elsewhere.
+      // "promote is possible", matching how disabled controls read elsewhere. The gray
+      // matches the nodes' selected border (line-selected) so line + borders read as one.
       flowEdges.push({
         id: "e-promote",
         source: `wt:${selectedWorktree.path}`,
@@ -220,7 +222,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         // when a DB-backed worktree is selected, so the compositor cost is bounded).
         animated: promotable,
         label: promotable ? "promote" : "promote disabled",
-        style: { stroke: promotable ? "var(--color-amber)" : "var(--color-line-strong)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        style: { stroke: promotable ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: promotable ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: promotable ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
