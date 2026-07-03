@@ -1,0 +1,126 @@
+import type { ActionKind, ActionRequest, OrphanNode } from "@shared/domain";
+import { useState } from "react";
+import { ConnectionField } from "../connection-field";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { ConfirmDialog } from "../ui/confirm-dialog";
+import { Notice } from "../ui/notice";
+import { SectionTitle } from "../ui/section-header";
+
+export function OrphansDetail({
+  busy,
+  onAction,
+  onSetProtected,
+  orphans,
+  reachable,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  onSetProtected: (dbName: string, value: boolean) => void;
+  orphans: OrphanNode[];
+  reachable: boolean;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirmSweep, setConfirmSweep] = useState(false);
+  const disabled = busy !== null;
+
+  // Unreachable ⇒ the graph carries an empty database list, so "no orphans" would be a lie.
+  if (!reachable) {
+    return (
+      <div className="flex flex-col gap-3">
+        <SectionTitle>Orphaned databases</SectionTitle>
+        <p className="text-muted text-xs">Orphan state unknown — Postgres is unreachable.</p>
+      </div>
+    );
+  }
+
+  const sweepable = orphans.filter((orphan) => !orphan.meta.protectedAt);
+  const sweepConnections = sweepable.reduce((sum, orphan) => sum + orphan.connections, 0);
+  const deleteTarget = orphans.find((orphan) => orphan.name === confirmDelete) ?? null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionTitle>Orphaned databases ({orphans.length})</SectionTitle>
+      <p className="text-muted text-xs leading-relaxed">
+        Worktree databases whose worktree no longer exists. They keep using disk until dropped. Protect one to keep it around.
+      </p>
+      {orphans.length === 0 ? (
+        <p className="text-muted text-xs">No orphaned databases.</p>
+      ) : (
+        <>
+          {sweepable.length > 0 ? (
+            <Button disabled={disabled} onClick={() => setConfirmSweep(true)} variant="default">
+              {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
+            </Button>
+          ) : null}
+          {orphans.map((orphan) => {
+            const pinned = Boolean(orphan.meta.protectedAt);
+            return (
+              <Card key={orphan.name} variant="inset">
+                <div className="truncate font-mono text-text text-xs">{orphan.name}</div>
+                <div className="flex items-center justify-between text-faint text-xs">
+                  <span>{orphan.meta.clonedAt ? `cloned ${new Date(orphan.meta.clonedAt).toLocaleString()}` : "unknown origin"}</span>
+                  <span>{orphan.sizeLabel}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {pinned ? <Badge tone="green">protected</Badge> : null}
+                  {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} active connection(s)</Badge> : null}
+                </div>
+                <ConnectionField value={orphan.connectionString} />
+                <div className="flex gap-2">
+                  {pinned ? null : (
+                    <Button className="flex-1" disabled={disabled} onClick={() => setConfirmDelete(orphan.name)} size="sm" variant="ghost">
+                      Drop database
+                    </Button>
+                  )}
+                  <Button
+                    className="flex-1"
+                    disabled={disabled}
+                    onClick={() => onSetProtected(orphan.name, !pinned)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {pinned ? "Unprotect" : "Protect"}
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+          <ConfirmDialog
+            confirmDisabled={disabled}
+            confirmLabel="Confirm sweep"
+            description={`Drop ${sweepable.length} orphaned database${sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
+            onConfirm={() => {
+              onAction({ kind: "sweepOrphans" });
+              setConfirmSweep(false);
+            }}
+            onOpenChange={setConfirmSweep}
+            open={confirmSweep}
+            title="Sweep orphaned databases?"
+            tone="destructive"
+          />
+          <ConfirmDialog
+            confirmDisabled={disabled}
+            confirmLabel="Confirm drop"
+            description={deleteTarget ? <span className="font-mono">{deleteTarget.name}</span> : undefined}
+            onConfirm={() => {
+              if (deleteTarget) {
+                onAction({ dbName: deleteTarget.name, kind: "dropOrphan" });
+              }
+              setConfirmDelete(null);
+            }}
+            onOpenChange={(next) => !next && setConfirmDelete(null)}
+            open={deleteTarget !== null && !deleteTarget.meta.protectedAt}
+            title="Drop database?"
+            tone="destructive"
+          >
+            {deleteTarget && deleteTarget.connections > 0 ? (
+              <Notice tone="amber">{deleteTarget.connections} active connection(s) will be terminated.</Notice>
+            ) : null}
+          </ConfirmDialog>
+        </>
+      )}
+    </div>
+  );
+}
