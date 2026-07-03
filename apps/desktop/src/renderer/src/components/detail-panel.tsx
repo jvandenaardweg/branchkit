@@ -933,8 +933,8 @@ function PromoteControl({
         confirmLabel="Promote to base"
         description={
           <>
-            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base, so main
-            and new branches start from them. The current base is saved as a backup first.
+            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base, and the
+            snapshot is rebuilt from it, so main and new branches start from them. The current base is saved as a backup first.
           </>
         }
         onConfirm={() => {
