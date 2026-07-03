@@ -226,7 +226,9 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
           id: `e-clone-${index}`,
           source: cloneSource,
           target: id,
-          label: wt.dbExists ? "clone" : "create",
+          // No label on existing clones — the edge itself says it; "create" stays on
+          // pending (dashed) edges where the DB doesn't exist yet.
+          label: wt.dbExists ? undefined : "create",
           color: EDGE_COLOR,
           opacity: dim(id),
           pending: !wt.dbExists,
