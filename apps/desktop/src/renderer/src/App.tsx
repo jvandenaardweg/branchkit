@@ -1,6 +1,7 @@
 import type { ProjectInput, ProjectSummary } from "@shared/domain";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { AppSettings } from "./components/app-settings";
+import { GalleryScreen } from "./components/gallery-screen";
 import { ProjectForm } from "./components/project-form";
 import { ProjectIntegrations } from "./components/project-integrations";
 import { ProjectSidebar } from "./components/project-sidebar";
@@ -14,7 +15,8 @@ type Mode =
   | { kind: "view" }
   | { kind: "add" }
   | { kind: "edit"; project: ProjectSummary; tab: "general" | "integrations" }
-  | { kind: "settings" };
+  | { kind: "settings" }
+  | { kind: "gallery" };
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
@@ -159,6 +161,7 @@ export function App() {
         activeId={activeId}
         onAdd={() => setMode({ kind: "add" })}
         onEdit={(project) => setMode({ kind: "edit", project, tab: "general" })}
+        onOpenGallery={import.meta.env.DEV ? () => setMode({ kind: "gallery" }) : undefined}
         onOpenSettings={() => setMode({ kind: "settings" })}
         onSelect={(id) => {
           setActiveId(id);
@@ -217,6 +220,8 @@ export function App() {
           />
         ) : mode.kind === "settings" ? (
           <AppSettings onClose={() => setMode({ kind: "view" })} />
+        ) : mode.kind === "gallery" ? (
+          <GalleryScreen onClose={() => setMode({ kind: "view" })} />
         ) : activeProject ? (
           <TopologyView
             autoStartRefresh={activeProject.id === initialRefreshId}
