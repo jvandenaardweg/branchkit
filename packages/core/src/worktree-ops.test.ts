@@ -20,6 +20,7 @@ import {
   purgeProjectDbs,
   readDbMeta,
   refreshSnapshot,
+  repairCollation,
   restoreBackupDb,
   setWorktreeDbProtected,
   sweepOrphanDbs,
@@ -558,6 +559,29 @@ describe("backupBase", () => {
   });
 });
 
+describe("repairCollation", () => {
+  it("reindexes connected to base and refreshes the collation version from the maintenance DB", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await repairCollation(ctx);
+
+    // REINDEX only works connected to the target DB; ALTER runs from postgres.
+    expect(pg.reindexed).toEqual([{ connection: "app_dev", db: "app_dev" }]);
+    expect(pg.collationRefreshed).toEqual([{ connection: "postgres", db: "app_dev" }]);
+    expect(logText(events)).toMatch(/reindexing app_dev/);
+    expect(logText(events)).toMatch(/collation repaired/);
+  });
+
+  it("throws when base does not exist", async () => {
+    const pg = new FakePg();
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await expect(repairCollation(ctx)).rejects.toThrow(/nothing to repair/);
+    expect(pg.reindexed).toEqual([]);
+  });
+});
+
 describe("dropBackupDb", () => {
   it("refuses a name that is not a backup", async () => {
     const pg = new FakePg();
@@ -785,6 +809,28 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.sqlLog.some((s) => s.includes(`CREATE DATABASE "${backup}" TEMPLATE "app_dev"`))).toBe(true);
     expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap" TEMPLATE "app_dev"'))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+  });
+
+  it("stamps lastPromotedAt on the source, preserving its existing provenance", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+    pg.applied.set("app_dev", ["m1"]);
+    pg.applied.set("app_dev_wt_x", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
+    const { ctx } = makeCtx(pg, adapter);
+
+    await promoteWorktreeDb(ctx, paths);
+
+    // The source keeps its clone provenance and gains the durable promoted mark —
+    // base's promotedFrom only names the LAST promote, this survives later ones.
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({
+      clonedFrom: "app_snap",
+      clonedAt: "2026-01-01T00:00:00.000Z",
+      lastPromotedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
   });
 
   it("stamps snapshot provenance and the backup carries base's pre-promote history", async () => {
