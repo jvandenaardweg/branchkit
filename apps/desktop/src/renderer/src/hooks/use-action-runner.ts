@@ -1,5 +1,7 @@
+import { notificationFor } from "@shared/action-outcome";
 import type { ActionEvent, ActionKind, ActionRequest, ActionResult } from "@shared/domain";
 import { useCallback, useRef, useState } from "react";
+import { useToast } from "../components/ui/toast";
 
 export interface ActivityEntry extends ActionEvent {
   /** When the event reached the renderer (epoch ms) — effectively emit time for a local app. */
@@ -22,6 +24,7 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
   // Monotonic across runs; captured synchronously so batched updates can't reuse an id.
   const nextId = useRef(0);
   const cancelRef = useRef<(() => void) | null>(null);
+  const toast = useToast();
 
   const run = useCallback(
     async (request: ActionRequest): Promise<ActionResult | null> => {
@@ -36,6 +39,14 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         const at = Date.now();
         setEvents((prev) => [...prev, { ...event, at, id }]);
       };
+      // Same copy as main's native notifications — the toast is the in-window
+      // confirmation for runs started here.
+      const announce = (code: number) => {
+        const spec = notificationFor(request.kind, code === 0 ? 0 : 1);
+        if (spec) {
+          toast({ description: spec.body, title: spec.title, tone: code === 0 ? "green" : "red" });
+        }
+      };
 
       try {
         const handle = window.api.runAction(projectId, request, append);
@@ -49,10 +60,12 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
           }
           append({ type: "exit", data: "1" });
         }
+        announce(result.code);
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "action failed";
         append({ type: "error", data: message });
+        announce(1);
         return { code: 1, error: message };
       } finally {
         cancelRef.current = null;
@@ -60,7 +73,7 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         onComplete();
       }
     },
-    [busy, projectId, onComplete]
+    [busy, projectId, onComplete, toast]
   );
 
   const cancel = useCallback(() => cancelRef.current?.(), []);

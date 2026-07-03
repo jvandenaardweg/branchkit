@@ -11,6 +11,7 @@ import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
 import { SegmentedControl } from "./ui/segmented-control";
 import { Select } from "./ui/select";
+import { useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 import { Card } from "./ui/card";
 
@@ -42,6 +43,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <CardsSection />
       <EmptyStateSection />
       <TooltipSection />
+      <ToastSection />
       <ConfirmDialogSection />
       <SwatchSection />
     </Page>
@@ -249,6 +251,27 @@ function TooltipSection() {
   );
 }
 
+function ToastSection() {
+  const toast = useToast();
+  return (
+    <Card>
+      <SectionTitle>Toast</SectionTitle>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => toast({ description: "The worktree database is now the base.", title: "Promote complete" })} variant="outline">
+          Success toast
+        </Button>
+        <Button
+          onClick={() => toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", tone: "red" })}
+          variant="outline"
+        >
+          Failure toast
+        </Button>
+      </div>
+      <p className="text-faint text-xs">Auto-dismiss after 5s; hover pauses the timer. Fired by finished actions via use-action-runner.</p>
+    </Card>
+  );
+}
+
 function ConfirmDialogSection() {
   const [open, setOpen] = useState<"busy" | "destructive" | "snapshot" | "typed" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -303,7 +326,7 @@ function ConfirmDialogSection() {
       <ConfirmDialog
         busy={busy}
         busyLabel="promoting…"
-        confirmLabel="Promote to base + snapshot"
+        confirmLabel="Promote to base"
         description="Confirm starts a 3-second fake run; both buttons lock while it's busy."
         onConfirm={() => {
           setBusy(true);
