@@ -129,6 +129,7 @@ export function TopologyView({
               <CanvasChrome down={!reachable} project={project} />
               {graph ? (
                 <TopologyCanvas
+                  baseName={project.naming.baseDbName}
                   graph={graph}
                   onSelect={setSelectedId}
                   selectedId={selectedId}

@@ -36,6 +36,8 @@ const nodeTypes = {
 export type SelectionId = string | null;
 
 interface TopologyCanvasProps {
+  /** Naming-derived base DB name — the node's title while the DB is absent mid-promote. */
+  baseName: string;
   graph: TopologyGraph;
   onSelect: (id: SelectionId) => void;
   selectedId: SelectionId;
@@ -59,7 +61,7 @@ export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvas
   );
 });
 
-function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
+function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
   const skipShowAllFit = useRef(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -88,7 +90,15 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
     const promotable =
       promoteFlowActive && selectedWorktree ? promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe : false;
 
-    if (graph.base) {
+    // A live promote (any surface): the source worktree "uploads", base "downloads",
+    // and the promote edge animates between them.
+    const snapshotState = graph.snapshotState ?? null;
+    const promoteRun = snapshotState?.status === "rebuilding" && snapshotState.kind === "promote" ? snapshotState : null;
+    const promoteSourceId = promoteRun?.sourceWorktreePath ? `wt:${promoteRun.sourceWorktreePath}` : null;
+
+    // Mid-promote base is dropped + recreated (dump/restore), so keep the node
+    // rendered from the run state — same reasoning as the snapshot node below.
+    if (graph.base || promoteRun) {
       flowNodes.push({
         id: "base",
         type: "base",
@@ -98,13 +108,14 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         selected: selectedId === "base",
         style: { opacity: dim("base") },
         data: {
-          collationMismatch: graph.base.collationMismatch,
-          connections: graph.base.connections,
-          name: graph.base.name,
+          collationMismatch: graph.base?.collationMismatch,
+          connections: graph.base?.connections ?? 0,
+          name: graph.base?.name ?? baseName,
           promoteHighlight: promoteFlowActive ? (promotable ? ("amber" as const) : ("neutral" as const)) : undefined,
+          receivingPromote: promoteRun !== null,
           role: "base",
-          sizeLabel: graph.base.sizeLabel,
-          subtitle: "authoritative local data",
+          sizeLabel: graph.base?.sizeLabel ?? "—",
+          subtitle: promoteRun ? "receiving promote…" : "authoritative local data",
         },
       } satisfies FlowNode);
     }
@@ -112,7 +123,6 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
     // A rebuild in flight (or failed) keeps the snapshot node rendered even while the
     // DB is absent from the catalog — first build AND the mid-promote drop window —
     // so the node never flickers to missing and clone edges keep their source.
-    const snapshotState = graph.snapshotState ?? null;
     const showSnapshotNode = Boolean(graph.snapshot) || snapshotState !== null;
     const cloneSource = showSnapshotNode ? "snapshot" : "base";
 
@@ -176,7 +186,7 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
         initialHeight: NODE_H,
         selected: selectedId === id,
         style: { opacity: dim(id) },
-        data: { worktree: wt },
+        data: { promoting: id === promoteSourceId, worktree: wt },
       } satisfies FlowNode);
 
       flowEdges.push(
@@ -205,35 +215,50 @@ function TopologyCanvasInner({ graph, onSelect, selectedId, showAll, snapshotNam
       } satisfies FlowNode);
     }
 
-    if (promoteFlowActive && selectedWorktree) {
-      const selectedIndex = visibleWorktrees.findIndex((wt) => wt.path === selectedWorktree.path);
-      const selectedCenterX = selectedIndex >= 0 ? selectedIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
-      const exitsLeft = selectedCenterX <= cloneSourceX + NODE_W / 2;
-      // Blocked promotes render grayed + static: gold and motion are reserved for
-      // "promote is possible", matching how disabled controls read elsewhere. The gray
-      // matches the nodes' selected border (line-selected) so line + borders read as one.
-      flowEdges.push({
+    /** The gold worktree → base edge, positioned from the source's row slot. */
+    const promoteEdge = (sourcePath: string, opts: { animated: boolean; label: string; running: boolean }): Edge => {
+      const sourceIndex = visibleWorktrees.findIndex((wt) => wt.path === sourcePath);
+      const sourceCenterX = sourceIndex >= 0 ? sourceIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
+      const exitsLeft = sourceCenterX <= cloneSourceX + NODE_W / 2;
+      const gold = opts.running || opts.animated;
+      return {
         id: "e-promote",
-        source: `wt:${selectedWorktree.path}`,
+        source: `wt:${sourcePath}`,
         sourceHandle: exitsLeft ? "source-left" : "source-right",
         target: "base",
         targetHandle: exitsLeft ? "target-left" : "target-right",
         type: "smoothstep",
         // dashdraw flows the dashes worktree → base while the edge is visible (only
-        // when a DB-backed worktree is selected, so the compositor cost is bounded).
-        animated: promotable,
-        label: promotable ? "promote" : "promote disabled",
-        style: { stroke: promotable ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
-        labelStyle: { fill: promotable ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
-        labelBgStyle: { fill: promotable ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
+        // during a run or a DB-backed selection, so the compositor cost is bounded).
+        animated: opts.animated,
+        label: opts.label,
+        style: { stroke: gold ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        labelStyle: { fill: gold ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
+        labelBgStyle: { fill: gold ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
-      });
+      };
+    };
+
+    if (promoteRun?.sourceWorktreePath && visibleWorktrees.some((wt) => wt.path === promoteRun.sourceWorktreePath)) {
+      // A promote is running: the live edge outranks the selection-driven one.
+      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: true, label: "promoting…", running: true }));
+    } else if (promoteFlowActive && selectedWorktree) {
+      // Blocked promotes render grayed + static: gold and motion are reserved for
+      // "promote is possible", matching how disabled controls read elsewhere. The gray
+      // matches the nodes' selected border (line-selected) so line + borders read as one.
+      flowEdges.push(
+        promoteEdge(selectedWorktree.path, {
+          animated: promotable,
+          label: promotable ? "promote" : "promote disabled",
+          running: false,
+        })
+      );
     }
 
     return { nodes: flowNodes, edges: flowEdges };
     // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
-  }, [graph, selectedId, showAll, now]);
+  }, [graph, selectedId, showAll, now, baseName]);
 
   useEffect(() => {
     if (skipShowAllFit.current) {
