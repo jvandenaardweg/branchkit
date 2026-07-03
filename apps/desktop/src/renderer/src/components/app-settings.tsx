@@ -1,6 +1,10 @@
 import type { CliInstallStatus, LoginItemState } from "@shared/api";
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { CheckboxField } from "./ui/checkbox";
+import { Page } from "./ui/page";
+import { SectionHeader } from "./ui/section-header";
 
 interface AppSettingsProps {
   onClose: () => void;
@@ -51,49 +55,40 @@ export function AppSettings({ onClose }: AppSettingsProps) {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-5 p-8">
-        <div>
-          <h1 className="font-semibold text-lg text-text">Settings</h1>
-          <p className="mt-1 text-muted text-sm">Preferences for the app itself, independent of any project.</p>
-        </div>
+    <Page>
+      <SectionHeader description="Preferences for the app itself, independent of any project." title="Settings" />
 
-        <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
-          <label className="flex items-start gap-3">
-            <input
-              checked={state?.status === "on" || state?.status === "pending-approval"}
-              className="mt-0.5 accent-green"
-              disabled={!state || state.status === "unsupported" || busy}
-              onChange={(event) => toggle(event.target.checked)}
-              type="checkbox"
-            />
+      <Card>
+        <CheckboxField
+          checked={state?.status === "on" || state?.status === "pending-approval"}
+          disabled={!state || state.status === "unsupported" || busy}
+          hint={
             <span className="flex flex-col gap-1">
-              <span className="font-medium text-text text-xs">Launch at login</span>
-              <span className="text-muted text-xs">Starts pg-worktrees in the menu bar at login, without opening this window.</span>
+              <span className="text-muted">Starts pg-worktrees in the menu bar at login, without opening this window.</span>
               {state?.status === "unsupported" ? (
-                <span className="text-faint text-xs">
-                  Unavailable — development build, or the login-item state couldn't be read from macOS.
-                </span>
+                <span>Unavailable — development build, or the login-item state couldn't be read from macOS.</span>
               ) : state?.status === "pending-approval" ? (
-                <span className="text-amber text-xs">
+                <span className="text-amber">
                   Waiting for approval — allow pg-worktrees under System Settings → General → Login Items & Extensions (Login Items before
                   macOS 15).
                 </span>
               ) : null}
-              {error ? <span className="text-red text-xs">{error}</span> : null}
+              {error ? <span className="text-red">{error}</span> : null}
             </span>
-          </label>
-        </div>
+          }
+          label="Launch at login"
+          onCheckedChange={toggle}
+        />
+      </Card>
 
-        <CliToolCard />
+      <CliToolCard />
 
-        <div className="flex items-center justify-end">
-          <Button onClick={onClose} variant="ghost">
-            Close
-          </Button>
-        </div>
+      <div className="flex items-center justify-end">
+        <Button onClick={onClose} variant="ghost">
+          Close
+        </Button>
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -148,7 +143,7 @@ function CliToolCard() {
             : "Not installed";
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+    <Card>
       <div className="flex items-start justify-between gap-3">
         <span className="flex flex-col gap-1">
           <span className="font-medium text-text text-xs">Command-line tool</span>
@@ -170,6 +165,6 @@ function CliToolCard() {
           {busy ? "installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
         </Button>
       </div>
-    </div>
+    </Card>
   );
 }

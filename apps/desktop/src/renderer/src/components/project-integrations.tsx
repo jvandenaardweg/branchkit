@@ -5,6 +5,10 @@ import { ProjectTabs } from "./project-tabs";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { Badge, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import { Notice } from "./ui/notice";
+import { Page } from "./ui/page";
+import { SectionHeader } from "./ui/section-header";
 
 interface ProjectIntegrationsProps {
   onClose: () => void;
@@ -40,35 +44,29 @@ export function ProjectIntegrations({ project, onOpenGeneral, onClose }: Project
   const cliMissing = status !== null && status.cli.state !== "installed";
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-2xl flex-col gap-5 p-8">
-        <div>
-          <h1 className="font-semibold text-lg text-text">Edit project</h1>
-          <p className="mt-1 text-muted text-sm">
-            Let coding tools provision a database branch for every worktree they create in {project.name}.
-          </p>
-          <div className="mt-3">
-            <ProjectTabs active="integrations" onSelect={onOpenGeneral} />
-          </div>
-        </div>
+    <Page>
+      <SectionHeader
+        actions={<ProjectTabs active="integrations" onSelect={onOpenGeneral} />}
+        description={`Let coding tools provision a database branch for every worktree they create in ${project.name}.`}
+        title="Edit project"
+      />
 
-        <ProvisioningExplainer />
+      <ProvisioningExplainer />
 
-        {cliMissing ? <CliBanner onInstalled={load} status={status} /> : null}
+      {cliMissing ? <CliBanner onInstalled={load} status={status} /> : null}
 
-        {status?.tools.map((tool) => (
-          <IntegrationCard disabled={cliMissing} key={tool.tool} onApplied={setStatus} projectId={project.id} status={tool} />
-        ))}
+      {status?.tools.map((tool) => (
+        <IntegrationCard disabled={cliMissing} key={tool.tool} onApplied={setStatus} projectId={project.id} status={tool} />
+      ))}
 
-        {error ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{error}</p> : null}
+      {error ? <Notice tone="red">{error}</Notice> : null}
 
-        <div className="flex items-center justify-end">
-          <Button onClick={onClose} variant="ghost">
-            Close
-          </Button>
-        </div>
+      <div className="flex items-center justify-end">
+        <Button onClick={onClose} variant="ghost">
+          Close
+        </Button>
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -85,8 +83,8 @@ function CliBanner({ status, onInstalled }: { onInstalled: () => void; status: I
     }
   };
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-amber/30 bg-amber-soft px-4 py-3">
-      <span className="text-amber text-xs">
+    <Notice className="flex items-start justify-between gap-3" size="md" tone="amber">
+      <span className="text-xs">
         {unavailable
           ? "The command-line tool isn't available in this build, so hooks can't run. (Development build without `pnpm build:cli`.)"
           : `Hooks run the command-line tool at ${status.cli.target} — install it first so the config you write actually works.`}
@@ -98,7 +96,7 @@ function CliBanner({ status, onInstalled }: { onInstalled: () => void; status: I
           {busy ? "installing…" : "Install command-line tool"}
         </Button>
       )}
-    </div>
+    </Notice>
   );
 }
 
@@ -151,7 +149,7 @@ function IntegrationCard({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+    <Card>
       <div className="flex items-start justify-between gap-3">
         <span className="flex flex-col gap-1">
           <span className="flex items-center gap-2">
@@ -180,10 +178,10 @@ function IntegrationCard({
       </div>
 
       {status.state === "manual" ? (
-        <p className="rounded-lg border border-amber/30 bg-amber-soft px-3 py-2 text-amber text-xs">
+        <Notice tone="amber">
           This file can't be merged automatically (hand-managed or unparseable). Run{" "}
           <span className="font-mono">pg-worktrees hook {status.tool}</span> in a terminal for a snippet to add yourself.
-        </p>
+        </Notice>
       ) : null}
 
       {preview ? (
@@ -193,9 +191,9 @@ function IntegrationCard({
               ? `This ${preview.exists ? "merges into" : "creates"} ${preview.relativePath} — existing settings and hooks are kept:`
               : `${preview.relativePath} already contains exactly this — nothing to write:`}
           </p>
-          <pre className="max-h-64 overflow-auto rounded-lg border border-line bg-panel-2 p-3 font-mono text-text text-xs">
-            {preview.after}
-          </pre>
+          <Card padding="none" variant="inset">
+            <pre className="max-h-64 overflow-auto p-3 font-mono text-text text-xs">{preview.after}</pre>
+          </Card>
           <div className="flex items-center gap-2">
             {preview.changed ? (
               <Button disabled={busy} onClick={apply} size="sm" variant="default">
@@ -210,13 +208,13 @@ function IntegrationCard({
       ) : null}
 
       {written ? (
-        <p className="rounded-lg border border-green/30 bg-green-soft px-3 py-2 text-green text-xs">
+        <Notice tone="green">
           Wrote {status.relativePath}. The commands reference <span className="font-mono">$HOME/.local/bin/pg-worktrees</span>, so the file
           is portable — but before committing it, make sure teammates install the CLI too
           {status.tool === "claude" ? " (a missing command would block Claude Code's worktree creation)" : ""}.
-        </p>
+        </Notice>
       ) : null}
-      {error ? <p className="rounded-lg border border-red/30 bg-red-soft px-3 py-2 text-red text-xs">{error}</p> : null}
-    </div>
+      {error ? <Notice tone="red">{error}</Notice> : null}
+    </Card>
   );
 }
