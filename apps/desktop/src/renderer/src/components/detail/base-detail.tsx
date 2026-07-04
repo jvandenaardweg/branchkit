@@ -1,24 +1,47 @@
-import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, CollationMismatch, NamingSettings } from "@shared/domain";
+import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, CollationMismatch } from "@shared/domain";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
+import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
-import { InfoIcon } from "../icons";
-import { collationStatus, connectionsActiveLabel, StatusDot, snapshotDriftStatus } from "../status-pill";
+import { EllipsisIcon } from "../icons";
+import { collationStatus, connectionsActiveLabel, RoleBadge, StatusDot, snapshotDriftStatus } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { Menu, MenuItem } from "../ui/menu";
 import { Notice } from "../ui/notice";
-import { Tooltip } from "../ui/tooltip";
+import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
 import { Field } from "./fields";
+
+/** The pane header's ⋯ menu for a base-like DB: copy the connection string or database name. */
+export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
+  const toast = useToast();
+  const copy = async (label: string, value: string) => {
+    if (await copyText(value)) {
+      toast({ title: `Copied ${label}` });
+    }
+  };
+  return (
+    <Menu
+      trigger={
+        <Button aria-label="More actions" size="sm" square variant="ghost">
+          <EllipsisIcon />
+        </Button>
+      }
+    >
+      <MenuItem onClick={() => copy("connection string", node.connectionString)}>Copy connection string</MenuItem>
+      <MenuItem onClick={() => copy("database name", node.name)}>Copy database name</MenuItem>
+    </Menu>
+  );
+}
 
 export function BaseLikeDetail({
   backups = [],
   busy,
-  naming,
   node,
   onAction,
   projectId,
@@ -27,7 +50,6 @@ export function BaseLikeDetail({
 }: {
   backups?: BackupNode[];
   busy: ActionKind | null;
-  naming: NamingSettings;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
   projectId: string;
@@ -38,18 +60,15 @@ export function BaseLikeDetail({
   const now = useNow();
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-1.5">
-        <Badge tone={variant === "base" ? "green" : "amber"}>{variant === "base" ? "authoritative" : "clone source"}</Badge>
-        <Tooltip
-          content={
-            variant === "base"
-              ? "Your real local dev database — the accumulated source of truth. Every worktree database is derived from it, and it's what a promote overwrites. Avoid developing against it directly."
-              : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."
-          }
-        >
-          <InfoIcon className="size-3.5 text-faint hover:text-muted" />
-        </Tooltip>
-      </div>
+      <RoleBadge
+        info={
+          variant === "base"
+            ? "Your real local dev database — the accumulated source of truth. Every worktree database is derived from it, and it's what a promote overwrites. Avoid developing against it directly."
+            : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."
+        }
+        label={variant === "base" ? "base" : "snapshot"}
+        tone={variant === "base" ? "green" : "amber"}
+      />
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
         <StatusDot title={node.connections > 0 ? "running" : "idle"} tone="green" />
         <span>{node.connections > 0 ? "running" : "idle"}</span>
@@ -85,7 +104,7 @@ export function BaseLikeDetail({
           </Notice>
         )
       ) : null}
-      {variant === "base" ? <BaseBackupActions busy={busy} naming={naming} onAction={onAction} /> : null}
+      {variant === "base" ? <BaseBackupActions busy={busy} onAction={onAction} /> : null}
       {variant === "base" ? (
         <>
           {/* Full-bleed divider (cancels the panel's p-4) so backups read as their own section. */}
@@ -155,28 +174,13 @@ function CollationRepairSection({
   );
 }
 
-function BaseBackupActions({
-  busy,
-  naming,
-  onAction,
-}: {
-  busy: ActionKind | null;
-  naming: NamingSettings;
-  onAction: (request: ActionRequest) => void;
-}) {
+function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onAction: (request: ActionRequest) => void }) {
   return (
     <div className="flex flex-col gap-2">
       <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })} variant="default">
         {busy === "backup" ? "running…" : "Create backup"}
       </Button>
-      <p className="text-faint text-xs">
-        Full snapshot of base to{" "}
-        <span className="font-mono">
-          {naming.baseDbName}
-          {naming.backupInfix}*
-        </span>
-        . Also happens automatically before promote.
-      </p>
+      <p className="text-faint text-xs">A full copy of base, also taken automatically before every promote.</p>
     </div>
   );
 }
