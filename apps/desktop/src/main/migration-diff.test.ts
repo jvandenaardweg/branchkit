@@ -1,0 +1,88 @@
+import { type MigrationAdapter, NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { PgConnector } from "@pg-worktrees/core/pg-ports";
+import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+import type { WorktreeInfo } from "./git";
+import { type MigrationDiffDeps, worktreeMigrationDiff } from "./migration-diff";
+
+const NAMING: NamingConfig = { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_wt_", backupInfix: "_bak_" };
+
+class FakeAdapter implements MigrationAdapter {
+  readonly guardsPromote = true;
+  private readonly onDisk: Record<string, string[]>;
+  private readonly appliedByDb: Record<string, string[] | null>;
+  private readonly sqlByKey: Record<string, string>;
+  constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>, sqlByKey: Record<string, string> = {}) {
+    this.onDisk = onDisk;
+    this.appliedByDb = appliedByDb;
+    this.sqlByKey = sqlByKey;
+  }
+  listOnDiskMigrations(dir: string): Promise<string[]> {
+    return Promise.resolve(this.onDisk[dir] ?? []);
+  }
+  migrationsDir(dir: string): string {
+    return dir;
+  }
+  readMigrationSql(dir: string, name: string): Promise<string | null> {
+    return Promise.resolve(this.sqlByKey[`${dir}\0${name}`] ?? null);
+  }
+  listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+    return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
+  }
+}
+
+const CONNECTOR: PgConnector = { withClient: () => Promise.reject(new Error("connector should not be used")) };
+
+const WORKTREES: WorktreeInfo[] = [
+  { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+  { path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" },
+];
+
+function deps(adapter: MigrationAdapter, worktrees: WorktreeInfo[] = WORKTREES): MigrationDiffDeps {
+  return {
+    adapter,
+    connector: CONNECTOR,
+    getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    listWorktrees: () => Promise.resolve(worktrees),
+    naming: NAMING,
+  };
+}
+
+describe("worktreeMigrationDiff", () => {
+  it("rejects the main worktree", async () => {
+    await expect(worktreeMigrationDiff(deps(new FakeAdapter({}, {})), "/repo")).rejects.toThrow(/not a linked worktree/);
+  });
+
+  it("rejects an unknown path (the renderer is never trusted)", async () => {
+    await expect(worktreeMigrationDiff(deps(new FakeAdapter({}, {})), "/repo/elsewhere")).rejects.toThrow(/not a linked worktree/);
+  });
+
+  it("builds the diff: pending SQL from the worktree, behind SQL from main", async () => {
+    const adapter = new FakeAdapter(
+      { "/repo": ["m0", "m1"], "/repo/wt-feature": ["m1", "m2"] },
+      { app_dev_wt_feature: ["m1"] },
+      { "/repo/wt-feature\0m2": 'DROP TABLE "x";', "/repo\0m0": 'CREATE INDEX "i" ON "t" ("x");' }
+    );
+    const diff = await worktreeMigrationDiff(deps(adapter), "/repo/wt-feature");
+    // applied [m1]; worktree disk [m1,m2] → pending [m2]; main disk [m0,m1] → behind [m0].
+    expect(diff.migrations.map((m) => [m.migration, m.relation, m.counts.destructive])).toEqual([
+      ["m2", "pending", 1],
+      ["m0", "behind", 0],
+    ]);
+    expect(diff.counts).toEqual({ destructive: 1, total: 2, warn: 0 });
+  });
+
+  it("returns an empty diff for a detached-HEAD worktree", async () => {
+    const worktrees: WorktreeInfo[] = [
+      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+      { path: "/repo/wt-detached", branch: null, isMain: false, head: "bbb" },
+    ];
+    const diff = await worktreeMigrationDiff(deps(new FakeAdapter({}, {}), worktrees), "/repo/wt-detached");
+    expect(diff).toEqual({ counts: { destructive: 0, total: 0, warn: 0 }, migrations: [] });
+  });
+
+  it("returns an empty diff with the none adapter (applied history unknown)", async () => {
+    const diff = await worktreeMigrationDiff(deps(new NoneAdapter()), "/repo/wt-feature");
+    expect(diff.migrations).toEqual([]);
+  });
+});

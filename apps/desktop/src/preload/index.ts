@@ -51,6 +51,7 @@ const api: Api = {
   },
   cancelAction: (runId) => ipcRenderer.send(IPC.actionCancel, runId),
   backupBehindMain: (projectId, dbName) => ipcRenderer.invoke(IPC.backupsBehindMain, projectId, dbName),
+  migrationDiff: (projectId, worktreePath) => ipcRenderer.invoke(IPC.migrationsDiff, projectId, worktreePath),
   pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   copyText: (text) => ipcRenderer.invoke(IPC.clipboardWriteText, text),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),

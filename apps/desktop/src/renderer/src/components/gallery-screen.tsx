@@ -1,5 +1,7 @@
+import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { EllipsisIcon } from "./icons";
+import { MigrationCard } from "./migration-diff-screen";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -45,6 +47,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <SegmentedSection />
       <MenuSection />
       <CollapsibleSection />
+      <MigrationDiffSection />
       <CardsSection />
       <EmptyStateSection />
       <TooltipSection />
@@ -278,6 +281,61 @@ function CollapsibleSection() {
           <p className="text-muted text-xs">This one starts open via defaultOpen.</p>
         </Collapsible>
       </Card>
+    </Card>
+  );
+}
+
+const DIFF_FIXTURES: MigrationSqlSummary[] = [
+  {
+    migration: "20260701093012_add_citext",
+    relation: "ahead",
+    counts: { destructive: 1, total: 3, warn: 1 },
+    statements: [
+      { kind: "drop_column", severity: "destructive", sql: 'ALTER TABLE "users" DROP COLUMN "email";' },
+      { kind: "alter_column_type", severity: "warn", sql: 'ALTER TABLE "users" ALTER COLUMN "name" TYPE varchar(120);' },
+      { kind: "other", severity: "info", sql: 'CREATE INDEX "users_name_idx" ON "users" ("name");' },
+    ],
+  },
+  {
+    migration: "20260703081200_backfill_fn",
+    relation: "pending",
+    counts: { destructive: 0, total: 2, warn: 1 },
+    statements: [
+      { kind: "drop_index", severity: "warn", sql: 'DROP INDEX "users_old_idx";' },
+      { kind: "other", severity: "info", sql: "CREATE FUNCTION backfill() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql;" },
+    ],
+  },
+  {
+    migration: "20260630150000_users_email",
+    relation: "behind",
+    counts: { destructive: 0, total: 0, warn: 0 },
+    statements: [],
+    unreadable: true,
+  },
+];
+
+function MigrationDiffSection() {
+  return (
+    <Card>
+      <SectionTitle>Collapsible (rich label) + MigrationCard</SectionTitle>
+      <Card variant="inset">
+        <Collapsible
+          defaultOpen
+          label={
+            <span className="flex items-center gap-2">
+              <span className="font-mono text-text text-xs">rich ReactNode label</span>
+              <Badge tone="red">2 destructive</Badge>
+            </span>
+          }
+        >
+          <p className="text-muted text-xs">
+            Collapsible now accepts a ReactNode label — a migration name plus severity badges live in the trigger.
+          </p>
+        </Collapsible>
+      </Card>
+      {DIFF_FIXTURES.map((migration) => (
+        <MigrationCard key={migration.migration} migration={migration} />
+      ))}
     </Card>
   );
 }

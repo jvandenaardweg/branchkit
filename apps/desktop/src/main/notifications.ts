@@ -10,7 +10,7 @@
 import { Notification } from "electron";
 import type { NotificationSpec } from "../shared/action-outcome";
 
-export { notificationFor, type NotificationSpec } from "../shared/action-outcome";
+export { type NotificationSpec, notificationFor } from "../shared/action-outcome";
 
 /** Fire a native notification (no-op for null specs and unsigned dev builds). */
 export function showNotification(spec: NotificationSpec | null): void {

@@ -6,6 +6,7 @@
  * UI derives the *same* promote-safety story from the same data — a renderer must
  * never re-derive whether a promote is safe. No React, no Node imports.
  */
+import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
 import type { MigrationAssessment } from "./worktree-migrations";
 
 export type StatusTone = "amber" | "green" | "muted" | "red";
@@ -40,6 +41,78 @@ export function migrationPillLabel(migrations: MigrationStatus): MigrationPillLa
     default:
       return { text: migrations.guarded ? "no database" : "no adapter", tone: "muted" };
   }
+}
+
+function plural(n: number): string {
+  return n === 1 ? "" : "s";
+}
+
+/** Tone for a single statement's severity: destructive→red, warn→amber, info→muted. */
+export function severityTone(severity: SqlSeverity): StatusTone {
+  return severity === "destructive" ? "red" : severity === "warn" ? "amber" : "muted";
+}
+
+/**
+ * Roll a schema-diff (or its bare counts) into a label + tone: muted for
+ * unknown/no-changes, green for info-only, amber for ≥1 warn, red for ≥1 destructive.
+ * `known` is false only when the counts are null (state couldn't be assessed).
+ */
+export function migrationSqlSummary(input: MigrationDiff | MigrationDiffCounts | null): {
+  known: boolean;
+  short: string;
+  summary: string;
+  tone: StatusTone;
+} {
+  const counts = input === null ? null : "counts" in input ? input.counts : input;
+  if (!counts) {
+    return { known: false, short: "changes unknown", summary: "schema changes unknown", tone: "muted" };
+  }
+  const { destructive, total, warn } = counts;
+  if (total === 0) {
+    return { known: true, short: "no changes", summary: "no schema changes", tone: "muted" };
+  }
+  if (destructive > 0) {
+    return {
+      known: true,
+      short: `${destructive} destructive`,
+      summary: `${destructive} destructive statement${plural(destructive)}`,
+      tone: "red",
+    };
+  }
+  if (warn > 0) {
+    return { known: true, short: `${warn} warning${plural(warn)}`, summary: `${warn} warning${plural(warn)}`, tone: "amber" };
+  }
+  return { known: true, short: `${total} statement${plural(total)}`, summary: `${total} statement${plural(total)}`, tone: "green" };
+}
+
+/**
+ * The worktree detail pane's one-line migration summary — the compact replacement for
+ * the old ahead/behind/pending name lists. Joins the nonzero sets with the same glyph
+ * vocabulary as {@link migrationPillLabel}; red when a promote is blocked by ahead/behind,
+ * amber for pending only, green in sync, muted when untracked/unknown.
+ */
+export function migrationSummaryLine(migrations: MigrationStatus): { text: string; tone: StatusTone } {
+  if (!migrations.guarded) {
+    return { text: "migrations not tracked", tone: "muted" };
+  }
+  if (migrations.state === "unknown") {
+    return { text: "migration status unknown", tone: "muted" };
+  }
+  const parts: string[] = [];
+  if (migrations.ahead.length > 0) {
+    parts.push(`▲ ${migrations.ahead.length} not on main`);
+  }
+  if (migrations.behind.length > 0) {
+    parts.push(`▼ ${migrations.behind.length} missing`);
+  }
+  if (migrations.pending.length > 0) {
+    parts.push(`⚠ ${migrations.pending.length} pending`);
+  }
+  if (parts.length === 0) {
+    return { text: "✓ in sync", tone: "green" };
+  }
+  const tone: StatusTone = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
+  return { text: parts.join(" · "), tone };
 }
 
 export interface SnapshotDriftStatus {
@@ -181,6 +254,27 @@ export function blockingMigrationCount(migrations: MigrationStatus): number {
     return migrations.behind.length;
   }
   return migrations.pending.length;
+}
+
+/**
+ * Heads-up for a destructive drop/re-clone: this worktree has migrations applied in its
+ * database that aren't yet on the main checkout, so the action discards their applied
+ * state. The migration files on disk survive (they were authored here) — only the DB
+ * state and branch-local data go, so the copy stays off the "data" angle the dialog
+ * description already covers. Null when nothing is ahead (untracked, unknown, in sync, or
+ * only behind/pending) — the caller then renders no callout. Only "ahead" is this branch's
+ * own work: "behind" is main's, and "pending" isn't applied, so neither is lost.
+ */
+export function unmergedMigrationsWarning(migrations: MigrationStatus): { count: number; text: string } | null {
+  if (!migrations.guarded || migrations.ahead.length === 0) {
+    return null;
+  }
+  const count = migrations.ahead.length;
+  const one = count === 1;
+  return {
+    count,
+    text: `▲ ${count} migration${one ? "" : "s"} applied here ${one ? "isn't" : "aren't"} on main yet — ${one ? "its" : "their"} applied state will be discarded, though the migration file${one ? "" : "s"} ${one ? "stays" : "stay"} on disk.`,
+  };
 }
 
 /** Everything the worktree detail pane's single verdict slot needs to decide its story. */

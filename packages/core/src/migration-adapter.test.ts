@@ -62,6 +62,35 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
   });
 });
 
+describe("PrismaMigrationAdapter.migrationsDir + readMigrationSql", () => {
+  it("resolves the migrations dir under the worktree", () => {
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    expect(adapter.migrationsDir("/wt")).toBe(join("/wt", "prisma/migrations"));
+  });
+
+  it("reads a migration.sql by name", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const name = "20260101000000_init";
+    await mkdir(join(root, "prisma/migrations", name), { recursive: true });
+    await writeFile(join(root, "prisma/migrations", name, "migration.sql"), 'DROP TABLE "users";');
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    expect(await adapter.readMigrationSql(root, name)).toBe('DROP TABLE "users";');
+  });
+
+  it("returns null for a missing migration.sql", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    expect(await adapter.readMigrationSql(root, "20260101000000_init")).toBeNull();
+  });
+
+  it("rejects unsafe or non-Prisma names without reading", async () => {
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    for (const bad of ["../../etc/passwd", "not_a_migration", "20260101000000/../../x", ""]) {
+      expect(await adapter.readMigrationSql("/wt", bad)).toBeNull();
+    }
+  });
+});
+
 describe("findPrismaMigrationsPath", () => {
   it("finds a nested migrations dir by its migration_lock.toml", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
@@ -131,5 +160,11 @@ describe("NoneAdapter", () => {
     expect(adapter.guardsPromote).toBe(false);
     expect(await adapter.listOnDiskMigrations("/anything")).toEqual([]);
     expect(await adapter.listAppliedMigrations({} as PgConnector, "db")).toBeNull();
+  });
+
+  it("provides no SQL for inspection (migrationsDir null, readMigrationSql null)", async () => {
+    const adapter = new NoneAdapter();
+    expect(adapter.migrationsDir("/anything")).toBeNull();
+    expect(await adapter.readMigrationSql("/anything", "20260101000000_init")).toBeNull();
   });
 });

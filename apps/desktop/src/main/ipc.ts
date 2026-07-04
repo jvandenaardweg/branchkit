@@ -10,9 +10,10 @@ import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
-import { getMainWorktreeRoot, pruneWorktrees } from "./git";
+import { getMainWorktreeRoot, listWorktrees, pruneWorktrees } from "./git";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
+import { worktreeMigrationDiff } from "./migration-diff";
 import { buildMigrationAdapter } from "./migration-factory";
 import { createConnector, testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
@@ -101,6 +102,28 @@ export function registerIpc(): void {
       createConnector(project.baseConnectionString),
       dbName,
       mainWorktreePath
+    );
+  });
+  // One worktree's full schema diff (classified migration SQL) for the diff screen —
+  // on-demand only (doubles as the screen's Refresh). The path is validated against the
+  // project's own git worktree list inside worktreeMigrationDiff; the renderer is never trusted.
+  handle(IPC.migrationsDiff, (_event, projectId: string, worktreePath: string) => {
+    const project = store.get(projectId);
+    if (!project) {
+      throw new Error(`project not found: ${projectId}`);
+    }
+    if (typeof worktreePath !== "string") {
+      throw new Error("worktreePath is required");
+    }
+    return worktreeMigrationDiff(
+      {
+        adapter: buildMigrationAdapter(project.migration),
+        connector: createConnector(project.baseConnectionString),
+        getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
+        listWorktrees: () => listWorktrees(project.repoDir),
+        naming: project.naming,
+      },
+      worktreePath
     );
   });
   // The project the user is now viewing: persist it (restored across launches) and repoint

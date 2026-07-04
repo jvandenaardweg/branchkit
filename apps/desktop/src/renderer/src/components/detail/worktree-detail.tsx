@@ -1,11 +1,21 @@
-import type { ActionKind, ActionRequest, CollationMismatch, WorktreeNode } from "@shared/domain";
+import type { ActionKind, ActionRequest, CollationMismatch, MigrationDiffCounts, MigrationStatus, WorktreeNode } from "@shared/domain";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
-import { connectionsActiveLabel, migrationPillLabel, RoleBadge, StatusDot, type WorktreeVerdict, worktreeVerdict } from "../status-pill";
+import {
+  connectionsActiveLabel,
+  migrationPillLabel,
+  migrationSqlSummary,
+  migrationSummaryLine,
+  RoleBadge,
+  StatusDot,
+  unmergedMigrationsWarning,
+  type WorktreeVerdict,
+  worktreeVerdict,
+} from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible } from "../ui/collapsible";
@@ -68,6 +78,9 @@ export function WorktreeHeaderActions({
   if (!(reachable && dbExists)) {
     return null;
   }
+  // Surface unmerged schema work at the point of no return: migrations applied here but
+  // not yet on main are discarded by the drop, on top of the branch-local data.
+  const unmerged = unmergedMigrationsWarning(worktree.migrations);
   return (
     <>
       <Menu
@@ -106,7 +119,9 @@ export function WorktreeHeaderActions({
         open={confirmDrop}
         title="Drop database?"
         tone="destructive"
-      />
+      >
+        {unmerged ? <Notice tone="amber">{unmerged.text}</Notice> : null}
+      </ConfirmDialog>
     </>
   );
 }
@@ -115,6 +130,7 @@ export function WorktreeDetail({
   baseCollationMismatch,
   busy,
   onAction,
+  onViewSchemaChanges,
   reachable,
   snapshotReady,
   worktree,
@@ -123,6 +139,8 @@ export function WorktreeDetail({
   baseCollationMismatch: CollationMismatch | null;
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
+  /** Open the schema-diff screen for this worktree (by path). */
+  onViewSchemaChanges: (worktreePath: string) => void;
   reachable: boolean;
   /**
    * False only while a rebuild is actively running — cloning then races the restore.
@@ -144,12 +162,22 @@ export function WorktreeDetail({
     reachable,
     slugCollisionBranches: worktree.slugCollisionBranches,
   });
+  // When migrations are the blocking verdict (ahead/behind/pending — higher precedence than
+  // slug collision / collation), fold that message together with the "View schema changes"
+  // entry point into one bordered section instead of the generic top verdict slot.
+  const migrationIssue =
+    reachable &&
+    worktree.dbExists &&
+    migrations.guarded &&
+    (migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.pending.length > 0);
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
   const recloneDescription =
     `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.` +
     (worktree.slugCollisionBranches.length > 0
       ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data is lost too.`
       : "");
+  // Re-clone drops the DB just like a bare drop, so the same unmerged-migration heads-up applies.
+  const unmerged = unmergedMigrationsWarning(migrations);
 
   return (
     <div className="flex flex-col gap-4">
@@ -158,7 +186,16 @@ export function WorktreeDetail({
         label="branch"
         tone="purple"
       />
-      <VerdictBlock verdict={verdict} />
+      {migrationIssue ? (
+        <MigrationSection
+          counts={worktree.migrationDiffCounts}
+          explanation={verdict.explanation}
+          migrations={migrations}
+          onView={() => onViewSchemaChanges(worktree.path)}
+        />
+      ) : (
+        <VerdictBlock verdict={verdict} />
+      )}
 
       {reachable && worktree.dbExists ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
@@ -214,7 +251,9 @@ export function WorktreeDetail({
             open={confirmReclone}
             title="Re-clone from snapshot?"
             tone="snapshot"
-          />
+          >
+            {unmerged ? <Notice tone="amber">{unmerged.text}</Notice> : null}
+          </ConfirmDialog>
 
           {worktree.dbExists && pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
         </div>
@@ -265,9 +304,50 @@ export function WorktreeDetail({
 }
 
 /**
+ * The blocking-migration verdict folded together with the schema-diff entry point: the
+ * arrow summary (e.g. "▲ 7 not on main · ▼ 2 missing"), the verdict explanation, a
+ * destructive/warn counts badge, and the "View schema changes" button — all in one
+ * full-bleed bordered section so the message and its action read as a unit. Inspection
+ * only: it reads nothing into promote safety (that stays with the verdict/promote gate).
+ */
+function MigrationSection({
+  counts,
+  explanation,
+  migrations,
+  onView,
+}: {
+  counts: MigrationDiffCounts | null;
+  explanation: string | null;
+  migrations: MigrationStatus;
+  onView: () => void;
+}) {
+  const line = migrationSummaryLine(migrations);
+  const summary = migrationSqlSummary(counts);
+  const showBadge = counts !== null && (counts.destructive > 0 || counts.warn > 0);
+  // ahead/behind block a promote (red); pending-only is a softer amber.
+  const tone: "amber" | "red" = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
+  return (
+    // -mx-4 cancels the pane's p-4 so the divider rules span the full pane width.
+    <div className="-mx-4 flex flex-col gap-3 border-line border-t border-b px-4 py-4">
+      <Notice className="flex flex-col gap-1.5" tone={tone}>
+        <p className="font-medium">{line.text}</p>
+        {explanation ? <p>{explanation}</p> : null}
+      </Notice>
+      <div className="flex flex-wrap items-center gap-2">
+        {showBadge ? <Badge tone={summary.tone}>{summary.short}</Badge> : null}
+        <Button className="self-start" onClick={onView} size="sm" variant="outline">
+          View schema changes
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The pane's single verdict slot. Red/amber verdicts render as a Notice (design-system
- * rule 4: no hand-built callouts) with the blocking migration names listed; green/muted
- * verdicts render as a calm dot + headline row with the explanation demoted beneath it.
+ * rule 4: no hand-built callouts); green/muted verdicts render as a calm dot + headline
+ * row with the explanation demoted beneath it. The blocking migration names are no
+ * longer listed here — the schema-changes summary + diff screen cover them.
  */
 function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
   if (verdict.tone === "red" || verdict.tone === "amber") {
@@ -275,15 +355,6 @@ function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
       <Notice className="flex flex-col gap-1.5" tone={verdict.tone}>
         <p className="font-medium">{verdict.headline}</p>
         {verdict.explanation ? <p>{verdict.explanation}</p> : null}
-        {verdict.migrations.length > 0 ? (
-          <ul className="flex flex-col gap-0.5 font-mono opacity-90">
-            {verdict.migrations.map((name) => (
-              <li className="truncate" key={name} title={name}>
-                {name}
-              </li>
-            ))}
-          </ul>
-        ) : null}
       </Notice>
     );
   }
