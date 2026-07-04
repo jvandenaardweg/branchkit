@@ -11,7 +11,8 @@ import {
   worktreeVerdict,
 } from "@pg-worktrees/core/promote-presentation";
 import type { MigrationStatus } from "@shared/domain";
-import { Badge, DOT_TONES } from "./ui/badge";
+import { InfoIcon } from "./icons";
+import { Badge, DOT_TONES, type Tone } from "./ui/badge";
 import { Tooltip } from "./ui/tooltip";
 
 export type { PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
@@ -29,6 +30,21 @@ export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) 
   return (
     <Tooltip content={title}>
       <span className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} />
+    </Tooltip>
+  );
+}
+
+/**
+ * A database-role identity pill (base / snapshot / branch). The info glyph lives inside the
+ * pill and the whole badge is the tooltip trigger, so hovering anywhere on it explains the role.
+ */
+export function RoleBadge({ info, label, tone }: { info: string; label: string; tone: Tone }) {
+  return (
+    <Tooltip content={info}>
+      <Badge className="self-start" tone={tone}>
+        {label}
+        <InfoIcon className="size-3 opacity-70" />
+      </Badge>
     </Tooltip>
   );
 }

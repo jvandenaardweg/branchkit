@@ -5,7 +5,7 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
-import { connectionsActiveLabel, migrationPillLabel, StatusDot, type WorktreeVerdict, worktreeVerdict } from "../status-pill";
+import { connectionsActiveLabel, migrationPillLabel, RoleBadge, StatusDot, type WorktreeVerdict, worktreeVerdict } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible } from "../ui/collapsible";
@@ -153,6 +153,11 @@ export function WorktreeDetail({
 
   return (
     <div className="flex flex-col gap-4">
+      <RoleBadge
+        info="This git branch's own database, cloned from the snapshot so it starts with the current schema and data. It's isolated from base and other branches — promoting it makes its schema and data the new base."
+        label="branch"
+        tone="purple"
+      />
       <VerdictBlock verdict={verdict} />
 
       {reachable && worktree.dbExists ? (

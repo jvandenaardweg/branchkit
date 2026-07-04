@@ -2,7 +2,7 @@ import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@
 import type { ReactNode } from "react";
 import { memo } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
-import { BaseLikeDetail } from "./detail/base-detail";
+import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
 import { OrphansDetail } from "./detail/orphans-detail";
 import { SnapshotRunDetail } from "./detail/snapshot-run-detail";
 import { WorktreeDetail, WorktreeHeaderActions, WorktreeHeaderTitle } from "./detail/worktree-detail";
@@ -59,26 +59,19 @@ export const DetailPanel = memo(function DetailPanel({
   let actions: ReactNode = null;
   if (selectedId === "base" && graph.base) {
     title = <HeaderName name={graph.base.name} />;
+    actions = <BaseLikeHeaderActions node={graph.base} />;
     body = (
-      <BaseLikeDetail
-        backups={graph.backups}
-        busy={busy}
-        naming={naming}
-        node={graph.base}
-        onAction={onAction}
-        projectId={projectId}
-        variant="base"
-      />
+      <BaseLikeDetail backups={graph.backups} busy={busy} node={graph.base} onAction={onAction} projectId={projectId} variant="base" />
     );
   } else if (selectedId === "snapshot" && graph.snapshotState) {
     title = <HeaderName name={graph.snapshot?.name ?? naming.snapshotDbName} />;
     body = <SnapshotRunDetail busy={busy} events={events} onAction={onAction} state={graph.snapshotState} />;
   } else if (selectedId === "snapshot" && graph.snapshot) {
     title = <HeaderName name={graph.snapshot.name} />;
+    actions = <BaseLikeHeaderActions node={graph.snapshot} />;
     body = (
       <BaseLikeDetail
         busy={busy}
-        naming={naming}
         node={graph.snapshot}
         onAction={onAction}
         projectId={projectId}
