@@ -70,7 +70,12 @@ export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvas
 
 function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
-  const skipShowAllFit = useRef(true);
+  // The last (showAll, node-count) we animated a fit for. Idempotent by design: a
+  // one-shot "skip first" boolean is unsafe because StrictMode double-invokes the
+  // mount effect — the first run would consume the skip and the second would fire an
+  // animated fit while the viewport is still at its top-left origin (nodes aren't
+  // DOM-measured yet, so the instant `fitView` prop hasn't framed them).
+  const lastFitSignature = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const now = useNow();
 
@@ -297,14 +302,20 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
   }, [graph, selectedId, showAll, now, baseName]);
 
   useEffect(() => {
-    if (skipShowAllFit.current) {
-      skipShowAllFit.current = false;
-      return;
-    }
     if (nodes.length === 0) {
       return;
     }
-    reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 400 });
+    const signature = `${showAll}:${nodes.length}`;
+    const previous = lastFitSignature.current;
+    lastFitSignature.current = signature;
+    // The first framing with nodes present is left to the instant `fitView` prop, so
+    // the graph never slides in from the top-left on load. Only reframe with an
+    // animation once the signature actually changes (a `showAll` toggle or a worktree
+    // appearing/disappearing). Re-running the effect with an unchanged signature (e.g.
+    // StrictMode's second mount invocation) is a no-op.
+    if (previous !== null && previous !== signature) {
+      reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 400 });
+    }
   }, [showAll, nodes.length, reactFlow]);
 
   // Reframe when the pane resizes (window or split divider), so the graph scales to fit.
