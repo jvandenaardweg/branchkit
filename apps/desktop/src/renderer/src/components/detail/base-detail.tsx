@@ -11,7 +11,6 @@ import { Card } from "../ui/card";
 import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Notice } from "../ui/notice";
-import { SectionTitle } from "../ui/section-header";
 import { Tooltip } from "../ui/tooltip";
 import { BackupsSection } from "./backups-section";
 import { Field } from "./fields";
@@ -39,20 +38,17 @@ export function BaseLikeDetail({
   const now = useNow();
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <SectionTitle>{node.name}</SectionTitle>
-        <div className="flex items-center gap-1.5">
-          <Badge tone={variant === "base" ? "green" : "amber"}>{variant === "base" ? "authoritative" : "clone source"}</Badge>
-          <Tooltip
-            content={
-              variant === "base"
-                ? "Your real local dev database — the accumulated source of truth. Every worktree database is derived from it, and it's what a promote overwrites. Avoid developing against it directly."
-                : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."
-            }
-          >
-            <InfoIcon className="size-3.5 text-faint hover:text-muted" />
-          </Tooltip>
-        </div>
+      <div className="flex items-center gap-1.5">
+        <Badge tone={variant === "base" ? "green" : "amber"}>{variant === "base" ? "authoritative" : "clone source"}</Badge>
+        <Tooltip
+          content={
+            variant === "base"
+              ? "Your real local dev database — the accumulated source of truth. Every worktree database is derived from it, and it's what a promote overwrites. Avoid developing against it directly."
+              : "An idle, point-in-time snapshot of base. New worktree databases are cloned from this (instant CREATE DATABASE … TEMPLATE), so your running base is never touched while you spin up worktrees."
+          }
+        >
+          <InfoIcon className="size-3.5 text-faint hover:text-muted" />
+        </Tooltip>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
         <StatusDot title={node.connections > 0 ? "running" : "idle"} tone="green" />

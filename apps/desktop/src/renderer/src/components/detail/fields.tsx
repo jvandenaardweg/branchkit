@@ -52,6 +52,32 @@ export function PathField({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A read-only value row with a copy button — like {@link PathField} but for a plain identifier (no file-manager reveal). */
+export function CopyField({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    if (await copyText(value)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+  };
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0 truncate font-mono text-text text-xs" title={value}>
+          {value}
+        </span>
+        <Tooltip content={`Copy ${label}`}>
+          <button aria-label={`Copy ${label}`} className="shrink-0 cursor-pointer text-faint hover:text-text" onClick={copy} type="button">
+            {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
+          </button>
+        </Tooltip>
+      </div>
+    </div>
+  );
+}
+
 export function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
   const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red" : "bg-amber-soft text-amber";
   return (

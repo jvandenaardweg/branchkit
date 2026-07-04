@@ -5,7 +5,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { Notice } from "../ui/notice";
-import { SectionTitle } from "../ui/section-header";
 
 /**
  * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
@@ -51,13 +50,11 @@ const REBUILD_COPY: Record<
 export function SnapshotRunDetail({
   busy,
   events,
-  name,
   onAction,
   state,
 }: {
   busy: ActionKind | null;
   events: ActivityEntry[];
-  name: string;
   onAction: (request: ActionRequest) => void;
   state: SnapshotRunState;
 }) {
@@ -71,7 +68,6 @@ export function SnapshotRunDetail({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <SectionTitle>{name}</SectionTitle>
         <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
           {state.status === "rebuilding" ? copy.badge : copy.failedBadge}
         </Badge>

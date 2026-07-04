@@ -71,6 +71,19 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+      <p className="text-muted text-xs">square (icon-only)</p>
+      {(["default", "sm"] as const).map((size) => (
+        <div className="flex flex-wrap items-center gap-2" key={`square-${size}`}>
+          {BUTTON_VARIANTS.map((variant) => (
+            <Button aria-label={`${variant} action`} key={variant} size={size} square variant={variant}>
+              <EllipsisIcon />
+            </Button>
+          ))}
+          <Button aria-label="disabled action" disabled size={size} square>
+            <EllipsisIcon />
+          </Button>
+        </div>
+      ))}
     </Card>
   );
 }
