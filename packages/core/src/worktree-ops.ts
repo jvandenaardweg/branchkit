@@ -17,6 +17,7 @@ import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {
   assertSafeIdentifier,
   backupDbName,
+  backupDbPrefix,
   isBackupDbName,
   MAX_DEV_DB_PREFIX_LENGTH,
   type NamingConfig,
@@ -724,7 +725,7 @@ export interface ManagedDb {
  */
 export async function listManagedDbs(connector: PgConnector, naming: NamingConfig): Promise<ManagedDb[]> {
   const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
-  const backupPattern = `${escapeLikePrefix(naming.baseDbName + naming.backupInfix)}%`;
+  const backupPattern = `${escapeLikePrefix(backupDbPrefix(naming))}%`;
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; datname: string }>(
       `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d

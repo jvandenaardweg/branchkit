@@ -1,0 +1,284 @@
+/**
+ * Integration tests that run {@link ./worktree-ops} against a REAL Postgres server
+ * spun up with testcontainers. Unlike the FakePg unit tests, these exercise the
+ * actual SQL, `CREATE DATABASE … TEMPLATE` semantics, `pg_dump | pg_restore`
+ * streaming, provenance comment round-trips, and collation repair end-to-end — so a
+ * statement that is syntactically wrong or semantically off surfaces here, not in
+ * production.
+ *
+ * Docker is required. When it is unavailable the whole suite is skipped (so
+ * Docker-less CI stays green); the fast FakePg suites remain the coverage floor.
+ */
+import { execFileSync } from "node:child_process";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { NoneAdapter } from "./migration-adapter";
+import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
+import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
+import {
+  backupBase,
+  createWorktreeDb,
+  dropWorktreeDb,
+  ensureShadowDb,
+  ensureWorktreeDb,
+  listManagedDbs,
+  listWorktreeDbs,
+  promoteWorktreeDb,
+  purgeProjectDbs,
+  readDbMeta,
+  refreshSnapshot,
+  repairCollation,
+  restoreBackupDb,
+  setWorktreeDbProtected,
+  type WorktreeOpsContext,
+} from "./worktree-ops";
+
+function hasDocker(): boolean {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TIMEOUT = 60_000;
+const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "itest_base", devDbPrefix: "itest_dev_", snapshotDbName: "itest_snap" };
+
+const suite = hasDocker() ? describe : describe.skip;
+
+suite("worktree-ops against a real Postgres (testcontainers)", () => {
+  let container: StartedPostgreSqlContainer;
+  let connector: PgConnector;
+  let tools: PgToolRunner;
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:16").start();
+    const baseUri = container.getConnectionUri();
+    const uriFor = (db: string): string => {
+      const url = new URL(baseUri);
+      url.pathname = `/${db}`;
+      return url.toString();
+    };
+
+    connector = {
+      async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+        const client = new Client({ connectionString: uriFor(database) });
+        await client.connect();
+        try {
+          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
+          return await fn(sql);
+        } finally {
+          await client.end();
+        }
+      },
+    };
+
+    // pg_dump | pg_restore executed INSIDE the container (its own binaries match the
+    // server), reaching Postgres over TCP with the container's credentials.
+    tools = {
+      async dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
+        onEvent({ data: `pg_dump ${fromDb} | pg_restore ${toDb}`, type: "log" });
+        const user = container.getUsername();
+        const pass = container.getPassword();
+        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc --no-owner --no-privileges -d ${fromDb}`;
+        const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
+        const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
+        if (result.exitCode !== 0) {
+          throw new Error(`dumpRestore(${fromDb} -> ${toDb}) failed (exit ${result.exitCode}): ${result.output}`);
+        }
+      },
+    };
+  }, 120_000);
+
+  afterAll(async () => {
+    await container?.stop();
+  });
+
+  async function run(db: string, sql: string, values?: unknown[]): Promise<Record<string, unknown>[]> {
+    return connector.withClient(db, async (client) => (await client.query(sql, values)).rows);
+  }
+
+  async function dbExists(name: string): Promise<boolean> {
+    return (await run("postgres", "SELECT 1 FROM pg_database WHERE datname = $1", [name])).length > 0;
+  }
+
+  async function widgetCount(db: string): Promise<number> {
+    return Number((await run(db, "SELECT count(*)::int AS c FROM widget"))[0].c);
+  }
+
+  async function dropAllItest(): Promise<void> {
+    const rows = await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'itest\\_%' ESCAPE '\\'");
+    for (const row of rows) {
+      await run("postgres", `DROP DATABASE IF EXISTS "${row.datname}" WITH (FORCE)`);
+    }
+  }
+
+  async function makeBaseWithData(base: string): Promise<void> {
+    await run("postgres", `CREATE DATABASE "${base}"`);
+    await run(base, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1), (2), (3);");
+  }
+
+  function makeCtx(naming: NamingConfig = NAMING): { ctx: WorktreeOpsContext; events: WorktreeOpEvent[] } {
+    const events: WorktreeOpEvent[] = [];
+    const onEvent: OnEvent = (event) => events.push(event);
+    return { ctx: { connector, migrations: new NoneAdapter(), naming, onEvent, tools }, events };
+  }
+
+  beforeEach(async () => {
+    await dropAllItest();
+    await makeBaseWithData(NAMING.baseDbName);
+  }, TIMEOUT);
+
+  it(
+    "refreshSnapshot builds a snapshot carrying the base data and provenance",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      expect(await dbExists("itest_snap")).toBe(true);
+      expect(await widgetCount("itest_snap")).toBe(3);
+      expect(await readDbMeta(connector, "itest_snap")).toHaveProperty("snapshotAt");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "createWorktreeDb clones the snapshot's data and stamps provenance",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await createWorktreeDb(ctx, "itest_dev_feature");
+      expect(await widgetCount("itest_dev_feature")).toBe(3);
+      expect(await readDbMeta(connector, "itest_dev_feature")).toMatchObject({ clonedFrom: "itest_snap" });
+    },
+    TIMEOUT
+  );
+
+  it(
+    "ensureWorktreeDb is idempotent and preserves branch-local data on the second call",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await ensureWorktreeDb(ctx, "itest_dev_keep");
+      await run("itest_dev_keep", "INSERT INTO widget VALUES (99)");
+      await ensureWorktreeDb(ctx, "itest_dev_keep"); // must not re-clone
+      expect(await widgetCount("itest_dev_keep")).toBe(4);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "dropWorktreeDb removes the clone and its shadow",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await ensureWorktreeDb(ctx, "itest_dev_drop");
+      await ensureShadowDb(ctx, "itest_dev_drop");
+      expect(await dbExists(shadowDbNameFor("itest_dev_drop"))).toBe(true);
+      await dropWorktreeDb(ctx, "itest_dev_drop");
+      expect(await dbExists("itest_dev_drop")).toBe(false);
+      expect(await dbExists(shadowDbNameFor("itest_dev_drop"))).toBe(false);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "backupBase + restoreBackupDb round-trips base data",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await run("itest_base", "INSERT INTO widget VALUES (100)"); // base now has 4 rows
+      const backup = await backupBase(ctx);
+      expect(await widgetCount(backup)).toBe(4);
+      await run("itest_base", "DELETE FROM widget"); // corrupt base
+      // Cross a second boundary so the restore's preservation backup gets a distinct
+      // timestamp from the backup being restored (the tool refuses a same-second clash).
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await restoreBackupDb(ctx, backup, "/main");
+      expect(await widgetCount("itest_base")).toBe(4);
+      expect(await readDbMeta(connector, "itest_base")).toMatchObject({ restoredFrom: backup });
+    },
+    TIMEOUT
+  );
+
+  it(
+    "promoteWorktreeDb replaces base and snapshot with the source's data",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await createWorktreeDb(ctx, "itest_dev_promote");
+      await run("itest_dev_promote", "INSERT INTO widget VALUES (7), (8)"); // source has 5 rows
+      await promoteWorktreeDb(ctx, { mainWorktreePath: "/main", source: "itest_dev_promote", worktreePath: "/wt" });
+      expect(await widgetCount("itest_base")).toBe(5);
+      expect(await widgetCount("itest_snap")).toBe(5);
+      expect(await readDbMeta(connector, "itest_base")).toMatchObject({ promotedFrom: "itest_dev_promote" });
+      expect(await readDbMeta(connector, "itest_dev_promote")).toHaveProperty("lastPromotedAt");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "repairCollation reindexes and refreshes the collation version without data loss",
+    async () => {
+      const { ctx } = makeCtx();
+      await repairCollation(ctx);
+      expect(await widgetCount("itest_base")).toBe(3);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "setWorktreeDbProtected blocks a drop until the pin is removed",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await ensureWorktreeDb(ctx, "itest_dev_pinned");
+      await setWorktreeDbProtected(connector, NAMING, "itest_dev_pinned", true);
+      await expect(dropWorktreeDb(ctx, "itest_dev_pinned")).rejects.toThrow(/protected/);
+      await setWorktreeDbProtected(connector, NAMING, "itest_dev_pinned", false);
+      await dropWorktreeDb(ctx, "itest_dev_pinned");
+      expect(await dbExists("itest_dev_pinned")).toBe(false);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "listWorktreeDbs / listManagedDbs enumerate the namespace, and purge leaves base",
+    async () => {
+      const { ctx } = makeCtx();
+      await refreshSnapshot(ctx);
+      await ensureWorktreeDb(ctx, "itest_dev_a");
+      await ensureWorktreeDb(ctx, "itest_dev_b");
+      expect(await listWorktreeDbs(connector, NAMING)).toEqual(["itest_dev_a", "itest_dev_b"]);
+      const managed = (await listManagedDbs(connector, NAMING)).map((m) => m.name);
+      expect(managed).toEqual(expect.arrayContaining(["itest_snap", "itest_dev_a", "itest_dev_b"]));
+      expect(managed).not.toContain("itest_base");
+      await purgeProjectDbs(ctx);
+      expect(await dbExists("itest_dev_a")).toBe(false);
+      expect(await dbExists("itest_snap")).toBe(false);
+      expect(await dbExists("itest_base")).toBe(true); // base always survives
+    },
+    TIMEOUT
+  );
+
+  it(
+    "backs up a project with a long (>= 45 char) base DB name within the identifier limit",
+    async () => {
+      // Regression for the backupDbName length-cap fix: end-to-end proof that a long
+      // base produces a <= 63-char backup that Postgres accepts and can be found again.
+      const longBase = `itest_${"x".repeat(45)}`; // 51 chars, a valid identifier
+      await run("postgres", `CREATE DATABASE "${longBase}"`);
+      await run(longBase, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1);");
+      const naming = defaultNamingForBase(longBase);
+      const { ctx } = makeCtx(naming);
+      const backup = await backupBase(ctx);
+      expect(backup.length).toBeLessThanOrEqual(63);
+      expect(await dbExists(backup)).toBe(true);
+      expect(await widgetCount(backup)).toBe(1);
+      // Discoverable via the same truncated prefix listManagedDbs uses.
+      expect((await listManagedDbs(connector, naming)).map((m) => m.name)).toContain(backup);
+    },
+    TIMEOUT
+  );
+});

@@ -35,6 +35,8 @@ export const SNAPSHOT_DB = "acme_snapshot";
 export const DEV_DB_PREFIX = "acme_dev_";
 export const BACKUP_INFIX = "_bak_";
 export const MAX_IDENTIFIER_LENGTH = 63;
+/** Fixed width of the `YYYYMMDDHHMMSS` stamp appended to a backup db name. */
+export const BACKUP_TIMESTAMP_LENGTH = 14;
 /** Max devDbPrefix length enforced by assertNamingSafe (worktree-ops). */
 export const MAX_DEV_DB_PREFIX_LENGTH = 40;
 
@@ -134,14 +136,29 @@ export function shadowDbNameFor(dbName: string): string {
   return `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
 }
 
+/**
+ * Prefix shared by every backup database name (`<base><infix>`), with the base
+ * component truncated so that `<prefix><14-digit stamp>` always fits within
+ * MAX_IDENTIFIER_LENGTH — otherwise a project with a long base DB name would emit
+ * a >63-char backup name that assertSafeIdentifier then rejects, breaking
+ * backup/promote/restore. For the default 23-char base this is a no-op (the base
+ * fits with room to spare), so existing names are unaffected. Producers
+ * ({@link backupDbName}) and consumers ({@link parseBackupTimestamp}, LIKE-pattern
+ * discovery) all derive the prefix here so the name still round-trips and lists.
+ */
+export function backupDbPrefix(cfg: NamingConfig = DEFAULT_NAMING): string {
+  const maxBase = Math.max(0, MAX_IDENTIFIER_LENGTH - cfg.backupInfix.length - BACKUP_TIMESTAMP_LENGTH);
+  return `${cfg.baseDbName.slice(0, maxBase)}${cfg.backupInfix}`;
+}
+
 /** Name of a timestamped backup database created before a promote. */
 export function backupDbName(timestamp: string, cfg: NamingConfig = DEFAULT_NAMING): string {
-  return `${cfg.baseDbName}${cfg.backupInfix}${timestamp}`;
+  return `${backupDbPrefix(cfg)}${timestamp}`;
 }
 
 /** Parse the trailing 14-digit stamp from a backup db name (<base>_bak_YYYYMMDDHHMMSS) to ISO. */
 export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_NAMING): string | null {
-  const prefix = `${cfg.baseDbName}${cfg.backupInfix}`;
+  const prefix = backupDbPrefix(cfg);
   if (!name.startsWith(prefix)) {
     return null;
   }

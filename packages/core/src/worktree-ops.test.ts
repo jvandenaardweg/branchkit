@@ -874,3 +874,51 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
   });
 });
+
+describe("syncSnapshotBeforeClone edge cases", () => {
+  it("clones with a warning when base/snapshot applied migrations are unknown (null)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    // FakeAdapter returns null for base -> the compare short-circuits with a warning.
+    const adapter = new FakeAdapter({}, { app_dev: null, app_snap: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+    await createWorktreeDb(ctx, "app_dev_wt_n");
+    expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
+    expect(pg.dbs.has("app_dev_wt_n")).toBe(true);
+    expect(pg.dumps).toEqual([]); // no refresh happened
+  });
+
+  it("clones with a warning when comparing migrations throws", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const throwing: MigrationAdapter = {
+      guardsPromote: true,
+      listOnDiskMigrations: () => Promise.resolve([]),
+      migrationsDir: (d) => d,
+      readMigrationSql: () => Promise.resolve(null),
+      listAppliedMigrations: () => Promise.reject(new Error("connection reset")),
+    };
+    const { ctx, events } = makeCtx(pg, throwing);
+    await createWorktreeDb(ctx, "app_dev_wt_t");
+    expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
+    expect(pg.dbs.has("app_dev_wt_t")).toBe(true);
+  });
+});
+
+describe("promoteWorktreeDb best-effort stamp", () => {
+  it("warns but still succeeds when stamping lastPromotedAt on the source fails", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_dev_wt_src");
+    pg.applied.set("app_dev", ["m1"]);
+    pg.applied.set("app_dev_wt_src", ["m1"]);
+    pg.failCommentDbs.add("app_dev_wt_src"); // only the source's stamp comment fails
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+    await promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" });
+    expect(logText(events)).toMatch(/could not stamp lastPromotedAt/);
+    expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_src" });
+  });
+});

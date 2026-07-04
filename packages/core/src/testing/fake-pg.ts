@@ -18,6 +18,8 @@ export class FakePg implements PgConnector, PgToolRunner {
   dbs = new Set<string>();
   comments = new Map<string, Record<string, string>>();
   applied = new Map<string, AppliedState>();
+  /** Databases for which a COMMENT statement should fail (to exercise catch paths). */
+  failCommentDbs = new Set<string>();
   sqlLog: string[] = [];
   dumps: Array<{ from: string; to: string }> = [];
   /** REINDEX DATABASE calls: which DB was reindexed, over which connection. */
@@ -142,6 +144,9 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     if (text.startsWith("COMMENT ON DATABASE")) {
       const name = text.match(/COMMENT ON DATABASE "([^"]+)"/)?.[1];
+      if (name && this.failCommentDbs.has(name)) {
+        throw new Error(`fake: COMMENT rejected for "${name}"`);
+      }
       const raw = text.slice(text.indexOf("IS '") + 4, text.lastIndexOf("';")).replace(/''/g, "'");
       if (name) {
         this.comments.set(name, JSON.parse(raw));

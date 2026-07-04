@@ -80,6 +80,25 @@ describe("backupDbName", () => {
   });
 });
 
+describe("backupDbName length cap", () => {
+  it("keeps a long-base backup name within the identifier limit and still round-trips", () => {
+    // Regression: a base DB name >= 45 chars is a valid, accepted config, but the
+    // unclamped `<base>_bak_<14 digits>` exceeded 63 and assertSafeIdentifier then
+    // rejected it — breaking backup/promote/restore for that project.
+    const base = "a".repeat(45);
+    const naming = defaultNamingForBase(base);
+    const name = backupDbName("20260704120000", naming);
+    expect(name.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+    expect(() => assertSafeIdentifier("backup database", name)).not.toThrow();
+    expect(isBackupDbName(name, naming)).toBe(true);
+    expect(parseBackupTimestamp(name, naming)).toBe("2026-07-04T12:00:00.000Z");
+  });
+
+  it("is unchanged for the default (short) base", () => {
+    expect(backupDbName("20260630120000")).toBe(`${BASE_DB}_bak_20260630120000`);
+  });
+});
+
 describe("parseBackupTimestamp", () => {
   it("parses backup db names to ISO timestamps", () => {
     const name = backupDbName("20260630143022");
@@ -88,6 +107,14 @@ describe("parseBackupTimestamp", () => {
 
   it("returns null for unrelated database names", () => {
     expect(parseBackupTimestamp("acme_dev_feature")).toBeNull();
+  });
+
+  it("returns null when the trailing stamp is too short", () => {
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_2026`)).toBeNull();
+  });
+
+  it("returns null when the stamp is not a valid date", () => {
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_99999999999999`)).toBeNull();
   });
 });
 
