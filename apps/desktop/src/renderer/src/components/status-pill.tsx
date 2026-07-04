@@ -15,6 +15,7 @@ import {
   worktreeVerdict,
 } from "@pg-worktrees/core/promote-presentation";
 import type { MigrationStatus } from "@shared/domain";
+import type { ReactNode } from "react";
 import { InfoIcon } from "./icons";
 import { Badge, DOT_TONES, type Tone } from "./ui/badge";
 import { Tooltip } from "./ui/tooltip";
@@ -46,6 +47,25 @@ export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) 
     <Tooltip content={title}>
       <span className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} />
     </Tooltip>
+  );
+}
+
+const STATUS_GLYPHS: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "–", red: "⛔" };
+const STATUS_GLYPH_TONES: Record<StatusTone, string> = { amber: "text-amber", green: "text-green", muted: "text-muted", red: "text-red" };
+
+/**
+ * A calm, pill-less status line: a tone-tinted glyph + muted text. The resting, healthy
+ * state ("in sync with base") should recede — it never earns a filled Badge or Notice,
+ * only drift does — so the branch and snapshot panes render it identically through this.
+ */
+export function InlineStatus({ children, tone }: { children: ReactNode; tone: StatusTone }) {
+  return (
+    <div className="flex items-center gap-2 text-muted text-sm">
+      <span aria-hidden className={STATUS_GLYPH_TONES[tone]}>
+        {STATUS_GLYPHS[tone]}
+      </span>
+      <span>{children}</span>
+    </div>
   );
 }
 
@@ -83,6 +103,25 @@ export function WorktreeStatusDot({ dbExists }: { dbExists: boolean }) {
 /** Human label for the active connection count, e.g. "12 connections active". */
 export function connectionsActiveLabel(count: number): string {
   return `${count} connection${count === 1 ? "" : "s"} active`;
+}
+
+/**
+ * The shared meta row under a node's role badge: a green liveness dot, running/idle, the DB
+ * size, and the active-connection count — then a slot for node-specific facts (a "cloned 1d
+ * ago" / "snapshot taken 8h ago" timestamp, a collation warning). Every detail pane renders
+ * the same shape so base, snapshot and branch nodes read identically.
+ */
+export function NodeMetaLine({ children, connections, sizeLabel }: { children?: ReactNode; connections: number; sizeLabel: string }) {
+  const status = connections > 0 ? "running" : "idle";
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
+      <StatusDot title={status} tone="green" />
+      <span>{status}</span>
+      <span>{sizeLabel}</span>
+      {connections > 0 ? <span>{connectionsActiveLabel(connections)}</span> : null}
+      {children}
+    </div>
+  );
 }
 
 export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {

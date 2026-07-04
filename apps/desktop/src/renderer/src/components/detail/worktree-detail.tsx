@@ -7,11 +7,12 @@ import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
 import {
   connectionsActiveLabel,
+  InlineStatus,
   migrationPillLabel,
   migrationSqlSummary,
   migrationSummaryLine,
+  NodeMetaLine,
   RoleBadge,
-  StatusDot,
   unmergedMigrationsWarning,
   type WorktreeVerdict,
   worktreeVerdict,
@@ -198,14 +199,11 @@ export function WorktreeDetail({
       )}
 
       {reachable && worktree.dbExists ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
-          <span>{worktree.connections > 0 ? "running" : "idle"}</span>
-          <span>{worktree.sizeLabel}</span>
+        <NodeMetaLine connections={worktree.connections} sizeLabel={worktree.sizeLabel}>
           {meta.clonedAt ? (
             <span title={new Date(meta.clonedAt).toLocaleString()}>cloned {relativeTimeFromIso(meta.clonedAt, now)}</span>
           ) : null}
-          {worktree.connections > 0 ? <span>{connectionsActiveLabel(worktree.connections)}</span> : null}
-        </div>
+        </NodeMetaLine>
       ) : null}
 
       {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
@@ -345,8 +343,8 @@ function MigrationSection({
 
 /**
  * The pane's single verdict slot. Red/amber verdicts render as a Notice (design-system
- * rule 4: no hand-built callouts); green/muted verdicts render as a calm dot + headline
- * row with the explanation demoted beneath it. The blocking migration names are no
+ * rule 4: no hand-built callouts); green/muted verdicts recede into a calm InlineStatus
+ * line (tone-tinted glyph + muted text) with the explanation demoted beneath it. The blocking migration names are no
  * longer listed here — the schema-changes summary + diff screen cover them.
  */
 function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
@@ -360,10 +358,7 @@ function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
   }
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <StatusDot title={verdict.headline} tone={verdict.tone} />
-        <span className="text-sm text-text">{verdict.headline}</span>
-      </div>
+      <InlineStatus tone={verdict.tone}>{verdict.headline}</InlineStatus>
       {verdict.explanation ? <p className="pl-4 text-muted text-xs">{verdict.explanation}</p> : null}
     </div>
   );
