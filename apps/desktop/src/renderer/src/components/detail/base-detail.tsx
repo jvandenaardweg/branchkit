@@ -5,7 +5,7 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
-import { collationStatus, connectionsActiveLabel, RoleBadge, StatusDot, snapshotDriftStatus } from "../status-pill";
+import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible } from "../ui/collapsible";
@@ -82,18 +82,15 @@ export function BaseLikeDetail({
         label={variant === "base" ? "base" : "snapshot"}
         tone={variant === "base" ? "green" : "amber"}
       />
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
-        <StatusDot title={node.connections > 0 ? "running" : "idle"} tone="green" />
-        <span>{node.connections > 0 ? "running" : "idle"}</span>
-        <span>{node.sizeLabel}</span>
-        {node.connections > 0 ? <span>{connectionsActiveLabel(node.connections)}</span> : null}
+      {variant === "snapshot" ? <SnapshotDriftStatus node={node} /> : null}
+      <NodeMetaLine connections={node.connections} sizeLabel={node.sizeLabel}>
         {node.collationMismatch ? <span className="text-amber">{collationStatus(node.collationMismatch)?.label}</span> : null}
         {variant === "snapshot" && node.meta.snapshotAt ? (
           <span title={new Date(node.meta.snapshotAt).toLocaleString()}>
             snapshot taken {relativeTimeFromIso(node.meta.snapshotAt, now)}
           </span>
         ) : null}
-      </div>
+      </NodeMetaLine>
       {variant === "snapshot" ? history : null}
       <ConnectionField value={node.connectionString} />
       {node.collationMismatch ? (
@@ -188,6 +185,24 @@ function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onActi
   );
 }
 
+/**
+ * The snapshot's freshness verdict, rendered below the role badge like the branch node's
+ * verdict: in sync recedes into a calm InlineStatus line, drift stays a loud amber Badge.
+ */
+function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
+  const drift = snapshotDriftStatus(node.drift);
+  if (!drift.known) {
+    return null;
+  }
+  return drift.inSync ? (
+    <InlineStatus tone="green">{drift.summary}</InlineStatus>
+  ) : (
+    <Badge className="self-start" tone={drift.tone}>
+      ▲ {drift.summary}
+    </Badge>
+  );
+}
+
 function SnapshotDriftActions({
   busy,
   node,
@@ -202,11 +217,6 @@ function SnapshotDriftActions({
   const drift = snapshotDriftStatus(node.drift);
   return (
     <div className="flex flex-col gap-2">
-      {drift.known ? (
-        <Badge className="self-start" tone={drift.tone}>
-          {drift.inSync ? `✓ ${drift.summary}` : `▲ ${drift.summary}`}
-        </Badge>
-      ) : null}
       <Button disabled={busy !== null || rebuilding} onClick={() => onAction({ kind: "refresh" })} variant="default">
         {busy === "refresh"
           ? "running…"
