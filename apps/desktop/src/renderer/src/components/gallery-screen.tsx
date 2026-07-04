@@ -1,7 +1,7 @@
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { EllipsisIcon } from "./icons";
-import { MigrationCard } from "./migration-diff-screen";
+import { MigrationRow } from "./migration-diff-screen";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -317,7 +317,7 @@ const DIFF_FIXTURES: MigrationSqlSummary[] = [
 function MigrationDiffSection() {
   return (
     <Card>
-      <SectionTitle>Collapsible (rich label) + MigrationCard</SectionTitle>
+      <SectionTitle>Collapsible (rich label) + schema-diff rows</SectionTitle>
       <Card variant="inset">
         <Collapsible
           defaultOpen
@@ -333,9 +333,12 @@ function MigrationDiffSection() {
           </p>
         </Collapsible>
       </Card>
-      {DIFF_FIXTURES.map((migration) => (
-        <MigrationCard key={migration.migration} migration={migration} />
-      ))}
+      {/* Flat schema-diff list: left severity rail + line-numbered SQL (destructive fixture starts open). */}
+      <div className="divide-y divide-line border-line border-t border-b">
+        {DIFF_FIXTURES.map((migration) => (
+          <MigrationRow key={migration.migration} migration={migration} />
+        ))}
+      </div>
     </Card>
   );
 }

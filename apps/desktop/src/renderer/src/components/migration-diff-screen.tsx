@@ -1,12 +1,10 @@
-import { migrationSqlSummary, type StatusTone, severityTone } from "@pg-worktrees/core/promote-presentation";
-import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlStatement, WorktreeNode } from "@shared/domain";
+import { migrationSqlSummary, type StatusTone } from "@pg-worktrees/core/promote-presentation";
+import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 import { RefreshIcon } from "./icons";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Card } from "./ui/card";
 import { Collapsible } from "./ui/collapsible";
 import { EmptyState } from "./ui/empty-state";
 import { Notice } from "./ui/notice";
@@ -177,92 +175,156 @@ function DiffSection({
         </span>
         <span className="text-faint">— {description}</span>
       </div>
-      {migrations.map((migration) => (
-        <MigrationCard key={migration.migration} migration={migration} />
-      ))}
+      {/* Flat list: hairline dividers between migrations, no per-row boxes. */}
+      <div className="divide-y divide-line border-line border-t border-b">
+        {migrations.map((migration) => (
+          <MigrationRow key={migration.migration} migration={migration} />
+        ))}
+      </div>
     </div>
   );
 }
 
-/** One migration: a collapsible card that starts open when it contains destructive DDL. */
-export function MigrationCard({ migration }: { migration: MigrationSqlSummary }) {
-  const { counts, statements, unreadable } = migration;
+/** The worst severity across a migration's statements — drives the left rail color. */
+function worstSeverity(counts: MigrationSqlSummary["counts"]): SqlSeverity {
+  if (counts.destructive > 0) {
+    return "destructive";
+  }
+  if (counts.warn > 0) {
+    return "warn";
+  }
+  return "info";
+}
+
+/** Left rail per migration: colored only when the migration has destructive/warn DDL. */
+const RAIL: Record<SqlSeverity, string> = {
+  destructive: "border-red",
+  warn: "border-amber",
+  info: "border-transparent",
+};
+
+/**
+ * One migration in the flat list: a left severity rail, a collapsible header (full folder
+ * name + a compact statement count), and — when open — the line-numbered SQL. Starts open
+ * when it contains destructive DDL.
+ */
+export function MigrationRow({ migration }: { migration: MigrationSqlSummary }) {
+  const { counts, migration: name, statements, unreadable } = migration;
+  const meta = unreadable
+    ? "unreadable"
+    : statements.length === 0
+      ? "no changes"
+      : `${statements.length} statement${plural(statements.length)}`;
   return (
-    <Card variant="inset">
-      <Collapsible defaultOpen={counts.destructive > 0} label={<CardLabel migration={migration} />}>
+    <div className={cn("border-l-2 py-1.5 pl-3", RAIL[worstSeverity(counts)])}>
+      <Collapsible
+        defaultOpen={counts.destructive > 0}
+        label={
+          <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
+            <span className="min-w-0 truncate font-mono text-sm text-text" title={name}>
+              {name}
+            </span>
+            <span className={cn("shrink-0 text-xs", unreadable ? "text-amber" : "text-faint")}>{meta}</span>
+          </span>
+        }
+      >
         {unreadable ? (
           <p className="text-faint text-xs">migration.sql could not be read.</p>
         ) : statements.length === 0 ? (
           <p className="text-faint text-xs">No statements.</p>
         ) : (
-          <div className="flex flex-col gap-2">
-            {statements.map((statement, index) => (
-              <StatementRow key={`${index}:${statement.kind}`} statement={statement} />
-            ))}
-          </div>
+          <SqlBlock statements={statements} />
         )}
       </Collapsible>
-    </Card>
-  );
-}
-
-function CardLabel({ migration }: { migration: MigrationSqlSummary }) {
-  const { counts, migration: name, statements, unreadable } = migration;
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="min-w-0 truncate font-mono text-text" title={name}>
-        {name}
-      </span>
-      {unreadable ? (
-        <Badge className="shrink-0" tone="amber">
-          unreadable
-        </Badge>
-      ) : (
-        <>
-          {counts.destructive > 0 ? (
-            <Badge className="shrink-0" tone="red">
-              {counts.destructive} destructive
-            </Badge>
-          ) : null}
-          {counts.warn > 0 ? (
-            <Badge className="shrink-0" tone="amber">
-              {counts.warn} warning{plural(counts.warn)}
-            </Badge>
-          ) : null}
-          <span className="shrink-0 text-faint">
-            {statements.length} statement{plural(statements.length)}
-          </span>
-        </>
-      )}
-    </span>
-  );
-}
-
-function StatementRow({ statement }: { statement: SqlStatement }) {
-  return (
-    <div className="flex items-start gap-2">
-      <Badge className="mt-0.5 shrink-0" tone={severityTone(statement.severity)}>
-        {statement.severity}
-      </Badge>
-      <SqlCode sql={statement.sql} />
     </div>
   );
 }
 
-/** Syntax-highlighted SQL via Prism, themed with our design tokens (see {@link SQL_THEME}). */
-function SqlCode({ sql }: { sql: string }) {
+/** Collapse Prisma's internal alignment padding (outside string/identifier literals) to
+ * single spaces so columns read cleanly; leading indentation and quoted contents are kept. */
+function collapseSpaces(text: string): string {
+  let out = "";
+  let quote: string | null = null;
+  let prevSpace = false;
+  for (const char of text) {
+    if (quote) {
+      out += char;
+      if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      out += char;
+      prevSpace = false;
+      continue;
+    }
+    if (char === " " || char === "\t") {
+      if (!prevSpace) {
+        out += " ";
+      }
+      prevSpace = true;
+      continue;
+    }
+    out += char;
+    prevSpace = false;
+  }
+  return out;
+}
+
+function normalizeSqlLine(line: string): string {
+  const body = line.trimStart();
+  const indent = line.slice(0, line.length - body.length);
+  return `${indent}${collapseSpaces(body)}`.trimEnd();
+}
+
+/**
+ * Concatenate a migration's statements into one code block (each terminated with `;`),
+ * carrying a parallel per-line severity so the line-number gutter can be tinted by the
+ * statement each line belongs to. Line count and severities stay index-aligned.
+ */
+function buildBlock(statements: SqlStatement[]): { code: string; severities: SqlSeverity[] } {
+  const severities: SqlSeverity[] = [];
+  const chunks: string[] = [];
+  for (const statement of statements) {
+    const normalized = statement.sql.split("\n").map(normalizeSqlLine).join("\n");
+    const withSemicolon = normalized.endsWith(";") ? normalized : `${normalized};`;
+    for (let i = 0; i < withSemicolon.split("\n").length; i += 1) {
+      severities.push(statement.severity);
+    }
+    chunks.push(withSemicolon);
+  }
+  return { code: chunks.join("\n"), severities };
+}
+
+/** Line-number gutter tint by severity: neutral for info, amber for warn, red for destructive. */
+const GUTTER: Record<SqlSeverity, string> = {
+  destructive: "bg-red-soft text-red",
+  warn: "bg-amber-soft text-amber",
+  info: "bg-panel-3 text-faint",
+};
+
+/** A migration's SQL as a Prism-highlighted code block with a severity-tinted line-number gutter. */
+function SqlBlock({ statements }: { statements: SqlStatement[] }) {
+  const { code, severities } = buildBlock(statements);
   return (
-    <Highlight code={sql} language="sql" theme={SQL_THEME}>
+    <Highlight code={code} language="sql" theme={SQL_THEME}>
       {({ getLineProps, getTokenProps, tokens }) => (
-        <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">
-          {tokens.map((line, lineIndex) => (
-            <div key={lineIndex} {...getLineProps({ line })}>
-              {line.map((token, tokenIndex) => (
-                <span key={tokenIndex} {...getTokenProps({ token })} />
-              ))}
+        <div className="overflow-x-auto rounded-md bg-panel-2 py-1 font-mono text-xs leading-relaxed">
+          {tokens.map((line, index) => (
+            <div key={index} {...getLineProps({ line, className: "flex items-stretch" })}>
+              <span className={cn("mr-3 shrink-0 select-none px-2 text-right tabular-nums", GUTTER[severities[index] ?? "info"])}>
+                {index + 1}
+              </span>
+              <span className="whitespace-pre pr-3">
+                {line.map((token, tokenIndex) => (
+                  <span key={tokenIndex} {...getTokenProps({ token })} />
+                ))}
+              </span>
             </div>
           ))}
-        </pre>
+        </div>
       )}
     </Highlight>
   );
