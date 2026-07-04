@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 
-import { clearGitCaches, defaultBranchRef, getWorktreeGitInfo } from "./git";
+import { clearGitCaches, defaultBranchRef, getWorktreeGitInfo, listStaleWorktrees } from "./git";
 
 type GitHandler = (args: string[]) => string;
 
@@ -58,6 +58,55 @@ describe("defaultBranchRef", () => {
     expect(await defaultBranchRef("/wt")).toBeNull();
     expect(await defaultBranchRef("/wt")).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("listStaleWorktrees", () => {
+  it("keeps only prunable entries, capturing path, branch, and reason", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return [
+          "worktree /repo",
+          "HEAD abc123",
+          "branch refs/heads/main",
+          "",
+          "worktree /repo/wt-gone",
+          "HEAD def456",
+          "branch refs/heads/feature/foo",
+          "prunable gitdir file points to non-existent location",
+          "",
+        ].join("\n");
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const stale = await listStaleWorktrees("/repo");
+
+    // The live main worktree is excluded; only the prunable one is returned.
+    expect(stale).toEqual([{ branch: "feature/foo", path: "/repo/wt-gone", reason: "gitdir file points to non-existent location" }]);
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "list", "--porcelain"]);
+  });
+
+  it("reads a detached prunable worktree and tolerates a reasonless prunable line", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return ["worktree /repo/wt-detached", "HEAD 789abc", "detached", "prunable", ""].join("\n");
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listStaleWorktrees("/repo")).toEqual([{ branch: null, path: "/repo/wt-detached", reason: "" }]);
+  });
+
+  it("returns [] when nothing is prunable", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return "worktree /repo\nHEAD abc123\nbranch refs/heads/main\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listStaleWorktrees("/repo")).toEqual([]);
   });
 });
 

@@ -11,6 +11,7 @@ import type {
   ProjectSummary,
   PurgePreviewEntry,
   RepoDirPick,
+  StaleWorktree,
   TestConnectionResult,
   TopologyGraph,
 } from "./domain";
@@ -42,6 +43,8 @@ export const IPC = {
   /** Renderer -> main: copy text via Electron's clipboard (navigator.clipboard is denied in the sandbox). */
   clipboardWriteText: "clipboard:writeText",
   gitPrune: "git:prune",
+  /** Renderer -> main: the worktrees a prune would remove (stale-prune confirm dialog). */
+  gitStaleWorktrees: "git:staleWorktrees",
   /** Renderer -> main: pin/unpin a worktree database (destructive ops refuse pinned DBs). */
   dbSetProtected: "db:setProtected",
   /** Renderer -> main: one backup's advisory "behind main" migration list (restore dialog). */
@@ -224,6 +227,8 @@ export interface Api {
   runAction(projectId: string, request: ActionRequest, onEvent: (event: ActionEvent) => void): ActionHandle;
   /** Pin (or unpin) a worktree database; a fresh topology is pushed afterwards. */
   setDbProtected(projectId: string, dbName: string, value: boolean): Promise<void>;
+  /** The worktrees a `prune` would remove right now — the stale-prune dialog's preview. */
+  staleWorktrees(projectId: string): Promise<StaleWorktree[]>;
   topology: {
     get(projectId: string): Promise<TopologyGraph>;
     /** Force an immediate re-poll of the active project. */

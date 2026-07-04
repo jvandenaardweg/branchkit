@@ -10,7 +10,7 @@ import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
-import { getMainWorktreeRoot, listWorktrees, pruneWorktrees } from "./git";
+import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, pruneWorktrees } from "./git";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { worktreeMigrationDiff } from "./migration-diff";
@@ -188,6 +188,7 @@ export function registerIpc(): void {
     await shell.openPath(path);
   });
   handle(IPC.gitPrune, (_event, projectId: string) => pruneWorktrees(requireRepoDir(store, projectId)));
+  handle(IPC.gitStaleWorktrees, (_event, projectId: string) => listStaleWorktrees(requireRepoDir(store, projectId)));
 
   // --- protected pin ---
   // A plain invoke, not a streamed action: one instant COMMENT write, nothing to
