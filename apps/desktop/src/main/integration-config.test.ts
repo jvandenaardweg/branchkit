@@ -36,6 +36,17 @@ describe("claude — detect", () => {
     });
     expect(detectClaude(partial)).toBe("stale");
   });
+
+  it("skips matcher entries whose hooks field is not an array", () => {
+    // entry.hooks is not an array → no command surfaces → nothing of ours found.
+    const content = JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: "nope" }] } });
+    expect(detectClaude(content)).toBe("not-configured");
+  });
+
+  it("ignores hook items whose command is not a string", () => {
+    const content = JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: [{ type: "command" }] }] } });
+    expect(detectClaude(content)).toBe("not-configured");
+  });
 });
 
 describe("claude — merge", () => {
@@ -76,6 +87,19 @@ describe("claude — merge", () => {
   it("is idempotent", () => {
     const once = mergeClaude(null);
     expect(mergeClaude(once)).toBe(once);
+  });
+
+  it("skips matcher entries whose hooks field is not an array while replacing our stale command", () => {
+    const content = JSON.stringify({
+      hooks: {
+        WorktreeCreate: [{ hooks: "nope" }, { hooks: [{ type: "command", command: '"/old/.local/bin/pg-worktrees" claude-create' }] }],
+        WorktreeRemove: [{ hooks: [{ type: "command", command: '"/old/.local/bin/pg-worktrees" claude-remove' }] }],
+      },
+    });
+    const merged = JSON.parse(mergeClaude(content));
+    expect(merged.hooks.WorktreeCreate[0]).toEqual({ hooks: "nope" });
+    expect(merged.hooks.WorktreeCreate[1].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
+    expect(merged.hooks.WorktreeRemove[0].hooks[0].command).toBe(CLAUDE_REMOVE_COMMAND);
   });
 
   it("throws (manual) on unparseable or malformed shapes", () => {

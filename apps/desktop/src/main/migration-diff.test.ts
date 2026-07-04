@@ -85,4 +85,38 @@ describe("worktreeMigrationDiff", () => {
     const diff = await worktreeMigrationDiff(deps(new NoneAdapter()), "/repo/wt-feature");
     expect(diff.migrations).toEqual([]);
   });
+
+  it("falls back to getMainWorktreeRoot when the worktree list has no main entry", async () => {
+    const worktrees: WorktreeInfo[] = [{ path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" }];
+    const adapter = new FakeAdapter(
+      { "/repo": ["m0", "m1"], "/repo/wt-feature": ["m1"] },
+      { app_dev_wt_feature: ["m1"] },
+      { "/repo\0m0": 'DROP TABLE "x";' }
+    );
+    const diff = await worktreeMigrationDiff(deps(adapter, worktrees), "/repo/wt-feature");
+    // No main in the list → mainDir comes from getMainWorktreeRoot ("/repo"); main disk [m0,m1] vs applied [m1] → behind [m0].
+    expect(diff.migrations.map((m) => [m.migration, m.relation])).toEqual([["m0", "behind"]]);
+  });
+
+  it("treats a failed getMainWorktreeRoot as no main dir (no behind, no main SQL read)", async () => {
+    const worktrees: WorktreeInfo[] = [{ path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" }];
+    const adapter = new FakeAdapter(
+      { "/repo/wt-feature": ["m1", "m2"] },
+      { app_dev_wt_feature: ["m1"] },
+      { "/repo/wt-feature\0m2": 'DROP TABLE "y";' }
+    );
+    const badDeps: MigrationDiffDeps = {
+      adapter,
+      connector: CONNECTOR,
+      getMainWorktreeRoot: () => Promise.reject(new Error("no repo")),
+      listWorktrees: () => Promise.resolve(worktrees),
+      naming: NAMING,
+    };
+    const diff = await worktreeMigrationDiff(badDeps, "/repo/wt-feature");
+    // mainDir null → main disk []; applied [m1] not on the (empty) main disk → ahead [m1]; worktree disk [m1,m2] → pending [m2].
+    expect(diff.migrations.map((m) => [m.migration, m.relation])).toEqual([
+      ["m1", "ahead"],
+      ["m2", "pending"],
+    ]);
+  });
 });

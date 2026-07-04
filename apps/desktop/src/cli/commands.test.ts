@@ -1,12 +1,13 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import { FakePg } from "@pg-worktrees/core/testing/fake-pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
   type CommandDeps,
+  DEFAULT_DEPS,
   hookSnippet,
   runClaudeCreate,
   runClaudeRemove,
@@ -138,6 +139,17 @@ describe("runEnsure", () => {
     const { deps } = fakeDeps({ branch: "HEAD" });
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
+
+  it("prints only the database name when injection is display-only (no env file written)", async () => {
+    const { deps, pg } = fakeDeps({ entry: entry({ injection: { mode: "display" } }) });
+    seedServer(pg);
+    const wt = await tmpWorktree();
+    const { print, lines } = collectPrint();
+
+    await runEnsure({ worktree: wt, json: false }, deps, print);
+
+    expect(lines).toEqual(["database: app_wt_feature_foo"]);
+  });
 });
 
 describe("runRemoved", () => {
@@ -231,6 +243,20 @@ describe("runRemoved", () => {
     await runRemoved({ worktree: "/wt" }, deps);
     expect(calls).toEqual([]);
   });
+
+  it("leaves cleanup to the orphan sweep when the branch cannot be resolved from records", async () => {
+    // Directory gone, --repo given, but no worktree record matches /wt → branch is null.
+    const { deps, pg } = fakeDeps({
+      paths: [],
+      gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\n" },
+    });
+    seedWorktreeDb(pg);
+
+    await runRemoved({ worktree: "/wt", repo: "/repo" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
 });
 
 describe("runList", () => {
@@ -245,6 +271,43 @@ describe("runList", () => {
     await runList({ json: false, repo: "/repo" }, deps, print);
 
     expect(lines).toEqual(["app_wt_feature_foo", "app_wt_feature_foo_shadow  (shadow of app_wt_feature_foo)"]);
+  });
+
+  it("emits a single JSON array of name+meta rows with --json", async () => {
+    const { deps, pg } = fakeDeps();
+    seedWorktreeDb(pg, "app_wt_feature_foo");
+    const { print, lines } = collectPrint();
+
+    await runList({ json: true, repo: "/repo" }, deps, print);
+
+    expect(lines).toHaveLength(1);
+    const rows = JSON.parse(lines[0]) as Array<{ meta: { clonedFrom?: string }; name: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "app_wt_feature_foo", meta: { clonedFrom: "app_snap" } });
+  });
+
+  it("resolves the start dir from --worktree and tags protected / worktree-removed databases", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    pg.dbs.add("app_wt_pinned");
+    pg.comments.set("app_wt_pinned", { clonedFrom: "app_snap", clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.dbs.add("app_wt_gone");
+    pg.comments.set("app_wt_gone", { clonedFrom: "app_snap", clonedAt: "x", worktreeRemovedAt: "2026-01-01T00:00:00.000Z" });
+    const { print, lines } = collectPrint();
+
+    await runList({ json: false, worktree: "/repo/wt" }, deps, print);
+
+    expect(calls).toContainEqual(["context", resolve("/repo/wt"), undefined]);
+    expect(lines).toContain("app_wt_pinned  (protected)");
+    expect(lines).toContain("app_wt_gone  (worktree removed)");
+  });
+
+  it("falls back to the current working directory when neither repo nor worktree is given", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedWorktreeDb(pg, "app_wt_feature_foo");
+
+    await runList({ json: false }, deps, () => {});
+
+    expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
   });
 });
 
@@ -270,6 +333,21 @@ describe("runClaudeCreate", () => {
     await runClaudeCreate(payload, deps, () => {});
     const dir = worktreeDirFor("/repo", "fix-bug");
     expect(calls).toContainEqual(["git", `-C /repo worktree add ${dir} fix-bug`]);
+  });
+
+  it("relays git worktree-add output to stderr without polluting stdout", async () => {
+    const { deps, pg } = fakeDeps({
+      gitResults: { "rev-parse --verify": new Error("no such ref"), "worktree add": "Preparing worktree (new branch)\n" },
+    });
+    seedServer(pg);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { print, lines } = collectPrint();
+
+    await runClaudeCreate(payload, deps, print);
+
+    expect(lines).toEqual([worktreeDirFor("/repo", "fix-bug")]);
+    expect(stderr).toHaveBeenCalledWith("Preparing worktree (new branch)\n");
+    stderr.mockRestore();
   });
 
   it("still delivers the worktree when provisioning fails (non-fatal)", async () => {
@@ -322,6 +400,14 @@ describe("runClaudeRemove", () => {
     seedWorktreeDb(pg);
     await runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+});
+
+describe("DEFAULT_DEPS", () => {
+  it("git shells out to the real git binary and returns its stdout", async () => {
+    // `git --version` reads no repo, network, or filesystem state — it just exercises
+    // the default execFile-backed runner that tests otherwise stub out.
+    expect(await DEFAULT_DEPS.git(["--version"])).toMatch(/git version/);
   });
 });
 
