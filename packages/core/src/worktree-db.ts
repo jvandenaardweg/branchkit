@@ -45,9 +45,10 @@
  *   pnpm --filter=@pg-worktrees/core worktree:db:refresh
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import { assessMigrationStatus, listOnDiskMigrations, migrationsBehind } from "./worktree-migrations";
 import {
   BACKUP_INFIX,
@@ -956,13 +957,89 @@ async function main(): Promise<void> {
   }
 }
 
-// Ctrl-C mid-run (e.g. during a long refresh) must not leak the helper container.
-process.on("SIGINT", () => {
-  stopHelperContainer();
-  process.exit(130);
-});
+/**
+ * True only when this file is the process entry point (`tsx worktree-db.ts …`),
+ * false when it is imported (e.g. by the test suite). Comparing real paths makes
+ * it robust to relative argv and symlinked worktree/repo directories. Keeping the
+ * side-effecting CLI bootstrap behind this guard lets the tests import and unit-test
+ * the functions above without spawning Docker or exiting the process.
+ */
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// Exported for unit testing only — the module's public surface is the CLI itself.
+export {
+  assertNotProtected,
+  assertPromoteSafe,
+  assertSafeIdentifier,
+  assertValidWorktreePath,
+  backupBase,
+  cloneFromSnapshot,
+  cloneViaDump,
+  cloneViaTemplate,
+  computeOrphans,
+  confirmDestructive,
+  createWorktreeDb,
+  databaseExists,
+  dockerExecArgs,
+  dropBackupDb,
+  dropDatabase,
+  ensureHelperContainer,
+  ensureWorktreeDb,
+  getBranchForPath,
+  getConnection,
+  getMainWorktreeRoot,
+  getWorktreeRoot,
+  isMainModule,
+  listAppliedMigrations,
+  listOrphanDbs,
+  listWorktreeBranches,
+  listWorktreeDbs,
+  main,
+  parseArgs,
+  parseDatabaseUrl,
+  patchEnvDatabaseUrl,
+  patchWorktreeEnv,
+  promoteWorktreeDb,
+  queryWorktreeDbNames,
+  readDbMetaCli,
+  readEnvLine,
+  refreshSnapshot,
+  replaceBaseAndSnapshot,
+  resolveConnection,
+  resolveName,
+  restoreBackup,
+  runPgTool,
+  runSql,
+  runSqlBatch,
+  setDbComment,
+  stopHelperContainer,
+  streamDumpRestore,
+  sweepOrphanDbs,
+  syncSnapshotBeforeClone,
+  timestamp,
+};
+
+/* v8 ignore start -- CLI bootstrap: runs only as the process entry point, never under import (tests) */
+if (isMainModule()) {
+  // Ctrl-C mid-run (e.g. during a long refresh) must not leak the helper container.
+  process.on("SIGINT", () => {
+    stopHelperContainer();
+    process.exit(130);
+  });
+
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}
+/* v8 ignore stop */

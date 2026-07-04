@@ -338,3 +338,13 @@ describe("worktreeVerdict", () => {
     expect(worktreeVerdict(input({ migrations: status({ state: "unknown", guarded: false }) })).tone).toBe("muted");
   });
 });
+
+describe("migrationPillLabel/summary extra branches", () => {
+  it("labels the in-sync state", () => {
+    expect(migrationPillLabel(status({ state: "in_sync" })).text).toBe("✓ in sync");
+  });
+
+  it("includes the behind set in the summary line", () => {
+    expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] })).text).toBe("▼ 2 missing");
+  });
+});

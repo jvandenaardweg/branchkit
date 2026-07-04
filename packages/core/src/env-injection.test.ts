@@ -31,6 +31,24 @@ describe("setEnvKey", () => {
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/db\n");
   });
+
+  it("preserves a CRLF ending on a non-final target line", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    await writeFile(file, "DATABASE_URL=old\r\nBAR=2\r\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/new\r\nBAR=2\r\n");
+  });
+
+  it("preserves a CRLF ending when the target key is the final line", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    // Regression: the trailing \r\n was stripped before the split, so the last
+    // line's CRLF was silently converted to a bare LF.
+    await writeFile(file, "FOO=1\r\nDATABASE_URL=old\r\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await readFile(file, "utf8")).toBe("FOO=1\r\nDATABASE_URL=postgres://x/new\r\n");
+  });
 });
 
 describe("shadowKeyFor", () => {

@@ -5,5 +5,23 @@ export default defineConfig({
     globals: true,
     environment: "node",
     exclude: [...configDefaults.exclude],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: [
+        "src/**/*.test.ts",
+        // Test-only infrastructure (in-memory Postgres double), not shipped code.
+        "src/testing/**",
+        // Pure type/interface declarations — no runtime statements to cover.
+        "src/pg-ports.ts",
+      ],
+      reporter: ["text", "html"],
+      thresholds: {
+        statements: 95,
+        branches: 95,
+        functions: 95,
+        lines: 95,
+      },
+    },
   },
 });

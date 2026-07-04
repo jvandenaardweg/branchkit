@@ -96,3 +96,11 @@ describe("assessMigrationStatus", () => {
     expect(result.state).toBe("unknown");
   });
 });
+
+describe("assessMigrationStatus unknown", () => {
+  it("is unknown and not promotable when the applied history is unreadable (null)", () => {
+    const result = assessMigrationStatus({ applied: null, dbExists: true, mainOnDisk: ["m1"], worktreeOnDisk: ["m1"] });
+    expect(result.state).toBe("unknown");
+    expect(result.promotable).toBe(false);
+  });
+});

@@ -29,8 +29,15 @@ export function setEnvKey(filePath: string, key: string, value: string): void {
   const original = existsSync(filePath) ? readFileSync(filePath, "utf8") : "";
   // Drop a single trailing newline so appending doesn't leave a blank line; it's
   // re-added on write. Existing lines keep their content (incl. CRLF).
+  const hadTrailingCrlf = /\r\n$/.test(original);
   const body = original.replace(/\r?\n$/, "");
   const lines = body.length ? body.split("\n") : [];
+  // The trailing newline stripped above took the final line's \r with it; restore
+  // it so a CRLF file whose target key is the last line keeps its CRLF (the
+  // per-line hasCarriageReturn check below then handles it uniformly).
+  if (hadTrailingCrlf && lines.length > 0) {
+    lines[lines.length - 1] += "\r";
+  }
   const index = lines.findIndex((line) => new RegExp(`^\\s*${escapeRegExp(key)}\\s*=`).test(line));
   if (index >= 0) {
     const hasCarriageReturn = lines[index].endsWith("\r");

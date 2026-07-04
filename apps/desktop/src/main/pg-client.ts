@@ -2,7 +2,7 @@
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
 import { detectPrismaMigrations } from "@pg-worktrees/core/migration-adapter";
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
-import { dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
 import type { MigrationType, TestConnectionResult } from "../shared/domain";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
@@ -196,7 +196,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
         naming.baseDbName,
         naming.snapshotDbName,
         `${escapeLikePattern(naming.devDbPrefix)}%`,
-        `${escapeLikePattern(naming.baseDbName + naming.backupInfix)}%`,
+        `${escapeLikePattern(backupDbPrefix(naming))}%`,
       ]
     : undefined;
   return connector.withClient("postgres", async (client) => {

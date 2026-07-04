@@ -219,3 +219,16 @@ describe("buildMigrationDiff", () => {
     expect(diff.migrations[0].relation).toBe("behind");
   });
 });
+
+describe("maskLiterals via scanMigrationSql", () => {
+  it("masks an escaped '' quote inside a string literal", () => {
+    const { statements, counts } = scanMigrationSql("COMMENT ON TABLE t IS 'a''drop table b';");
+    expect(statements[0].severity).toBe("info");
+    expect(counts.destructive).toBe(0);
+  });
+
+  it("masks a destructive keyword inside a dollar-quoted body", () => {
+    const sql = "CREATE FUNCTION f() RETURNS void AS $$ DROP TABLE x; $$ LANGUAGE plpgsql;";
+    expect(scanMigrationSql(sql).counts.destructive).toBe(0);
+  });
+});

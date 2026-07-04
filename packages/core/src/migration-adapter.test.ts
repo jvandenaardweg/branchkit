@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectPrismaMigrations, findPrismaMigrationsPath, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
+import {
+  detectPrismaMigrations,
+  findPrismaMigrationsPath,
+  type ListDirEntries,
+  NoneAdapter,
+  PrismaMigrationAdapter,
+} from "./migration-adapter";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 
@@ -166,5 +172,23 @@ describe("NoneAdapter", () => {
     const adapter = new NoneAdapter();
     expect(adapter.migrationsDir("/anything")).toBeNull();
     expect(await adapter.readMigrationSql("/anything", "20260101000000_init")).toBeNull();
+  });
+});
+
+describe("findPrismaMigrationsPath traversal limits", () => {
+  it("returns null (never throws) when the repo directory cannot be read", () => {
+    expect(findPrismaMigrationsPath("/nonexistent/pgwt/xyz-does-not-exist-42")).toBeNull();
+  });
+
+  it("stops at the max directory budget without a match", () => {
+    // A fan-out that never matches drives visited past SEARCH_MAX_DIRS.
+    const wide: ListDirEntries = () => Array.from({ length: 8 }, (_, i) => ({ isDirectory: true, name: `d${i}` }));
+    expect(findPrismaMigrationsPath("/root", wide)).toBeNull();
+  });
+
+  it("stops descending at the max depth", () => {
+    // A never-ending single-child chain reaches SEARCH_MAX_DEPTH and stops descending.
+    const chain: ListDirEntries = () => [{ isDirectory: true, name: "sub" }];
+    expect(findPrismaMigrationsPath("/root", chain)).toBeNull();
   });
 });

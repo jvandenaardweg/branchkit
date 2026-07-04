@@ -12,3 +12,5 @@ next-env.d.ts
 .claude/worktrees/
 # Build artifact of apps/desktop/scripts/build-cli.mjs (the vendored pg binaries stay tracked).
 apps/desktop/resources/cli/
+# Vitest coverage reports.
+coverage/
