@@ -56,6 +56,7 @@ const api: Api = {
   copyText: (text) => ipcRenderer.invoke(IPC.clipboardWriteText, text),
   reveal: (path) => ipcRenderer.invoke(IPC.revealPath, path),
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),
+  staleWorktrees: (projectId) => ipcRenderer.invoke(IPC.gitStaleWorktrees, projectId),
   setDbProtected: (projectId, dbName, value) => ipcRenderer.invoke(IPC.dbSetProtected, projectId, dbName, value),
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),

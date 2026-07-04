@@ -1,34 +1,114 @@
+import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
 import { Button } from "./ui/button";
+import { DialogActions, DialogDescription, DialogPopup, DialogRoot, DialogTitle } from "./ui/dialog";
+import { Notice } from "./ui/notice";
+import { useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 
+/**
+ * "Prune stale" removes git's records for worktrees whose folder was deleted outside the
+ * app. It touches no files and no databases, so it confirms through a plain (non-destructive)
+ * dialog — composed from the dialog parts rather than ConfirmDialog, whose only tones (red
+ * data-loss / amber snapshot) would both overstate the risk — that explains the action and
+ * previews exactly which worktrees will be removed before the user commits.
+ */
 export function PruneButton({ projectId, onPruned }: { projectId: string; onPruned: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<StaleWorktree[] | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [pruning, setPruning] = useState(false);
 
-  const prune = async () => {
-    setBusy(true);
-    setMessage(null);
+  const openDialog = () => {
+    setPreview(null);
+    setPreviewError(null);
+    setOpen(true);
+    // Advisory preview — prune re-checks prunability at run time regardless.
+    window.api.staleWorktrees(projectId).then(setPreview, (err: unknown) => {
+      setPreviewError(err instanceof Error ? err.message : "could not list stale worktrees");
+    });
+  };
+
+  const confirm = async () => {
+    setPruning(true);
+    setPreviewError(null);
     try {
       const pruned = await window.api.prune(projectId);
-      setMessage(pruned.length > 0 ? `pruned ${pruned.length}` : "nothing to prune");
+      toast({ title: pruned.length > 0 ? `Pruned ${pruned.length} stale worktree${pruned.length === 1 ? "" : "s"}` : "Nothing to prune" });
       onPruned();
-    } catch {
-      setMessage("failed");
+      setOpen(false);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : "prune failed");
     } finally {
-      setBusy(false);
-      setTimeout(() => setMessage(null), 2500);
+      setPruning(false);
     }
   };
 
+  // `!pruning`: a blind prune (preview fetch failed) clears previewError on entry while
+  // preview is still null — without this guard that would flip the row back to "Checking…"
+  // mid-prune, contradicting the button's "pruning…".
+  const loading = !pruning && preview === null && previewError === null;
+  const nothingToPrune = preview !== null && preview.length === 0;
+
   return (
-    <div className="flex items-center gap-2">
-      {message ? <span className="text-faint text-xs">{message}</span> : null}
+    <>
       <Tooltip content="Remove git records for worktrees whose folder was deleted. Does not delete any files.">
-        <Button disabled={busy} onClick={prune} variant="outline">
-          {busy ? "pruning…" : "Prune stale"}
+        <Button onClick={openDialog} variant="outline">
+          Prune stale
         </Button>
       </Tooltip>
-    </div>
+      <DialogRoot onOpenChange={(next) => !pruning && setOpen(next)} open={open}>
+        <DialogPopup>
+          <DialogTitle>Prune stale worktrees?</DialogTitle>
+          <DialogDescription>
+            Removes git's bookkeeping for worktrees whose folder was deleted outside the app. It deletes no files and touches no databases —
+            only git's stale worktree records — and the branches themselves are kept.
+          </DialogDescription>
+
+          {loading ? <p className="text-faint text-xs">Checking for stale worktrees…</p> : null}
+
+          {previewError ? <Notice tone="red">{previewError}</Notice> : null}
+
+          {nothingToPrune ? <p className="text-faint text-xs">No stale worktrees found — nothing to prune.</p> : null}
+
+          {preview && preview.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-muted text-xs">
+                {preview.length} stale worktree{preview.length === 1 ? "" : "s"} will be removed:
+              </p>
+              <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-md bg-panel-2 px-2 py-1.5 text-xs">
+                {preview.map((wt) => (
+                  <li className="flex flex-col" key={wt.path}>
+                    <span className="truncate font-mono text-text" title={wt.path}>
+                      {wt.path}
+                    </span>
+                    <span className="truncate text-faint" title={wt.reason || undefined}>
+                      {wt.branch ? (
+                        <>
+                          branch <span className="font-mono">{wt.branch}</span>
+                        </>
+                      ) : (
+                        "detached"
+                      )}
+                      {wt.reason ? ` · ${wt.reason}` : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <DialogActions>
+            <Button disabled={pruning || loading || nothingToPrune} onClick={confirm} variant="default">
+              {pruning ? "pruning…" : "Prune stale"}
+            </Button>
+            <Button disabled={pruning} onClick={() => setOpen(false)} variant="outline">
+              {nothingToPrune ? "Close" : "Cancel"}
+            </Button>
+          </DialogActions>
+        </DialogPopup>
+      </DialogRoot>
+    </>
   );
 }

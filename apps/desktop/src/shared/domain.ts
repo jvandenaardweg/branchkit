@@ -295,3 +295,17 @@ export interface InjectionResult {
  * destructive ops about what "pinned" means.
  */
 export type PurgePreviewEntry = ManagedDb;
+
+/**
+ * A worktree git reports as prunable — its recorded directory no longer exists — i.e.
+ * exactly what "Prune stale" (`git worktree prune`) removes. The preview shown in that
+ * action's confirm dialog. Advisory only: prune re-checks prunability at run time.
+ */
+export interface StaleWorktree {
+  /** Branch the missing worktree had checked out; null when it was detached. */
+  branch: string | null;
+  /** The recorded worktree path whose directory is gone. */
+  path: string;
+  /** Git's reason, e.g. "gitdir file points to non-existent location" (may be empty). */
+  reason: string;
+}

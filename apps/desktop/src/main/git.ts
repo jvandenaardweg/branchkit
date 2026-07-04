@@ -2,6 +2,9 @@
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+// Type-only + relative (not the @shared alias) so this stays resolvable in the standalone
+// CLI's esbuild bundle, which configures no path aliases; erased at build, no runtime pull.
+import type { StaleWorktree } from "../shared/domain";
 
 const execFileAsync = promisify(execFile);
 
@@ -208,4 +211,42 @@ export async function pruneWorktrees(repoDir: string): Promise<string[]> {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * The worktrees {@link pruneWorktrees} would remove: git's prunable entries, whose gitdir
+ * points at a directory that no longer exists. Reads the same porcelain as
+ * {@link listWorktrees} but keeps only the prunable ones (which listWorktrees drops), so
+ * the UI can preview the removal before confirming. `git worktree prune` applies the same
+ * prunability check, so this list is what the prune actually deletes.
+ */
+export async function listStaleWorktrees(repoDir: string): Promise<StaleWorktree[]> {
+  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
+  const stale: StaleWorktree[] = [];
+  let current: { branch: string | null; path: string; prunable: boolean; reason: string } | null = null;
+
+  const flush = () => {
+    if (current?.prunable) {
+      stale.push({ branch: current.branch, path: current.path, reason: current.reason });
+    }
+    current = null;
+  };
+
+  for (const rawLine of stdout.split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("worktree ")) {
+      current = { branch: null, path: line.slice("worktree ".length), prunable: false, reason: "" };
+    } else if (line.startsWith("branch ") && current) {
+      current.branch = line.slice("branch ".length).replace("refs/heads/", "");
+    } else if (line === "detached" && current) {
+      current.branch = null;
+    } else if (line.startsWith("prunable") && current) {
+      current.prunable = true;
+      current.reason = line.slice("prunable".length).trim();
+    } else if (line === "" && current) {
+      flush();
+    }
+  }
+  flush();
+  return stale;
 }
