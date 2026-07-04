@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { ConnectionField } from "../connection-field";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { SectionTitle } from "../ui/section-header";
 import { MigrationList } from "./fields";
 
 export function BackupsSection({
@@ -45,42 +45,43 @@ export function BackupsSection({
   }, [confirm, projectId]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <SectionTitle>Backups ({backups.length})</SectionTitle>
-      {backups.length === 0 ? (
-        <p className="text-muted text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
-      ) : (
-        backups.map((backup) => (
-          <Card key={backup.name} variant="inset">
-            <div className="truncate font-mono text-text text-xs">{backup.name}</div>
-            <div className="flex justify-between text-faint text-xs">
-              <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
-              <span>{backup.sizeLabel}</span>
-            </div>
-            <ConnectionField value={backup.connectionString} />
-            <div className="flex gap-2">
-              <Button
-                className="flex-1"
-                disabled={disabled}
-                onClick={() => setConfirm({ mode: "restore", name: backup.name })}
-                size="sm"
-                variant="outline"
-              >
-                Restore
-              </Button>
-              <Button
-                className="flex-1"
-                disabled={disabled}
-                onClick={() => setConfirm({ mode: "delete", name: backup.name })}
-                size="sm"
-                variant="outline"
-              >
-                Delete backup
-              </Button>
-            </div>
-          </Card>
-        ))
-      )}
+    <>
+      <Collapsible label={`Backups (${backups.length})`}>
+        {backups.length === 0 ? (
+          <p className="text-muted text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
+        ) : (
+          backups.map((backup) => (
+            <Card key={backup.name} variant="inset">
+              <div className="truncate font-mono text-text text-xs">{backup.name}</div>
+              <div className="flex justify-between text-faint text-xs">
+                <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
+                <span>{backup.sizeLabel}</span>
+              </div>
+              <ConnectionField value={backup.connectionString} />
+              <div className="flex gap-2">
+                <Button
+                  className="flex-1"
+                  disabled={disabled}
+                  onClick={() => setConfirm({ mode: "restore", name: backup.name })}
+                  size="sm"
+                  variant="outline"
+                >
+                  Restore
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={disabled}
+                  onClick={() => setConfirm({ mode: "delete", name: backup.name })}
+                  size="sm"
+                  variant="outline"
+                >
+                  Delete backup
+                </Button>
+              </div>
+            </Card>
+          ))
+        )}
+      </Collapsible>
       <ConfirmDialog
         confirmDisabled={disabled}
         confirmLabel={confirm?.mode === "restore" ? "Confirm restore" : "Confirm delete"}
@@ -111,6 +112,6 @@ export function BackupsSection({
           />
         ) : null}
       </ConfirmDialog>
-    </div>
+    </>
   );
 }

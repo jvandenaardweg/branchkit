@@ -8,7 +8,6 @@ import { EllipsisIcon } from "../icons";
 import { collationStatus, connectionsActiveLabel, RoleBadge, StatusDot, snapshotDriftStatus } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Menu, MenuItem } from "../ui/menu";
@@ -58,6 +57,20 @@ export function BaseLikeDetail({
   variant: "base" | "snapshot";
 }) {
   const now = useNow();
+  // Provenance disclosure (promote/restore lineage), styled like the other detail-pane
+  // collapsibles — bare, not Card-wrapped. On base it's grouped with Backups at the bottom;
+  // on snapshot it stays near the top.
+  const history =
+    node.meta.promotedFrom || node.meta.restoredFrom ? (
+      <Collapsible label="History">
+        {node.meta.promotedFrom ? (
+          <ProvenanceField at={node.meta.promotedAt} label="promoted from" name={node.meta.promotedFrom} now={now} />
+        ) : null}
+        {node.meta.restoredFrom ? (
+          <ProvenanceField at={node.meta.restoredAt} label="restored from" name={node.meta.restoredFrom} now={now} />
+        ) : null}
+      </Collapsible>
+    ) : null;
   return (
     <div className="flex flex-col gap-4">
       <RoleBadge
@@ -81,18 +94,7 @@ export function BaseLikeDetail({
           </span>
         ) : null}
       </div>
-      {node.meta.promotedFrom || node.meta.restoredFrom ? (
-        <Card variant="inset">
-          <Collapsible label="history">
-            {node.meta.promotedFrom ? (
-              <ProvenanceField at={node.meta.promotedAt} label="promoted from" name={node.meta.promotedFrom} now={now} />
-            ) : null}
-            {node.meta.restoredFrom ? (
-              <ProvenanceField at={node.meta.restoredAt} label="restored from" name={node.meta.restoredFrom} now={now} />
-            ) : null}
-          </Collapsible>
-        </Card>
-      ) : null}
+      {variant === "snapshot" ? history : null}
       <ConnectionField value={node.connectionString} />
       {node.collationMismatch ? (
         variant === "base" ? (
@@ -107,8 +109,9 @@ export function BaseLikeDetail({
       {variant === "base" ? <BaseBackupActions busy={busy} onAction={onAction} /> : null}
       {variant === "base" ? (
         <>
-          {/* Full-bleed divider (cancels the panel's p-4) so backups read as their own section. */}
+          {/* Full-bleed divider (cancels the panel's p-4) so history + backups read as their own section. */}
           <div className="-mx-4 border-line border-t" />
+          {history}
           <BackupsSection backups={backups} busy={busy} onAction={onAction} projectId={projectId} />
         </>
       ) : null}
