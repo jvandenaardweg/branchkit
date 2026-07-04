@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
@@ -35,7 +36,21 @@ export default defineConfig({
         "@shared": resolve(import.meta.dirname, "src/shared"),
       },
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      // Must precede react(): it generates + transforms the route tree before JSX transform.
+      // routesDirectory/generatedRouteTree resolve against cwd, not the Vite root (src/renderer),
+      // so they must be absolute.
+      tanstackRouter({
+        target: "react",
+        autoCodeSplitting: false, // single-window local app; no lazy chunks over file://
+        routesDirectory: resolve(import.meta.dirname, "src/renderer/src/routes"),
+        generatedRouteTree: resolve(import.meta.dirname, "src/renderer/src/routeTree.gen.ts"),
+        quoteStyle: "double",
+        semicolons: true,
+      }),
+      react(),
+      tailwindcss(),
+    ],
     build: {
       rollupOptions: {
         input: { index: resolve(import.meta.dirname, "src/renderer/index.html") },
