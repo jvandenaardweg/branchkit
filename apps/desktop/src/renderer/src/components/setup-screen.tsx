@@ -3,14 +3,15 @@
  * card asking only for name, repo directory, and connection string. Everything else is
  * derived — naming via core's defaultNamingForBase, the migration adapter from the
  * picked repo and/or the base DB probe. Create tests the connection, adds the project,
- * and hands off immediately — App kicks the first snapshot refresh so the user watches
- * it build in the topology (pending snapshot node + live log) instead of a blocking
- * screen. Serves both first-run (zero projects) and the sidebar's "Add project"
- * (which passes `title` + `onCancel`).
+ * and hands off via onComplete — the route then lands on the new project's topology with
+ * a `?fresh` flag that kicks the first snapshot refresh, so the user watches it build
+ * (pending snapshot node + live log) instead of on a blocking screen. Serves both
+ * first-run (zero projects → /setup) and the sidebar's "Add project" (/add, which passes
+ * `title` + `onCancel`).
  *
- * Deliberately talks to `window.api` directly instead of useProjects: the hook reloads
- * the project list, which would flip App's zero-project branch and unmount this screen
- * mid-create. App only learns about the new project via onComplete.
+ * Deliberately adds the project via `window.api` directly rather than the projects
+ * context's mutators: it owns the whole test-then-create flow and only hands the new id
+ * to onComplete, which reloads the shared list before navigating.
  */
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
@@ -123,10 +124,10 @@ export function SetupScreen({
       setPhase({ step: "form", error: err instanceof Error ? err.message : "failed to create project" });
       return;
     }
-    // App's [activeId] effect hasn't fired (it still sees zero projects), so point the
-    // tray + topology poll at the new project explicitly before App's effects catch up.
-    // Non-fatal on failure: the project already exists (going back to the form would
-    // invite a duplicate create), and App re-points the poll via onComplete anyway.
+    // Point the tray + topology poll at the new project up front, before onComplete
+    // reloads the list and navigates. Non-fatal on failure: the project already exists
+    // (going back to the form would invite a duplicate create), and the topology route
+    // re-points the poll via its own setActive effect once it mounts.
     await window.api.projects.setActive(projectId).catch(() => {});
     onComplete(projectId);
   };

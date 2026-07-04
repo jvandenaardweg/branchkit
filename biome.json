@@ -9,6 +9,7 @@
       "**/tsconfig.*.json",
       "**/.env*",
       "**/package.json",
+      "!**/routeTree.gen.ts",
       "!**/node_modules",
       "!**/public",
       "!**/dist",
