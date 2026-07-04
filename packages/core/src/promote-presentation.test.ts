@@ -5,8 +5,12 @@ import {
   detectCollationMismatch,
   type MigrationStatus,
   migrationPillLabel,
+  migrationSqlSummary,
+  migrationSummaryLine,
   promoteSafety,
+  severityTone,
   snapshotDriftStatus,
+  unmergedMigrationsWarning,
   type WorktreeVerdictInput,
   worktreeVerdict,
 } from "./promote-presentation";
@@ -71,6 +75,65 @@ describe("migrationPillLabel", () => {
   });
 });
 
+describe("severityTone", () => {
+  it("maps each severity to its tone", () => {
+    expect(severityTone("destructive")).toBe("red");
+    expect(severityTone("warn")).toBe("amber");
+    expect(severityTone("info")).toBe("muted");
+  });
+});
+
+describe("migrationSqlSummary", () => {
+  it("is muted + unknown for null counts", () => {
+    expect(migrationSqlSummary(null)).toMatchObject({ known: false, tone: "muted" });
+  });
+
+  it("is muted + known for zero statements", () => {
+    expect(migrationSqlSummary({ destructive: 0, total: 0, warn: 0 })).toMatchObject({ known: true, short: "no changes", tone: "muted" });
+  });
+
+  it("is green when every statement is info", () => {
+    expect(migrationSqlSummary({ destructive: 0, total: 3, warn: 0 })).toMatchObject({ short: "3 statements", tone: "green" });
+  });
+
+  it("is amber when there is a warning but nothing destructive", () => {
+    expect(migrationSqlSummary({ destructive: 0, total: 4, warn: 1 })).toMatchObject({ short: "1 warning", tone: "amber" });
+  });
+
+  it("is red when anything is destructive", () => {
+    expect(migrationSqlSummary({ destructive: 2, total: 5, warn: 1 })).toMatchObject({ short: "2 destructive", tone: "red" });
+  });
+
+  it("accepts a full diff (reads its counts)", () => {
+    expect(migrationSqlSummary({ counts: { destructive: 1, total: 1, warn: 0 }, migrations: [] })).toMatchObject({ tone: "red" });
+  });
+});
+
+describe("migrationSummaryLine", () => {
+  it("is muted when untracked or unknown", () => {
+    expect(migrationSummaryLine(status({ guarded: false, state: "unknown" }))).toMatchObject({
+      text: "migrations not tracked",
+      tone: "muted",
+    });
+    expect(migrationSummaryLine(status({ state: "unknown" }))).toMatchObject({ text: "migration status unknown", tone: "muted" });
+  });
+
+  it("is green in sync", () => {
+    expect(migrationSummaryLine(status({}))).toEqual({ text: "✓ in sync", tone: "green" });
+  });
+
+  it("joins nonzero sets ahead → behind → pending, red when a promote is blocked", () => {
+    expect(migrationSummaryLine(status({ state: "ahead", ahead: ["a", "b"], pending: ["p"] }))).toEqual({
+      text: "▲ 2 not on main · ⚠ 1 pending",
+      tone: "red",
+    });
+  });
+
+  it("is amber for pending only", () => {
+    expect(migrationSummaryLine(status({ state: "pending", pending: ["p"] }))).toEqual({ text: "⚠ 1 pending", tone: "amber" });
+  });
+});
+
 describe("snapshotDriftStatus", () => {
   it("is unknown for null drift", () => {
     expect(snapshotDriftStatus(null)).toMatchObject({ known: false, inSync: false, tone: "muted" });
@@ -119,6 +182,32 @@ describe("blockingMigrationCount", () => {
     expect(blockingMigrationCount(status({ behind: ["c"], pending: ["d", "e"] }))).toBe(1);
     expect(blockingMigrationCount(status({ pending: ["d", "e"] }))).toBe(2);
     expect(blockingMigrationCount(status({}))).toBe(0);
+  });
+});
+
+describe("unmergedMigrationsWarning", () => {
+  it("is null when there is nothing ahead (in sync, behind, or pending only)", () => {
+    expect(unmergedMigrationsWarning(status({}))).toBeNull();
+    expect(unmergedMigrationsWarning(status({ state: "behind", behind: ["m1"] }))).toBeNull();
+    expect(unmergedMigrationsWarning(status({ state: "pending", pending: ["m1"] }))).toBeNull();
+  });
+
+  it("is null when the project is unguarded, even with an ahead set", () => {
+    expect(unmergedMigrationsWarning(status({ guarded: false, state: "ahead", ahead: ["m1"] }))).toBeNull();
+  });
+
+  it("warns with singular copy for one ahead migration", () => {
+    expect(unmergedMigrationsWarning(status({ state: "ahead", ahead: ["m1"] }))).toEqual({
+      count: 1,
+      text: "▲ 1 migration applied here isn't on main yet — its applied state will be discarded, though the migration file stays on disk.",
+    });
+  });
+
+  it("warns with plural copy for several ahead migrations", () => {
+    expect(unmergedMigrationsWarning(status({ state: "ahead", ahead: ["m1", "m2", "m3"] }))).toEqual({
+      count: 3,
+      text: "▲ 3 migrations applied here aren't on main yet — their applied state will be discarded, though the migration files stay on disk.",
+    });
   });
 });
 

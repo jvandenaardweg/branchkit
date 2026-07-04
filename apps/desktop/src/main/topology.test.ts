@@ -2,8 +2,9 @@ import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
+import { clearMigrationScanCache } from "./migration-scan-cache";
 import type { CatalogDb } from "./pg-client";
 import { buildTopology, type TopologyDeps } from "./topology";
 
@@ -22,15 +23,32 @@ class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote: boolean;
   /** Every db name whose applied history was queried — the poll must never touch backups. */
   readonly appliedQueries: string[] = [];
+  /** How many times a migration's SQL was actually read — used to assert the scan cache. */
+  readCount = 0;
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
-  constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>, guardsPromote = true) {
+  /** Migration SQL keyed `${migrationsDir}\0${name}`. */
+  private readonly sqlByKey: Record<string, string>;
+  constructor(
+    onDisk: Record<string, string[]>,
+    appliedByDb: Record<string, string[] | null>,
+    guardsPromote = true,
+    sqlByKey: Record<string, string> = {}
+  ) {
     this.onDisk = onDisk;
     this.appliedByDb = appliedByDb;
     this.guardsPromote = guardsPromote;
+    this.sqlByKey = sqlByKey;
   }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
+  }
+  migrationsDir(dir: string): string {
+    return dir;
+  }
+  readMigrationSql(dir: string, name: string): Promise<string | null> {
+    this.readCount += 1;
+    return Promise.resolve(this.sqlByKey[`${dir}\0${name}`] ?? null);
   }
   listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
     this.appliedQueries.push(db);
@@ -71,6 +89,11 @@ const WORKTREES: WorktreeInfo[] = [
   { path: "/repo", branch: "main", isMain: true, head: "aaa" },
   { path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" },
 ];
+
+// The scan cache is process-global; reset it so cross-build cache assertions are isolated.
+beforeEach(() => {
+  clearMigrationScanCache();
+});
 
 describe("buildTopology", () => {
   it("assembles base, snapshot, backups, and worktree nodes when reachable", async () => {
@@ -319,5 +342,44 @@ describe("buildTopology", () => {
 
     expect(graph.base?.collationMismatch).toBeNull();
     expect(graph.snapshot?.collationMismatch).toBeNull();
+  });
+});
+
+describe("buildTopology migrationDiffCounts", () => {
+  const DBS: CatalogDb[] = [
+    { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+  ];
+
+  it("populates counts from the worktree's pending migration SQL", async () => {
+    const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] }, true, {
+      "/repo/wt-feature\0m2": 'DROP TABLE "x";',
+    });
+    const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrations.state).toBe("pending");
+    expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
+  });
+
+  it("is null with the none adapter (no SQL to inspect)", async () => {
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases: DBS, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrationDiffCounts).toBeNull();
+  });
+
+  it("reports zero counts and reads nothing for an in-sync worktree", async () => {
+    const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] });
+    const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrations.state).toBe("in_sync");
+    expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 0, total: 0, warn: 0 });
+    expect(adapter.readCount).toBe(0);
+  });
+
+  it("caches a migration scan across builds (reads its SQL once)", async () => {
+    const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] }, true, {
+      "/repo/wt-feature\0m2": 'DROP INDEX "i";',
+    });
+    await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+    await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+    expect(adapter.readCount).toBe(1);
   });
 });

@@ -1,4 +1,5 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import { type MigrationDiffCounts, sumCounts } from "@pg-worktrees/core/migration-sql";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { detectCollationMismatch } from "@pg-worktrees/core/promote-presentation";
 import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
@@ -13,6 +14,7 @@ import {
 import { parseDbMeta } from "@pg-worktrees/core/worktree-ops";
 import type { BackupNode, BaseLikeNode, MigrationStatus, OrphanNode, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
+import { cachedMigrationScan } from "./migration-scan-cache";
 import type { CatalogDb } from "./pg-client";
 
 /** Everything buildTopology needs, injected so it can be unit-tested without a live server. */
@@ -66,6 +68,41 @@ async function migrationStatusFor(
   const applied = dbExists ? await deps.adapter.listAppliedMigrations(deps.connector, dbName) : null;
   const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, worktreeOnDisk });
   return { ...assessment, guarded: deps.adapter.guardsPromote };
+}
+
+/**
+ * Severity counts of a worktree's schema diff, for the polled graph — the cheap,
+ * cached companion to the on-demand full diff ({@link ./migration-diff}). `null` when
+ * the adapter can't supply SQL or the migration state is unknown. Ahead + pending read
+ * from the worktree's dir, behind from main's; every read goes through the immutable-
+ * folder scan cache, so an in-sync worktree (all sets empty) costs zero reads.
+ */
+async function migrationDiffCountsFor(
+  adapter: MigrationAdapter,
+  mainDir: string | null,
+  worktreeDir: string,
+  migrations: MigrationStatus
+): Promise<MigrationDiffCounts | null> {
+  if (!migrations.guarded || migrations.state === "unknown") {
+    return null;
+  }
+  const worktreeMigrationsDir = adapter.migrationsDir(worktreeDir);
+  if (worktreeMigrationsDir === null) {
+    return null;
+  }
+  const tasks = [
+    ...[...migrations.ahead, ...migrations.pending].map((name) =>
+      cachedMigrationScan(worktreeMigrationsDir, name, () => adapter.readMigrationSql(worktreeDir, name))
+    ),
+  ];
+  const mainMigrationsDir = mainDir === null ? null : adapter.migrationsDir(mainDir);
+  if (mainMigrationsDir !== null && mainDir !== null) {
+    for (const name of migrations.behind) {
+      tasks.push(cachedMigrationScan(mainMigrationsDir, name, () => adapter.readMigrationSql(mainDir, name)));
+    }
+  }
+  const scans = await Promise.all(tasks);
+  return sumCounts(scans.map((scan) => scan.counts));
 }
 
 export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> {
@@ -162,6 +199,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
         migrationStatusFor(deps, dbExists, dbName, mainOnDisk, worktreeOnDisk),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
+      const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);
       const collisionGroup = wt.branch ? slugCollisions.get(devDbNameForBranch(wt.branch, deps.naming)) : undefined;
 
       return {
@@ -177,6 +215,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
         lastCommitAt: gitInfo.lastCommitAt,
         lastCommitSubject: gitInfo.lastCommitSubject,
         meta: parseDbMeta(db?.comment ?? null),
+        migrationDiffCounts,
         migrations,
         path: wt.path,
         sizeLabel: formatSize(db?.sizeBytes ?? 0),

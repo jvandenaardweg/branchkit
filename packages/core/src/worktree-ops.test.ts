@@ -46,6 +46,12 @@ class FakeAdapter implements MigrationAdapter {
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
+  migrationsDir(dir: string): string {
+    return dir;
+  }
+  readMigrationSql(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
   listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }

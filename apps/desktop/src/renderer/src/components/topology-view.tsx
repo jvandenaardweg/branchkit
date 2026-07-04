@@ -8,6 +8,7 @@ import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
 import { RefreshIcon } from "./icons";
+import { MigrationDiffScreen } from "./migration-diff-screen";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
@@ -38,6 +39,10 @@ export function TopologyView({
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
+  // The schema-diff screen is local state (not an App.tsx mode) so `← Back` restores the
+  // prior selection + split untouched, and the sidebar stays. Addressed by worktree path;
+  // if that worktree vanishes from a pushed graph, we fall back to the normal panes.
+  const [diffWorktreePath, setDiffWorktreePath] = useState<string | null>(null);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
 
   // Ref guard, not just the effect deps: StrictMode double-invokes effects and
@@ -96,6 +101,8 @@ export function TopologyView({
     [project.id]
   );
 
+  const diffWorktree = diffWorktreePath ? (graph?.worktrees.find((wt) => wt.path === diffWorktreePath) ?? null) : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Header
@@ -109,94 +116,99 @@ export function TopologyView({
         showAll={showAll}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-        {graph && !graph.reachable ? (
-          <Notice className="shrink-0" size="md" tone="red">
-            Postgres unreachable — {graph.error ?? "check the project's connection string."}
-          </Notice>
-        ) : null}
+      {diffWorktree ? (
+        <MigrationDiffScreen onBack={() => setDiffWorktreePath(null)} projectId={project.id} worktree={diffWorktree} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
+          {graph && !graph.reachable ? (
+            <Notice className="shrink-0" size="md" tone="red">
+              Postgres unreachable — {graph.error ?? "check the project's connection string."}
+            </Notice>
+          ) : null}
 
-        {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
+          {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
 
-        <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
-          <Card
-            className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden"
-            ref={topPaneRef}
-            style={{ flexBasis: `${topFraction * 100}%` }}
-            variant="shell"
-          >
-            <div className="relative min-w-0 flex-1">
-              <CanvasChrome down={!reachable} project={project} />
+          <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
+            <Card
+              className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden"
+              ref={topPaneRef}
+              style={{ flexBasis: `${topFraction * 100}%` }}
+              variant="shell"
+            >
+              <div className="relative min-w-0 flex-1">
+                <CanvasChrome down={!reachable} project={project} />
+                {graph ? (
+                  <TopologyCanvas
+                    baseName={project.naming.baseDbName}
+                    graph={graph}
+                    onSelect={setSelectedId}
+                    selectedId={selectedId}
+                    showAll={showAll}
+                    snapshotName={project.naming.snapshotDbName}
+                  />
+                ) : (
+                  <CanvasFallback error={error} loading={loading} />
+                )}
+              </div>
               {graph ? (
-                <TopologyCanvas
-                  baseName={project.naming.baseDbName}
+                <DetailPanel
+                  busy={busy}
+                  events={events}
                   graph={graph}
-                  onSelect={setSelectedId}
+                  naming={project.naming}
+                  onAction={run}
+                  onClose={handleCloseDetail}
+                  onSetProtected={handleSetProtected}
+                  onViewSchemaChanges={setDiffWorktreePath}
+                  projectId={project.id}
+                  reachable={reachable}
                   selectedId={selectedId}
-                  showAll={showAll}
-                  snapshotName={project.naming.snapshotDbName}
                 />
               ) : (
-                <CanvasFallback error={error} loading={loading} />
+                <DetailPanelPlaceholder error={error} loading={loading} />
               )}
-            </div>
-            {graph ? (
-              <DetailPanel
-                busy={busy}
-                events={events}
-                graph={graph}
-                naming={project.naming}
-                onAction={run}
-                onClose={handleCloseDetail}
-                onSetProtected={handleSetProtected}
-                projectId={project.id}
-                reachable={reachable}
-                selectedId={selectedId}
-              />
-            ) : (
-              <DetailPanelPlaceholder error={error} loading={loading} />
-            )}
-          </Card>
+            </Card>
 
-          <div
-            aria-orientation="horizontal"
-            aria-valuemax={85}
-            aria-valuemin={25}
-            aria-valuenow={Math.round(topFraction * 100)}
-            className="group flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
-            onKeyDown={(event) => {
-              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                event.preventDefault();
-                setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
-              }
-            }}
-            onPointerDown={(event) => {
-              const topPane = splitRef.current?.firstElementChild;
-              grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
-              liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setDragging(true);
-            }}
-            onPointerMove={handleDividerMove}
-            onPointerUp={(event) => {
-              event.currentTarget.releasePointerCapture(event.pointerId);
-              setDragging(false);
-              setTopFraction(liveFractionRef.current);
-            }}
-            role="separator"
-            tabIndex={0}
-          >
             <div
-              className={cn("h-1 w-16 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
-            />
-          </div>
+              aria-orientation="horizontal"
+              aria-valuemax={85}
+              aria-valuemin={25}
+              aria-valuenow={Math.round(topFraction * 100)}
+              className="group flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
+                }
+              }}
+              onPointerDown={(event) => {
+                const topPane = splitRef.current?.firstElementChild;
+                grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
+                liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setDragging(true);
+              }}
+              onPointerMove={handleDividerMove}
+              onPointerUp={(event) => {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+                setDragging(false);
+                setTopFraction(liveFractionRef.current);
+              }}
+              role="separator"
+              tabIndex={0}
+            >
+              <div
+                className={cn("h-1 w-16 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
+              />
+            </div>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            <ActivityLog busy={busy !== null} events={events} onClear={clear} />
-            {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <ActivityLog busy={busy !== null} events={events} onClear={clear} />
+              {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -25,6 +25,7 @@ function worktree(overrides: Partial<WorktreeNode>): WorktreeNode {
     lastCommitAt: null,
     lastCommitSubject: null,
     meta: {},
+    migrationDiffCounts: null,
     migrations: { assessed: false, state: "unknown", ahead: [], behind: [], pending: [] } as unknown as WorktreeNode["migrations"],
     path: "/wt/foo",
     sizeLabel: "",

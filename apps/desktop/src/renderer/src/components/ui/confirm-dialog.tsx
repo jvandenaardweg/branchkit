@@ -4,11 +4,11 @@ import { DialogActions, DialogDescription, DialogPopup, DialogRoot, DialogTitle 
 import { Input } from "./input";
 
 interface ConfirmDialogProps {
-  /** Extra dialog body (advisory lists, checkboxes, log streams, errors). */
-  children?: ReactNode;
   /** Swaps the confirm label and locks the dialog open while the action runs. */
   busy?: boolean;
   busyLabel?: string;
+  /** Extra dialog body (advisory lists, checkboxes, log streams, errors). */
+  children?: ReactNode;
   confirmDisabled?: boolean;
   confirmLabel: string;
   description?: ReactNode;
@@ -66,7 +66,11 @@ export function ConfirmDialog({
           </div>
         ) : null}
         <DialogActions>
-          <Button disabled={busy || confirmDisabled || typeGateLocked} onClick={onConfirm} variant={tone === "snapshot" ? "snapshot" : "destructive"}>
+          <Button
+            disabled={busy || confirmDisabled || typeGateLocked}
+            onClick={onConfirm}
+            variant={tone === "snapshot" ? "snapshot" : "destructive"}
+          >
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
           <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">

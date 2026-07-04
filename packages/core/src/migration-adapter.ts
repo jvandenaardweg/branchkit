@@ -9,7 +9,9 @@
  * semantics from {@link ./worktree-migrations} are enforced.
  */
 import { readdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isSafeMigrationName } from "./migration-sql";
 import type { PgConnector } from "./pg-ports";
 import { listOnDiskMigrations, MIGRATION_DIR_PATTERN } from "./worktree-migrations";
 
@@ -23,10 +25,31 @@ export interface MigrationAdapter {
    * Migration names applied in `dbName`.
    *  - `string[]` (possibly empty) when the history table exists.
    *  - `null` when the state is unknowable (DB unreachable, or no adapter).
+   *
+   * The names returned here must live in the same name space as
+   * {@link listOnDiskMigrations} and {@link readMigrationSql}, because
+   * {@link ./worktree-migrations.assessMigrationStatus} correlates them by exact string.
+   * Prisma stores migration *names*, so this is a direct query; a hash-based tracker
+   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) would instead
+   * need a `worktreeDir` hint here to map hashes back to names via its on-disk journal —
+   * deliberately not added until such an adapter lands.
    */
   listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null>;
   /** Migration folder names committed on disk in a worktree (sorted). */
   listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
+  /**
+   * Absolute path of this worktree's migrations directory — the stable identity a scan
+   * cache keys on (migration folders are immutable once written). `null` means this
+   * adapter cannot supply SQL for inspection (the documented convention for
+   * {@link NoneAdapter} and any future adapter whose migrations are not `.sql` files);
+   * SQL inspection is then disabled while migration listing keeps working.
+   */
+  migrationsDir(worktreeDir: string): string | null;
+  /**
+   * The raw SQL text of migration `name` under `worktreeDir`, or `null` when it cannot
+   * be read (missing file, or a name that fails the adapter's safety/naming checks).
+   */
+  readMigrationSql(worktreeDir: string, name: string): Promise<string | null>;
 }
 
 const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";
@@ -132,6 +155,24 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
     return listOnDiskMigrations(worktreeDir, this.migrationsPath);
   }
 
+  migrationsDir(worktreeDir: string): string {
+    return join(worktreeDir, this.migrationsPath);
+  }
+
+  async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
+    // Two-layer name check: the shared traversal defense plus Prisma's own folder
+    // pattern (`<timestamp>_<name>`), so a crafted name can neither escape the dir nor
+    // point at a non-migration folder.
+    if (!isSafeMigrationName(name) || !MIGRATION_DIR_PATTERN.test(name)) {
+      return null;
+    }
+    try {
+      return await readFile(join(this.migrationsDir(worktreeDir), name, "migration.sql"), "utf8");
+    } catch {
+      return null;
+    }
+  }
+
   async listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null> {
     try {
       return await connector.withClient(dbName, async (client) => {
@@ -155,6 +196,14 @@ export class NoneAdapter implements MigrationAdapter {
 
   listOnDiskMigrations(_worktreeDir?: string): Promise<string[]> {
     return Promise.resolve([]);
+  }
+
+  migrationsDir(_worktreeDir?: string): string | null {
+    return null;
+  }
+
+  readMigrationSql(_worktreeDir?: string, _name?: string): Promise<string | null> {
+    return Promise.resolve(null);
   }
 
   listAppliedMigrations(_connector?: PgConnector, _dbName?: string): Promise<string[] | null> {

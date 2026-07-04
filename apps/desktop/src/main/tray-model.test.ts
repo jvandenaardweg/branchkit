@@ -21,6 +21,7 @@ function worktree(overrides: Partial<WorktreeNode> = {}): WorktreeNode {
     lastCommitAt: null,
     lastCommitSubject: null,
     meta: {},
+    migrationDiffCounts: null,
     migrations: migrations(),
     path: "/repo/wt-x",
     sizeLabel: "0 B",

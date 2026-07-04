@@ -6,6 +6,7 @@ import type {
   ActionEvent,
   ActionRequest,
   ActionResult,
+  MigrationDiff,
   ProjectInput,
   ProjectSummary,
   PurgePreviewEntry,
@@ -45,6 +46,8 @@ export const IPC = {
   dbSetProtected: "db:setProtected",
   /** Renderer -> main: one backup's advisory "behind main" migration list (restore dialog). */
   backupsBehindMain: "backups:behindMain",
+  /** Renderer -> main: one worktree's full schema diff (classified migration SQL), for the diff screen. */
+  migrationsDiff: "migrations:diff",
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
   updateCheck: "update:check",
@@ -185,6 +188,12 @@ export interface Api {
     /** Returns the freshly re-read OS state so the caller always reflects OS truth. */
     set(openAtLogin: boolean): Promise<LoginItemState>;
   };
+  /**
+   * One worktree's full schema diff — its ahead/pending/behind migrations' SQL,
+   * classified by severity. Computed on demand (and re-run by the screen's Refresh),
+   * deliberately not part of the polled graph, which carries only the cheap counts.
+   */
+  migrationDiff(projectId: string, worktreePath: string): Promise<MigrationDiff>;
   /** Open a native folder picker and inspect the chosen repo dir; null when cancelled. */
   pickRepoDir(): Promise<RepoDirPick | null>;
   projects: {
