@@ -17,18 +17,26 @@ const SIZES: Record<Size, string> = {
   sm: "h-7 px-2.5 text-xs",
 };
 
+/** Square counterparts of {@link SIZES} — equal width/height, no horizontal padding, for icon-only buttons. */
+const SQUARE_SIZES: Record<Size, string> = {
+  default: "size-8 text-sm",
+  sm: "size-7 text-xs",
+};
+
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
+  /** Render as a square, icon-only button (equal width/height, no horizontal padding) so a single glyph sits centered. */
+  square?: boolean;
   variant?: Variant;
 }
 
-export function Button({ className, variant = "outline", size = "default", type = "button", ...props }: ButtonProps) {
+export function Button({ className, variant = "outline", size = "default", square = false, type = "button", ...props }: ButtonProps) {
   return (
     <button
       className={cn(
         "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:size-4",
         VARIANTS[variant],
-        SIZES[size],
+        (square ? SQUARE_SIZES : SIZES)[size],
         className
       )}
       type={type}

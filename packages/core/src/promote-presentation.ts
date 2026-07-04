@@ -182,3 +182,143 @@ export function blockingMigrationCount(migrations: MigrationStatus): number {
   }
   return migrations.pending.length;
 }
+
+/** Everything the worktree detail pane's single verdict slot needs to decide its story. */
+export interface WorktreeVerdictInput {
+  /** Base's collation mismatch (if any) — blocks a promote until repaired. */
+  baseCollationMismatch: CollationMismatch | null;
+  dbExists: boolean;
+  migrations: MigrationStatus;
+  /** False when the last poll couldn't reach Postgres — DB state is then unknown. */
+  reachable: boolean;
+  /** Other branches whose name slugifies to this same database. */
+  slugCollisionBranches: string[];
+}
+
+/** The computed health verdict rendered in the worktree pane's single slot. */
+export interface WorktreeVerdict {
+  /** One or two sentences including the fix; null for the healthy state (no callout). */
+  explanation: string | null;
+  headline: string;
+  /** Blocking/pending migration names to list under the headline; [] when none. */
+  migrations: string[];
+  /** False ⇒ the promote button is disabled. */
+  promoteAllowed: boolean;
+  tone: StatusTone;
+}
+
+/**
+ * The single, pane-only health verdict for a selected worktree. Composes
+ * {@link promoteSafety} for the promote decision (never re-derives it) and layers the
+ * pane-only concerns — reachability, slug collisions, base collation — on top. Single
+ * slot, first match wins; see the verdict table in the pane redesign. Copy is lifted
+ * from the pane's prior notices so no wording is invented.
+ */
+export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
+  const { baseCollationMismatch, dbExists, migrations, reachable, slugCollisionBranches } = input;
+  // Rows 3–6 fall out of promoteSafety itself; reachability, existence and the base's
+  // collation are the pane-only gates layered on top.
+  const promoteAllowed = promoteSafety(migrations, dbExists).safe && reachable && dbExists && baseCollationMismatch === null;
+  const count = blockingMigrationCount(migrations);
+  const plural = count === 1 ? "" : "s";
+
+  // 1 — Postgres unreachable: DB state is unknown, so no verdict can be trusted.
+  if (!reachable) {
+    return {
+      explanation: "DB state unknown; actions are disabled until the connection is back.",
+      headline: "Postgres unreachable",
+      migrations: [],
+      promoteAllowed,
+      tone: "muted",
+    };
+  }
+  // 2 — No database yet: create from snapshot is the primary action.
+  if (!dbExists) {
+    return {
+      explanation: "Create from snapshot to start working — the clone already includes the current schema.",
+      headline: "No database",
+      migrations: [],
+      promoteAllowed,
+      tone: "muted",
+    };
+  }
+  // 3 — Migrations applied here but missing from main.
+  if (migrations.guarded && migrations.ahead.length > 0) {
+    return {
+      explanation: "Applied here but missing from the main checkout — merge into main first, then promote.",
+      headline: `${count} migration${plural} ahead of main`,
+      migrations: migrations.ahead,
+      promoteAllowed,
+      tone: "red",
+    };
+  }
+  // 4 — Main has migrations missing here: promoting would regress the schema.
+  if (migrations.guarded && migrations.behind.length > 0) {
+    return {
+      explanation: "Main has migrations missing here — promoting would regress the schema. Merge or rebase from main first.",
+      headline: `${count} migration${plural} behind main`,
+      migrations: migrations.behind,
+      promoteAllowed,
+      tone: "red",
+    };
+  }
+  // 5 — On disk but not applied in this worktree (only reachable when guarded).
+  if (migrations.pending.length > 0) {
+    return {
+      explanation: "On disk but not applied — apply migrations in this worktree before promoting.",
+      headline: `${count} pending migration${plural}`,
+      migrations: migrations.pending,
+      promoteAllowed,
+      tone: "amber",
+    };
+  }
+  // 6 — Guarded but the applied set couldn't be read.
+  if (migrations.guarded && migrations.state === "unknown") {
+    return {
+      explanation: "Cannot verify promote safety.",
+      headline: "Migration status unknown",
+      migrations: [],
+      promoteAllowed,
+      tone: "muted",
+    };
+  }
+  // 7 — Two or more branches map to this same database name.
+  if (slugCollisionBranches.length > 0) {
+    const branches = slugCollisionBranches.map((branch) => `"${branch}"`).join(", ");
+    return {
+      explanation: `Branches ${branches} map to the same database — creating or re-cloning here overwrites their data.`,
+      headline: "Slug collision",
+      migrations: [],
+      promoteAllowed,
+      tone: "amber",
+    };
+  }
+  // 8 — Base's collation repair must run before a promote's backup can succeed.
+  if (baseCollationMismatch) {
+    return {
+      explanation: "Repair it from the base panel first, then promote.",
+      headline: "Base needs collation repair",
+      migrations: [],
+      promoteAllowed,
+      tone: "amber",
+    };
+  }
+  // 9 — No migration adapter: promote is allowed but schema safety is unverified.
+  if (!migrations.guarded) {
+    return {
+      explanation: "No migration adapter — schema safety can't be verified, but promote is allowed.",
+      headline: "Migrations not tracked",
+      migrations: [],
+      promoteAllowed,
+      tone: "muted",
+    };
+  }
+  // 10 — Healthy: in sync with base, safe to promote.
+  return {
+    explanation: null,
+    headline: "In sync with base",
+    migrations: [],
+    promoteAllowed,
+    tone: "green",
+  };
+}
