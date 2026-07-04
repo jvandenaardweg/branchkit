@@ -13,5 +13,28 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts"],
+    coverage: {
+      provider: "v8",
+      // Non-UI code only: main process, standalone CLI, and the shared IPC/domain
+      // contract. The renderer is validated via the launch smoke-test, not vitest.
+      include: ["src/cli/**/*.ts", "src/main/**/*.ts", "src/shared/**/*.ts"],
+      exclude: [
+        "src/**/*.test.ts",
+        // Electron/CLI entry points: importing them runs top-level lifecycle side
+        // effects (app.whenReady, single-instance lock, process.on handlers, an
+        // auto-run main() that calls process.exit). All extractable logic already
+        // lives in — and is tested through — dedicated modules (app-url-policy,
+        // login-item-model, args, commands, …).
+        "src/main/index.ts",
+        "src/cli/index.ts",
+      ],
+      reporter: ["text", "html"],
+      thresholds: {
+        statements: 95,
+        branches: 95,
+        functions: 95,
+        lines: 95,
+      },
+    },
   },
 });

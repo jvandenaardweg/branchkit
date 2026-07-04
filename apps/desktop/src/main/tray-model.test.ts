@@ -118,6 +118,11 @@ describe("buildTrayModel", () => {
     expect(model.worktrees[0]).toMatchObject({ path: "/repo/wt-x", dbName: "app_dev_feature_x" });
   });
 
+  it("labels a detached-HEAD worktree as (detached)", () => {
+    const model = buildTrayModel(graph({ worktrees: [worktree({ branch: null })] }), PROJECT, null);
+    expect(model.worktrees[0].branch).toBe("(detached)");
+  });
+
   it("surfaces the snapshot drift short-label + tone from core", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });

@@ -28,4 +28,20 @@ describe("pgRootDirForCli", () => {
     const selfPath = "/repo/apps/desktop/src/cli/index.ts";
     expect(pgRootDirForCli(selfPath)).toBe(resolve("/repo/apps/desktop/resources/pg", pgArchDir()));
   });
+
+  it("defaults the self path to process.argv[1] when none is passed", () => {
+    vi.stubEnv("PG_WORKTREES_PG_DIR", "/default/pg");
+    expect(pgRootDirForCli()).toBe("/default/pg");
+  });
+
+  it("tolerates a missing process.argv[1]", () => {
+    const original = process.argv;
+    process.argv = ["node"];
+    try {
+      vi.stubEnv("PG_WORKTREES_PG_DIR", "/default/pg");
+      expect(pgRootDirForCli()).toBe("/default/pg");
+    } finally {
+      process.argv = original;
+    }
+  });
 });

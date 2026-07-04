@@ -151,12 +151,96 @@ describe("runAction", () => {
     expect(calls).toContainEqual(["promote", { source: "app_dev_wt_feature_foo", worktreePath: "/repo/wt", mainWorktreePath: "/repo" }]);
   });
 
+  it("promote requires a worktree path", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "promote" }, onEvent, undefined, ops)).rejects.toThrow(/promote requires a worktree/);
+    expect(calls).toEqual([]);
+  });
+
+  it("drop resolves the branch db name and drops the worktree db", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "drop", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["drop", "app_dev_wt_feature_foo"]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("drop requires a worktree path", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "drop" }, onEvent, undefined, ops)).rejects.toThrow(/drop requires a worktree/);
+    expect(calls).toEqual([]);
+  });
+
+  it("refresh dispatches to the snapshot rebuild op and exits cleanly", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "refresh" }, onEvent, undefined, ops);
+
+    expect(calls).toEqual([["refresh"]]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("backup dispatches to the base backup op and exits cleanly", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "backup" }, onEvent, undefined, ops);
+
+    expect(calls).toEqual([["backup"]]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("dropBackup drops a valid backup database", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(makeDeps(), { kind: "dropBackup", dbName: "app_dev_bak_20260101000000" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["dropBackup", "app_dev_bak_20260101000000"]);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
   it("rejects dropBackup with a non-backup name", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
     await expect(runAction(makeDeps(), { kind: "dropBackup", dbName: "app_dev_wt_x" }, onEvent, undefined, ops)).rejects.toThrow(
       /valid backup database name/
     );
+  });
+
+  it("echoes a passwordless connection string unredacted", async () => {
+    const { ops } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(
+      makeDeps({ connectionStringForDb: (db) => `postgres://localhost:5432/${db}` }),
+      { kind: "create", worktreePath: "/repo/wt" },
+      onEvent,
+      undefined,
+      ops
+    );
+
+    expect(events.map((e) => e.data)).toContainEqual("connection string: postgres://localhost:5432/app_dev_wt_feature_foo");
+  });
+
+  it("echoes an unparseable connection string verbatim", async () => {
+    const { ops } = fakeOps();
+    const { onEvent, events } = collect();
+
+    await runAction(
+      makeDeps({ connectionStringForDb: () => "not a url" }),
+      { kind: "create", worktreePath: "/repo/wt" },
+      onEvent,
+      undefined,
+      ops
+    );
+
+    expect(events.map((e) => e.data)).toContainEqual("connection string: not a url");
   });
 
   it("restoreBackup forwards a valid backup name and the main worktree path (behind-main warning)", async () => {
@@ -234,6 +318,22 @@ describe("runAction", () => {
     expect(calls).toContainEqual(["sweep", ["app_dev_wt_dead_a", "app_dev_wt_dead_b"]]);
   });
 
+  it("sweepOrphans ignores branchless (detached) worktrees when recomputing orphans", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_dead_a", "app_dev_wt_main"]);
+    const { onEvent } = collect();
+    const deps = makeDeps({
+      listWorktrees: () =>
+        Promise.resolve([
+          { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+          { path: "/repo/detached", branch: null, isMain: false, head: "ccc" },
+        ]),
+    });
+
+    await runAction(deps, { kind: "sweepOrphans" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual(["sweep", ["app_dev_wt_dead_a"]]);
+  });
+
   it("sweepOrphans exits cleanly without sweeping when there are no orphans", async () => {
     const { ops, calls } = fakeOps(["app_dev_wt_main"]);
     const { onEvent, events } = collect();
@@ -263,6 +363,15 @@ describe("runAction", () => {
 
     expect(calls).toEqual([["repairCollation"]]);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("throws on an unknown action kind", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(
+      runAction(makeDeps(), { kind: "bogus" } as unknown as Parameters<typeof runAction>[1], onEvent, undefined, ops)
+    ).rejects.toThrow(/unknown action: bogus/);
+    expect(calls).toEqual([]);
   });
 
   it("aborts before running when the signal is already aborted", async () => {

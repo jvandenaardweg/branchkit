@@ -195,4 +195,62 @@ describe("ConfigStore", () => {
     expect(store.get(id)?.provisioning).toEqual(expected);
     expect(store.list()[0].provisioning).toEqual(expected);
   });
+
+  it("rejects a blank project name", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, name: "   " })).toThrow(/project name is required/);
+  });
+
+  it("rejects a blank repository directory", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, repoDir: "  " })).toThrow(/repository directory is required/);
+  });
+
+  it("rejects a prisma migrationsPath that is present but blank", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, migration: { type: "prisma", migrationsPath: "   " } })).toThrow(/migrationsPath cannot be blank/);
+  });
+
+  it("accepts a prisma project with no migrationsPath set", () => {
+    const { store } = makeStore();
+    const summary = store.add({ ...INPUT, migration: { type: "prisma" } });
+    expect(summary.migration).toEqual({ type: "prisma" });
+  });
+
+  it("accepts a project with no migrations (type: none)", () => {
+    const { store } = makeStore();
+    const summary = store.add({ ...INPUT, migration: { type: "none", migrationsPath: "   " } });
+    expect(summary.migration.type).toBe("none");
+  });
+
+  it("accepts a valid relative file-injection target", () => {
+    const { store } = makeStore();
+    const summary = store.add({ ...INPUT, injection: { mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" } });
+    expect(summary.injection).toEqual({ mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" });
+  });
+
+  it("rejects file injection missing only the key", () => {
+    const { store } = makeStore();
+    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "sub/.env", key: "  " } })).toThrow(
+      /file injection requires/
+    );
+  });
+
+  it("adds a project without a connection string (no secret, naming from input)", () => {
+    const { store } = makeStore();
+    const summary = store.add({ ...INPUT, baseConnectionString: "" });
+    expect(summary.hasConnection).toBe(false);
+    expect(summary.naming.baseDbName).toBe("app_dev");
+    expect(store.get(summary.id)?.baseConnectionString).toBe("");
+  });
+
+  it("returns null from get() for an unknown id", () => {
+    const { store } = makeStore();
+    expect(store.get("nope")).toBeNull();
+  });
+
+  it("throws when update targets an unknown id", () => {
+    const { store } = makeStore();
+    expect(() => store.update("nope", INPUT)).toThrow(/project not found: nope/);
+  });
 });

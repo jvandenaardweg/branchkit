@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAppRendererUrl } from "./app-url-policy";
+import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
 
 const PACKAGED = {
   packagedIndexPath: "/Applications/pg-worktrees.app/Contents/Resources/app.asar/out/renderer/index.html",
@@ -56,5 +56,13 @@ describe("isAppRendererUrl (hostile input)", () => {
     expect(isAppRendererUrl("devtools://devtools/bundled/devtools_app.html", PACKAGED)).toBe(false);
     expect(isAppRendererUrl("chrome-extension://abc/index.html", PACKAGED)).toBe(false);
     expect(isAppRendererUrl("about:blank", PACKAGED)).toBe(false);
+  });
+});
+
+describe("appUrlPolicy", () => {
+  it("resolves this bundle's packaged renderer entry and carries the module's dev URL", () => {
+    const policy = appUrlPolicy();
+    expect(policy.packagedIndexPath).toMatch(/renderer[/\\]index\.html$/);
+    expect(policy.rendererDevUrl).toBe(rendererDevUrl);
   });
 });

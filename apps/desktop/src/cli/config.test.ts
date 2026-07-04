@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CliProjectEntry } from "./config";
-import { fallbackEntry, readCliProjects, readEnvLine, resolveConnectionString, resolveProjectEntry } from "./config";
+import { cliProjectsPath, fallbackEntry, readCliProjects, readEnvLine, resolveConnectionString, resolveProjectEntry } from "./config";
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-cli-config-"));
@@ -21,6 +21,15 @@ function entry(repoDir: string): CliProjectEntry {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+describe("cliProjectsPath", () => {
+  it("honors PG_WORKTREES_CONFIG and otherwise falls back to the app support dir", () => {
+    vi.stubEnv("PG_WORKTREES_CONFIG", "/custom/cli-projects.json");
+    expect(cliProjectsPath()).toBe("/custom/cli-projects.json");
+    vi.stubEnv("PG_WORKTREES_CONFIG", undefined);
+    expect(cliProjectsPath()).toBe(join(homedir(), "Library", "Application Support", "pg-worktrees", "cli-projects.json"));
+  });
 });
 
 describe("readEnvLine", () => {
@@ -99,5 +108,9 @@ describe("fallbackEntry", () => {
   it("uses the none adapter when no prisma/migrations dir exists", async () => {
     const dir = await tmp();
     expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "none" });
+  });
+
+  it("throws when the connection string carries no database name", () => {
+    expect(() => fallbackEntry("/repo", "postgres://u@h/")).toThrow(/no database name/);
   });
 });

@@ -6,7 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 
-import { clearGitCaches, defaultBranchRef, getWorktreeGitInfo, listStaleWorktrees } from "./git";
+import {
+  clearGitCaches,
+  defaultBranchRef,
+  getBranchForPath,
+  getMainWorktreeRoot,
+  getWorktreeGitInfo,
+  listStaleWorktrees,
+  listWorktrees,
+  pruneWorktrees,
+} from "./git";
 
 type GitHandler = (args: string[]) => string;
 
@@ -58,6 +67,17 @@ describe("defaultBranchRef", () => {
     expect(await defaultBranchRef("/wt")).toBeNull();
     expect(await defaultBranchRef("/wt")).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves to null when symbolic-ref yields an empty ref", async () => {
+    mockGit((args) => {
+      if (args.includes("symbolic-ref")) {
+        return "refs/remotes/\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await defaultBranchRef("/wt")).toBeNull();
   });
 });
 
@@ -183,5 +203,173 @@ describe("getWorktreeGitInfo", () => {
     const before = gitCalls().filter((args) => args.includes("rev-list")).length;
     await getWorktreeGitInfo("/wt", "origin/develop");
     expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBe(before * 2);
+  });
+
+  it("falls back to null commit info and zero dirty count when git fails for those signals", async () => {
+    mockGit((args) => {
+      if (args.includes("show")) {
+        throw new Error("bad object HEAD");
+      }
+      if (args.includes("status")) {
+        throw new Error("not a git repository");
+      }
+      if (args.includes("rev-list")) {
+        return "0\t0\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const info = await getWorktreeGitInfo("/wt", "main");
+    expect(info).toEqual({ ahead: 0, behind: 0, dirtyCount: 0, lastCommitAt: null, lastCommitSubject: null });
+  });
+
+  it("treats an empty commit timestamp and subject as null", async () => {
+    mockGit((args) => {
+      if (args.includes("show")) {
+        return "\0\n";
+      }
+      if (args.includes("status")) {
+        return "\n";
+      }
+      if (args.includes("rev-list")) {
+        return "3\t4\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const info = await getWorktreeGitInfo("/wt", "main");
+    expect(info).toMatchObject({ lastCommitAt: null, lastCommitSubject: null, dirtyCount: 0 });
+  });
+
+  it("maps unparseable rev-list output to null ahead/behind counts", async () => {
+    mockGit((args) => {
+      if (args.includes("show")) {
+        return "1700000000\0subject line\n";
+      }
+      if (args.includes("status")) {
+        return "\n";
+      }
+      if (args.includes("rev-list")) {
+        return "left right\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const info = await getWorktreeGitInfo("/wt", "main");
+    expect(info).toMatchObject({ ahead: null, behind: null });
+  });
+});
+
+describe("getMainWorktreeRoot", () => {
+  it("returns the first porcelain worktree path", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return ["worktree /repo", "HEAD abc123", "branch refs/heads/main", "", "worktree /repo/wt-a", "HEAD def456", ""].join("\n");
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await getMainWorktreeRoot("/repo")).toBe("/repo");
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "list", "--porcelain"]);
+  });
+
+  it("falls back to rev-parse --show-toplevel when the porcelain has no worktree line", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return "\n";
+      }
+      if (args.includes("rev-parse")) {
+        return "/repo/top-level\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await getMainWorktreeRoot("/repo")).toBe("/repo/top-level");
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "rev-parse", "--show-toplevel"]);
+  });
+});
+
+describe("listWorktrees", () => {
+  it("parses porcelain entries, flags the first as main, and drops prunable ones", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return [
+          "worktree /repo",
+          "HEAD abc123",
+          "branch refs/heads/main",
+          "",
+          "worktree /repo/wt-detached",
+          "HEAD def456",
+          "detached",
+          "",
+          "worktree /repo/wt-gone",
+          "HEAD 789abc",
+          "branch refs/heads/feature/foo",
+          "prunable gitdir file points to non-existent location",
+          "",
+        ].join("\n");
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const worktrees = await listWorktrees("/repo");
+
+    expect(worktrees).toEqual([
+      { branch: "main", head: "abc123", isMain: true, path: "/repo" },
+      { branch: null, head: "def456", isMain: false, path: "/repo/wt-detached" },
+    ]);
+  });
+
+  it("flushes a trailing entry that has no terminating blank line", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return "worktree /repo\nHEAD abc123\nbranch refs/heads/main";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listWorktrees("/repo")).toEqual([{ branch: "main", head: "abc123", isMain: true, path: "/repo" }]);
+  });
+
+  it("ignores leading and repeated blank lines that precede any worktree entry", async () => {
+    mockGit((args) => {
+      if (args.includes("list")) {
+        return ["", "", "worktree /repo", "HEAD abc123", "branch refs/heads/main", "", ""].join("\n");
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listWorktrees("/repo")).toEqual([{ branch: "main", head: "abc123", isMain: true, path: "/repo" }]);
+  });
+});
+
+describe("getBranchForPath", () => {
+  it("returns the trimmed abbreviated ref of HEAD", async () => {
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "feature/foo\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await getBranchForPath("/wt")).toBe("feature/foo");
+    expect(gitCalls()[0]).toEqual(["-C", "/wt", "rev-parse", "--abbrev-ref", "HEAD"]);
+  });
+});
+
+describe("pruneWorktrees", () => {
+  it("returns the non-empty trimmed verbose prune lines", async () => {
+    mockGit((args) => {
+      if (args.includes("prune")) {
+        return "Removing worktrees/wt-a: gitdir file points to non-existent location\n\n  Removing worktrees/wt-b\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await pruneWorktrees("/repo")).toEqual([
+      "Removing worktrees/wt-a: gitdir file points to non-existent location",
+      "Removing worktrees/wt-b",
+    ]);
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "prune", "--verbose"]);
   });
 });

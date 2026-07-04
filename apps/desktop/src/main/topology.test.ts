@@ -382,4 +382,131 @@ describe("buildTopology migrationDiffCounts", () => {
     await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
     expect(adapter.readCount).toBe(1);
   });
+
+  it("is null when the guarding adapter cannot resolve a migrations dir", async () => {
+    // A guarding adapter whose migrationsDir returns null (e.g. the worktree has no
+    // migrations folder) short-circuits diff counting even though state is known.
+    const nullDirAdapter: MigrationAdapter = {
+      guardsPromote: true,
+      listOnDiskMigrations: () => Promise.resolve(["m1"]),
+      migrationsDir: () => null,
+      readMigrationSql: () => Promise.resolve(null),
+      listAppliedMigrations: (_c, db) => Promise.resolve(db === "app_dev_wt_feature" ? ["m1"] : null),
+    };
+    const graph = await buildTopology(deps({ adapter: nullDirAdapter, databases: DBS, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrations.state).toBe("in_sync");
+    expect(graph.worktrees[0].migrationDiffCounts).toBeNull();
+  });
+
+  it("counts a behind migration from main's dir (not the worktree's)", async () => {
+    // main has m2 on disk, the worktree neither applied nor committed it → behind; its
+    // SQL is read from main's migrations dir, exercising the behind branch of the scan.
+    const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] }, true, {
+      "/repo\0m2": 'DROP TABLE "x";',
+    });
+    const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+    expect(graph.worktrees[0].migrations.state).toBe("behind");
+    expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
+  });
+});
+
+describe("buildTopology edge branches", () => {
+  it("degrades to no worktrees when git's worktree list rejects", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const graph = await buildTopology(
+      deps({
+        adapter: new FakeAdapter({}, {}),
+        databases,
+        worktrees: [],
+        listWorktrees: () => Promise.reject(new Error("git failed")),
+      })
+    );
+    // Postgres is still reachable, so base/snapshot surface; git degradation only empties worktrees.
+    expect(graph.reachable).toBe(true);
+    expect(graph.base?.name).toBe("app_dev");
+    expect(graph.worktrees).toEqual([]);
+  });
+
+  it("sorts multiple backups newest-first", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      {
+        name: "app_dev_bak_20260101000000",
+        sizeBytes: 1,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+      {
+        name: "app_dev_bak_20260301000000",
+        sizeBytes: 1,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+      {
+        name: "app_dev_bak_20260201000000",
+        sizeBytes: 1,
+        comment: null,
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+      },
+    ];
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees: WORKTREES }));
+    expect(graph.backups.map((b) => b.name)).toEqual([
+      "app_dev_bak_20260301000000",
+      "app_dev_bak_20260201000000",
+      "app_dev_bak_20260101000000",
+    ]);
+  });
+
+  it("uses the raw message fallback when Postgres rejects with a non-Error value", async () => {
+    const graph = await buildTopology(
+      deps({
+        adapter: new FakeAdapter({}, {}),
+        databases: [],
+        worktrees: WORKTREES,
+        listDatabases: () => Promise.reject("kaboom"),
+      })
+    );
+    expect(graph.reachable).toBe(false);
+    expect(graph.error).toBe("Postgres is unreachable");
+  });
+
+  it("diffs a worktree even when the repo has no main worktree (mainDir null)", async () => {
+    // No main worktree → mainDir resolves to null, so the behind-scan dir is skipped and
+    // every applied migration is 'ahead' (nothing on main to compare against).
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const worktrees: WorktreeInfo[] = [{ path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" }];
+    const adapter = new FakeAdapter({ "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] }, true, {
+      "/repo/wt-feature\0m1": 'DROP TABLE "y";',
+    });
+    const graph = await buildTopology(deps({ adapter, databases, worktrees }));
+    expect(graph.worktrees[0].migrations.state).toBe("ahead");
+    expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
+  });
+
+  it("lists the other colliding branches on each slug-collision worktree", async () => {
+    // `feature/foo` and `feature-foo` both slugify to `feature_foo` → one dev DB, two branches.
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const worktrees: WorktreeInfo[] = [
+      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+      { path: "/repo/wt-a", branch: "feature/foo", isMain: false, head: "bbb" },
+      { path: "/repo/wt-b", branch: "feature-foo", isMain: false, head: "ccc" },
+    ];
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+    const byBranch = new Map(graph.worktrees.map((w) => [w.branch, w.slugCollisionBranches]));
+    expect(byBranch.get("feature/foo")).toEqual(["feature-foo"]);
+    expect(byBranch.get("feature-foo")).toEqual(["feature/foo"]);
+  });
 });

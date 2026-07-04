@@ -10,7 +10,7 @@ vi.mock("electron", () => ({
   app: { isPackaged: false, getAppPath: () => "/nonexistent" },
 }));
 
-const { applyIntegration, getIntegrationsStatus, previewIntegration } = await import("./integrations");
+const { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } = await import("./integrations");
 
 async function tmpRepo(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-integrations-"));
@@ -63,5 +63,19 @@ describe("integrations FS wiring", () => {
     const written = JSON.parse(await readFile(join(repo, ".cursor", "worktrees.json"), "utf8"));
     expect(written["setup-worktree"]).toHaveLength(1);
     expect(written["setup-worktree"][0]).toContain("ensure --worktree");
+  });
+
+  it("refuses a config path that escapes the repo root", () => {
+    // repoDir "/" makes base+sep "//", which "/.claude/settings.json" cannot start with.
+    expect(() => previewIntegration("/", "claude")).toThrow(/escapes the repo/);
+  });
+});
+
+describe("assertIntegrationTool", () => {
+  it("returns claude/cursor unchanged and throws for anything else", () => {
+    expect(assertIntegrationTool("claude")).toBe("claude");
+    expect(assertIntegrationTool("cursor")).toBe("cursor");
+    expect(() => assertIntegrationTool("nope")).toThrow(/unknown integration tool: nope/);
+    expect(() => assertIntegrationTool(undefined)).toThrow(/unknown integration tool: undefined/);
   });
 });
