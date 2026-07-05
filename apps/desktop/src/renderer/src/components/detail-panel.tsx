@@ -1,5 +1,5 @@
 import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@shared/domain";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { memo } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
@@ -25,7 +25,10 @@ interface DetailPanelProps {
   projectId: string;
   /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
   reachable: boolean;
+  ref?: Ref<HTMLElement>;
   selectedId: SelectionId;
+  /** Resizable pane width, driven by the canvas↔detail seam. */
+  width: number;
 }
 
 /** The pane header's title for a base/snapshot node: just the database name (mono, truncated). */
@@ -52,7 +55,9 @@ export const DetailPanel = memo(function DetailPanel({
   onViewSchemaChanges,
   projectId,
   reachable,
+  ref,
   selectedId,
+  width,
 }: DetailPanelProps) {
   const snapshotRebuilding = graph.snapshotState?.status === "rebuilding";
   let body: ReactNode = null;
@@ -114,7 +119,7 @@ export const DetailPanel = memo(function DetailPanel({
   }
 
   return (
-    <aside className="flex h-full w-[380px] shrink-0 flex-col border-line border-l bg-panel">
+    <aside className="flex h-full shrink-0 flex-col bg-panel" ref={ref} style={{ width }}>
       <div className="flex h-[52px] shrink-0 items-center gap-2 border-line border-b px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
         <div className="flex shrink-0 items-center gap-1">
