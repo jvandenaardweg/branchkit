@@ -7,6 +7,7 @@ import { cn } from "../lib/cn";
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
+const SIDEBAR_DEFAULT = 240;
 
 export const Route = createFileRoute("/_shell")({
   component: Shell,
@@ -19,11 +20,11 @@ function Shell() {
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
   const activeId = useParams({ strict: false }).projectId ?? null;
 
-  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", 240, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
+  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", SIDEBAR_DEFAULT, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
-  // The handle floats centered in the main pane's 24px content gutter (p-6), so the drag
-  // maps the sidebar edge to the cursor minus where on/near the handle the grab landed.
+  // The seam sits on the sidebar's border with a few px of grab area either side, so the
+  // drag maps the sidebar edge to the cursor minus where within that band the grab landed.
   const grabOffsetRef = useRef(0);
   // Live value during a drag; committed to state ONCE on pointerup.
   const liveSidebarWidthRef = useRef(sidebarWidth);
@@ -47,7 +48,7 @@ function Shell() {
     if (sidebar) {
       sidebar.style.width = `${width}px`;
     }
-    event.currentTarget.style.left = `${width + 12}px`;
+    event.currentTarget.style.left = `${width}px`;
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
   };
 
@@ -69,7 +70,8 @@ function Shell() {
         aria-valuemax={SIDEBAR_MAX}
         aria-valuemin={SIDEBAR_MIN}
         aria-valuenow={Math.round(sidebarWidth)}
-        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-center justify-center"
+        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center"
+        onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
@@ -90,10 +92,10 @@ function Shell() {
           setSidebarWidth(liveSidebarWidthRef.current);
         }}
         role="separator"
-        style={{ left: sidebarWidth + 12 }}
+        style={{ left: sidebarWidth }}
         tabIndex={0}
       >
-        <div className={cn("h-16 w-1 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")} />
+        <div className={cn("w-px transition-colors", dragging ? "bg-line-selected" : "bg-transparent group-hover:bg-line-strong")} />
       </div>
 
       <main className="min-w-0 flex-1">

@@ -4,6 +4,7 @@ import {
   memo,
   type PointerEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useContext,
   useMemo,
@@ -23,7 +24,6 @@ import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Card } from "./ui/card";
 import { EmptyState } from "./ui/empty-state";
 import { Notice } from "./ui/notice";
 import { SectionHeader } from "./ui/section-header";
@@ -32,6 +32,10 @@ import { Select } from "./ui/select";
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
+const SPLIT_DEFAULT = 0.667;
+const DETAIL_MIN = 280;
+const DETAIL_MAX = 560;
+const DETAIL_DEFAULT = 380;
 
 interface TopologyViewContextValue {
   busy: ActionKind | null;
@@ -66,13 +70,7 @@ export function useTopologyView(): TopologyViewContextValue {
  * project), so selection, the show-all toggle, and the in-memory activity log survive a
  * round-trip to the diff view — the reason it's a pathless layout, not a sibling route.
  */
-export function TopologyView({
-  project,
-  children,
-}: {
-  project: ProjectSummary;
-  children: ReactNode;
-}) {
+export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
@@ -116,15 +114,24 @@ export function TopologyPanes({
 }) {
   const { busy, clear, error, events, graph, loading, project, run, selectedId, setSelectedId, showAll } = useTopologyView();
 
-  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", 0.667, { min: SPLIT_MIN, max: SPLIT_MAX });
+  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
-  const topPaneRef = useRef<HTMLElement | null>(null);
-  // The grabbed divider sits below the top pane's edge (flex gap + handle height), so the
-  // drag maps the pane edge to the cursor minus where on/near the handle the grab landed.
+  const topPaneRef = useRef<HTMLDivElement | null>(null);
+  // The seam's grab area extends a few px above/below the pane edge, so the drag maps the
+  // pane edge to the cursor minus where within that band the grab landed.
   const grabOffsetRef = useRef(0);
   // Live value during a drag; committed to state ONCE on pointerup.
   const liveFractionRef = useRef(topFraction);
+
+  // The detail pane is resized the same way: its width persists, and the canvas↔detail
+  // seam maps the detail pane's left edge to the cursor (measuring from the top pane's
+  // right edge so growing the pane means dragging left).
+  const [detailWidth, setDetailWidth] = usePersistedNumber("pgwt:detailWidth", DETAIL_DEFAULT, { min: DETAIL_MIN, max: DETAIL_MAX });
+  const [detailDragging, setDetailDragging] = useState(false);
+  const detailPaneRef = useRef<HTMLElement | null>(null);
+  const detailGrabOffsetRef = useRef(0);
+  const liveDetailWidthRef = useRef(detailWidth);
 
   const reachable = graph?.reachable ?? !error;
   const handleCloseDetail = useCallback(() => setSelectedId(null), [setSelectedId]);
@@ -160,23 +167,36 @@ export function TopologyPanes({
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
   };
 
+  const handleDetailMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!detailDragging) {
+      return;
+    }
+    const rect = topPaneRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) {
+      return;
+    }
+    const raw = rect.right - event.clientX + detailGrabOffsetRef.current;
+    const width = Math.min(DETAIL_MAX, Math.max(DETAIL_MIN, raw));
+    liveDetailWidthRef.current = width;
+    if (detailPaneRef.current) {
+      detailPaneRef.current.style.width = `${width}px`;
+    }
+    event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-      {graph && !graph.reachable ? (
-        <Notice className="shrink-0" size="md" tone="red">
-          Postgres unreachable — {graph.error ?? "check the project's connection string."}
-        </Notice>
-      ) : null}
+    <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
+      <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
+        {graph && !graph.reachable ? (
+          <Notice size="md" tone="red">
+            Postgres unreachable — {graph.error ?? "check the project's connection string."}
+          </Notice>
+        ) : null}
+        {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
+      </div>
 
-      {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
-
-      <div className={cn("flex min-h-0 flex-1 flex-col gap-3", dragging && "select-none")} ref={splitRef}>
-        <Card
-          className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden"
-          ref={topPaneRef}
-          style={{ flexBasis: `${topFraction * 100}%` }}
-          variant="shell"
-        >
+      <div className="flex min-h-0 flex-1 flex-col" ref={splitRef}>
+        <div className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden" ref={topPaneRef} style={{ flexBasis: `${topFraction * 100}%` }}>
           <div className="relative min-w-0 flex-1">
             <CanvasChrome down={!reachable} project={project} />
             {graph ? (
@@ -192,6 +212,42 @@ export function TopologyPanes({
               <CanvasFallback error={error} loading={loading} />
             )}
           </div>
+
+          <div
+            aria-orientation="vertical"
+            aria-valuemax={DETAIL_MAX}
+            aria-valuemin={DETAIL_MIN}
+            aria-valuenow={Math.round(detailWidth)}
+            className={cn(
+              "group relative z-10 w-px shrink-0 cursor-col-resize transition-colors",
+              detailDragging ? "bg-line-selected" : "bg-line hover:bg-line-strong"
+            )}
+            onDoubleClick={() => setDetailWidth(DETAIL_DEFAULT)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                event.preventDefault();
+                setDetailWidth(detailWidth + (event.key === "ArrowLeft" ? 10 : -10));
+              }
+            }}
+            onPointerDown={(event) => {
+              const pane = detailPaneRef.current;
+              detailGrabOffsetRef.current = pane ? event.clientX - pane.getBoundingClientRect().left : 0;
+              liveDetailWidthRef.current = detailWidth; // seed so a zero-move drag commits the current value
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setDetailDragging(true);
+            }}
+            onPointerMove={handleDetailMove}
+            onPointerUp={(event) => {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+              setDetailDragging(false);
+              setDetailWidth(liveDetailWidthRef.current);
+            }}
+            role="separator"
+            tabIndex={0}
+          >
+            <div className="absolute -inset-x-2 inset-y-0" />
+          </div>
+
           {graph ? (
             <DetailPanel
               busy={busy}
@@ -204,19 +260,25 @@ export function TopologyPanes({
               onViewSchemaChanges={onViewSchemaChanges}
               projectId={project.id}
               reachable={reachable}
+              ref={detailPaneRef}
               selectedId={selectedId}
+              width={detailWidth}
             />
           ) : (
-            <DetailPanelPlaceholder error={error} loading={loading} />
+            <DetailPanelPlaceholder error={error} loading={loading} ref={detailPaneRef} width={detailWidth} />
           )}
-        </Card>
+        </div>
 
         <div
           aria-orientation="horizontal"
           aria-valuemax={85}
           aria-valuemin={25}
           aria-valuenow={Math.round(topFraction * 100)}
-          className="group flex h-1.5 shrink-0 cursor-row-resize items-center justify-center"
+          className={cn(
+            "group relative z-10 h-px shrink-0 cursor-row-resize transition-colors",
+            dragging ? "bg-line-selected" : "bg-line hover:bg-line-strong"
+          )}
+          onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
@@ -239,9 +301,7 @@ export function TopologyPanes({
           role="separator"
           tabIndex={0}
         >
-          <div
-            className={cn("h-1 w-16 rounded-full bg-line transition-colors group-hover:bg-line-strong", dragging && "bg-line-selected")}
-          />
+          <div className="absolute inset-x-0 -inset-y-2" />
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -379,9 +439,19 @@ function CanvasChrome({ down, project }: { down: boolean; project: ProjectSummar
   );
 }
 
-function DetailPanelPlaceholder({ error, loading }: { error: string | null; loading: boolean }) {
+function DetailPanelPlaceholder({
+  error,
+  loading,
+  ref,
+  width,
+}: {
+  error: string | null;
+  loading: boolean;
+  ref?: Ref<HTMLElement>;
+  width: number;
+}) {
   return (
-    <aside className="flex w-[380px] shrink-0 flex-col border-line border-l bg-panel">
+    <aside className="flex shrink-0 flex-col bg-panel" ref={ref} style={{ width }}>
       <div className="flex h-[52px] shrink-0 items-center border-line border-b px-4">
         <span className="font-medium text-sm text-text">Details</span>
       </div>
