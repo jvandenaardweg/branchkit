@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, session, shell } from "electron";
+import { app, BrowserWindow, powerMonitor, session, shell } from "electron";
 import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
 import { startAutoProvisionService } from "./auto-provision-service";
 import { syncCliProjectsFile } from "./cli-config";
@@ -62,6 +62,15 @@ function createWindow(): BrowserWindow {
       preload: join(import.meta.dirname, "../preload/index.js"),
     },
   });
+
+  // Keep the topology poll cadence in sync with whether any window is visible. `closed`
+  // fires after the window is destroyed, so getAllWindows() already excludes it → background.
+  // Covers Cmd-H (hide), the yellow-button minimize/restore, and window close.
+  win.on("show", syncForeground);
+  win.on("hide", syncForeground);
+  win.on("minimize", syncForeground);
+  win.on("restore", syncForeground);
+  win.on("closed", syncForeground);
 
   if (process.env.PGWT_SMOKE === "1") {
     win.webContents.on("console-message", (_event, level, message) => {
@@ -155,6 +164,16 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/** True while at least one window is on screen (visible and not minimized). */
+function anyWindowVisible(): boolean {
+  return BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized());
+}
+
+/** Push current window visibility to the topology poll (fast when visible, slow when not). */
+function syncForeground(): void {
+  topologyService.setForeground(anyWindowVisible());
+}
+
 /** Reveal the main window (reused by the tray's "Open pg-worktrees" item). */
 function showMainWindow(): void {
   // Leave background (accessory) mode before showing, or the app isn't activated and
@@ -175,6 +194,9 @@ function showMainWindow(): void {
     }
     existing.show();
     existing.focus();
+    // Belt-and-suspenders for the reuse path: show()/restore() on an already-visible
+    // window may not fire the visibility events, so sync foreground explicitly.
+    syncForeground();
     return;
   }
   createWindow();
@@ -219,6 +241,11 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
       // Subscribe before start() so the backstop sees the very first push too.
       startAutoProvisionService();
       topologyService.start();
+      // A login-hidden launch has no window on screen → start in the background cadence.
+      topologyService.setForeground(!startHidden);
+      // Pause polling while the machine sleeps; poll immediately on wake.
+      powerMonitor.on("suspend", () => topologyService.setSuspended(true));
+      powerMonitor.on("resume", () => topologyService.setSuspended(false));
     }
 
     // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
