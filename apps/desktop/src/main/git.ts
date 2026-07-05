@@ -43,6 +43,8 @@ interface CacheEntry<T> {
 
 /** Per worktreePath; negative (null) results are cached too — a repo without an origin/HEAD stays that way. */
 const defaultBranchRefCache = new Map<string, CacheEntry<string | null>>();
+/** Per repoDir origin remote URL; null (no origin / not a repo) is cached too. */
+const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
 /** `worktreePath\0baseRef` -> the candidate ref that last won. Only the NAME is cached; its rev-list still runs every tick. */
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
 
@@ -59,6 +61,42 @@ function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): CacheEntry<T
 export function clearGitCaches(): void {
   defaultBranchRefCache.clear();
   aheadBehindWinnerCache.clear();
+  originRemoteUrlCache.clear();
+}
+
+/** The repo's `origin` remote URL, if configured; cached (it rarely changes). */
+export async function originRemoteUrl(repoDir: string): Promise<string | null> {
+  const cached = cacheGet(originRemoteUrlCache, repoDir);
+  if (cached) {
+    return cached.value;
+  }
+  let value: string | null;
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "remote", "get-url", "origin"]);
+    value = stdout.trim() || null;
+  } catch {
+    value = null;
+  }
+  originRemoteUrlCache.set(repoDir, { at: Date.now(), value });
+  return value;
+}
+
+/**
+ * The GitHub org/user login from a remote URL, or null when it isn't a github.com
+ * remote. Handles the SCP-style (`git@github.com:owner/repo.git`), https, and ssh
+ * forms; the login is validated against GitHub's charset so a garbage owner can't
+ * be interpolated into an avatar URL downstream.
+ */
+export function parseGithubOwner(remoteUrl: string): string | null {
+  const match = remoteUrl.trim().match(/github\.com[/:]([^/]+)\/[^/]+?(?:\.git)?\/?$/i);
+  const owner = match?.[1];
+  return owner && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(owner) ? owner : null;
+}
+
+/** Convenience: the GitHub owner for a repo's origin remote, or null. */
+export async function githubOwner(repoDir: string): Promise<string | null> {
+  const url = await originRemoteUrl(repoDir);
+  return url ? parseGithubOwner(url) : null;
 }
 
 /** Absolute path of the primary worktree of the managed repository. */
