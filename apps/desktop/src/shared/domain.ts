@@ -83,6 +83,8 @@ export interface ProjectInput {
 export interface RepoDirPick {
   /** basename(path) — prefill for the project name. */
   defaultName: string;
+  /** Sole locally-hosted postgres:// URL found across the repo's curated env files, if unambiguous; prefills the connection input. */
+  detectedConnection?: string;
   isGitRepo: boolean;
   path: string;
   /** Repo-relative path of the Prisma migrations dir found by searching the repo; null → default adapter "none". */

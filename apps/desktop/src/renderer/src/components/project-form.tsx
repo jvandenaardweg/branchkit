@@ -23,7 +23,7 @@ import { SectionHeader } from "./ui/section-header";
 import { Select } from "./ui/select";
 
 interface ProjectFormProps {
-  /** The project being edited (creation goes through SetupScreen). */
+  /** The project being edited (creation goes through the setup wizard). */
   initial: ProjectSummary;
   onCancel: () => void;
   onDelete?: (id: string) => Promise<void>;

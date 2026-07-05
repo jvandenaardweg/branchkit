@@ -6,8 +6,8 @@ type Variant = "default" | "inline";
 
 const TRIGGERS: Record<Variant, string> = {
   default:
-    "flex h-8 items-center justify-between gap-1 rounded-md border border-line bg-panel px-2.5 text-text text-xs outline-none focus:border-line-selected disabled:cursor-not-allowed disabled:opacity-40",
-  inline: "flex items-center gap-1 bg-transparent pr-3 pl-3 text-text text-xs outline-none",
+    "flex h-8 items-center justify-between gap-1 rounded-md border border-line bg-panel px-2.5 text-sm text-text outline-none focus:border-line-selected disabled:cursor-not-allowed disabled:opacity-40",
+  inline: "flex items-center gap-1 bg-transparent pr-3 pl-3 text-sm text-text outline-none",
 };
 
 interface SelectProps<T extends string> {
@@ -52,7 +52,7 @@ export function Select<T extends string>({
           <BaseSelect.Popup className="min-w-[var(--anchor-width)] rounded-md border border-line bg-panel-2 py-1 shadow-lg outline-none transition-[opacity,transform] data-[ending-style]:scale-95 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
             {options.map((option) => (
               <BaseSelect.Item
-                className="grid cursor-default grid-cols-[1rem_1fr] items-center gap-1.5 px-2 py-1.5 text-muted text-xs outline-none data-[highlighted]:bg-panel-3 data-[highlighted]:text-text data-[selected]:text-text"
+                className="grid cursor-default grid-cols-[1rem_1fr] items-center gap-1.5 px-2 py-1.5 text-muted text-sm outline-none data-[highlighted]:bg-panel-3 data-[highlighted]:text-text data-[selected]:text-text"
                 key={option.value}
                 value={option.value}
               >

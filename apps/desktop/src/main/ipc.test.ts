@@ -30,6 +30,7 @@ const h = vi.hoisted(() => {
     // ./cli-install
     getCliInstallStatus: fn(),
     installCliShim: fn(),
+    uninstallCliShim: fn(),
     // ./git
     getMainWorktreeRoot: fn(),
     listStaleWorktrees: fn(),
@@ -81,7 +82,11 @@ vi.mock("@pg-worktrees/core/worktree-ops", () => ({
 vi.mock("./store", () => ({ getConfigStore: h.getConfigStore }));
 vi.mock("./app-url-policy", () => ({ appUrlPolicy: h.appUrlPolicy, isAppRendererUrl: h.isAppRendererUrl }));
 vi.mock("./cli-config", () => ({ syncCliProjectsFile: h.syncCliProjectsFile }));
-vi.mock("./cli-install", () => ({ getCliInstallStatus: h.getCliInstallStatus, installCliShim: h.installCliShim }));
+vi.mock("./cli-install", () => ({
+  getCliInstallStatus: h.getCliInstallStatus,
+  installCliShim: h.installCliShim,
+  uninstallCliShim: h.uninstallCliShim,
+}));
 vi.mock("./git", () => ({
   getMainWorktreeRoot: h.getMainWorktreeRoot,
   listStaleWorktrees: h.listStaleWorktrees,
@@ -477,6 +482,11 @@ describe("cli channels", () => {
   it("cliInstall installs the shim", () => {
     h.installCliShim.mockReturnValue({ installed: true });
     expect(call(IPC.cliInstall)).toEqual({ installed: true });
+  });
+
+  it("cliUninstall removes the shim", () => {
+    h.uninstallCliShim.mockReturnValue({ installed: false });
+    expect(call(IPC.cliUninstall)).toEqual({ installed: false });
   });
 });
 

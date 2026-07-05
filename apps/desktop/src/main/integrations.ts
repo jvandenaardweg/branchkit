@@ -6,7 +6,7 @@
  * renderer), containment-guarded, and `apply` re-runs the merge against the file
  * as it exists at write time — renderer-supplied content is never written.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "../shared/api";
 import { getCliInstallStatus } from "./cli-install";
@@ -41,6 +41,10 @@ function statusFor(repoDir: string, tool: IntegrationTool): IntegrationStatus {
     description: template.description,
     docsUrl: template.docsUrl,
     relativePath: template.relativePath,
+    // "detected" = the repo already has this tool's config dir (.claude / .cursor), so
+    // the wizard can badge it and offer it first. Derived from the containment-guarded
+    // filePath (dirname of a fixed relativePath), never from renderer input.
+    detected: existsSync(dirname(filePath)),
     state: detectIntegration(tool, readIfExists(filePath)),
   };
 }

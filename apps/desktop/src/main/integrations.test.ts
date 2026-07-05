@@ -71,6 +71,35 @@ describe("integrations FS wiring", () => {
   });
 });
 
+describe("integration detection (repo has the tool's config dir)", () => {
+  it("reports detected:false for every tool on a bare repo", async () => {
+    const repo = await tmpRepo();
+    const status = getIntegrationsStatus(repo);
+    expect(status.tools.map((t) => [t.tool, t.detected])).toEqual([
+      ["claude", false],
+      ["cursor", false],
+    ]);
+  });
+
+  it("detects only the tool whose config dir exists", async () => {
+    const repo = await tmpRepo();
+    await mkdir(join(repo, ".claude"));
+
+    const status = getIntegrationsStatus(repo);
+    expect(status.tools.find((t) => t.tool === "claude")?.detected).toBe(true);
+    expect(status.tools.find((t) => t.tool === "cursor")?.detected).toBe(false);
+  });
+
+  it("flips detected once apply creates the config dir", async () => {
+    const repo = await tmpRepo();
+    expect(getIntegrationsStatus(repo).tools.find((t) => t.tool === "cursor")?.detected).toBe(false);
+
+    applyIntegration(repo, "cursor");
+
+    expect(getIntegrationsStatus(repo).tools.find((t) => t.tool === "cursor")?.detected).toBe(true);
+  });
+});
+
 describe("assertIntegrationTool", () => {
   it("returns claude/cursor unchanged and throws for anything else", () => {
     expect(assertIntegrationTool("claude")).toBe("claude");

@@ -6,7 +6,6 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -68,14 +67,9 @@ export function useTopologyView(): TopologyViewContextValue {
  * round-trip to the diff view — the reason it's a pathless layout, not a sibling route.
  */
 export function TopologyView({
-  autoStartRefresh = false,
-  onAutoRefreshStarted,
   project,
   children,
 }: {
-  /** Kick a snapshot refresh on mount — the setup screen's handoff for a freshly created project. */
-  autoStartRefresh?: boolean;
-  onAutoRefreshStarted?: () => void;
   project: ProjectSummary;
   children: ReactNode;
 }) {
@@ -83,18 +77,6 @@ export function TopologyView({
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
-
-  // Ref guard, not just the effect deps: StrictMode double-invokes effects and
-  // useActionRunner's busy guard is state-based, so without it two refreshes launch.
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (!autoStartRefresh || autoStarted.current) {
-      return;
-    }
-    autoStarted.current = true;
-    onAutoRefreshStarted?.();
-    void run({ kind: "refresh" });
-  }, [autoStartRefresh, onAutoRefreshStarted, run]);
 
   const contextValue = useMemo<TopologyViewContextValue>(
     () => ({ busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll }),

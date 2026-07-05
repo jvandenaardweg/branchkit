@@ -1,19 +1,9 @@
-import { createFileRoute, Navigate, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { TopologyView } from "../../../../components/topology-view";
 import { useProjectFromParams } from "../../../../hooks/projects-context";
 
-// Exported so child routes (index/diff) can name the inherited search type in their own
-// generated Route types (TS4023 otherwise).
-export interface TopologySearch {
-  /** One-shot handoff from setup/add: kick the first snapshot refresh, then strip. */
-  fresh?: boolean;
-}
-
 export const Route = createFileRoute("/_shell/projects/$projectId/_topology")({
-  validateSearch: (search: Record<string, unknown>): TopologySearch => ({
-    fresh: search.fresh === true || search.fresh === "true" ? true : undefined,
-  }),
   component: TopologyLayout,
 });
 
@@ -24,8 +14,6 @@ export const Route = createFileRoute("/_shell/projects/$projectId/_topology")({
  */
 function TopologyLayout() {
   const { projectId } = Route.useParams();
-  const { fresh } = Route.useSearch();
-  const navigate = useNavigate();
   const project = useProjectFromParams(projectId);
 
   // Tell main which project the user is viewing so the tray + single topology poll mirror
@@ -42,12 +30,7 @@ function TopologyLayout() {
   }
 
   return (
-    <TopologyView
-      autoStartRefresh={fresh === true}
-      key={project.id}
-      onAutoRefreshStarted={() => navigate({ to: "/projects/$projectId", params: { projectId: project.id }, replace: true, search: {} })}
-      project={project}
-    >
+    <TopologyView key={project.id} project={project}>
       <Outlet />
     </TopologyView>
   );

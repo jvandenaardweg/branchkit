@@ -1,5 +1,6 @@
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
+import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { EllipsisIcon } from "./icons";
 import { MigrationRow } from "./migration-diff-screen";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
@@ -17,6 +18,7 @@ import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
 import { SegmentedControl } from "./ui/segmented-control";
 import { Select } from "./ui/select";
+import { StepIndicator } from "./ui/step-indicator";
 import { useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 
@@ -41,6 +43,8 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       />
       <ButtonsSection />
       <BadgesSection />
+      <StepIndicatorSection />
+      <BrandIconsSection />
       <FormSection />
       <SelectSection />
       <CheckboxSection />
@@ -128,6 +132,60 @@ function BadgesSection() {
   );
 }
 
+const STEP_FIXTURE = [
+  { id: "project", label: "Project" },
+  { id: "cli", label: "CLI" },
+  { id: "hooks", label: "Agent" },
+  { id: "done", label: "Done" },
+];
+
+function StepIndicatorSection() {
+  return (
+    <Card>
+      <SectionTitle>StepIndicator</SectionTitle>
+      <Card variant="inset">
+        <StepIndicator current="hooks" steps={STEP_FIXTURE} />
+      </Card>
+      <Card variant="inset">
+        <StepIndicator current="project" steps={STEP_FIXTURE} />
+      </Card>
+      <Card variant="inset">
+        <StepIndicator
+          current="done"
+          steps={[
+            { id: "project", label: "Project" },
+            { id: "done", label: "Done" },
+          ]}
+        />
+      </Card>
+      <p className="text-faint text-xs">Done = green check, current = filled/text, upcoming = dark dot. The wizard drops the Agent step when a repo is already fully configured.</p>
+    </Card>
+  );
+}
+
+function BrandIconsSection() {
+  return (
+    <Card>
+      <SectionTitle>Brand marks</SectionTitle>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col items-center gap-1">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-panel-2">
+            <ClaudeBrandIcon className="size-5 text-claude" />
+          </span>
+          <span className="text-faint text-xs">Claude · text-claude</span>
+        </div>
+        <div className="flex flex-col items-center gap-1">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-panel-2">
+            <CursorBrandIcon className="size-5 text-text" />
+          </span>
+          <span className="text-faint text-xs">Cursor · text-text</span>
+        </div>
+      </div>
+      <p className="text-faint text-xs">Own filled SVGs (not the stroked icons.tsx base); consumers tint via currentColor.</p>
+    </Card>
+  );
+}
+
 function FormSection() {
   const [value, setValue] = useState("");
   return (
@@ -151,7 +209,7 @@ function FormSection() {
         <InputGroup>
           <Input readOnly value="postgres://postgres@localhost:5432/app_dev" variant="bare" />
           <button
-            className="flex shrink-0 items-center border-line border-l px-2 text-muted text-xs hover:bg-panel-2 hover:text-text"
+            className="flex shrink-0 items-center border-line border-l px-2 text-text text-xs hover:bg-panel-2"
             type="button"
           >
             copy
@@ -518,7 +576,13 @@ function SwatchSection() {
           </div>
         ))}
       </div>
-      <p className="text-faint text-xs">Focus is always neutral (line-selected); green/amber/red are status tones, never focus.</p>
+      <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col items-center gap-1">
+          <div className="size-14 rounded-lg border border-line bg-claude" />
+          <span className="text-faint text-xs">claude · brand tint</span>
+        </div>
+      </div>
+      <p className="text-faint text-xs">Focus is always neutral (line-selected); green/amber/red are status tones, never focus. `claude` is a brand tint only.</p>
     </Card>
   );
 }
