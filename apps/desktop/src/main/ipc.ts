@@ -13,6 +13,7 @@ import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
 import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, pruneWorktrees } from "./git";
+import { getProjectAvatar } from "./github-avatar";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { worktreeMigrationDiff } from "./migration-diff";
@@ -148,6 +149,7 @@ export function registerIpc(): void {
     topologyService.setActiveProject(id);
   });
   handle(IPC.projectsGetLastActive, () => store.getLastActiveProjectId());
+  handle(IPC.projectsAvatar, (_event, projectId: string) => getProjectAvatar(requireRepoDir(store, projectId)));
 
   // --- topology (main-process push model; the service owns the single poll) ---
   handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));

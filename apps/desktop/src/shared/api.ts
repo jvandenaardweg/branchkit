@@ -31,6 +31,8 @@ export const IPC = {
   projectsSetActive: "projects:setActive",
   /** Renderer -> main: the persisted active project id, for restoring it on launch. */
   projectsGetLastActive: "projects:getLastActive",
+  /** Renderer -> main: a project's GitHub avatar as a data URI (null → no GitHub remote). */
+  projectsAvatar: "projects:avatar",
   topologyGet: "topology:get",
   /** Renderer -> main: force an immediate re-poll of the active project. */
   topologyRefresh: "topology:refresh",
@@ -227,6 +229,11 @@ export interface Api {
     setActive(id: string | null): Promise<void>;
     /** The persisted active project id (restored across launches); null when none. */
     getLastActive(): Promise<string | null>;
+    /**
+     * The project's GitHub org/user avatar as a `data:` URI (the renderer's CSP forbids
+     * remote images), or null when the repo has no GitHub remote. Fetched + cached in main.
+     */
+    avatar(projectId: string): Promise<string | null>;
     /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
     onActiveChanged(listener: (id: string | null) => void): () => void;
   };

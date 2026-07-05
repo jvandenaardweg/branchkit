@@ -20,6 +20,7 @@ const api: Api = {
     previewInjection: (id) => ipcRenderer.invoke(IPC.projectsPreviewInjection, id),
     setActive: (id) => ipcRenderer.invoke(IPC.projectsSetActive, id),
     getLastActive: () => ipcRenderer.invoke(IPC.projectsGetLastActive),
+    avatar: (id) => ipcRenderer.invoke(IPC.projectsAvatar, id),
     onActiveChanged: (listener) => {
       const wrapped = (_event: IpcRendererEvent, id: string | null) => listener(id);
       ipcRenderer.on(IPC.activeProjectChanged, wrapped);

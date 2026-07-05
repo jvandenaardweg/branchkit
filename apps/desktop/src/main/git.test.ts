@@ -12,8 +12,11 @@ import {
   getBranchForPath,
   getMainWorktreeRoot,
   getWorktreeGitInfo,
+  githubOwner,
   listStaleWorktrees,
   listWorktrees,
+  originRemoteUrl,
+  parseGithubOwner,
   pruneWorktrees,
 } from "./git";
 
@@ -39,6 +42,48 @@ function gitCalls(): string[][] {
 beforeEach(() => {
   execFileMock.mockReset();
   clearGitCaches();
+});
+
+describe("parseGithubOwner", () => {
+  it("extracts the owner from every github.com remote form", () => {
+    expect(parseGithubOwner("git@github.com:acme-com/app.git")).toBe("acme-com");
+    expect(parseGithubOwner("https://github.com/acme-com/app.git")).toBe("acme-com");
+    expect(parseGithubOwner("https://github.com/acme-com/app")).toBe("acme-com");
+    expect(parseGithubOwner("ssh://git@github.com/acme-com/app.git")).toBe("acme-com");
+    expect(parseGithubOwner("https://github.com/acme-com/app/")).toBe("acme-com");
+  });
+
+  it("returns null for non-github or malformed remotes", () => {
+    expect(parseGithubOwner("git@gitlab.com:owner/repo.git")).toBeNull();
+    expect(parseGithubOwner("https://example.com/foo/bar.git")).toBeNull();
+    expect(parseGithubOwner("not a url")).toBeNull();
+  });
+});
+
+describe("originRemoteUrl / githubOwner", () => {
+  it("reads and caches the origin remote url per repo dir", async () => {
+    mockGit((args) => {
+      if (args.includes("remote") && args.includes("get-url")) {
+        return "git@github.com:acme-com/app.git\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme-com/app.git");
+    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme-com/app.git");
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(await githubOwner("/repo")).toBe("acme-com");
+  });
+
+  it("caches a missing origin as null (no repeated git calls)", async () => {
+    mockGit(() => {
+      throw new Error("fatal: No such remote 'origin'");
+    });
+
+    expect(await originRemoteUrl("/repo")).toBeNull();
+    expect(await githubOwner("/repo")).toBeNull();
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("defaultBranchRef", () => {
