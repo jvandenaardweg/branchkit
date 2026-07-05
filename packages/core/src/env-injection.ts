@@ -7,13 +7,14 @@
  * the CLI both inject, and they must write the exact same thing. Node-only (uses
  * fs) — unlike worktree-naming this must not be imported from the renderer.
  */
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import type { InjectionSettings } from "./injection-settings";
+import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 
 // The settings contract lives in the dependency-free injection-settings module
 // (renderer-safe); re-exported here so injector callers keep one import.
-export { DEFAULT_INJECTION, type InjectionMode, type InjectionSettings } from "./injection-settings";
+export { DEFAULT_INJECTION, type InjectionFormat, type InjectionMode, type InjectionSettings } from "./injection-settings";
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -23,9 +24,13 @@ function escapeRegExp(value: string): string {
  * Set `key=value` in a `.env`-style file, updating the line in place if the key
  * exists (preserving a CRLF ending) or appending it otherwise. Generalizes the
  * CLI's DATABASE_URL patcher to any file + key.
+ *
+ * `format` "shell" writes `export KEY=value` (for a direnv `.envrc`, whose lines
+ * must `export` to reach the environment) and matches an existing `export KEY=`
+ * line; "dotenv" (default) writes the flat `KEY=value` most loaders read.
  */
-export function setEnvKey(filePath: string, key: string, value: string): void {
-  const assignment = `${key}=${value}`;
+export function setEnvKey(filePath: string, key: string, value: string, format: InjectionFormat = "dotenv"): void {
+  const assignment = format === "shell" ? `export ${key}=${value}` : `${key}=${value}`;
   const original = existsSync(filePath) ? readFileSync(filePath, "utf8") : "";
   // Drop a single trailing newline so appending doesn't leave a blank line; it's
   // re-added on write. Existing lines keep their content (incl. CRLF).
@@ -38,7 +43,10 @@ export function setEnvKey(filePath: string, key: string, value: string): void {
   if (hadTrailingCrlf && lines.length > 0) {
     lines[lines.length - 1] += "\r";
   }
-  const index = lines.findIndex((line) => new RegExp(`^\\s*${escapeRegExp(key)}\\s*=`).test(line));
+  // Match either an existing `KEY=` or `export KEY=` line regardless of the chosen
+  // format, so switching a file's format rewrites its line in place instead of
+  // leaving a stale duplicate.
+  const index = lines.findIndex((line) => new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=`).test(line));
   if (index >= 0) {
     const hasCarriageReturn = lines[index].endsWith("\r");
     lines[index] = assignment + (hasCarriageReturn ? "\r" : "");
@@ -48,6 +56,35 @@ export function setEnvKey(filePath: string, key: string, value: string): void {
   writeFileSync(filePath, `${lines.join("\n")}\n`);
 }
 
+/**
+ * The env files we auto-detect, in write-precedence order: the first one that
+ * exists in the worktree wins (per the "precedence, pick one" decision). `.envrc`
+ * is a direnv shell script, so it writes with `export`; the rest are flat dotenv.
+ * A direnv `.envrc` that `dotenv`s a sibling `.env` is an accepted edge we don't
+ * special-case — precedence still picks the `.envrc` alone.
+ */
+const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionFormat }> = [
+  { targetFile: ".env.development.local", format: "dotenv" },
+  { targetFile: ".env.local", format: "dotenv" },
+  { targetFile: ".envrc", format: "shell" },
+  { targetFile: ".env.development", format: "dotenv" },
+  { targetFile: ".env", format: "dotenv" },
+];
+
+/** The file+format `autoDetect` falls back to when the worktree has no known env file. */
+export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
+
+/**
+ * Resolve which env file to write (and in which format) for a worktree by scanning
+ * for a known env file in precedence order, falling back to creating `.env.local`.
+ * fs-reading, so main/CLI only — never the renderer.
+ */
+export function detectInjectionTarget(worktreePath: string): { targetFile: string; format: InjectionFormat } {
+  const base = resolve(worktreePath);
+  const found = DETECTION_ORDER.find((candidate) => existsSync(resolve(base, candidate.targetFile)));
+  return found ?? DETECTION_FALLBACK;
+}
+
 /** Env key for the branch's Prisma shadow database (e.g. SHADOW_DATABASE_URL). */
 export function shadowKeyFor(key: string): string {
   return `SHADOW_${key}`;
@@ -55,35 +92,107 @@ export function shadowKeyFor(key: string): string {
 
 export interface InjectionOutcome {
   connectionString: string;
+  /** In command mode: the command that was run. */
+  ranCommand?: string;
   shadowConnectionString?: string;
   wroteFile?: string;
 }
 
 /**
  * Surface a worktree DB's connection string after provisioning. In "file" mode
- * also write it into the configured file/key inside the worktree — and, when a
- * shadow connection is provided, its SHADOW_<key> sibling.
+ * also write it into the resolved file/key inside the worktree — and, when a
+ * shadow connection is provided, its SHADOW_<key> sibling. In "command" mode run
+ * the configured command with the connection string in its environment (the
+ * escape hatch for secret managers / custom writers). "display" mode writes
+ * nothing.
  */
-export function injectConnection(
+export async function injectConnection(
   injection: InjectionSettings,
   worktreePath: string,
   connectionString: string,
   shadowConnectionString?: string
-): InjectionOutcome {
-  if (injection.mode === "file" && injection.targetFile && injection.key) {
+): Promise<InjectionOutcome> {
+  if (injection.mode === "command" && injection.command?.trim()) {
+    await runInjectionCommand(injection, worktreePath, connectionString, shadowConnectionString);
+    return { connectionString, shadowConnectionString, ranCommand: injection.command };
+  }
+  if (injection.mode === "file" && injection.key) {
+    // When auto-detecting, the file+format come from the worktree's actual env
+    // files; otherwise the project's explicit settings win.
+    const { targetFile, format } = injection.autoDetect
+      ? detectInjectionTarget(worktreePath)
+      : { targetFile: injection.targetFile, format: injection.format ?? "dotenv" };
+    if (!targetFile) {
+      return { connectionString, shadowConnectionString };
+    }
     const base = resolve(worktreePath);
-    const filePath = resolve(base, injection.targetFile);
+    const filePath = resolve(base, targetFile);
     // Containment guard: the target must stay inside the worktree. A configured
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
-      throw new Error(`injection target "${injection.targetFile}" resolves outside the worktree`);
+      throw new Error(`injection target "${targetFile}" resolves outside the worktree`);
     }
-    setEnvKey(filePath, injection.key, connectionString);
+    setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {
-      setEnvKey(filePath, shadowKeyFor(injection.key), shadowConnectionString);
+      setEnvKey(filePath, shadowKeyFor(injection.key), shadowConnectionString, format);
     }
     return { connectionString, shadowConnectionString, wroteFile: filePath };
   }
   return { connectionString, shadowConnectionString };
+}
+
+/** Kill an injection command that never exits, so a hung command can't block forever. */
+const INJECTION_COMMAND_TIMEOUT_MS = 60_000;
+
+/**
+ * Run a command-mode injection: the configured shell string runs in the worktree
+ * with the connection string(s) exposed as PGWT_* env vars, so a project can push
+ * the secret wherever it lives (a secret manager, a config-file writer, etc.)
+ * without us integrating each one.
+ *
+ * Spawned async (not execFileSync) so the desktop app's main process isn't blocked
+ * while the command runs — injectConnection's only caller (provisionWorktreeDb) is
+ * already async. stdin is ignored so a command that reads it gets EOF instead of
+ * hanging, and a timeout kills a command that otherwise never exits. A non-zero
+ * exit, a spawn error, or the timeout rejects.
+ */
+function runInjectionCommand(
+  injection: InjectionSettings,
+  worktreePath: string,
+  connectionString: string,
+  shadowConnectionString?: string
+): Promise<void> {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PGWT_DATABASE_URL: connectionString,
+    PGWT_ENV_KEY: injection.key ?? "DATABASE_URL",
+    PGWT_WORKTREE_PATH: resolve(worktreePath),
+  };
+  if (shadowConnectionString) {
+    env.PGWT_SHADOW_DATABASE_URL = shadowConnectionString;
+  }
+  const command = injection.command ?? "";
+  return new Promise<void>((resolvePromise, reject) => {
+    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", "inherit", "inherit"] });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, INJECTION_COMMAND_TIMEOUT_MS);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        reject(new Error(`injection command timed out after ${INJECTION_COMMAND_TIMEOUT_MS}ms: ${command}`));
+      } else if (code === 0) {
+        resolvePromise();
+      } else {
+        reject(new Error(`injection command exited with code ${code}: ${command}`));
+      }
+    });
+  });
 }

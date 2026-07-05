@@ -25,6 +25,8 @@ export interface ProvisionRequest {
 export interface ProvisionOutcome {
   connectionString: string;
   dbName: string;
+  /** Command mode: the command that was run. */
+  ranCommand?: string;
   shadowConnectionString?: string;
   wroteFile?: string;
 }
@@ -42,11 +44,15 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
     shadowConnectionString = req.connectionStringForDb(shadowName);
   }
 
-  const outcome = injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName), shadowConnectionString);
+  const outcome = await injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName), shadowConnectionString);
   // wroteFile implies file mode with a key (injectConnection's own guard).
   if (outcome.wroteFile && req.injection.key) {
     const keys = [req.injection.key, ...(outcome.shadowConnectionString ? [shadowKeyFor(req.injection.key)] : [])].join(", ");
     ctx.onEvent({ type: "log", data: `wrote ${keys} to ${outcome.wroteFile}` });
+  } else if (outcome.ranCommand) {
+    // Command mode writes no file, so report the command instead (otherwise the
+    // provision looks like it did nothing at the injection step).
+    ctx.onEvent({ type: "log", data: `ran command: ${outcome.ranCommand}` });
   }
   return { dbName, ...outcome };
 }

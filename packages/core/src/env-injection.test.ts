@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
+import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-inject-"));
@@ -49,6 +49,64 @@ describe("setEnvKey", () => {
     setEnvKey(file, "DATABASE_URL", "postgres://x/new");
     expect(await readFile(file, "utf8")).toBe("FOO=1\r\nDATABASE_URL=postgres://x/new\r\n");
   });
+
+  it("writes an export line in shell format", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".envrc");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db", "shell");
+    expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("shell format updates an existing export line in place", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".envrc");
+    await writeFile(file, "export DATABASE_URL=old\nexport OTHER=1\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new", "shell");
+    expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/new\nexport OTHER=1\n");
+  });
+
+  it("rewrites a plain KEY= line in place when switching to shell format", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    await writeFile(file, "DATABASE_URL=old\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new", "shell");
+    // No stale duplicate — the existing line is matched regardless of format.
+    expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/new\n");
+  });
+});
+
+describe("detectInjectionTarget", () => {
+  it("falls back to .env.local (dotenv) in an empty worktree", async () => {
+    const dir = await tmp();
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.local", format: "dotenv" });
+  });
+
+  it("picks .envrc as shell when only it exists", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".envrc"), "");
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".envrc", format: "shell" });
+  });
+
+  it("picks .env (dotenv) when only it exists", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".env"), "");
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env", format: "dotenv" });
+  });
+
+  it("prefers .env.local over .envrc and .env by precedence", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".env"), "");
+    await writeFile(join(dir, ".envrc"), "");
+    await writeFile(join(dir, ".env.local"), "");
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.local", format: "dotenv" });
+  });
+
+  it("prefers .env.development.local at the top of the order", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".env.local"), "");
+    await writeFile(join(dir, ".env.development.local"), "");
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.development.local", format: "dotenv" });
+  });
 });
 
 describe("shadowKeyFor", () => {
@@ -58,14 +116,14 @@ describe("shadowKeyFor", () => {
 });
 
 describe("injectConnection", () => {
-  it("display mode returns the connection string without touching disk", () => {
-    const outcome = injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
+  it("display mode returns the connection string without touching disk", async () => {
+    const outcome = await injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
     expect(outcome).toEqual({ connectionString: "postgres://x/db" });
   });
 
   it("file mode writes the target file and reports it", async () => {
     const dir = await tmp();
-    const outcome = injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
+    const outcome = await injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
     expect(outcome.wroteFile).toBe(join(dir, ".env"));
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
   });
@@ -74,13 +132,13 @@ describe("injectConnection", () => {
     const dir = await tmp();
     // e.g. a copy-files convention propagated the root .env.local pointing at base
     await writeFile(join(dir, ".env.local"), "DATABASE_URL=postgres://x/base\n");
-    injectConnection({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" }, dir, "postgres://x/branch");
+    await injectConnection({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" }, dir, "postgres://x/branch");
     expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://x/branch\n");
   });
 
   it("writes the shadow key alongside when a shadow connection is provided", async () => {
     const dir = await tmp();
-    const outcome = injectConnection(
+    const outcome = await injectConnection(
       { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
       dir,
       "postgres://x/db",
@@ -95,18 +153,61 @@ describe("injectConnection", () => {
   it("allows a nested target inside the worktree", async () => {
     const dir = await tmp();
     await mkdir(join(dir, "config"));
-    const outcome = injectConnection({ mode: "file", targetFile: "config/.env", key: "DATABASE_URL" }, dir, "postgres://x/db");
+    const outcome = await injectConnection({ mode: "file", targetFile: "config/.env", key: "DATABASE_URL" }, dir, "postgres://x/db");
     expect(outcome.wroteFile).toBe(join(dir, "config", ".env"));
     expect(await readFile(join(dir, "config", ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
   });
 
   it("refuses a target that escapes the worktree", async () => {
     const dir = await tmp();
-    expect(() => injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).toThrow(
+    await expect(injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).rejects.toThrow(
       /outside the worktree/
     );
-    expect(() => injectConnection({ mode: "file", targetFile: "/etc/pgwt-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).toThrow(
-      /outside the worktree/
+    await expect(
+      injectConnection({ mode: "file", targetFile: "/etc/pgwt-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
+    ).rejects.toThrow(/outside the worktree/);
+  });
+
+  it("auto-detect writes the detected .envrc with export format", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".envrc"), "");
+    const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", autoDetect: true }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, ".envrc"));
+    expect(await readFile(join(dir, ".envrc"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("auto-detect creates .env.local (dotenv) when no env file exists", async () => {
+    const dir = await tmp();
+    const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", autoDetect: true }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, ".env.local"));
+    expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("explicit settings bypass detection even when other env files exist", async () => {
+    const dir = await tmp();
+    await writeFile(join(dir, ".envrc"), "");
+    const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", targetFile: ".env", format: "dotenv" }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, ".env"));
+    expect(await readFile(join(dir, ".env"), "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("command mode runs the command with the PGWT_* env vars", async () => {
+    const dir = await tmp();
+    const outcome = await injectConnection(
+      {
+        mode: "command",
+        key: "DATABASE_URL",
+        command: 'printf "%s|%s|%s" "$PGWT_DATABASE_URL" "$PGWT_ENV_KEY" "$PGWT_SHADOW_DATABASE_URL" > out.txt',
+      },
+      dir,
+      "postgres://x/branch",
+      "postgres://x/branch_shadow"
     );
+    expect(outcome.ranCommand).toContain("printf");
+    expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("postgres://x/branch|DATABASE_URL|postgres://x/branch_shadow");
+  });
+
+  it("command mode surfaces a non-zero exit as a throw", async () => {
+    await expect(injectConnection({ mode: "command", command: "exit 3" }, "/tmp", "postgres://x/db")).rejects.toThrow();
   });
 });
