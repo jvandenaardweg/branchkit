@@ -1,0 +1,32 @@
+/**
+ * Renderer-local schema for the onboarding wizard's project form. Unlike ProjectForm,
+ * this form's shape is UI-specific (`repo` is a {@link RepoDirPick}, not a path), so its
+ * schema lives here rather than in core — but it still reuses the core naming helpers,
+ * so "valid connection" means exactly what the app will derive names from.
+ *
+ * A connection is valid iff a base DB name can be read from it AND that name yields a
+ * safe default naming set (the same gate the old imperative form applied via its
+ * `defaultNamingForBase` try/catch), so Continue is enabled only when creation can succeed.
+ */
+import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import type { RepoDirPick } from "@shared/domain";
+import { z } from "zod";
+
+export const setupProjectSchema = z.object({
+  name: z.string().trim().min(1),
+  repo: z.custom<RepoDirPick | null>().refine((repo) => Boolean(repo?.isGitRepo), "Choose a git repository."),
+  connection: z.string().refine((value) => {
+    const baseDb = dbNameFromConnectionString(value);
+    if (!baseDb) {
+      return false;
+    }
+    try {
+      defaultNamingForBase(baseDb);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."),
+});
+
+export type SetupProjectValues = z.infer<typeof setupProjectSchema>;

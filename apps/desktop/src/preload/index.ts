@@ -17,6 +17,7 @@ const api: Api = {
     remove: (id) => ipcRenderer.invoke(IPC.projectsRemove, id),
     purgePreview: (id) => ipcRenderer.invoke(IPC.projectsPurgePreview, id),
     testConnection: (connectionString) => ipcRenderer.invoke(IPC.projectsTestConnection, connectionString),
+    previewInjection: (id) => ipcRenderer.invoke(IPC.projectsPreviewInjection, id),
     setActive: (id) => ipcRenderer.invoke(IPC.projectsSetActive, id),
     getLastActive: () => ipcRenderer.invoke(IPC.projectsGetLastActive),
     onActiveChanged: (listener) => {

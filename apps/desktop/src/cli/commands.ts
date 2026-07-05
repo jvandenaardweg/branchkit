@@ -77,6 +77,9 @@ export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DE
     if (outcome.wroteFile) {
       print(`env: ${outcome.wroteFile}`);
     }
+    if (outcome.ranCommand) {
+      print(`command: ${outcome.ranCommand}`);
+    }
   }
   return outcome;
 }

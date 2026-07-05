@@ -8,45 +8,22 @@
 // Project configuration
 // ---------------------------------------------------------------------------
 
-export type MigrationType = "prisma" | "none";
+// The validation-bearing config types (ProjectInput, MigrationSettings, MigrationType,
+// ProvisioningSettings) and the provisioning default are owned by @pg-worktrees/core's
+// project schema — the single source of validation truth shared by the renderer's
+// react-hook-form resolver and the main process. Re-exported here (types + the one
+// value) so every layer keeps a single import surface, like the naming/injection types.
+import type { MigrationSettings, MigrationType, ProjectInput, ProvisioningSettings } from "@pg-worktrees/core/project-schema";
 
-export interface MigrationSettings {
-  /** Migrations dir relative to a worktree root (prisma only). */
-  migrationsPath?: string;
-  type: MigrationType;
-}
+export { DEFAULT_PROVISIONING } from "@pg-worktrees/core/project-schema";
+export type { MigrationSettings, MigrationType, ProjectInput, ProvisioningSettings };
 
 // Injection types are owned by @pg-worktrees/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
 // the dependency-free injection-settings module, so this stays renderer-safe.
-import type { InjectionMode, InjectionSettings } from "@pg-worktrees/core/injection-settings";
+import type { InjectionFormat, InjectionMode, InjectionSettings } from "@pg-worktrees/core/injection-settings";
 
-export type { InjectionMode, InjectionSettings };
-
-/** Automatic provisioning behavior for a project's worktree databases. */
-export interface ProvisioningSettings {
-  /** Drop a clone when its worktree disappears (protected DBs are never dropped). */
-  autoDrop: boolean;
-  /** Poll backstop: provision new worktrees the app notices without a database. */
-  autoEnsure: boolean;
-  /** Notify on auto-provision success (failures always notify). */
-  notifyOnSuccess: boolean;
-  /** Also provision `<db>_shadow` and inject SHADOW_<key>. */
-  shadowDb: boolean;
-}
-
-/**
- * The ONE definition of provisioning defaults — read-time default for projects
- * stored before the setting existed, new-project prefill (form + setup screen),
- * and the CLI's app-free fallback all import this. Everything off except success
- * notifications; the automatic behaviors are explicit opt-ins.
- */
-export const DEFAULT_PROVISIONING: ProvisioningSettings = {
-  autoDrop: false,
-  autoEnsure: false,
-  notifyOnSuccess: true,
-  shadowDb: false,
-};
+export type { InjectionFormat, InjectionMode, InjectionSettings };
 
 /** Full per-project config, including the secret connection string (main process only). */
 export interface ProjectConfig {
@@ -67,17 +44,6 @@ export type ProjectSummary = Omit<ProjectConfig, "baseConnectionString"> & {
   /** Whether a connection secret is stored (never the value itself). */
   hasConnection: boolean;
 };
-
-/** Payload to create/update a project (secret optional on update to keep existing). */
-export interface ProjectInput {
-  baseConnectionString?: string;
-  injection: InjectionSettings;
-  migration: MigrationSettings;
-  name: string;
-  naming: NamingSettings;
-  provisioning: ProvisioningSettings;
-  repoDir: string;
-}
 
 /** Native folder pick + main-process repo inspection (first-run setup). */
 export interface RepoDirPick {
@@ -288,6 +254,21 @@ export interface InjectionResult {
   connectionString: string;
   /** File that was written (file mode), if any. */
   wroteFile?: string;
+}
+
+/**
+ * A dry-run of file-mode injection against a project's primary worktree, for the
+ * edit form's live "we'd write X" hint. Advisory: each branch worktree detects
+ * independently at provision time, so this previews the representative case.
+ */
+export interface InjectionPreview {
+  format: InjectionFormat;
+  /** The env file auto-detect would write (relative to the worktree root). */
+  targetFile: string;
+  /** True when no known env file exists yet, so injection would create targetFile. */
+  willCreate: boolean;
+  /** The primary worktree the preview was computed against (basename), for the hint. */
+  worktreeName: string;
 }
 
 /**

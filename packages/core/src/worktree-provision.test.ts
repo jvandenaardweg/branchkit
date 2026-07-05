@@ -128,4 +128,21 @@ describe("provisionWorktreeDb", () => {
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
     expect(outcome.wroteFile).toBeUndefined();
   });
+
+  it("command mode reports the command it ran instead of a file", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const dir = await tmp();
+    const { ctx, events } = makeCtx(pg);
+
+    const outcome = await provisionWorktreeDb(
+      ctx,
+      "app_dev_wt_x",
+      request(dir, { injection: { mode: "command", key: "DATABASE_URL", command: "true" } })
+    );
+
+    expect(outcome.wroteFile).toBeUndefined();
+    expect(outcome.ranCommand).toBe("true");
+    expect(events.map((e) => e.data).join("\n")).toMatch(/ran command: true/);
+  });
 });

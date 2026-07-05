@@ -1,6 +1,5 @@
-import { isAbsolute } from "node:path";
+import { projectInputSchema } from "@pg-worktrees/core/project-schema";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import { assertNamingSafe } from "@pg-worktrees/core/worktree-ops";
 import {
   DEFAULT_PROVISIONING,
   type NamingSettings,
@@ -69,39 +68,17 @@ function toSummary(stored: StoredProject): ProjectSummary {
   };
 }
 
+/**
+ * Guard a project input against the shared schema — the same rules the renderer's
+ * react-hook-form resolver enforces, so the app can never predict a verdict the store
+ * disagrees with. `add`/`update` run `resolveNaming` first, so the schema sees the
+ * derived base DB name. Taking the first issue preserves the historical
+ * single-message-to-the-renderer behavior.
+ */
 function validate(input: ProjectInput): void {
-  if (!input.name.trim()) {
-    throw new Error("project name is required");
-  }
-  if (!input.repoDir.trim()) {
-    throw new Error("repository directory is required");
-  }
-  assertNamingSafe(input.naming);
-  if (input.baseConnectionString) {
-    try {
-      // Must be a valid postgres URL; the connector parses it the same way.
-      const url = new URL(input.baseConnectionString);
-      if (!url.protocol.startsWith("postgres")) {
-        throw new Error("connection string must start with postgres://");
-      }
-    } catch {
-      throw new Error("connection string is not a valid postgres:// URL");
-    }
-    if (!dbNameFromConnectionString(input.baseConnectionString)) {
-      throw new Error("connection string must include a database name — it is used as the base database");
-    }
-  }
-  if (input.migration.type === "prisma" && input.migration.migrationsPath !== undefined && !input.migration.migrationsPath.trim()) {
-    throw new Error("migrationsPath cannot be blank");
-  }
-  if (input.injection.mode === "file") {
-    if (!input.injection.targetFile?.trim() || !input.injection.key?.trim()) {
-      throw new Error("file injection requires both a target file and a key");
-    }
-    const target = input.injection.targetFile.trim();
-    if (isAbsolute(target) || target.split(/[/\\]/).includes("..")) {
-      throw new Error("injection target file must be a relative path inside the worktree (no absolute paths or '..')");
-    }
+  const result = projectInputSchema.safeParse(input);
+  if (!result.success) {
+    throw new Error(result.error.issues[0].message);
   }
 }
 

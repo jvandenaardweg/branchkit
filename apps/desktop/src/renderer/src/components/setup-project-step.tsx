@@ -7,22 +7,29 @@
  * FlickeringGrid backdrop, the step rail, and the surrounding Card, and keeps this form
  * mounted (hidden) past step 1 so its input survives a Back.
  *
+ * Field validity (Continue enabled) comes from the renderer-local setupProjectSchema via a
+ * react-hook-form resolver, which reuses the same core helpers the preview does. Runtime
+ * outcomes that aren't schema rules — the async connection probe and the add/update result —
+ * stay imperative: a failing Test blocks Continue, and submit failures go to the form's root error.
+ *
  * Talks to `window.api` directly (not the projects context) because it owns the whole
  * test-then-create/update flow and only hands the id/name onward.
  */
+import { zodResolver } from "@hookform/resolvers/zod";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
-import type { ProjectInput, RepoDirPick, TestConnectionResult } from "@shared/domain";
+import type { ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { useProjectsContext } from "../hooks/projects-context";
+import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, LayersIcon, RefreshIcon } from "./icons";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Field } from "./ui/field";
 import { Input, InputGroup } from "./ui/input";
 import { Notice } from "./ui/notice";
-
-type FormPhase = { step: "form"; error: string | null } | { step: "submitting" };
 
 export function SetupProjectStep({
   onCreated,
@@ -38,15 +45,31 @@ export function SetupProjectStep({
   existingProjectId: string | null;
   title: string;
 }) {
-  const [phase, setPhase] = useState<FormPhase>({ step: "form", error: null });
-  const [name, setName] = useState("");
-  // The basename we last auto-filled the name with; re-picking the repo replaces it unless the
-  // user has renamed the project (so it no longer matches this).
+  const { watch, setValue, handleSubmit, setError, clearErrors, formState } = useForm<SetupProjectValues>({
+    resolver: zodResolver(setupProjectSchema),
+    defaultValues: { name: "", repo: null, connection: "" },
+    mode: "onChange",
+  });
+  const name = watch("name");
+  const repo = watch("repo");
+  const connection = watch("connection");
+
+  // Refuse a directory already managed by another project — a second project on the same repo
+  // would derive the same database names and stomp the first. Editing (existingProjectId) skips
+  // its own row. Compare paths with a trailing slash normalised away.
+  const { projects } = useProjectsContext();
+  const duplicateProject = useMemo(() => {
+    if (!repo) {
+      return null;
+    }
+    const normalize = (p: string) => p.replace(/\/+$/, "");
+    const target = normalize(repo.path);
+    return projects.find((p) => p.id !== existingProjectId && normalize(p.repoDir) === target) ?? null;
+  }, [projects, repo, existingProjectId]);
+
+  // The basename / env-file value we last auto-filled with; re-picking the repo replaces
+  // them unless the user has since edited the field (so it no longer matches these).
   const autoFilledName = useRef("");
-  const [repo, setRepo] = useState<RepoDirPick | null>(null);
-  const [connection, setConnection] = useState("");
-  // The last value we auto-filled from a repo's env files. Re-picking the repo re-runs detection
-  // and replaces it, but a value the user hand-edited (so it no longer matches this) is left alone.
   const autoFilledConnection = useRef("");
 
   // Live "You'll get" preview — always core-derived, never re-implemented here.
@@ -100,44 +123,49 @@ export function SetupProjectStep({
     if (!pick) {
       return;
     }
-    setRepo(pick);
+    setValue("repo", pick, { shouldValidate: true });
     // Update the name to the new repo's basename when it's empty or still the previous auto-fill —
     // never clobber a name the user typed.
     if (name === "" || name === autoFilledName.current) {
       autoFilledName.current = pick.defaultName;
-      setName(pick.defaultName);
+      setValue("name", pick.defaultName, { shouldValidate: true });
     }
     // Re-run the env-file lookup for the newly chosen repo. Replace the field when it's empty or
     // still holds our previous auto-fill (untouched) — never clobber what the user typed by hand.
     const detected = pick.detectedConnection ?? "";
     if (connection === "" || connection === autoFilledConnection.current) {
       autoFilledConnection.current = detected;
-      setConnection(detected);
+      setValue("connection", detected, { shouldValidate: true });
     }
   };
 
-  const create = async () => {
-    if (!(repo && naming)) {
+  const create = async (values: SetupProjectValues) => {
+    // Guarded by the schema (Continue is disabled until both are set); the checks satisfy TS.
+    if (!(values.repo && naming)) {
       return;
     }
-    setPhase({ step: "submitting" });
-    const test = await window.api.projects.testConnection(connection);
+    // Enter can submit even while the button is disabled — re-block a duplicate directory here.
+    if (duplicateProject) {
+      return;
+    }
+    clearErrors("root");
+    const test = await window.api.projects.testConnection(values.connection);
     if (!test.ok) {
-      setPhase({ step: "form", error: test.error ?? "connection failed" });
+      setError("root", { message: test.error ?? "connection failed" });
       return;
     }
-    const trimmedName = name.trim();
+    const trimmedName = values.name.trim();
     const input: ProjectInput = {
       name: trimmedName,
-      repoDir: repo.path,
-      baseConnectionString: connection,
+      repoDir: values.repo.path,
+      baseConnectionString: values.connection,
       naming,
       // Either signal picks Prisma: the fresh probe of the base DB (not the possibly stale
       // debounced one) or a migrations dir found in the repo — whose real location wins over
       // the conventional default.
       migration:
-        test.detectedMigration === "prisma" || repo.prismaMigrationsPath
-          ? { type: "prisma", migrationsPath: repo.prismaMigrationsPath ?? "prisma/migrations" }
+        test.detectedMigration === "prisma" || values.repo.prismaMigrationsPath
+          ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? "prisma/migrations" }
           : { type: "none" },
       injection: DEFAULT_INJECTION,
       provisioning: DEFAULT_PROVISIONING,
@@ -155,17 +183,16 @@ export function SetupProjectStep({
         await window.api.projects.setActive(projectId).catch(() => {});
       }
       await onCreated(projectId, trimmedName);
-      // Reset so a later Back → re-Continue can submit again (this form stays mounted, just hidden).
-      setPhase({ step: "form", error: null });
     } catch (err) {
-      setPhase({ step: "form", error: err instanceof Error ? err.message : "failed to save project" });
+      setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
     }
   };
 
-  const canContinue = Boolean(name.trim() && repo?.isGitRepo && naming) && phase.step === "form";
+  const canContinue = formState.isValid && !formState.isSubmitting && !duplicateProject;
+  const rootError = formState.errors.root?.message;
 
   return (
-    <>
+    <form onSubmit={handleSubmit(create)}>
       <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-2 text-green">
         <LayersIcon className="size-7" />
       </div>
@@ -174,11 +201,20 @@ export function SetupProjectStep({
         <p className="mt-1 text-muted text-sm">Branch your database the way you branch code.</p>
       </div>
       <div className="mt-8 flex flex-col gap-3">
-        <Field error={repo && !repo.isGitRepo ? "Not a git repository — choose the repo root." : undefined} label="Project directory">
+        <Field
+          error={
+            duplicateProject
+              ? `Already used by project “${duplicateProject.name}”. Pick a different directory.`
+              : repo && !repo.isGitRepo
+                ? "Not a git repository — choose the repo root."
+                : undefined
+          }
+          label="Project directory"
+        >
           <InputGroup>
             <Input placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} variant="bare" />
             <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 font-mono text-text text-xs hover:bg-panel-2"
+              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-text text-sm hover:bg-panel-2"
               onClick={browse}
               type="button"
             >
@@ -187,7 +223,7 @@ export function SetupProjectStep({
           </InputGroup>
         </Field>
         <Field label="Project name">
-          <Input onChange={(e) => setName(e.target.value)} placeholder="My App" value={name} />
+          <Input onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })} placeholder="My App" value={name} />
         </Field>
         <Field
           error={
@@ -202,7 +238,7 @@ export function SetupProjectStep({
           <InputGroup>
             <Input
               onBlur={() => runTest()}
-              onChange={(e) => setConnection(e.target.value)}
+              onChange={(e) => setValue("connection", e.target.value, { shouldValidate: true })}
               placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
               value={connection}
               variant="bare"
@@ -213,7 +249,7 @@ export function SetupProjectStep({
               <CircleCheckIcon className="mr-1.5 size-3.5 shrink-0 self-center text-green" />
             ) : null}
             <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 font-mono text-text text-xs hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-text text-sm hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
               disabled={!baseDb || checkingConnection}
               onClick={() => runTest()}
               type="button"
@@ -240,7 +276,7 @@ export function SetupProjectStep({
             </div>
             <div className="flex gap-3">
               <dt className="w-20 shrink-0 text-muted">env</dt>
-              <dd className="truncate font-mono text-text">.env.local · DATABASE_URL</dd>
+              <dd className="truncate font-mono text-text">auto-detect · DATABASE_URL</dd>
             </div>
             <div className="flex gap-3">
               <dt className="w-20 shrink-0 text-muted">migrations</dt>
@@ -256,18 +292,18 @@ export function SetupProjectStep({
             </div>
           </dl>
         </Card>
-        {phase.step === "form" && phase.error ? <Notice tone="red">{phase.error}</Notice> : null}
+        {rootError ? <Notice tone="red">{rootError}</Notice> : null}
         <div className="flex gap-2">
           {onCancel ? (
-            <Button className="flex-1" onClick={onCancel} variant="outline">
+            <Button className="flex-1" onClick={onCancel} type="button" variant="outline">
               Cancel
             </Button>
           ) : null}
-          <Button className="flex-1" disabled={!canContinue} onClick={create} variant="default">
-            {phase.step === "submitting" ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
+          <Button className="flex-1" disabled={!canContinue} type="submit" variant="default">
+            {formState.isSubmitting ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
           </Button>
         </div>
       </div>
-    </>
+    </form>
   );
 }

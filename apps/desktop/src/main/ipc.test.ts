@@ -20,6 +20,7 @@ const h = vi.hoisted(() => {
     backupBehindMain: fn(),
     listManagedDbs: fn(),
     setWorktreeDbProtected: fn(),
+    detectInjectionTarget: fn(),
     // ./store
     getConfigStore: fn(),
     // ./app-url-policy
@@ -74,6 +75,7 @@ vi.mock("electron", () => ({
 }));
 vi.mock("node:fs", () => ({ existsSync: h.existsSync, statSync: h.statSync }));
 vi.mock("@pg-worktrees/core/worktree-naming", () => ({ isBackupDbName: h.isBackupDbName }));
+vi.mock("@pg-worktrees/core/env-injection", () => ({ detectInjectionTarget: h.detectInjectionTarget }));
 vi.mock("@pg-worktrees/core/worktree-ops", () => ({
   backupBehindMain: h.backupBehindMain,
   listManagedDbs: h.listManagedDbs,
@@ -238,6 +240,32 @@ describe("projects channels", () => {
     h.testConnection.mockReturnValue("ok");
     expect(call(IPC.projectsTestConnection, "postgres://x")).toBe("ok");
     expect(h.testConnection).toHaveBeenCalledWith("postgres://x", [16]);
+  });
+
+  it("projectsPreviewInjection dry-runs detection against the primary worktree", async () => {
+    h.getMainWorktreeRoot.mockResolvedValue("/repo/main");
+    h.detectInjectionTarget.mockReturnValue({ targetFile: ".envrc", format: "shell" });
+    h.existsSync.mockReturnValue(true); // the detected file exists → willCreate false
+    await expect(call(IPC.projectsPreviewInjection, "p1")).resolves.toEqual({
+      targetFile: ".envrc",
+      format: "shell",
+      willCreate: false,
+      worktreeName: "main",
+    });
+    expect(h.getMainWorktreeRoot).toHaveBeenCalledWith(PROJECT.repoDir);
+    expect(h.detectInjectionTarget).toHaveBeenCalledWith("/repo/main");
+  });
+
+  it("projectsPreviewInjection reports willCreate when no env file exists", async () => {
+    h.getMainWorktreeRoot.mockResolvedValue("/repo/main");
+    h.detectInjectionTarget.mockReturnValue({ targetFile: ".env.local", format: "dotenv" });
+    h.existsSync.mockReturnValue(false);
+    await expect(call(IPC.projectsPreviewInjection, "p1")).resolves.toMatchObject({ willCreate: true, targetFile: ".env.local" });
+  });
+
+  it("projectsPreviewInjection throws when the project is missing", async () => {
+    store.get.mockReturnValue(undefined);
+    await expect(call(IPC.projectsPreviewInjection, "nope")).rejects.toThrow(/project not found: nope/);
   });
 
   it("projectsGetLastActive returns the persisted id", () => {
@@ -453,7 +481,12 @@ describe("dbSetProtected", () => {
   it("sets protection and forces a re-poll for a valid name", async () => {
     h.setWorktreeDbProtected.mockResolvedValue(undefined);
     await call(IPC.dbSetProtected, "p1", "app_dev_wt_foo", true);
-    expect(h.setWorktreeDbProtected).toHaveBeenCalledWith({ connector: PROJECT.baseConnectionString }, PROJECT.naming, "app_dev_wt_foo", true);
+    expect(h.setWorktreeDbProtected).toHaveBeenCalledWith(
+      { connector: PROJECT.baseConnectionString },
+      PROJECT.naming,
+      "app_dev_wt_foo",
+      true
+    );
     expect(h.refreshNow).toHaveBeenCalledTimes(1);
   });
 });

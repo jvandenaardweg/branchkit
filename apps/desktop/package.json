@@ -32,6 +32,7 @@
   "devDependencies": {
     "@base-ui/react": "1.6.0",
     "@biomejs/biome": "2.5.1",
+    "@hookform/resolvers": "^5.4.0",
     "@pg-worktrees/core": "workspace:*",
     "@tailwindcss/vite": "^4.3.1",
     "@tanstack/react-router": "^1.170.17",
@@ -49,9 +50,11 @@
     "esbuild": "^0.28.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "react-hook-form": "^7.55.0",
     "tailwindcss": "^4.3.1",
     "typescript": "^6.0.3",
     "vite": "^7.3.6",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "zod": "^4.4.3"
   }
 }

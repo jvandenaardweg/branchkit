@@ -15,14 +15,19 @@ import type { MigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {
+  assertNamingSafe,
   assertSafeIdentifier,
   backupDbName,
   backupDbPrefix,
   isBackupDbName,
-  MAX_DEV_DB_PREFIX_LENGTH,
   type NamingConfig,
   shadowDbNameFor,
 } from "./worktree-naming";
+
+// assertNamingSafe now lives in the dependency-free worktree-naming module (so the
+// sandboxed renderer and the shared project schema can import it without pulling in
+// this module's node-only dependencies). Re-exported here for its existing callers.
+export { assertNamingSafe };
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -36,35 +41,6 @@ export interface WorktreeOpsContext {
    */
   onSnapshotRebuildStart?: () => void;
   tools: PgToolRunner;
-}
-
-const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
-
-/**
- * Validate every naming identifier up front. Each of these is interpolated into
- * SQL at some point (CREATE/DROP/COMMENT/TEMPLATE), so an unsafe value must never
- * reach a statement. Branch-derived names are already guarded by slugifyBranch;
- * this guards the per-project config.
- */
-export function assertNamingSafe(naming: NamingConfig): void {
-  assertSafeIdentifier("baseDbName", naming.baseDbName);
-  assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
-  if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
-    throw new Error(
-      `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
-    );
-  }
-  if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
-    throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
-  }
-  // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
-  // slug would derive their exact name and a create/drop would clobber the source of
-  // truth. Reject the overlap at config time so it can never reach a destructive op.
-  if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
-    throw new Error(
-      `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
-    );
-  }
 }
 
 /**

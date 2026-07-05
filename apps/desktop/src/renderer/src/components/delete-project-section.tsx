@@ -1,10 +1,11 @@
 import type { PurgePreviewEntry } from "@shared/domain";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { ActivityLine } from "./activity-log";
 import { Button } from "./ui/button";
-import { CheckboxField } from "./ui/checkbox";
 import { ConfirmDialog } from "./ui/confirm-dialog";
+import { FormCheckboxField } from "./ui/form";
 import { Notice } from "./ui/notice";
 
 interface DeleteProjectSectionProps {
@@ -24,7 +25,8 @@ const noop = () => {};
  */
 export function DeleteProjectSection({ baseDbName, onDelete, projectId }: DeleteProjectSectionProps) {
   const [open, setOpen] = useState(false);
-  const [dropDbs, setDropDbs] = useState(false);
+  const { control, watch, reset } = useForm<{ dropDbs: boolean }>({ defaultValues: { dropDbs: false } });
+  const dropDbs = watch("dropDbs");
   const [preview, setPreview] = useState<PurgePreviewEntry[] | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -35,14 +37,13 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
 
   // Fetch the advisory drop list once, on the first tick of the checkbox. The
   // purge action re-enumerates the catalog at execution time regardless.
-  const toggleDropDbs = (checked: boolean) => {
-    setDropDbs(checked);
-    if (checked && preview === null && previewError === null) {
+  useEffect(() => {
+    if (dropDbs && preview === null && previewError === null) {
       window.api.projects.purgePreview(projectId).then(setPreview, (err: unknown) => {
         setPreviewError(err instanceof Error ? err.message : "could not list databases");
       });
     }
-  };
+  }, [dropDbs, preview, previewError, projectId]);
 
   const confirm = async () => {
     setDeleteError(null);
@@ -77,7 +78,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
         onOpenChange={(next) => {
           setOpen(next);
           if (!next) {
-            setDropDbs(false);
+            reset({ dropDbs: false });
             runner.clear();
           }
         }}
@@ -88,8 +89,8 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
           dropDbs ? { expected: baseDbName, prompt: "Type the base database name to confirm dropping these databases:" } : undefined
         }
       >
-        <CheckboxField
-          checked={dropDbs}
+        <FormCheckboxField
+          control={control}
           disabled={busy}
           hint={
             <>
@@ -98,7 +99,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
             </>
           }
           label="Also drop managed databases"
-          onCheckedChange={toggleDropDbs}
+          name="dropDbs"
         />
 
         {dropDbs ? (
