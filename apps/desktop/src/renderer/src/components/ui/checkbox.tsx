@@ -42,7 +42,7 @@ export function CheckboxField({ className, hint, label, ...checkbox }: CheckboxF
     <label className={cn("flex items-start gap-2", className)}>
       <Checkbox {...checkbox} className="mt-0.5" />
       <span className="flex flex-col gap-0.5">
-        <span className="font-medium text-text text-xs">{label}</span>
+        <span className="font-medium text-sm text-text">{label}</span>
         {hint ? <span className="text-faint text-xs">{hint}</span> : null}
       </span>
     </label>

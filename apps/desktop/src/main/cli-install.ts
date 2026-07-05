@@ -1,12 +1,12 @@
 /**
  * FS/electron wiring for the CLI shim install (pure logic in cli-install-model.ts).
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { app } from "electron";
 import type { CliInstallStatus } from "../shared/api";
-import { describeInstallState, isDirOnPath, shimScript, shimTargetPath } from "./cli-install-model";
+import { describeInstallState, isDirOnPath, parseShimCliPath, shimScript, shimTargetPath } from "./cli-install-model";
 
 /** The bundled CLI entry (packaged: Resources/cli; dev: resources/cli after `pnpm build:cli`). */
 export function bundledCliPath(): string | null {
@@ -54,6 +54,36 @@ export function installCliShim(): CliInstallStatus {
         code === "EACCES" || code === "EPERM"
           ? `No permission to write ${target} — check the ownership of ${dirname(target)}, then reinstall.`
           : `Could not write ${target}: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  return getCliInstallStatus();
+}
+
+export function uninstallCliShim(): CliInstallStatus {
+  const target = shimTargetPath(homedir());
+  const content = readShim(target);
+  // Nothing at the target — already uninstalled.
+  if (content === null) {
+    return getCliInstallStatus();
+  }
+  // Refuse to delete a file we didn't write (no baked bundle path). Install may
+  // overwrite a foreign file, but uninstall must not silently remove one.
+  if (parseShimCliPath(content) === null) {
+    return {
+      ...getCliInstallStatus(),
+      error: `Left ${target} in place — it isn't a pg-worktrees shim. Remove it manually if you meant to.`,
+    };
+  }
+  try {
+    rmSync(target);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+    return {
+      ...getCliInstallStatus(),
+      error:
+        code === "EACCES" || code === "EPERM"
+          ? `No permission to remove ${target} — check the ownership of ${dirname(target)}, then try again.`
+          : `Could not remove ${target}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
   return getCliInstallStatus();

@@ -6,8 +6,8 @@ type Variant = "bare" | "default";
 
 const VARIANTS: Record<Variant, string> = {
   default:
-    "h-8 rounded-md border border-line bg-panel px-2.5 text-text text-xs outline-none focus:border-line-selected disabled:cursor-not-allowed disabled:opacity-40",
-  bare: "min-w-0 flex-1 bg-transparent px-2.5 text-text text-xs outline-none",
+    "h-8 rounded-md border border-line bg-panel px-2.5 text-sm text-text outline-none focus:border-line-selected disabled:cursor-not-allowed disabled:opacity-40",
+  bare: "min-w-0 flex-1 bg-transparent px-2.5 text-sm text-text outline-none",
 };
 
 interface InputProps extends Omit<ComponentProps<typeof BaseInput>, "className"> {

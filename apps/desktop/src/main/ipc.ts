@@ -8,7 +8,7 @@ import type { ActionRequest, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
-import { getCliInstallStatus, installCliShim } from "./cli-install";
+import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
 import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, pruneWorktrees } from "./git";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
@@ -213,6 +213,7 @@ export function registerIpc(): void {
   // --- command-line tool shim ---
   handle(IPC.cliStatus, () => getCliInstallStatus());
   handle(IPC.cliInstall, () => installCliShim());
+  handle(IPC.cliUninstall, () => uninstallCliShim());
 
   // --- integrations (hook config written into the managed repo) ---
   // Paths are derived main-side from the project's repoDir + fixed relative

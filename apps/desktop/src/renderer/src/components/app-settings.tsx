@@ -5,6 +5,7 @@ import { Card } from "./ui/card";
 import { CheckboxField } from "./ui/checkbox";
 import { Page } from "./ui/page";
 import { SectionHeader } from "./ui/section-header";
+import { useToast } from "./ui/toast";
 
 interface AppSettingsProps {
   onClose: () => void;
@@ -97,8 +98,9 @@ export function AppSettings({ onClose }: AppSettingsProps) {
  * pattern). The disk is the source of truth: read on mount and window focus.
  */
 function CliToolCard() {
+  const toast = useToast();
   const [status, setStatus] = useState<CliInstallStatus | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"install" | "uninstall" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,14 +122,21 @@ function CliToolCard() {
     };
   }, []);
 
-  const install = async () => {
-    setBusy(true);
+  const run = async (action: "install" | "uninstall") => {
+    // The verb depends on the pre-action state: "install" repairs an existing shim (Reinstall).
+    const verb = action === "uninstall" ? "uninstalled" : status?.state === "installed" ? "reinstalled" : "installed";
+    setPending(action);
     try {
-      setStatus(await window.api.cli.install());
+      const next = await window.api.cli[action]();
+      setStatus(next);
+      // A returned `error` (e.g. no permission, foreign file) already renders inline; only the clean path toasts.
+      if (!next.error) {
+        toast({ title: `Command-line tool ${verb}` });
+      }
     } catch (err) {
-      console.error("cli.install failed:", err);
+      console.error(`cli.${action} failed:`, err);
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -141,6 +150,10 @@ function CliToolCard() {
           : status.state === "unavailable"
             ? "Unavailable in this build"
             : "Not installed";
+
+  // A shim file exists at the target whenever it's installed or stale, so uninstall is offered for both.
+  const canUninstall = status?.state === "installed" || status?.state === "stale";
+  const busy = pending !== null;
 
   return (
     <Card>
@@ -161,9 +174,16 @@ function CliToolCard() {
           ) : null}
           {status?.error ? <span className="text-red text-xs">{status.error}</span> : null}
         </span>
-        <Button disabled={!status || status.state === "unavailable" || busy} onClick={install} size="sm" variant="outline">
-          {busy ? "installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
-        </Button>
+        <span className="flex shrink-0 items-center gap-2">
+          {canUninstall ? (
+            <Button disabled={busy} onClick={() => run("uninstall")} size="sm" variant="ghost">
+              {pending === "uninstall" ? "uninstalling…" : "Uninstall"}
+            </Button>
+          ) : null}
+          <Button disabled={!status || status.state === "unavailable" || busy} onClick={() => run("install")} size="sm" variant="outline">
+            {pending === "install" ? "installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
+          </Button>
+        </span>
       </div>
     </Card>
   );

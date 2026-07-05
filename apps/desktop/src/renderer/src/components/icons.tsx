@@ -80,6 +80,14 @@ export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function ChevronLeftIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden {...base} {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
 export function UploadIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden {...base} {...props}>

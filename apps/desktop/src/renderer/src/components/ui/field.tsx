@@ -16,8 +16,8 @@ interface FieldProps {
  */
 export function Field({ children, className, error, hint, label }: FieldProps) {
   return (
-    <BaseField.Root className={cn("flex flex-col gap-1", className)} invalid={Boolean(error)}>
-      <BaseField.Label className="font-medium text-text text-xs">{label}</BaseField.Label>
+    <BaseField.Root className={cn("flex flex-col gap-1.5", className)} invalid={Boolean(error)}>
+      <BaseField.Label className="font-medium text-sm text-text">{label}</BaseField.Label>
       {children}
       {hint ? <BaseField.Description className="text-faint text-xs">{hint}</BaseField.Description> : null}
       {error ? (

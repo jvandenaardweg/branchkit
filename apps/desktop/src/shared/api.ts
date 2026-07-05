@@ -60,6 +60,7 @@ export const IPC = {
   loginItemSet: "login-item:set",
   cliStatus: "cli:status",
   cliInstall: "cli:install",
+  cliUninstall: "cli:uninstall",
   integrationsStatus: "integrations:status",
   integrationsPreview: "integrations:preview",
   integrationsApply: "integrations:apply",
@@ -114,6 +115,8 @@ export type IntegrationState = "configured" | "manual" | "not-configured" | "sta
 
 export interface IntegrationStatus {
   description: string;
+  /** The repo already has this tool's config dir (`.claude`/`.cursor`) — the wizard badges it and offers it first. */
+  detected: boolean;
   docsUrl: string;
   label: string;
   /** Config file relative to the repo root (display only; main derives real paths itself). */
@@ -174,6 +177,8 @@ export interface Api {
     /** Write (or repair) the ~/.local/bin/pg-worktrees shim; returns the fresh status. */
     install(): Promise<CliInstallStatus>;
     status(): Promise<CliInstallStatus>;
+    /** Remove the ~/.local/bin/pg-worktrees shim (a foreign file is left in place); returns the fresh status. */
+    uninstall(): Promise<CliInstallStatus>;
   };
   /**
    * Copy text to the system clipboard (via main — the sandboxed renderer can't).

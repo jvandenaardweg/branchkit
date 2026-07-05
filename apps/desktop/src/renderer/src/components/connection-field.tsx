@@ -20,7 +20,7 @@ export function ConnectionField({ value }: { value: string }) {
         <Input onFocus={(event) => event.currentTarget.select()} readOnly value={value} variant="bare" />
         <button
           aria-label="Copy connection string"
-          className="flex shrink-0 items-center gap-1 border-line border-l px-2 text-muted text-xs hover:bg-panel-2 hover:text-text"
+          className="flex shrink-0 items-center gap-1 border-line border-l px-2 text-text text-xs hover:bg-panel-2"
           onClick={copy}
           type="button"
         >

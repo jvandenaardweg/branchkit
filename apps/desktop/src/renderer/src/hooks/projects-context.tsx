@@ -41,17 +41,18 @@ export function useProjectFromParams(projectId: string): ProjectSummary | undefi
 }
 
 /**
- * The shared "project just created" handoff for the setup + add flows: reload the list
- * so `_topology`'s lookup finds the new project, then land on its topology with `?fresh`
- * so it kicks the first snapshot refresh once.
+ * The shared "open this project" handoff, fired from the wizard's Done step: reload the
+ * list so `_topology`'s lookup finds the new project, then land on its topology. The
+ * wizard already started (and owns) the first snapshot build, so navigation is plain —
+ * no `?fresh` handoff, and the topology no longer auto-refreshes on mount.
  */
-export function useProjectCreatedNavigation() {
+export function useOpenProjectNavigation() {
   const navigate = useNavigate();
   const { reload } = useProjectsContext();
   return useCallback(
     async (projectId: string) => {
       await reload();
-      await navigate({ to: "/projects/$projectId", params: { projectId }, search: { fresh: true } });
+      await navigate({ to: "/projects/$projectId", params: { projectId } });
     },
     [navigate, reload]
   );

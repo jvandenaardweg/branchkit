@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { SetupScreen } from "../components/setup-screen";
-import { useProjectCreatedNavigation } from "../hooks/projects-context";
+import { SetupWizard } from "../components/setup-wizard";
+import { useOpenProjectNavigation } from "../hooks/projects-context";
 
 export const Route = createFileRoute("/add")({
   component: AddProject,
@@ -8,7 +8,7 @@ export const Route = createFileRoute("/add")({
 
 function AddProject() {
   const navigate = useNavigate();
-  const onCreated = useProjectCreatedNavigation();
+  const openProject = useOpenProjectNavigation();
   // Cancel closes to `/`, which redirects back to the still-active project's topology.
-  return <SetupScreen onCancel={() => navigate({ to: "/" })} onComplete={onCreated} title="Create project" />;
+  return <SetupWizard onCancel={() => navigate({ to: "/" })} onDone={openProject} title="Create project" />;
 }

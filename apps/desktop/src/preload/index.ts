@@ -73,6 +73,7 @@ const api: Api = {
   cli: {
     status: () => ipcRenderer.invoke(IPC.cliStatus),
     install: () => ipcRenderer.invoke(IPC.cliInstall),
+    uninstall: () => ipcRenderer.invoke(IPC.cliUninstall),
   },
   integrations: {
     status: (projectId) => ipcRenderer.invoke(IPC.integrationsStatus, projectId),

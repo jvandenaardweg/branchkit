@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => osState.home };
 });
 
-const fsState = vi.hoisted(() => ({ throwOnWrite: false, thrown: undefined as unknown }));
+const fsState = vi.hoisted(() => ({ throwOnWrite: false, throwOnRemove: false, thrown: undefined as unknown }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -25,6 +25,12 @@ vi.mock("node:fs", async (importOriginal) => {
       }
       return actual.writeFileSync(...args);
     },
+    rmSync: (...args: Parameters<typeof actual.rmSync>) => {
+      if (fsState.throwOnRemove) {
+        throw fsState.thrown;
+      }
+      return actual.rmSync(...args);
+    },
   };
 });
 
@@ -33,7 +39,7 @@ vi.mock("electron", () => ({
 }));
 
 import { app } from "electron";
-import { bundledCliPath, getCliInstallStatus, installCliShim } from "./cli-install";
+import { bundledCliPath, getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import { shimScript, shimTargetPath } from "./cli-install-model";
 
 const appMock = app as unknown as { isPackaged: boolean; getAppPath: () => string };
@@ -55,6 +61,7 @@ function createDevBundle(root: string): string {
 beforeEach(() => {
   vi.clearAllMocks();
   fsState.throwOnWrite = false;
+  fsState.throwOnRemove = false;
   fsState.thrown = undefined;
   appMock.isPackaged = false;
   appPath = mkdtempSync(join(tmpdir(), "pgwt-app-"));
@@ -214,5 +221,65 @@ describe("installCliShim", () => {
     const status = installCliShim();
     expect(status.error).toContain("Could not write");
     expect(status.error?.endsWith(": ")).toBe(true);
+  });
+});
+
+describe("uninstallCliShim", () => {
+  it("removes our shim and reports not-installed", () => {
+    const bundle = createDevBundle(appPath);
+    const target = shimTargetPath(osState.home);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, shimScript(bundle));
+
+    const status = uninstallCliShim();
+    expect(status.error).toBeUndefined();
+    expect(status.installed).toBe(false);
+    expect(status.state).toBe("not-installed");
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it("is a no-op when nothing is installed", () => {
+    createDevBundle(appPath);
+
+    const status = uninstallCliShim();
+    expect(status.error).toBeUndefined();
+    expect(status.state).toBe("not-installed");
+  });
+
+  it("leaves a foreign file in place and explains why", () => {
+    createDevBundle(appPath);
+    const target = shimTargetPath(osState.home);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "#!/bin/sh\necho not ours\n");
+
+    const status = uninstallCliShim();
+    expect(status.error).toContain("isn't a pg-worktrees shim");
+    expect(existsSync(target)).toBe(true);
+  });
+
+  it("surfaces a permission message on EACCES", () => {
+    const bundle = createDevBundle(appPath);
+    const target = shimTargetPath(osState.home);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, shimScript(bundle));
+    fsState.throwOnRemove = true;
+    fsState.thrown = Object.assign(new Error("denied"), { code: "EACCES" });
+
+    const status = uninstallCliShim();
+    expect(status.error).toContain("No permission to remove");
+    expect(status.error).toContain(target);
+  });
+
+  it("surfaces a generic failure for a coded non-permission error", () => {
+    const bundle = createDevBundle(appPath);
+    const target = shimTargetPath(osState.home);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, shimScript(bundle));
+    fsState.throwOnRemove = true;
+    fsState.thrown = Object.assign(new Error("disk gone"), { code: "ENOENT" });
+
+    const status = uninstallCliShim();
+    expect(status.error).toContain("Could not remove");
+    expect(status.error).toContain("disk gone");
   });
 });

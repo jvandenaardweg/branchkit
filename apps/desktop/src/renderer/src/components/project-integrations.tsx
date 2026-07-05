@@ -1,9 +1,10 @@
-import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
+import type { IntegrationPreview, IntegrationsStatus, IntegrationStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { useCallback, useEffect, useState } from "react";
+import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 import { ProjectTabs } from "./project-tabs";
 import { ProvisioningExplainer } from "./provisioning-explainer";
-import { Badge, type Tone } from "./ui/badge";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Notice } from "./ui/notice";
@@ -20,7 +21,9 @@ interface ProjectIntegrationsProps {
  * Per-project Integrations screen: one card per supported tool (Claude Code,
  * Cursor) with live detection of the repo's hook config, a merge preview, and a
  * one-click write. The disk is the source of truth — status reloads on mount and
- * window focus, and `apply` re-merges main-side at write time.
+ * window focus, and `apply` re-merges main-side at write time. Deliberately keeps its
+ * preview-gated Configure…/Update…/Review flow, distinct from the wizard's one-click
+ * card, but shares the badge/chip/preview/manual presentation via integration-card-parts.
  */
 export function ProjectIntegrations({ project, onOpenGeneral, onClose }: ProjectIntegrationsProps) {
   const [status, setStatus] = useState<IntegrationsStatus | null>(null);
@@ -70,43 +73,6 @@ export function ProjectIntegrations({ project, onOpenGeneral, onClose }: Project
   );
 }
 
-function CliBanner({ status, onInstalled }: { onInstalled: () => void; status: IntegrationsStatus }) {
-  const [busy, setBusy] = useState(false);
-  const unavailable = status.cli.state === "unavailable";
-  const install = async () => {
-    setBusy(true);
-    try {
-      await window.api.cli.install();
-      onInstalled();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Notice className="flex items-start justify-between gap-3" size="md" tone="amber">
-      <span className="text-xs">
-        {unavailable
-          ? "The command-line tool isn't available in this build, so hooks can't run. (Development build without `pnpm build:cli`.)"
-          : `Hooks run the command-line tool at ${status.cli.target} — install it first so the config you write actually works.`}
-        {status.cli.state === "stale" ? " The installed shim points at an old app location; reinstalling fixes it." : null}
-        {status.cli.error ? ` ${status.cli.error}` : null}
-      </span>
-      {unavailable ? null : (
-        <Button disabled={busy} onClick={install} size="sm" variant="outline">
-          {busy ? "installing…" : "Install command-line tool"}
-        </Button>
-      )}
-    </Notice>
-  );
-}
-
-const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
-  configured: { label: "configured", tone: "green" },
-  "not-configured": { label: "not configured", tone: "muted" },
-  stale: { label: "needs update", tone: "amber" },
-  manual: { label: "manual setup", tone: "amber" },
-};
-
 function IntegrationCard({
   disabled,
   onApplied,
@@ -151,24 +117,28 @@ function IntegrationCard({
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
-        <span className="flex flex-col gap-1">
-          <span className="flex items-center gap-2">
-            <span className="font-medium text-sm text-text">{status.label}</span>
-            <Badge tone={badge.tone}>{badge.label}</Badge>
-          </span>
-          <span className="text-muted text-xs">{status.description}</span>
-          <span className="font-mono text-faint text-xs">
-            {status.relativePath}
-            {" · "}
-            <a className="underline hover:text-text" href={status.docsUrl} rel="noreferrer" target="_blank">
-              docs ↗
-            </a>
-          </span>
-          {status.tool === "cursor" ? (
-            <span className="text-faint text-xs">
-              Cursor has no removal hook — databases of deleted worktrees are swept from here (or enable auto-drop in General).
+        <span className="flex items-start gap-3">
+          <BrandChip tool={status.tool} />
+          <span className="flex flex-col gap-1">
+            <span className="flex items-center gap-2">
+              <span className="font-medium text-sm text-text">{status.label}</span>
+              <Badge tone={badge.tone}>{badge.label}</Badge>
+              {status.detected ? <Badge tone="purple">detected</Badge> : null}
             </span>
-          ) : null}
+            <span className="text-muted text-xs">{status.description}</span>
+            <span className="font-mono text-faint text-xs">
+              {status.relativePath}
+              {" · "}
+              <a className="underline hover:text-text" href={status.docsUrl} rel="noreferrer" target="_blank">
+                docs ↗
+              </a>
+            </span>
+            {status.tool === "cursor" ? (
+              <span className="text-faint text-xs">
+                Cursor has no removal hook — databases of deleted worktrees are swept from here (or enable auto-drop in General).
+              </span>
+            ) : null}
+          </span>
         </span>
         {status.state === "manual" ? null : preview === null ? (
           <Button disabled={disabled} onClick={openPreview} size="sm" variant="outline">
@@ -177,12 +147,7 @@ function IntegrationCard({
         ) : null}
       </div>
 
-      {status.state === "manual" ? (
-        <Notice tone="amber">
-          This file can't be merged automatically (hand-managed or unparseable). Run{" "}
-          <span className="font-mono">pg-worktrees hook {status.tool}</span> in a terminal for a snippet to add yourself.
-        </Notice>
-      ) : null}
+      {status.state === "manual" ? <ManualSetupNotice tool={status.tool} /> : null}
 
       {preview ? (
         <div className="flex flex-col gap-2">
@@ -191,9 +156,7 @@ function IntegrationCard({
               ? `This ${preview.exists ? "merges into" : "creates"} ${preview.relativePath} — existing settings and hooks are kept:`
               : `${preview.relativePath} already contains exactly this — nothing to write:`}
           </p>
-          <Card padding="none" variant="inset">
-            <pre className="max-h-64 overflow-auto p-3 font-mono text-text text-xs">{preview.after}</pre>
-          </Card>
+          <IntegrationPreviewPane after={preview.after} />
           <div className="flex items-center gap-2">
             {preview.changed ? (
               <Button disabled={busy} onClick={apply} size="sm" variant="default">

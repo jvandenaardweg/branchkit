@@ -86,7 +86,9 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
     const withDbCount = graph.worktrees.filter((wt) => wt.dbExists).length;
     const noDbCount = graph.worktrees.length - withDbCount;
     const visibleWorktrees = showAll ? graph.worktrees : graph.worktrees.filter((wt) => wt.dbExists);
-    const showSummary = graph.reachable && !showAll && withDbCount === 0 && noDbCount > 0;
+    // The summary collapses several base-sharing worktrees into one aggregate node. A
+    // lone no-DB worktree isn't worth a placeholder — it already shows in the table below.
+    const showSummary = graph.reachable && !showAll && withDbCount === 0 && noDbCount > 1;
 
     const rowItems = Math.max(visibleWorktrees.length + (showSummary ? 1 : 0), 1);
     const rowWidth = rowItems * (NODE_W + GAP) - GAP;
