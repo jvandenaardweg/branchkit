@@ -12,7 +12,7 @@ import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
-import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, pruneWorktrees } from "./git";
+import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, originRemoteUrl, pruneWorktrees, toExternalGitUrl } from "./git";
 import { getProjectAvatar } from "./github-avatar";
 import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
@@ -150,6 +150,11 @@ export function registerIpc(): void {
   });
   handle(IPC.projectsGetLastActive, () => store.getLastActiveProjectId());
   handle(IPC.projectsAvatar, (_event, projectId: string) => getProjectAvatar(requireRepoDir(store, projectId)));
+  handle(IPC.projectsConnectionString, (_event, projectId: string) => store.get(projectId)?.baseConnectionString ?? "");
+  handle(IPC.projectsRemoteUrl, async (_event, projectId: string) => {
+    const url = await originRemoteUrl(requireRepoDir(store, projectId));
+    return url ? toExternalGitUrl(url) : null;
+  });
 
   // --- topology (main-process push model; the service owns the single poll) ---
   handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));

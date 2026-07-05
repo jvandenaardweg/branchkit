@@ -3,28 +3,30 @@ import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { type ProjectInput, projectInputSchema } from "@pg-worktrees/core/project-schema";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 import type { InjectionFormat, InjectionMode, InjectionPreview, MigrationType, ProjectSummary, TestConnectionResult } from "@shared/domain";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { DeleteProjectSection } from "./delete-project-section";
-import { ProjectTabs } from "./project-tabs";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Field } from "./ui/field";
-import { FormCheckboxField, FormSegmentedControl, FormSelect, FormTextField } from "./ui/form";
-import { Input } from "./ui/input";
+import { BranchIcon, DatabaseIcon, DownloadIcon, PuzzleIcon, RefreshIcon, SettingsIcon, WarningIcon } from "./icons";
+import { ProjectIntegrationsSection } from "./project-integrations";
+import { FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
+import { Input, InputGroup } from "./ui/input";
 import { Notice } from "./ui/notice";
-import { Page } from "./ui/page";
-import { SectionHeader } from "./ui/section-header";
 import { Select } from "./ui/select";
+import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
+
+/** Settings sections, in nav order. The route validates `?section=` against these. */
+export const PROJECT_SECTIONS = ["project", "connection", "migrations", "env", "provisioning", "integrations", "danger"] as const;
+export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 interface ProjectFormProps {
   /** The project being edited (creation goes through the setup wizard). */
   initial: ProjectSummary;
-  onCancel: () => void;
   onDelete?: (id: string) => Promise<void>;
-  /** Renders the General | Integrations tab strip. */
-  onOpenIntegrations?: () => void;
+  onSectionChange: (section: ProjectSection) => void;
+  /** Persists a normalized input (autosaved; no navigation). */
   onSubmit: (input: ProjectInput) => Promise<void>;
+  /** The visible section, driven by the `?section=` search param. */
+  section: ProjectSection;
 }
 
 const MIGRATION_OPTIONS: ReadonlyArray<{ label: string; value: MigrationType }> = [
@@ -125,15 +127,17 @@ function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPrevie
   );
 }
 
-export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenIntegrations }: ProjectFormProps) {
+export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
   const { control, handleSubmit, watch, setValue, setError, formState } = useForm<ProjectInput>({
     resolver: zodResolver(projectInputSchema),
     defaultValues: fromSummary(initial),
-    mode: "onTouched",
+    mode: "onChange",
   });
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
 
   // The base DB is never typed — it is the database in the connection string. Keep the
   // disabled Base-DB field and the validated naming.baseDbName in sync as the connection
@@ -144,6 +148,40 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
   useEffect(() => {
     setValue("naming.baseDbName", dbNameFromConnectionString(connection ?? "") ?? initial.naming.baseDbName);
   }, [connection, setValue, initial.naming.baseDbName]);
+
+  // Prefill the field with the stored connection string (decrypted in main), so it shows and
+  // edits the real value. setValue on baseConnectionString is ignored by the autosave watch,
+  // so hydrating on mount never triggers a save.
+  useEffect(() => {
+    let cancelled = false;
+    window.api.projects.connectionString(initial.id).then(
+      (value) => {
+        if (!cancelled && value) {
+          setValue("baseConnectionString", value);
+        }
+      },
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [initial.id, setValue]);
+
+  // The repo's origin remote as a browsable URL, shown disabled under the repository path.
+  useEffect(() => {
+    let cancelled = false;
+    window.api.projects.remoteUrl(initial.id).then(
+      (url) => {
+        if (!cancelled) {
+          setRemoteUrl(url);
+        }
+      },
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [initial.id]);
 
   const migrationType = watch("migration.type");
   const injectionMode = watch("injection.mode");
@@ -178,6 +216,80 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
       cancelled = true;
     };
   }, [injectionMode, injectionAutoDetect, initial.id]);
+
+  // --- Autosave: debounced per-field persistence replaces an explicit Save button. ---
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // `commit` validates the whole form and, only when valid, maps to a normalized input
+  // and saves; an invalid form keeps its errors (which light the nav dots) and never
+  // persists. Recreated each render so it closes over the latest onSubmit — captured in
+  // a ref so the stable `scheduleSave` always calls the current one.
+  const commit = handleSubmit(
+    async (values) => {
+      const input: ProjectInput = {
+        name: values.name,
+        repoDir: values.repoDir,
+        baseConnectionString: values.baseConnectionString || undefined,
+        naming: values.naming,
+        migration: {
+          type: values.migration.type,
+          migrationsPath: values.migration.type === "prisma" ? values.migration.migrationsPath : undefined,
+        },
+        injection: normalizeInjection(values.injection),
+        provisioning: values.provisioning,
+      };
+      if (savedResetTimer.current) {
+        clearTimeout(savedResetTimer.current);
+      }
+      setSaveState("saving");
+      try {
+        await onSubmit(input);
+        setSaveState("saved");
+        savedResetTimer.current = setTimeout(() => setSaveState("idle"), 2000);
+      } catch (err) {
+        setSaveState("error");
+        setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
+      }
+    },
+    // Invalid: surface nothing new here — the field/nav errors already show why.
+    () => setSaveState("idle")
+  );
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+
+  const scheduleSave = useCallback(() => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+    }
+    saveTimer.current = setTimeout(() => {
+      void commitRef.current();
+    }, 500);
+  }, []);
+
+  // Every field change schedules a save, except the connection string (a password that
+  // commits on blur — see the wrapper's onBlur) and its derived Base-DB mirror.
+  useEffect(() => {
+    const sub = watch((_, { name }) => {
+      if (!name || name === "baseConnectionString" || name === "naming.baseDbName") {
+        return;
+      }
+      scheduleSave();
+    });
+    return () => sub.unsubscribe();
+  }, [watch, scheduleSave]);
+
+  useEffect(
+    () => () => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+      }
+      if (savedResetTimer.current) {
+        clearTimeout(savedResetTimer.current);
+      }
+    },
+    []
+  );
 
   // The target-file Select drives two fields (autoDetect + targetFile). "custom" is
   // sticky so choosing it keeps the text input open even while the typed path happens
@@ -220,184 +332,271 @@ export function ProjectForm({ initial, onSubmit, onCancel, onDelete, onOpenInteg
     }
   };
 
-  const onValid = async (values: ProjectInput) => {
-    // Strip the fields that only apply in their branch so the stored config matches the
-    // selected mode (the schema tolerates the extras, but the store should not keep them).
-    const input: ProjectInput = {
-      name: values.name,
-      repoDir: values.repoDir,
-      baseConnectionString: values.baseConnectionString || undefined,
-      naming: values.naming,
-      migration: {
-        type: values.migration.type,
-        migrationsPath: values.migration.type === "prisma" ? values.migration.migrationsPath : undefined,
-      },
-      injection: normalizeInjection(values.injection),
-      provisioning: values.provisioning,
-    };
-    try {
-      await onSubmit(input);
-    } catch (err) {
-      setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
-    }
+  const errors = formState.errors;
+  const sectionError: Record<ProjectSection, boolean> = {
+    project: Boolean(errors.name || errors.repoDir),
+    connection: Boolean(errors.baseConnectionString || errors.naming),
+    migrations: Boolean(errors.migration),
+    env: Boolean(errors.injection),
+    provisioning: Boolean(errors.provisioning),
+    integrations: false,
+    danger: false,
   };
+  const sectionMeta: { value: ProjectSection; label: string; description: string; icon: SettingsNavItem["icon"]; group?: "more" }[] = [
+    {
+      value: "project",
+      label: "Project",
+      icon: SettingsIcon,
+      description: "Basic details for this project and the git repository it manages.",
+    },
+    {
+      value: "connection",
+      label: "Connection",
+      icon: DatabaseIcon,
+      description: "The Postgres server that hosts this project's per-worktree databases.",
+    },
+    { value: "migrations", label: "Migrations", icon: BranchIcon, description: "How the tool assesses drift and guards promote." },
+    {
+      value: "env",
+      label: "Env injection",
+      icon: DownloadIcon,
+      description: "How the per-worktree connection string reaches your app after create.",
+    },
+    {
+      value: "provisioning",
+      label: "Provisioning",
+      icon: RefreshIcon,
+      description: "Backstop automation for worktrees created outside a hook.",
+    },
+    {
+      value: "integrations",
+      label: "Integrations",
+      icon: PuzzleIcon,
+      group: "more",
+      description: `Let coding tools provision a database branch for every worktree they create in ${initial.name}.`,
+    },
+    { value: "danger", label: "Danger zone", icon: WarningIcon, group: "more", description: "Irreversible actions for this project." },
+  ];
+  const nav: SettingsNavItem[] = sectionMeta.map((meta) => ({
+    value: meta.value,
+    label: meta.label,
+    icon: meta.icon,
+    group: meta.group,
+    error: sectionError[meta.value],
+  }));
+  const activeMeta = sectionMeta.find((meta) => meta.value === section) ?? sectionMeta[0];
 
   return (
-    <Page>
-      <SectionHeader
-        actions={onOpenIntegrations ? <ProjectTabs active="general" onSelect={onOpenIntegrations} /> : undefined}
-        description="A project pairs a git repository with the Postgres server that hosts its per-worktree databases."
-        title="Edit project"
-      />
+    <SettingsLayout
+      active={section}
+      description={activeMeta.description}
+      nav={nav}
+      onNavigate={(value) => onSectionChange(value as ProjectSection)}
+      status={saveState}
+      title={activeMeta.label}
+    >
+      {/* React onBlur bubbles (focusout), so the connection commit is delegated here. */}
+      <div
+        className="flex flex-col gap-4"
+        onBlur={(event) => {
+          if ((event.target as HTMLInputElement).name === "baseConnectionString") {
+            scheduleSave();
+          }
+        }}
+      >
+        {section === "project" ? (
+          <SettingsSection>
+            <SettingRow
+              control={<FormInput control={control} mono={false} name="name" placeholder="My App" />}
+              description="The display name for this project, shown in the sidebar and menu bar."
+              label="Name"
+              layout="stacked"
+            />
+            <SettingsSection description="The git repository whose worktrees this project manages." title="Repository">
+              <SettingRow
+                control={<FormInput control={control} name="repoDir" placeholder="/Users/you/Projects/my-app" />}
+                description="Absolute path to the git repo whose worktrees this manages."
+                label="Repository directory"
+                layout="stacked"
+              />
+              <SettingRow
+                control={<Input disabled placeholder="no origin remote" value={remoteUrl ?? ""} />}
+                description="Derived from the repository's origin remote — where the code lives externally."
+                label="Git remote URL"
+                layout="stacked"
+              />
+            </SettingsSection>
+          </SettingsSection>
+        ) : null}
 
-      <form className="flex flex-col gap-4" onSubmit={handleSubmit(onValid)}>
-        <Card>
-          <FormTextField control={control} label="Name" name="name" placeholder="My App" />
-          <FormTextField
-            control={control}
-            hint="Absolute path to the git repo whose worktrees this manages."
-            label="Repository directory"
-            name="repoDir"
-            placeholder="/Users/you/Projects/my-app"
-          />
-          <FormTextField
-            control={control}
-            hint="Leave blank to keep the stored secret. The role must be able to CREATE DATABASE."
-            label="Base connection string"
-            name="baseConnectionString"
-            placeholder={initial.hasConnection ? "•••••• (stored)" : "postgres://postgres:postgres@localhost:5432/postgres"}
-            type="password"
-          />
-          <div className="flex items-center gap-2">
-            <Button disabled={!connection || testing} onClick={test} size="sm" type="button" variant="outline">
-              {testing ? "testing…" : "Test connection"}
-            </Button>
-            {testResult ? <TestResultBadge result={testResult} /> : null}
-          </div>
-        </Card>
+        {section === "connection" ? (
+          <SettingsSection>
+            <SettingRow
+              control={
+                <div className="flex flex-col gap-1.5">
+                  <InputGroup>
+                    <Input
+                      name="baseConnectionString"
+                      onChange={(event) => setValue("baseConnectionString", event.target.value, { shouldValidate: true })}
+                      placeholder="postgres://postgres:postgres@localhost:5432/postgres"
+                      value={connection ?? ""}
+                      variant="bare"
+                    />
+                    <button
+                      className="flex shrink-0 items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={!connection || testing}
+                      onClick={test}
+                      type="button"
+                    >
+                      {testing ? "testing…" : "Test"}
+                    </button>
+                  </InputGroup>
+                  {errors.baseConnectionString?.message ? <p className="text-red text-xs">{errors.baseConnectionString.message}</p> : null}
+                  {testResult ? <TestResultBadge result={testResult} /> : null}
+                </div>
+              }
+              description="The base Postgres connection. The role must be able to CREATE DATABASE."
+              label="Base connection string"
+              layout="stacked"
+            />
 
-        <Card as="fieldset" legend="Database naming">
-          <div className="grid grid-cols-2 gap-3">
-            <Field hint="Read from the connection string's database." label="Base DB">
-              <Input disabled placeholder="derived from connection string" value={derivedBaseDb ?? ""} />
-            </Field>
-            <FormTextField control={control} label="Snapshot DB" name="naming.snapshotDbName" />
-            <FormTextField control={control} label="Worktree DB prefix" name="naming.devDbPrefix" />
-            <FormTextField control={control} label="Backup infix" name="naming.backupInfix" />
-          </div>
-          {formState.errors.naming?.message ? <Notice tone="red">{formState.errors.naming.message}</Notice> : null}
-        </Card>
+            <SettingRow
+              control={<Input disabled placeholder="derived from connection string" value={derivedBaseDb ?? ""} />}
+              description="Your live development database — the source of truth every branch is cloned from. Read from the connection string."
+              label="Base DB"
+              layout="stacked"
+            />
+            <SettingRow
+              control={<FormInput control={control} name="naming.snapshotDbName" />}
+              description="An idle point-in-time copy of the base. Worktree databases clone from this, so the live base is never locked."
+              label="Snapshot DB"
+              layout="stacked"
+            />
+            <SettingRow
+              control={<FormInput control={control} name="naming.devDbPrefix" />}
+              description="Prepended to each per-worktree database name (e.g. myapp_dev_my-branch)."
+              label="Worktree DB prefix"
+              layout="stacked"
+            />
+            <SettingRow
+              control={<FormInput control={control} name="naming.backupInfix" />}
+              description="Separates the base name from the timestamp in the safety backup taken before every promote (e.g. myapp_bak_20260101)."
+              label="Backup infix"
+              layout="stacked"
+            />
+            {errors.naming?.message ? <Notice tone="red">{errors.naming.message}</Notice> : null}
+          </SettingsSection>
+        ) : null}
 
-        <Card as="fieldset" legend="Migrations">
-          <FormSelect
-            control={control}
-            hint="'none' disables drift + the promote guard (promote allowed with a warning)."
-            label="Adapter"
-            name="migration.type"
-            options={MIGRATION_OPTIONS}
-          />
-          {migrationType === "prisma" ? (
-            <FormTextField control={control} hint="Relative to a worktree root." label="Migrations path" name="migration.migrationsPath" />
-          ) : null}
-        </Card>
+        {section === "migrations" ? (
+          <SettingsSection>
+            <SettingRow
+              control={<FormSelect control={control} name="migration.type" options={MIGRATION_OPTIONS} />}
+              description="'none' disables drift + the promote guard (promote allowed with a warning)."
+              label="Adapter"
+              layout="stacked"
+            />
+            {migrationType === "prisma" ? (
+              <SettingRow
+                control={<FormInput control={control} name="migration.migrationsPath" />}
+                description="Relative to a worktree root."
+                label="Migrations path"
+                layout="stacked"
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
 
-        <Card as="fieldset" legend="Connection injection">
-          <FormSelect
-            control={control}
-            hint="How the per-worktree connection string reaches your app after create."
-            label="Mode"
-            name="injection.mode"
-            options={INJECTION_OPTIONS}
-          />
-          {injectionMode === "file" ? (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <Field
-                  hint={
+        {section === "env" ? (
+          <SettingsSection>
+            <SettingRow
+              control={<FormSelect control={control} name="injection.mode" options={INJECTION_OPTIONS} />}
+              label="Mode"
+              layout="stacked"
+            />
+            {injectionMode === "file" ? (
+              <>
+                <SettingRow
+                  control={<Select onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />}
+                  description={
                     injectionAutoDetect ? "Resolved per worktree at create time — the preview below is the primary checkout." : undefined
                   }
                   label="Target file"
-                >
-                  <Select onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />
-                </Field>
-                <FormTextField control={control} label="Key" name="injection.key" />
-              </div>
-              {injectionAutoDetect ? <InjectionPreviewCallout envKey={injectionKey ?? ""} preview={injectionPreview} /> : null}
-              {targetChoice === TARGET_CUSTOM ? (
-                <FormTextField
-                  control={control}
-                  hint="Relative to a worktree root."
-                  label="Custom file"
-                  name="injection.targetFile"
-                  placeholder=".env.local"
+                  layout="stacked"
                 />
-              ) : null}
-              {injectionAutoDetect ? null : (
-                <FormSegmentedControl
-                  control={control}
-                  hint="'shell' writes export KEY=value for a direnv .envrc."
-                  label="Format"
-                  name="injection.format"
-                  options={INJECTION_FORMAT_OPTIONS}
-                />
-              )}
-            </>
-          ) : null}
-          {injectionMode === "command" ? (
-            <FormTextField
-              control={control}
-              hint="Runs in the worktree with PGWT_DATABASE_URL, PGWT_SHADOW_DATABASE_URL, PGWT_ENV_KEY, and PGWT_WORKTREE_PATH set. Use it to push the connection string into a secret manager or custom writer."
-              label="Command"
-              name="injection.command"
-              placeholder="doppler secrets set DATABASE_URL=$PGWT_DATABASE_URL"
+                <SettingRow control={<FormInput control={control} name="injection.key" />} label="Key" layout="stacked" />
+                {injectionAutoDetect ? <InjectionPreviewCallout envKey={injectionKey ?? ""} preview={injectionPreview} /> : null}
+                {targetChoice === TARGET_CUSTOM ? (
+                  <SettingRow
+                    control={<FormInput control={control} name="injection.targetFile" placeholder=".env.local" />}
+                    description="Relative to a worktree root."
+                    label="Custom file"
+                    layout="stacked"
+                  />
+                ) : null}
+                {injectionAutoDetect ? null : (
+                  <SettingRow
+                    control={<FormSegmentedControl control={control} name="injection.format" options={INJECTION_FORMAT_OPTIONS} />}
+                    description="'shell' writes export KEY=value for a direnv .envrc."
+                    label="Format"
+                    layout="stacked"
+                  />
+                )}
+              </>
+            ) : null}
+            {injectionMode === "command" ? (
+              <SettingRow
+                control={
+                  <FormInput control={control} name="injection.command" placeholder="doppler secrets set DATABASE_URL=$PGWT_DATABASE_URL" />
+                }
+                description="Runs in the worktree with PGWT_DATABASE_URL, PGWT_SHADOW_DATABASE_URL, PGWT_ENV_KEY, and PGWT_WORKTREE_PATH set. Use it to push the connection string into a secret manager or custom writer."
+                label="Command"
+                layout="stacked"
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
+
+        {section === "provisioning" ? (
+          <SettingsSection>
+            <SettingRow
+              control={<FormSwitch control={control} name="provisioning.autoEnsure" />}
+              description="When the app notices a worktree without a database, it clones one from the snapshot. Backstop for tools without hooks; applies to the active project."
+              label="Provision new worktrees automatically"
             />
-          ) : null}
-        </Card>
+            <SettingRow
+              control={<FormSwitch control={control} name="provisioning.autoDrop" />}
+              description="Only databases this app cloned; protected databases are never dropped."
+              label="Drop databases when their worktree disappears"
+            />
+            <SettingRow
+              control={<FormSwitch control={control} name="provisioning.shadowDb" />}
+              description={`Provisions <name>_shadow and writes SHADOW_${injectionKey || "DATABASE_URL"}, so parallel Prisma migrations never fight over one shadow DB. Requires shadowDatabaseUrl = env("SHADOW_DATABASE_URL") in schema.prisma.`}
+              label="Also create a shadow database"
+            />
+            <SettingRow
+              control={<FormSwitch control={control} name="provisioning.notifyOnSuccess" />}
+              description="Failures are always notified."
+              label="Notify when a database is auto-provisioned"
+            />
+          </SettingsSection>
+        ) : null}
 
-        <Card as="fieldset" legend="Automatic provisioning">
-          <FormCheckboxField
-            control={control}
-            hint="When the app notices a worktree without a database, it clones one from the snapshot. Backstop for tools without hooks; applies to the active project."
-            label="Provision new worktrees automatically"
-            name="provisioning.autoEnsure"
-          />
-          <FormCheckboxField
-            control={control}
-            hint="Only databases this app cloned; protected databases are never dropped."
-            label="Drop databases when their worktree disappears"
-            name="provisioning.autoDrop"
-          />
-          <FormCheckboxField
-            control={control}
-            hint={`Provisions <name>_shadow and writes SHADOW_${injectionKey || "DATABASE_URL"}, so parallel Prisma migrations never fight over one shadow DB. Requires shadowDatabaseUrl = env("SHADOW_DATABASE_URL") in schema.prisma.`}
-            label="Also create a shadow database"
-            name="provisioning.shadowDb"
-          />
-          <FormCheckboxField
-            control={control}
-            hint="Failures are always notified."
-            label="Notify when a database is auto-provisioned"
-            name="provisioning.notifyOnSuccess"
-          />
-        </Card>
+        {section === "integrations" ? (
+          <SettingsSection>
+            <ProjectIntegrationsSection project={initial} />
+          </SettingsSection>
+        ) : null}
 
-        {formState.errors.root?.message ? <Notice tone="red">{formState.errors.root.message}</Notice> : null}
-
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
+        {section === "danger" ? (
+          <SettingsSection>
             {onDelete ? <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} /> : null}
-          </div>
-          <div className="flex gap-2">
-            <Button onClick={onCancel} type="button" variant="ghost">
-              Cancel
-            </Button>
-            <Button disabled={formState.isSubmitting} type="submit" variant="default">
-              {formState.isSubmitting ? "saving…" : "Save changes"}
-            </Button>
-          </div>
-        </div>
-      </form>
-    </Page>
+          </SettingsSection>
+        ) : null}
+
+        {errors.root?.message ? <Notice tone="red">{errors.root.message}</Notice> : null}
+      </div>
+    </SettingsLayout>
   );
 }
 

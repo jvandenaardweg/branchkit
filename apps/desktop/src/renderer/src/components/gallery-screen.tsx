@@ -2,7 +2,7 @@ import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
-import { EllipsisIcon } from "./icons";
+import { BranchIcon, DownloadIcon, EllipsisIcon, PuzzleIcon, RefreshIcon, SettingsIcon, TagIcon, WarningIcon } from "./icons";
 import { MigrationRow } from "./migration-diff-screen";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -12,7 +12,7 @@ import { Collapsible } from "./ui/collapsible";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { EmptyState } from "./ui/empty-state";
 import { Field } from "./ui/field";
-import { FormCheckboxField, FormSegmentedControl, FormSelect, FormTextField } from "./ui/form";
+import { FormCheckboxField, FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { Input, InputGroup } from "./ui/input";
 import { Menu, MenuItem, MenuSeparator } from "./ui/menu";
 import { Notice } from "./ui/notice";
@@ -20,7 +20,9 @@ import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
 import { SegmentedControl } from "./ui/segmented-control";
 import { Select } from "./ui/select";
+import { type SaveState, SaveStatus, SettingRow, SettingsNav, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { StepIndicator } from "./ui/step-indicator";
+import { Switch } from "./ui/switch";
 import { useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 
@@ -51,11 +53,13 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <FormRhfSection />
       <SelectSection />
       <CheckboxSection />
+      <SwitchSection />
       <SegmentedSection />
       <MenuSection />
       <CollapsibleSection />
       <MigrationDiffSection />
       <CardsSection />
+      <SettingsLayoutSection />
       <EmptyStateSection />
       <TooltipSection />
       <ToastSection />
@@ -198,7 +202,7 @@ function FormSection() {
     <Card>
       <SectionTitle>Input + Field</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
-        <Field hint="With a hint. Inputs are mono by default." label="Field with hint">
+        <Field hint="The description sits between the label and the control. Inputs are mono by default." label="Field with hint">
           <Input onChange={(e) => setValue(e.target.value)} placeholder="postgres://…" value={value} />
         </Field>
         <Field error="This value is not valid." label="Field with error">
@@ -230,29 +234,50 @@ function FormRhfSection() {
   });
   return (
     <Card>
-      <SectionTitle>Form (react-hook-form)</SectionTitle>
-      <p className="text-faint text-xs">useController adapters over the primitives — same look, bound to a form via a shared control.</p>
-      <div className="grid grid-cols-2 gap-3">
-        <FormTextField control={control} hint="Bound via useController." label="Name" mono={false} name="name" placeholder="My App" />
-        <FormSelect
-          control={control}
-          label="Adapter"
-          name="adapter"
-          options={[
-            { label: "Prisma", value: "prisma" },
-            { label: "None", value: "none" },
-          ]}
-        />
-      </div>
-      <FormCheckboxField control={control} hint="Bound to a boolean field." label="Provision new worktrees automatically" name="auto" />
-      <FormSegmentedControl
-        control={control}
+      <SectionTitle>Form adapters (react-hook-form)</SectionTitle>
+      <p className="text-faint text-xs">
+        Bare useController controls (FormInput / FormSelect / FormSegmentedControl / FormSwitch) — the SettingRow owns the label +
+        description. FormCheckboxField keeps its own checkbox-left row.
+      </p>
+      <SettingRow
+        control={<FormInput control={control} mono={false} name="name" placeholder="My App" />}
+        description="Bound via useController."
+        label="Name"
+        layout="stacked"
+      />
+      <SettingRow
+        control={
+          <FormSelect
+            control={control}
+            name="adapter"
+            options={[
+              { label: "Prisma", value: "prisma" },
+              { label: "None", value: "none" },
+            ]}
+          />
+        }
+        label="Adapter"
+        layout="stacked"
+      />
+      <SettingRow
+        control={
+          <FormSegmentedControl
+            control={control}
+            name="show"
+            options={[
+              { label: "With DB", value: "db" },
+              { label: "All", value: "all" },
+            ]}
+          />
+        }
         label="Show"
-        name="show"
-        options={[
-          { label: "With DB", value: "db" },
-          { label: "All", value: "all" },
-        ]}
+        layout="stacked"
+      />
+      <FormCheckboxField
+        control={control}
+        hint="Checkbox-left row (unchanged)."
+        label="Provision new worktrees automatically"
+        name="auto"
       />
     </Card>
   );
@@ -313,6 +338,29 @@ function CheckboxSection() {
         label="Provision new worktrees automatically"
         onCheckedChange={setWithHint}
       />
+    </Card>
+  );
+}
+
+function SwitchSection() {
+  const [on, setOn] = useState(true);
+  const { control } = useForm({ defaultValues: { notify: true }, mode: "onChange" });
+  return (
+    <Card>
+      <SectionTitle>Switch</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Switch checked={on} onCheckedChange={setOn} />
+        <Switch checked disabled onCheckedChange={() => {}} />
+        <Switch checked={false} disabled onCheckedChange={() => {}} />
+        <span className="text-muted text-xs">on · disabled-on · disabled-off — persistent boolean preferences (settings toggles).</span>
+      </div>
+      <Card variant="inset">
+        <SettingRow
+          control={<FormSwitch control={control} name="notify" />}
+          description="FormSwitch binds a boolean field; the SettingRow supplies the label + description (inline layout right-aligns the control)."
+          label="Notify when a database is auto-provisioned"
+        />
+      </Card>
     </Card>
   );
 }
@@ -577,6 +625,60 @@ function ConfirmDialogSection() {
         title="Promote branch?"
         tone="snapshot"
       />
+    </Card>
+  );
+}
+
+const SETTINGS_NAV: SettingsNavItem[] = [
+  { value: "connection", label: "Connection", icon: SettingsIcon },
+  { value: "naming", label: "Naming", icon: TagIcon, error: true },
+  { value: "migrations", label: "Migrations", icon: BranchIcon },
+  { value: "env", label: "Env injection", icon: DownloadIcon },
+  { value: "provisioning", label: "Provisioning", icon: RefreshIcon },
+  { value: "integrations", label: "Integrations", icon: PuzzleIcon, group: "more" },
+  { value: "danger", label: "Danger zone", icon: WarningIcon, group: "more" },
+];
+
+const SAVE_STATES: SaveState[] = ["idle", "saving", "saved", "error"];
+
+function SettingsLayoutSection() {
+  const [active, setActive] = useState("naming");
+  const [show, setShow] = useState(true);
+  return (
+    <Card>
+      <SectionTitle>SettingsLayout (Nav · Section · Row · SaveStatus)</SectionTitle>
+      <p className="text-faint text-xs">
+        Two-column settings composition: sub-nav with a red error dot, one flat section at a time, hairline-divided rows, and an autosave
+        pill. The full shell (with header) wraps the screen; the parts are shown here.
+      </p>
+      <div className="flex items-center gap-3">
+        {SAVE_STATES.map((state) => (
+          <span className="flex items-center gap-1.5 text-muted text-xs" key={state}>
+            <SaveStatus state={state} />
+            <span className="text-faint">{state}</span>
+          </span>
+        ))}
+      </div>
+      <div className="flex gap-4 rounded-xl border border-line bg-panel p-3">
+        <div className="w-48 shrink-0">
+          <SettingsNav active={active} items={SETTINGS_NAV} onNavigate={setActive} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <SettingsSection description="A flat section with hairline-divided rows." title="Naming">
+            <SettingRow
+              control={<Input defaultValue="app_snapshot" />}
+              description="Stacked layout puts the control full-width below the description."
+              label="Snapshot DB"
+              layout="stacked"
+            />
+            <SettingRow
+              control={<Switch checked={show} onCheckedChange={setShow} />}
+              description="Inline layout right-aligns the control."
+              label="Also create a shadow database"
+            />
+          </SettingsSection>
+        </div>
+      </div>
     </Card>
   );
 }

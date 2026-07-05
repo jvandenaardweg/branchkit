@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { AppSettings } from "../../components/app-settings";
 
 export const Route = createFileRoute("/_shell/settings")({
@@ -6,6 +6,5 @@ export const Route = createFileRoute("/_shell/settings")({
 });
 
 function Settings() {
-  const navigate = useNavigate();
-  return <AppSettings onClose={() => navigate({ to: "/" })} />;
+  return <AppSettings />;
 }

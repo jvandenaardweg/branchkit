@@ -1,31 +1,24 @@
-import type { IntegrationPreview, IntegrationsStatus, IntegrationStatus } from "@shared/api";
+import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { useCallback, useEffect, useState } from "react";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
-import { ProjectTabs } from "./project-tabs";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Notice } from "./ui/notice";
-import { Page } from "./ui/page";
-import { SectionHeader } from "./ui/section-header";
-
-interface ProjectIntegrationsProps {
-  onClose: () => void;
-  onOpenGeneral: () => void;
-  project: ProjectSummary;
-}
 
 /**
- * Per-project Integrations screen: one card per supported tool (Claude Code,
+ * Per-project Integrations content: one card per supported tool (Claude Code,
  * Cursor) with live detection of the repo's hook config, a merge preview, and a
  * one-click write. The disk is the source of truth — status reloads on mount and
  * window focus, and `apply` re-merges main-side at write time. Deliberately keeps its
  * preview-gated Configure…/Update…/Review flow, distinct from the wizard's one-click
  * card, but shares the badge/chip/preview/manual presentation via integration-card-parts.
+ *
+ * Rendered as the Integrations section of the project-settings screen.
  */
-export function ProjectIntegrations({ project, onOpenGeneral, onClose }: ProjectIntegrationsProps) {
+export function ProjectIntegrationsSection({ project }: { project: ProjectSummary }) {
   const [status, setStatus] = useState<IntegrationsStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,13 +40,7 @@ export function ProjectIntegrations({ project, onOpenGeneral, onClose }: Project
   const cliMissing = status !== null && status.cli.state !== "installed";
 
   return (
-    <Page>
-      <SectionHeader
-        actions={<ProjectTabs active="integrations" onSelect={onOpenGeneral} />}
-        description={`Let coding tools provision a database branch for every worktree they create in ${project.name}.`}
-        title="Edit project"
-      />
-
+    <div className="flex flex-col gap-4">
       <ProvisioningExplainer />
 
       {cliMissing ? <CliBanner onInstalled={load} status={status} /> : null}
@@ -63,13 +50,7 @@ export function ProjectIntegrations({ project, onOpenGeneral, onClose }: Project
       ))}
 
       {error ? <Notice tone="red">{error}</Notice> : null}
-
-      <div className="flex items-center justify-end">
-        <Button onClick={onClose} variant="ghost">
-          Close
-        </Button>
-      </div>
-    </Page>
+    </div>
   );
 }
 

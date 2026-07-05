@@ -1,25 +1,12 @@
-import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
-import { ProjectIntegrations } from "../../../../components/project-integrations";
-import { useProjectFromParams } from "../../../../hooks/projects-context";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/**
+ * The Integrations screen is now a section of the project-settings route. This path is
+ * kept only to redirect existing links (the tray, deep links) to `/edit?section=integrations`.
+ */
 export const Route = createFileRoute("/_shell/projects/$projectId/integrations")({
-  component: Integrations,
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/projects/$projectId/edit", params, replace: true, search: { section: "integrations" } });
+  },
+  component: () => null,
 });
-
-function Integrations() {
-  const { projectId } = Route.useParams();
-  const navigate = useNavigate();
-  const project = useProjectFromParams(projectId);
-
-  if (!project) {
-    return <Navigate replace to="/" />;
-  }
-
-  return (
-    <ProjectIntegrations
-      onClose={() => navigate({ to: "/" })}
-      onOpenGeneral={() => navigate({ to: "/projects/$projectId/edit", params: { projectId } })}
-      project={project}
-    />
-  );
-}
