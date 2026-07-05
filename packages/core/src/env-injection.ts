@@ -62,13 +62,18 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
  * is a direnv shell script, so it writes with `export`; the rest are flat dotenv.
  * A direnv `.envrc` that `dotenv`s a sibling `.env` is an accepted edge we don't
  * special-case — precedence still picks the `.envrc` alone.
+ *
+ * Only the `.local` variants (and `.envrc`) are detection targets: they are
+ * gitignored by convention, so writing the branch's password-bearing connection
+ * string into them is safe. The plain `.env`/`.env.development` are deliberately
+ * NOT detected — projects often commit those, and we must never plant a secret in
+ * a git-tracked file. A project whose only env file is `.env` therefore gets a new
+ * `.env.local` (the fallback), which conventionally overrides `.env` in loaders.
  */
 const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionFormat }> = [
   { targetFile: ".env.development.local", format: "dotenv" },
   { targetFile: ".env.local", format: "dotenv" },
   { targetFile: ".envrc", format: "shell" },
-  { targetFile: ".env.development", format: "dotenv" },
-  { targetFile: ".env", format: "dotenv" },
 ];
 
 /** The file+format `autoDetect` falls back to when the worktree has no known env file. */

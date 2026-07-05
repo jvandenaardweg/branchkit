@@ -87,10 +87,12 @@ describe("detectInjectionTarget", () => {
     expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".envrc", format: "shell" });
   });
 
-  it("picks .env (dotenv) when only it exists", async () => {
+  it("skips a committed .env, falling back to the gitignored .env.local", async () => {
     const dir = await tmp();
+    // Plain .env is commonly git-tracked, so it is deliberately NOT a detection
+    // target — we must not write the password-bearing URL into a committed file.
     await writeFile(join(dir, ".env"), "");
-    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env", format: "dotenv" });
+    expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.local", format: "dotenv" });
   });
 
   it("prefers .env.local over .envrc and .env by precedence", async () => {

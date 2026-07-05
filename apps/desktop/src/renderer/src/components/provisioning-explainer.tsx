@@ -11,8 +11,8 @@ const STEPS: Array<{ body: string; title: string }> = [
     body: "Schema, migrations, and data in one instant CREATE DATABASE … TEMPLATE copy. Parallel branches never share state.",
   },
   {
-    title: ".env.local gets the branch's DATABASE_URL",
-    body: "Whatever runs in that worktree connects to its own database — no copy-pasting connection strings.",
+    title: "Its env file gets the branch's DATABASE_URL",
+    body: "The worktree's env file (.env.local, .envrc, …) is detected and written, so whatever runs there connects to its own database — no copy-pasting connection strings.",
   },
   {
     title: "When the worktree disappears, the database is marked",
