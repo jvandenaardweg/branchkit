@@ -1,4 +1,7 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { type ReactNode, useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { Button } from "./button";
 import { DialogActions, DialogDescription, DialogPopup, DialogRoot, DialogTitle } from "./dialog";
 import { Input } from "./input";
@@ -26,6 +29,10 @@ interface ConfirmDialogProps {
 /**
  * The one confirm surface for destructive/irreversible actions. Built on
  * AlertDialog, so Esc/outside-click do not dismiss it — Cancel is the way out.
+ *
+ * The type-to-confirm gate is a minimal react-hook-form: a zod refine that the typed
+ * text equals `expected`, with `formState.isValid` gating the confirm button — the same
+ * validation model as the project forms, so every gated input behaves identically.
  */
 export function ConfirmDialog({
   busy = false,
@@ -41,13 +48,28 @@ export function ConfirmDialog({
   tone,
   typeToConfirm,
 }: ConfirmDialogProps) {
-  const [typed, setTyped] = useState("");
+  const expected = typeToConfirm?.expected;
+  const { watch, setValue, reset, trigger, formState } = useForm<{ confirmText: string }>({
+    resolver: zodResolver(
+      z.object({ confirmText: z.string() }).refine((values) => expected === undefined || values.confirmText === expected)
+    ),
+    defaultValues: { confirmText: "" },
+    mode: "onChange",
+  });
   // Reset the typed gate whenever the dialog opens or closes.
   useEffect(() => {
-    setTyped("");
-  }, [open]);
+    reset({ confirmText: "" });
+  }, [open, reset]);
+  // Re-validate whenever `expected` changes. A resolver/prop change is NOT an RHF
+  // validation trigger, so without this `formState.isValid` stays stale when the gate
+  // turns on mid-dialog (e.g. the delete-project "also drop databases" checkbox flips
+  // typeToConfirm from undefined to defined) — which would leave the confirm button
+  // unlocked without the user having typed `expected`.
+  useEffect(() => {
+    trigger();
+  }, [expected, trigger]);
 
-  const typeGateLocked = typeToConfirm !== undefined && typed !== typeToConfirm.expected;
+  const typeGateLocked = typeToConfirm !== undefined && !formState.isValid;
 
   return (
     <DialogRoot onOpenChange={(next) => !busy && onOpenChange(next)} open={open}>
@@ -59,9 +81,9 @@ export function ConfirmDialog({
           <div className="flex flex-col gap-2">
             <p className="text-amber text-xs">{typeToConfirm.prompt}</p>
             <Input
-              onChange={(event) => setTyped(event.target.value)}
+              onChange={(event) => setValue("confirmText", event.target.value, { shouldValidate: true })}
               placeholder={typeToConfirm.placeholder ?? typeToConfirm.expected}
-              value={typed}
+              value={watch("confirmText")}
             />
           </div>
         ) : null}
