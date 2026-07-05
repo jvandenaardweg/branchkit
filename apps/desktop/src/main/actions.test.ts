@@ -41,12 +41,12 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["restoreBackup", name, mainWorktreePath]);
       return Promise.resolve();
     },
-    provisionWorktreeDb: (_ctx, dbName, req) => {
+    provisionWorktreeDb: async (_ctx, dbName, req) => {
       calls.push(["provision", dbName, { destructive: req.destructive, shadowDb: req.shadowDb }]);
       // Delegate to the real injector so the file-mode test still proves runAction
       // threads injection/worktreePath through the provision request.
-      const outcome = injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName));
-      return Promise.resolve({ dbName, ...outcome });
+      const outcome = await injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName));
+      return { dbName, ...outcome };
     },
     dropWorktreeDb: (_ctx, dbName) => {
       calls.push(["drop", dbName]);
