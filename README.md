@@ -215,4 +215,12 @@ Building from source, repo layout, and the dev-only Docker CLI live in
 
 ## License
 
-None declared yet — all rights reserved until one is added.
+Copyright © 2026 Jordy van den Aardweg.
+
+The source code is licensed under the **GNU Affero General Public License v3.0 or later**
+([AGPL-3.0-or-later](LICENSE)). You may use, modify, and redistribute it — including
+commercially — but any distributed or network-served derivative must also be released
+under the AGPL and make its complete source available.
+
+The **pg-worktrees** name, logo, and branding are **not** covered by that license. See
+[TRADEMARK.md](TRADEMARK.md) — in short, forks must ship under a different name.
