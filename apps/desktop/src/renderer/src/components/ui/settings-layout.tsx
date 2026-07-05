@@ -1,0 +1,168 @@
+import type { ComponentType, ReactNode, SVGProps } from "react";
+import { cn } from "../../lib/cn";
+import { CheckIcon } from "../icons";
+import { Badge, DOT_TONES } from "./badge";
+
+export type SaveState = "error" | "idle" | "saved" | "saving";
+
+/** One entry in the settings sub-nav. `error` lights a red dot so a hidden section's blocking error stays visible. */
+export interface SettingsNavItem {
+  error?: boolean;
+  group?: "main" | "more";
+  icon: ComponentType<SVGProps<SVGSVGElement>>;
+  label: string;
+  value: string;
+}
+
+interface SettingsLayoutProps {
+  active: string;
+  children: ReactNode;
+  description?: ReactNode;
+  nav: SettingsNavItem[];
+  onNavigate: (value: string) => void;
+  status?: SaveState;
+  title: ReactNode;
+}
+
+/**
+ * Two-column settings shell (sub-nav + content pane) that sits beside the app's
+ * project sidebar. The pane shows one section at a time, left-aligned and capped for
+ * line length; the header carries the title, description, and an autosave status pill.
+ */
+export function SettingsLayout({ nav, active, onNavigate, title, description, status, children }: SettingsLayoutProps) {
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="w-60 shrink-0 overflow-y-auto border-line border-r p-3">
+        <SettingsNav active={active} items={nav} onNavigate={onNavigate} />
+      </div>
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="flex max-w-2xl flex-col gap-6 p-8">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="font-semibold text-2xl text-text">{title}</h1>
+              {description ? <p className="mt-1 text-muted text-sm">{description}</p> : null}
+            </div>
+            {status ? <SaveStatus state={status} /> : null}
+          </div>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The settings sub-nav list. Reuses the project-sidebar row pattern; a `more` group is set off by a gap. */
+export function SettingsNav({
+  items,
+  active,
+  onNavigate,
+}: {
+  items: SettingsNavItem[];
+  active: string;
+  onNavigate: (value: string) => void;
+}) {
+  const main = items.filter((item) => item.group !== "more");
+  const more = items.filter((item) => item.group === "more");
+  return (
+    <nav className="flex flex-col gap-1">
+      {main.map((item) => (
+        <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
+      ))}
+      {more.length > 0 ? (
+        <div className="mt-3 flex flex-col gap-1 border-line border-t pt-3">
+          {more.map((item) => (
+            <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
+          ))}
+        </div>
+      ) : null}
+    </nav>
+  );
+}
+
+function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; active: boolean; onNavigate: (value: string) => void }) {
+  const Icon = item.icon;
+  return (
+    <button
+      className={cn(
+        "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm",
+        active ? "bg-panel-2 text-text" : "text-muted hover:bg-panel-2 hover:text-text"
+      )}
+      onClick={() => onNavigate(item.value)}
+      type="button"
+    >
+      <Icon className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+      {item.error ? <span className={cn("size-2 shrink-0 rounded-full", DOT_TONES.red)} /> : null}
+    </button>
+  );
+}
+
+/** A `<section>` heading block: title + optional description above its rows. */
+export function SettingsSection({ title, description, children }: { title?: ReactNode; description?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col">
+      {title || description ? (
+        <div className="mb-3">
+          {title ? <h2 className="font-medium text-sm text-text">{title}</h2> : null}
+          {description ? <p className="mt-0.5 text-muted text-xs">{description}</p> : null}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+interface SettingRowProps {
+  control: ReactNode;
+  description?: ReactNode;
+  /** Optional — omit when the `control` already renders its own label (e.g. a Form* adapter). */
+  label?: ReactNode;
+  /** `stacked` puts the control full-width under the label (text inputs); `inline` right-aligns it (toggles/selects/buttons). */
+  layout?: "inline" | "stacked";
+}
+
+/** One settings row: label + description on the left, control beside or below it, closed by a hairline divider. */
+export function SettingRow({ label, description, control, layout = "inline" }: SettingRowProps) {
+  const labelBlock =
+    label || description ? (
+      <div className="min-w-0">
+        {label ? <div className="font-medium text-sm text-text">{label}</div> : null}
+        {description ? <p className="mt-0.5 text-muted text-sm">{description}</p> : null}
+      </div>
+    ) : null;
+
+  return (
+    <div className="border-line border-b py-5 last:border-b-0">
+      {layout === "inline" ? (
+        <div className="flex items-center justify-between gap-4">
+          {labelBlock}
+          <div className="shrink-0">{control}</div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {labelBlock}
+          <div className="w-full">{control}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Autosave status pill: idle renders nothing, saving/saved/error are small text/Badge indicators. */
+export function SaveStatus({ state }: { state: SaveState }) {
+  if (state === "idle") {
+    return null;
+  }
+  if (state === "saving") {
+    return <span className="shrink-0 text-faint text-xs">Saving…</span>;
+  }
+  if (state === "saved") {
+    return (
+      <Badge tone="green">
+        <CheckIcon className="size-3" />
+        Saved
+      </Badge>
+    );
+  }
+  return <Badge tone="red">Couldn't save</Badge>;
+}

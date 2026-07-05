@@ -82,6 +82,28 @@ export async function originRemoteUrl(repoDir: string): Promise<string | null> {
 }
 
 /**
+ * A browsable https URL for a git remote: the SCP (`git@host:owner/repo`) and
+ * ssh/git schemes are rewritten to `https://host/owner/repo`, a trailing `.git` is
+ * stripped, and anything already http(s) is returned trimmed. Falls back to the raw
+ * URL when it can't be normalized. For the "external git URL" shown in project settings.
+ */
+export function toExternalGitUrl(remoteUrl: string): string {
+  const url = remoteUrl.trim();
+  const scp = url.match(/^[^@\s]+@([^:/\s]+):(.+)$/);
+  if (scp) {
+    return `https://${scp[1]}/${scp[2].replace(/\.git$/, "")}`;
+  }
+  const ssh = url.match(/^(?:ssh|git):\/\/(?:[^@/]+@)?([^/]+)\/(.+)$/);
+  if (ssh) {
+    return `https://${ssh[1]}/${ssh[2].replace(/\.git$/, "")}`;
+  }
+  if (/^https?:\/\//i.test(url)) {
+    return url.replace(/\.git$/, "");
+  }
+  return url;
+}
+
+/**
  * The GitHub org/user login from a remote URL, or null when it isn't a github.com
  * remote. Handles the SCP-style (`git@github.com:owner/repo.git`), https, and ssh
  * forms; the login is validated against GitHub's charset so a garbage owner can't

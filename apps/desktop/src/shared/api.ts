@@ -33,6 +33,10 @@ export const IPC = {
   projectsGetLastActive: "projects:getLastActive",
   /** Renderer -> main: a project's GitHub avatar as a data URI (null → no GitHub remote). */
   projectsAvatar: "projects:avatar",
+  /** Renderer -> main: a project's decrypted base connection string (for the edit form). */
+  projectsConnectionString: "projects:connectionString",
+  /** Renderer -> main: a project's origin remote as a browsable https URL (null → no origin). */
+  projectsRemoteUrl: "projects:remoteUrl",
   topologyGet: "topology:get",
   /** Renderer -> main: force an immediate re-poll of the active project. */
   topologyRefresh: "topology:refresh",
@@ -234,6 +238,10 @@ export interface Api {
      * remote images), or null when the repo has no GitHub remote. Fetched + cached in main.
      */
     avatar(projectId: string): Promise<string | null>;
+    /** The decrypted base connection string, so the edit form can show + edit it (""  when unset). */
+    connectionString(id: string): Promise<string>;
+    /** The project repo's origin remote as a browsable https URL, or null when there's no origin. */
+    remoteUrl(id: string): Promise<string | null>;
     /** Subscribe to active-project changes pushed by main (e.g. the tray switcher). */
     onActiveChanged(listener: (id: string | null) => void): () => void;
   };

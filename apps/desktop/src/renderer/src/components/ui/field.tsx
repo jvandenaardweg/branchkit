@@ -11,15 +11,16 @@ interface FieldProps {
 }
 
 /**
- * Labeled form field: label › control › hint › error, with id/aria wiring handled
- * by Base UI (the control auto-registers when it's a ui/Input, Select, or Checkbox).
+ * Labeled form field: label › description › control › error (the description sits
+ * between the label and the control), with id/aria wiring handled by Base UI (the
+ * control auto-registers when it's a ui/Input, Select, or Checkbox).
  */
 export function Field({ children, className, error, hint, label }: FieldProps) {
   return (
     <BaseField.Root className={cn("flex flex-col gap-1.5", className)} invalid={Boolean(error)}>
       <BaseField.Label className="font-medium text-sm text-text">{label}</BaseField.Label>
-      {children}
       {hint ? <BaseField.Description className="text-faint text-xs">{hint}</BaseField.Description> : null}
+      {children}
       {error ? (
         <BaseField.Error className="text-red text-xs" match>
           {error}

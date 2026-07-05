@@ -10,7 +10,7 @@ function TopologyIndex() {
   const navigate = useNavigate();
   return (
     <TopologyPanes
-      onOpenIntegrations={() => navigate({ to: "/projects/$projectId/integrations", params: { projectId } })}
+      onOpenIntegrations={() => navigate({ to: "/projects/$projectId/edit", params: { projectId }, search: { section: "integrations" } })}
       onViewSchemaChanges={(wt) => navigate({ to: "/projects/$projectId/diff", params: { projectId }, search: { wt } })}
     />
   );

@@ -21,6 +21,8 @@ const api: Api = {
     setActive: (id) => ipcRenderer.invoke(IPC.projectsSetActive, id),
     getLastActive: () => ipcRenderer.invoke(IPC.projectsGetLastActive),
     avatar: (id) => ipcRenderer.invoke(IPC.projectsAvatar, id),
+    connectionString: (id) => ipcRenderer.invoke(IPC.projectsConnectionString, id),
+    remoteUrl: (id) => ipcRenderer.invoke(IPC.projectsRemoteUrl, id),
     onActiveChanged: (listener) => {
       const wrapped = (_event: IpcRendererEvent, id: string | null) => listener(id);
       ipcRenderer.on(IPC.activeProjectChanged, wrapped);

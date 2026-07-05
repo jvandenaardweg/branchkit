@@ -18,6 +18,7 @@ import {
   originRemoteUrl,
   parseGithubOwner,
   pruneWorktrees,
+  toExternalGitUrl,
 } from "./git";
 
 type GitHandler = (args: string[]) => string;
@@ -57,6 +58,20 @@ describe("parseGithubOwner", () => {
     expect(parseGithubOwner("git@gitlab.com:owner/repo.git")).toBeNull();
     expect(parseGithubOwner("https://example.com/foo/bar.git")).toBeNull();
     expect(parseGithubOwner("not a url")).toBeNull();
+  });
+});
+
+describe("toExternalGitUrl", () => {
+  it("rewrites scp and ssh remotes to a browsable https url and strips .git", () => {
+    expect(toExternalGitUrl("git@github.com:acme-com/app.git")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("ssh://git@github.com/acme-com/app.git")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("git://gitlab.com/owner/repo.git")).toBe("https://gitlab.com/owner/repo");
+  });
+
+  it("normalizes http(s) remotes and leaves anything else untouched", () => {
+    expect(toExternalGitUrl("https://github.com/acme-com/app.git")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("https://github.com/acme-com/app")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("/local/path/to/repo")).toBe("/local/path/to/repo");
   });
 });
 
