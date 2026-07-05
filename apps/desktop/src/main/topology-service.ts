@@ -23,6 +23,9 @@ import { buildTopology, type TopologyDeps } from "./topology";
 const POLL_MS = 8000;
 /** Slower cadence while Postgres is unreachable, so a down server doesn't churn git + pg. */
 const UNREACHABLE_MS = 30_000;
+/** Slower cadence while no window is visible, so a closed/hidden menu-bar app doesn't churn
+ * git + pg every 8s. Same value as UNREACHABLE_MS today but kept distinct for intent. */
+const BACKGROUND_MS = 30_000;
 
 /** Side-effecting collaborators, injected so the scheduling logic can be tested in isolation. */
 export interface TopologyServicePorts {
@@ -44,6 +47,10 @@ export interface TopologyService {
   getLatest(): TopologyUpdate | null;
   refreshNow(): void;
   setActiveProject(id: string | null): void;
+  /** A window is visible → poll fast (8s); no window visible → poll at background cadence (30s). */
+  setForeground(value: boolean): void;
+  /** Machine suspended → stop polling entirely; resumed → poll immediately and re-arm. */
+  setSuspended(value: boolean): void;
   start(): void;
   subscribe(fn: (update: TopologyUpdate) => void): () => void;
 }
@@ -66,6 +73,10 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   let polling = false;
   let queuedImmediate = false;
   let lastPollReachable = true;
+  /** A window is currently visible — poll at the fast cadence. False → background cadence. */
+  let foreground = true;
+  /** Machine is asleep — pause polling entirely until resume. */
+  let suspended = false;
   /** The one build currently running, shared so a poll and an ensure() never build twice. */
   let inFlight: { projectId: string; promise: Promise<TopologyGraph> } | null = null;
   /** Per-project last-known reachability, to fire "went down" only on a true→false edge. */
@@ -168,12 +179,12 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 
   function scheduleNext(): void {
     clearTimer();
-    // Nothing to poll with no active project — don't re-arm an idle timer; a later
-    // setActiveProject()/refreshNow() restarts the cycle.
-    if (!activeProjectId) {
+    // Nothing to poll with no active project, and no timer at all while suspended — a later
+    // setActiveProject()/refreshNow()/setSuspended(false) restarts the cycle.
+    if (!activeProjectId || suspended) {
       return;
     }
-    const delay = lastPollReachable ? POLL_MS : UNREACHABLE_MS;
+    const delay = lastPollReachable ? (foreground ? POLL_MS : BACKGROUND_MS) : UNREACHABLE_MS;
     cancelTimer = ports.schedule(() => {
       void runCycle();
     }, delay);
@@ -214,6 +225,45 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     }
   }
 
+  /**
+   * Window visibility gate. Becoming visible polls immediately and re-arms fast (8s);
+   * becoming hidden re-arms the pending tick at the background cadence (30s). Guarded so
+   * repeated show/hide events don't spam polls, and inert until start() / while suspended.
+   */
+  function setForeground(value: boolean): void {
+    if (value === foreground) {
+      return;
+    }
+    foreground = value;
+    if (!started || suspended) {
+      return;
+    }
+    if (value) {
+      void runCycle(); // became visible: immediate fresh poll + fast re-arm
+    } else {
+      scheduleNext(); // hidden: re-arm the pending tick at background cadence
+    }
+  }
+
+  /**
+   * Power gate. Suspending stops polling entirely; resuming polls immediately and re-arms.
+   * Guarded so duplicate power events don't spam polls, and inert until start().
+   */
+  function setSuspended(value: boolean): void {
+    if (value === suspended) {
+      return;
+    }
+    suspended = value;
+    if (!started) {
+      return;
+    }
+    if (value) {
+      clearTimer(); // asleep: stop polling entirely
+    } else {
+      void runCycle(); // resumed: immediate fresh poll + re-arm
+    }
+  }
+
   async function ensure(projectId: string): Promise<TopologyGraph> {
     // Repoint the single poll at this project WITHOUT kicking a second concurrent cycle;
     // we build once below and the periodic timer continues on its own schedule.
@@ -250,6 +300,8 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       void runCycle();
     },
     setActiveProject,
+    setForeground,
+    setSuspended,
     refreshNow() {
       void runCycle();
     },
@@ -318,6 +370,8 @@ const defaultService = createTopologyService({
 
 export const start = (): void => defaultService.start();
 export const setActiveProject = (id: string | null): void => defaultService.setActiveProject(id);
+export const setForeground = (value: boolean): void => defaultService.setForeground(value);
+export const setSuspended = (value: boolean): void => defaultService.setSuspended(value);
 export const refreshNow = (): void => defaultService.refreshNow();
 export const ensure = (projectId: string): Promise<TopologyGraph> => defaultService.ensure(projectId);
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();

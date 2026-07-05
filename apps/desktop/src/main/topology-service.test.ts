@@ -233,4 +233,104 @@ describe("topology-service", () => {
     expect(h.state.broadcasts).toHaveLength(3);
     expect(h.state.broadcasts[2].graph.snapshotState).toBeNull();
   });
+
+  it("polls at the background cadence when no window is visible, and immediately + fast when one shows", async () => {
+    let builds = 0;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    h.svc.start();
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.pending?.ms).toBe(8000); // foreground default → fast
+
+    h.svc.setForeground(false); // hidden → re-arm the pending tick at background cadence, no new build
+    expect(builds).toBe(1);
+    expect(h.state.pending?.ms).toBe(30_000);
+
+    h.svc.setForeground(true); // visible → immediate fresh poll + fast re-arm
+    await flush();
+    expect(builds).toBe(2);
+    expect(h.state.pending?.ms).toBe(8000);
+  });
+
+  it("ignores a redundant setForeground/setSuspended (no extra build, cadence unchanged)", async () => {
+    let builds = 0;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    h.svc.start();
+    await flush();
+    expect(builds).toBe(1);
+
+    h.svc.setForeground(true); // already foreground
+    h.svc.setSuspended(false); // already resumed
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.pending?.ms).toBe(8000);
+  });
+
+  it("stops polling while suspended (ignoring visibility changes) and resumes with an immediate poll", async () => {
+    let builds = 0;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    h.svc.start();
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.pending?.ms).toBe(8000);
+
+    h.svc.setSuspended(true); // asleep → cancel the timer, arm none
+    expect(h.state.pending).toBeNull();
+
+    h.svc.setForeground(false); // a visibility change while asleep is recorded but inert
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.pending).toBeNull();
+
+    h.svc.setSuspended(false); // resumed → immediate poll, honouring the recorded background foreground
+    await flush();
+    expect(builds).toBe(2);
+    expect(h.state.pending?.ms).toBe(30_000);
+  });
+
+  it("records foreground/suspended before start() without polling; start() then honours them", async () => {
+    let builds = 0;
+    const h = makeService({
+      getInitialActiveProjectId: () => "p1",
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    // Before start(): every setter records state but never builds or arms a timer.
+    h.svc.setSuspended(true);
+    h.svc.setSuspended(false); // back to resumed
+    h.svc.setForeground(false); // hidden
+    await flush();
+    expect(builds).toBe(0);
+    expect(h.state.pending).toBeNull();
+
+    // start() does its initial poll and honours the recorded background foreground → 30s re-arm.
+    h.svc.start();
+    await flush();
+    expect(builds).toBe(1);
+    expect(h.state.pending?.ms).toBe(30_000);
+  });
 });

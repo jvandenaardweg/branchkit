@@ -355,4 +355,40 @@ describe("topology-service default instance", () => {
     expect(out.snapshotState).toEqual({ kind: "refresh", runId: "run9", status: "rebuilding" });
     await flush();
   });
+
+  it("setForeground/setSuspended delegates flip the poll cadence on the default instance", async () => {
+    vi.useFakeTimers();
+    H.state.windows = [makeWin(false)];
+    H.state.projectsById = { f1: proj("f1", "conn-f") };
+    H.state.graph = g(true);
+
+    topo.setActiveProject("f1"); // repoint the running singleton at f1 and kick a cycle
+    await vi.advanceTimersByTimeAsync(0);
+    const base = H.buildTopology.mock.calls.length;
+
+    // Background: no window visible → next tick at 30s, no immediate build; 8s doesn't fire it.
+    topo.setForeground(false);
+    expect(H.buildTopology.mock.calls.length).toBe(base);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(H.buildTopology.mock.calls.length).toBe(base);
+    await vi.advanceTimersByTimeAsync(22_000); // 30s total → the background tick fires
+    expect(H.buildTopology.mock.calls.length).toBe(base + 1);
+
+    // Foreground again → immediate build + fast cadence.
+    topo.setForeground(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(H.buildTopology.mock.calls.length).toBe(base + 2);
+
+    // Suspend → the timer is cancelled and nothing builds across a long advance.
+    topo.setSuspended(true);
+    const atSuspend = H.buildTopology.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(H.buildTopology.mock.calls.length).toBe(atSuspend);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Resume → immediate build and re-arm.
+    topo.setSuspended(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(H.buildTopology.mock.calls.length).toBe(atSuspend + 1);
+  });
 });
