@@ -13,14 +13,14 @@ const VARIANTS: Record<Variant, string> = {
 interface InputProps extends Omit<ComponentProps<typeof BaseInput>, "className"> {
   /** Plain string only — Base UI's state-callback form is not part of this design system. */
   className?: string;
-  /** Inputs default to mono — nearly every value here is technical. Opt out for prose. */
+  /** Opt in to mono for technical values (identifiers, paths). Defaults to the Geist sans font. */
   mono?: boolean;
   /** `bare` is borderless, for composing inside InputGroup. */
   variant?: Variant;
 }
 
 /** Text input; auto-registers as the control when rendered inside a Field. */
-export function Input({ className, mono = true, variant = "default", ...props }: InputProps) {
+export function Input({ className, mono = false, variant = "default", ...props }: InputProps) {
   return <BaseInput className={cn(VARIANTS[variant], mono && "font-mono", className)} {...props} />;
 }
 

@@ -63,6 +63,37 @@ export function assertSafeIdentifier(label: string, value: string): void {
 }
 
 /**
+ * Validate every naming identifier up front. Each of these is interpolated into
+ * SQL at some point (CREATE/DROP/COMMENT/TEMPLATE), so an unsafe value must never
+ * reach a statement. Branch-derived names are already guarded by {@link slugifyBranch};
+ * this guards the per-project config.
+ *
+ * Lives here (not in worktree-ops) so it depends only on this dependency-free module
+ * and stays importable from the sandboxed renderer — worktree-ops re-exports it for
+ * its existing callers, and the shared project schema imports it directly.
+ */
+export function assertNamingSafe(naming: NamingConfig): void {
+  assertSafeIdentifier("baseDbName", naming.baseDbName);
+  assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
+  if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
+    throw new Error(
+      `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
+    );
+  }
+  if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
+    throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
+  }
+  // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
+  // slug would derive their exact name and a create/drop would clobber the source of
+  // truth. Reject the overlap at config time so it can never reach a destructive op.
+  if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
+    throw new Error(
+      `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
+    );
+  }
+}
+
+/**
  * Database name embedded in a postgres:// connection string, or null when the
  * URL is unparseable, non-postgres, or has no database in its path. The base DB
  * name is always this value — it is derived, never configured independently.

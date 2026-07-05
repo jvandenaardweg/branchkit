@@ -6,6 +6,7 @@ import type {
   ActionEvent,
   ActionRequest,
   ActionResult,
+  InjectionPreview,
   MigrationDiff,
   ProjectInput,
   ProjectSummary,
@@ -24,6 +25,8 @@ export const IPC = {
   /** Renderer -> main: the managed DBs a purgeProject action would drop (delete-project dialog). */
   projectsPurgePreview: "projects:purgePreview",
   projectsTestConnection: "projects:testConnection",
+  /** Renderer -> main: dry-run auto-detect against the primary worktree (edit-form hint). */
+  projectsPreviewInjection: "projects:previewInjection",
   /** Renderer -> main: the project the user is now viewing (drives the tray + single poll). */
   projectsSetActive: "projects:setActive",
   /** Renderer -> main: the persisted active project id, for restoring it on launch. */
@@ -215,6 +218,11 @@ export interface Api {
      */
     purgePreview(id: string): Promise<PurgePreviewEntry[]>;
     testConnection(connectionString: string): Promise<TestConnectionResult>;
+    /**
+     * Dry-run of file-mode auto-detect against the project's primary worktree, for
+     * the edit form's live "we'd write X" hint. Advisory (see {@link InjectionPreview}).
+     */
+    previewInjection(id: string): Promise<InjectionPreview>;
     /** Tell main which project the user is viewing; repoints the tray + poll. */
     setActive(id: string | null): Promise<void>;
     /** The persisted active project id (restored across launches); null when none. */

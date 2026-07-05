@@ -101,7 +101,7 @@ describe("fallbackEntry", () => {
     expect(fallback.naming.baseDbName).toBe("myapp_development");
     expect(fallback.naming.snapshotDbName).toBe("myapp_snapshot");
     expect(fallback.migration).toEqual({ type: "prisma", migrationsPath: "packages/db/prisma/migrations" });
-    expect(fallback.injection).toEqual({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" });
+    expect(fallback.injection).toEqual({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL", format: "dotenv", autoDetect: true });
     expect(fallback.provisioning.autoDrop).toBe(false);
   });
 

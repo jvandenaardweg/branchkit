@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { detectInjectionTarget } from "@pg-worktrees/core/env-injection";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 import { IPC } from "../shared/api";
-import type { ActionRequest, ProjectInput } from "../shared/domain";
+import type { ActionRequest, InjectionPreview, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
@@ -85,6 +87,14 @@ export function registerIpc(): void {
     return listManagedDbs(createConnector(project.baseConnectionString), project.naming);
   });
   handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
+  // Dry-run auto-detect for the edit form's live hint: scan the primary worktree for
+  // the env file injection would pick. Advisory only — each branch worktree detects
+  // independently at provision time (see InjectionPreview).
+  handle(IPC.projectsPreviewInjection, async (_event, projectId: string): Promise<InjectionPreview> => {
+    const primary = await getMainWorktreeRoot(requireRepoDir(store, projectId));
+    const detected = detectInjectionTarget(primary);
+    return { ...detected, willCreate: !existsSync(join(primary, detected.targetFile)), worktreeName: basename(primary) };
+  });
   // The restore dialog's advisory "behind main" list for ONE backup, computed on
   // demand — deliberately not part of the topology poll, which would open one
   // connection per backup on every tick.

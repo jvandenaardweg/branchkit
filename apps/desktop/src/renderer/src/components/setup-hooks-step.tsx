@@ -6,7 +6,7 @@
  * fast path. When the CLI shim is missing the cards are disabled behind a CliBanner
  * whose install re-enables them.
  */
-import type { IntegrationPreview, IntegrationsStatus, IntegrationStatus } from "@shared/api";
+import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 import { Badge } from "./ui/badge";
@@ -38,7 +38,7 @@ export function SetupHooksStep({
       <div>
         <h2 className="font-semibold text-base text-text">Connect your agent</h2>
         <p className="mt-1 text-muted text-sm">
-          When your agent creates a worktree, the hook clones it a database branch and writes its .env.local — zero clicks.
+          When your agent creates a worktree, the hook clones it a database branch and writes its env file — zero clicks.
         </p>
       </div>
 

@@ -7,6 +7,9 @@
   "exports": {
     "./*": "./src/*.ts"
   },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
   "scripts": {
     "worktree:db:refresh": "dotenv -e ../../.env -- tsx src/worktree-db.ts refresh",
     "worktree:db:backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts backup",

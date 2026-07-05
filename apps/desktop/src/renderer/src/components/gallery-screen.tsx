@@ -1,5 +1,6 @@
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { EllipsisIcon } from "./icons";
 import { MigrationRow } from "./migration-diff-screen";
@@ -11,6 +12,7 @@ import { Collapsible } from "./ui/collapsible";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { EmptyState } from "./ui/empty-state";
 import { Field } from "./ui/field";
+import { FormCheckboxField, FormSegmentedControl, FormSelect, FormTextField } from "./ui/form";
 import { Input, InputGroup } from "./ui/input";
 import { Menu, MenuItem, MenuSeparator } from "./ui/menu";
 import { Notice } from "./ui/notice";
@@ -46,6 +48,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <StepIndicatorSection />
       <BrandIconsSection />
       <FormSection />
+      <FormRhfSection />
       <SelectSection />
       <CheckboxSection />
       <SegmentedSection />
@@ -158,7 +161,10 @@ function StepIndicatorSection() {
           ]}
         />
       </Card>
-      <p className="text-faint text-xs">Done = green check, current = filled/text, upcoming = dark dot. The wizard drops the Agent step when a repo is already fully configured.</p>
+      <p className="text-faint text-xs">
+        Done = green check, current = filled/text, upcoming = dark dot. The wizard drops the Agent step when a repo is already fully
+        configured.
+      </p>
     </Card>
   );
 }
@@ -208,14 +214,46 @@ function FormSection() {
       <Field hint="InputGroup: bare input + adjacent button under one border." label="Input group">
         <InputGroup>
           <Input readOnly value="postgres://postgres@localhost:5432/app_dev" variant="bare" />
-          <button
-            className="flex shrink-0 items-center border-line border-l px-2 text-text text-xs hover:bg-panel-2"
-            type="button"
-          >
+          <button className="flex shrink-0 items-center border-line border-l px-2 text-text text-xs hover:bg-panel-2" type="button">
             copy
           </button>
         </InputGroup>
       </Field>
+    </Card>
+  );
+}
+
+function FormRhfSection() {
+  const { control } = useForm({
+    defaultValues: { name: "", adapter: "prisma" as "none" | "prisma", auto: false, show: "db" as "all" | "db" },
+    mode: "onTouched",
+  });
+  return (
+    <Card>
+      <SectionTitle>Form (react-hook-form)</SectionTitle>
+      <p className="text-faint text-xs">useController adapters over the primitives — same look, bound to a form via a shared control.</p>
+      <div className="grid grid-cols-2 gap-3">
+        <FormTextField control={control} hint="Bound via useController." label="Name" mono={false} name="name" placeholder="My App" />
+        <FormSelect
+          control={control}
+          label="Adapter"
+          name="adapter"
+          options={[
+            { label: "Prisma", value: "prisma" },
+            { label: "None", value: "none" },
+          ]}
+        />
+      </div>
+      <FormCheckboxField control={control} hint="Bound to a boolean field." label="Provision new worktrees automatically" name="auto" />
+      <FormSegmentedControl
+        control={control}
+        label="Show"
+        name="show"
+        options={[
+          { label: "With DB", value: "db" },
+          { label: "All", value: "all" },
+        ]}
+      />
     </Card>
   );
 }
@@ -582,7 +620,9 @@ function SwatchSection() {
           <span className="text-faint text-xs">claude · brand tint</span>
         </div>
       </div>
-      <p className="text-faint text-xs">Focus is always neutral (line-selected); green/amber/red are status tones, never focus. `claude` is a brand tint only.</p>
+      <p className="text-faint text-xs">
+        Focus is always neutral (line-selected); green/amber/red are status tones, never focus. `claude` is a brand tint only.
+      </p>
     </Card>
   );
 }

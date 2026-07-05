@@ -24,7 +24,7 @@ interface SelectProps<T extends string> {
 export function Select<T extends string>({
   className,
   disabled,
-  mono = true,
+  mono = false,
   onValueChange,
   options,
   value,

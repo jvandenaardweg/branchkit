@@ -17,8 +17,8 @@
  * DATABASE), so a project can't be created unless the background build can succeed. Final
  * navigation is plain (no ?fresh handoff), which is why the topology no longer auto-refreshes.
  */
-import type { CliInstallStatus, IntegrationsStatus, IntegrationStatus } from "@shared/api";
-import { type WizardPlan, type WizardStep, planWizardSteps } from "@shared/setup-wizard-model";
+import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@shared/api";
+import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import { FlickeringGrid } from "./flickering-grid";
@@ -32,10 +32,10 @@ import { StepIndicator } from "./ui/step-indicator";
 
 /** Set once the project is created; the wizard then walks created.plan.steps by index. */
 interface CreatedState {
+  integrations: IntegrationsStatus;
+  plan: WizardPlan;
   projectId: string;
   projectName: string;
-  plan: WizardPlan;
-  integrations: IntegrationsStatus;
 }
 
 const STEP_LABELS: Record<WizardStep, string> = {
@@ -131,9 +131,7 @@ export function SetupWizard({
         .filter((t): t is IntegrationStatus => Boolean(t))
     : [];
   const cliActionable =
-    created != null &&
-    step === "cli" &&
-    (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
+    created != null && step === "cli" && (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
 
   const installCli = async () => {
     if (!created) {
@@ -173,7 +171,12 @@ export function SetupWizard({
             {/* The project form stays mounted (hidden past step 1) so stepping Back preserves
                 its input; existingProjectId makes a re-Continue update rather than re-create. */}
             <div className={index === 0 ? "" : "hidden"}>
-              <SetupProjectStep existingProjectId={created?.projectId ?? null} onCancel={onCancel} onCreated={handleCreated} title={title} />
+              <SetupProjectStep
+                existingProjectId={created?.projectId ?? null}
+                onCancel={onCancel}
+                onCreated={handleCreated}
+                title={title}
+              />
             </div>
             {index >= 1 && created ? (
               <div className="flex flex-col gap-6">
@@ -211,7 +214,11 @@ export function SetupWizard({
                         ) : null}
                         {cliActionable ? (
                           <Button disabled={cliBusy} onClick={installCli} variant="default">
-                            {cliBusy ? "installing…" : created.integrations.cli.state === "stale" ? "Update & continue" : "Install & continue"}
+                            {cliBusy
+                              ? "installing…"
+                              : created.integrations.cli.state === "stale"
+                                ? "Update & continue"
+                                : "Install & continue"}
                           </Button>
                         ) : (
                           <Button onClick={advance} variant="default">
@@ -241,9 +248,8 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
           <h2 className="font-semibold text-base text-text">Command-line tool ready</h2>
         </div>
         <p className="text-muted text-sm">
-          The <span className="font-mono">pg-worktrees</span> shim is already installed at{" "}
-          <span className="font-mono">{cli.target}</span> — no action needed. Agents and worktree hooks use it to provision database
-          branches.
+          The <span className="font-mono">pg-worktrees</span> shim is already installed at <span className="font-mono">{cli.target}</span> —
+          no action needed. Agents and worktree hooks use it to provision database branches.
         </p>
       </div>
     );
@@ -272,7 +278,7 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
         <pre className="overflow-auto p-3 font-mono text-text text-xs">
           {`$ pg-worktrees ensure --worktree <path>
   → clones a database branch
-  → writes the worktree's .env.local`}
+  → writes the worktree's env file`}
         </pre>
       </Card>
       <p className="text-muted text-xs">
@@ -337,7 +343,7 @@ function DoneStep({
       </div>
       <p className="text-center text-muted text-sm">
         Try it: create a worktree from your agent or <span className="font-mono">git worktree add</span>. Its database branch appears here,
-        already cloned and wired into .env.local.
+        already cloned and wired into its env file.
       </p>
       <Button className="mx-auto" onClick={onOpen} variant="default">
         Open project
