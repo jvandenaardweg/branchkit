@@ -21,24 +21,43 @@ export function runMigrateCommand(opts: {
       return;
     }
 
-    const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"] });
+    // `detached` makes the child lead its own process group so a cancel/timeout can
+    // SIGKILL the whole tree (sh → npx → prisma). Killing just child.pid would leave
+    // the prisma process orphaned, still applying migrations to the base DB after we
+    // report the run as cancelled/failed.
+    const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 
-    const onAbort = () => child.kill("SIGKILL");
+    const killTree = () => {
+      if (child.pid === undefined) {
+        return;
+      }
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group is already gone (ESRCH) — nothing left to kill.
+      }
+    };
+
+    const onAbort = () => killTree();
     signal?.addEventListener("abort", onAbort, { once: true });
 
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killTree();
     }, MIGRATE_COMMAND_TIMEOUT_MS);
 
-    if (child.stdout) {
-      const rl = createInterface({ input: child.stdout });
+    // Stream stdout/stderr line-by-line to the event log. Error listeners on both the
+    // streams and their readline interfaces are required: a broken pipe (e.g. after the
+    // SIGKILL above) emits 'error', which with no listener would crash the main process.
+    for (const stream of [child.stdout, child.stderr]) {
+      if (!stream) {
+        continue;
+      }
+      stream.on("error", () => {});
+      const rl = createInterface({ input: stream });
       rl.on("line", (line) => onEvent({ type: "log", data: line }));
-    }
-    if (child.stderr) {
-      const rl = createInterface({ input: child.stderr });
-      rl.on("line", (line) => onEvent({ type: "log", data: line }));
+      rl.on("error", () => {});
     }
 
     child.on("error", (error) => {
