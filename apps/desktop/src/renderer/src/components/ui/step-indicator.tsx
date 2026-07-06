@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { cn } from "../../lib/cn";
+import { CheckIcon } from "../icons";
 
 export interface Step {
   id: string;
@@ -43,9 +44,7 @@ function Marker({ status }: { status: "current" | "done" | "upcoming" }) {
   if (status === "done") {
     return (
       <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-green text-black">
-        <svg aria-hidden className="size-2.5" fill="none" stroke="currentColor" strokeWidth={3} viewBox="0 0 24 24">
-          <path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <CheckIcon className="size-2.5" strokeWidth={3} />
       </span>
     );
   }

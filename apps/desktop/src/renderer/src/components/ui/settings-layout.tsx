@@ -134,7 +134,7 @@ export function SettingRow({ label, description, control, layout = "inline" }: S
   return (
     <div className="border-line border-b py-5 last:border-b-0">
       {layout === "inline" ? (
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-8">
           {labelBlock}
           <div className="shrink-0">{control}</div>
         </div>

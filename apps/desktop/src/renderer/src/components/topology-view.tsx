@@ -333,7 +333,7 @@ const Header = memo(function Header({
   showAll: boolean;
 }) {
   return (
-    <div className="app-drag flex h-14 shrink-0 items-center justify-between border-line border-b px-6">
+    <div className="app-drag flex h-12 shrink-0 items-center justify-between border-line border-b px-6">
       <div className="flex items-center gap-2.5">
         <SectionHeader title={project.name} />
       </div>
