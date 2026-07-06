@@ -2,6 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { injectConnection } from "@pg-worktrees/core/env-injection";
+import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
@@ -88,6 +89,11 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     ...overrides,
   };
+}
+
+/** A None-like adapter carrying a runnable migrate command, for migrateBase tests. */
+function adapterWithCommand(command: string): MigrationAdapter {
+  return Object.assign(new NoneAdapter(), { migrateCommand: command });
 }
 
 function collect(): { onEvent: (e: WorktreeOpEvent) => void; events: WorktreeOpEvent[] } {
@@ -363,6 +369,53 @@ describe("runAction", () => {
 
     expect(calls).toEqual([["repairCollation"]]);
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("migrateBase throws when no worktree is supplied", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(
+      runAction(makeDeps({ adapter: adapterWithCommand("true") }), { kind: "migrateBase" }, onEvent, undefined, ops)
+    ).rejects.toThrow(/migrateBase requires a worktree/);
+    expect(calls).toEqual([]);
+  });
+
+  it("migrateBase throws when the adapter has no migrate command", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    await expect(runAction(makeDeps(), { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops)).rejects.toThrow(
+      /no migration command configured/
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("migrateBase runs the command against base, then refreshes the snapshot", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+    let rebuildStarted = false;
+    const deps = makeDeps({
+      adapter: adapterWithCommand("true"),
+      onSnapshotRebuildStart: () => {
+        rebuildStarted = true;
+      },
+    });
+
+    await runAction(deps, { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops);
+
+    expect(calls).toEqual([["refresh"]]);
+    expect(rebuildStarted).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("migrateBase does NOT refresh the snapshot when the migration command fails", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    const deps = makeDeps({ adapter: adapterWithCommand("exit 1") });
+
+    await expect(runAction(deps, { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops)).rejects.toThrow(
+      /exited with code 1/
+    );
+    expect(calls).toEqual([]);
   });
 
   it("throws on an unknown action kind", async () => {
