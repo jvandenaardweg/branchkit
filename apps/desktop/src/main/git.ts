@@ -200,16 +200,27 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 }
 
 /**
- * List directory entries inside `treePath` on a specific git ref, without
- * requiring that ref to be checked out. Used to read migration directories
- * from the default branch regardless of what the working tree has checked out.
+ * List directory entry basenames inside `treePath` on a specific git ref, without
+ * requiring that ref to be checked out. Used to read migration directories from the
+ * default branch regardless of what the working tree has checked out.
+ *
+ * `git ls-tree --name-only` emits full repo-relative paths (e.g.
+ * `prisma/migrations/2024…_init`), so entries are reduced to their basename to match
+ * the applied/on-disk migration names callers compare against. A non-existent path
+ * yields empty output with a zero exit (no throw); a genuine git failure (bad ref,
+ * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
 export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
     const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, path]);
-    return stdout.trim().split("\n").filter(Boolean);
-  } catch {
+    return stdout
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((entry) => entry.split("/").pop() ?? entry);
+  } catch (error) {
+    console.error(`git ls-tree failed for ${ref}:${treePath}:`, error instanceof Error ? error.message : error);
     return [];
   }
 }

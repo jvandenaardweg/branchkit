@@ -2,7 +2,12 @@ import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { type MigrationDiffCounts, sumCounts } from "@pg-worktrees/core/migration-sql";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { detectCollationMismatch } from "@pg-worktrees/core/promote-presentation";
-import { MIGRATION_DIR_PATTERN, assessMigrationStatus, basePendingMigrations, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
+import {
+  assessMigrationStatus,
+  basePendingMigrations,
+  MIGRATION_DIR_PATTERN,
+  migrationsBehind,
+} from "@pg-worktrees/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -52,11 +57,7 @@ function formatSize(bytes: number): string {
   return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 }
 
-async function snapshotDrift(
-  deps: TopologyDeps,
-  baseApplied: string[] | null,
-  snapshotExists: boolean
-): Promise<SnapshotDrift | null> {
+async function snapshotDrift(deps: TopologyDeps, baseApplied: string[] | null, snapshotExists: boolean): Promise<SnapshotDrift | null> {
   if (baseApplied === null || !snapshotExists || !deps.adapter.guardsPromote) {
     return null;
   }
@@ -157,7 +158,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       ? deps
           .listTreeDirectories(mainWorktree.path, baseRef, migrationsRelPath)
           .then((names) => names.filter((n) => MIGRATION_DIR_PATTERN.test(n)).sort())
-          .catch(() => [] as string[])
       : Promise.resolve([] as string[]),
   ]);
 
