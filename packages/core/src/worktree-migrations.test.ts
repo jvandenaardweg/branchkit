@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
+import { assessMigrationStatus, basePendingMigrations, migrationsBehind } from "./worktree-migrations";
+
+describe("basePendingMigrations", () => {
+  it("returns default-branch migrations not yet applied in base", () => {
+    expect(basePendingMigrations(["20260101_init"], ["20260101_init", "20260630_feature"])).toEqual(["20260630_feature"]);
+  });
+
+  it("returns empty when base has every default-branch migration applied", () => {
+    expect(basePendingMigrations(["20260101_init", "20260630_feature"], ["20260101_init", "20260630_feature"])).toEqual([]);
+  });
+
+  it("returns empty (not everything pending) when the history table is unreadable", () => {
+    expect(basePendingMigrations(null, ["20260101_init", "20260630_feature"])).toEqual([]);
+  });
+});
 
 describe("migrationsBehind", () => {
   it("returns migrations applied in base but missing from snapshot", () => {

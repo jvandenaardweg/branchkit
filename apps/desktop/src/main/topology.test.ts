@@ -323,6 +323,58 @@ describe("buildTopology", () => {
 
     expect(graph.snapshot?.drift).toBeNull();
     expect(graph.worktrees[0].migrations.guarded).toBe(false);
+    expect(graph.baseMigrationStatus).toBeNull();
+  });
+
+  it("computes baseMigrationStatus: pending = default-branch migrations not applied in base", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    // Migration names must match MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
+    // migrateCommand set so canMigrate is true. baseRef "origin/main" → default branch "main" → /repo worktree.
+    const adapter = Object.assign(
+      new FakeAdapter({ "/repo": [] }, { app_dev: ["20260101000000_init"], app_snap: ["20260101000000_init"] }),
+      { migrateCommand: "npx prisma migrate deploy" }
+    );
+
+    const graph = await buildTopology(
+      deps({
+        adapter,
+        databases,
+        worktrees: WORKTREES,
+        getDefaultBranchRef: () => Promise.resolve("origin/main"),
+        listTreeDirectories: () => Promise.resolve(["20260101000000_init", "20260630000000_feature"]),
+      })
+    );
+
+    expect(graph.baseMigrationStatus).toEqual({
+      canMigrate: true,
+      defaultBranchWorktreePath: "/repo",
+      pending: ["20260630000000_feature"],
+    });
+  });
+
+  it("reports canMigrate=false in baseMigrationStatus when the adapter has no migrate command", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const adapter = new FakeAdapter({ "/repo": [] }, { app_dev: [], app_snap: [] });
+
+    const graph = await buildTopology(
+      deps({
+        adapter,
+        databases,
+        worktrees: WORKTREES,
+        getDefaultBranchRef: () => Promise.resolve("origin/main"),
+        listTreeDirectories: () => Promise.resolve(["20260101000000_init"]),
+      })
+    );
+
+    expect(graph.baseMigrationStatus?.canMigrate).toBe(false);
+    expect(graph.baseMigrationStatus?.pending).toEqual(["20260101000000_init"]);
+    expect(graph.baseMigrationStatus?.defaultBranchWorktreePath).toBe("/repo");
   });
 
   it("flags a collation version mismatch on base and snapshot when recorded and actual differ", async () => {

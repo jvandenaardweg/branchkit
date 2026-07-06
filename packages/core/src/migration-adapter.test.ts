@@ -173,6 +173,28 @@ describe("NoneAdapter", () => {
     expect(adapter.migrationsDir("/anything")).toBeNull();
     expect(await adapter.readMigrationSql("/anything", "20260101000000_init")).toBeNull();
   });
+
+  it("has no migrate command or migrations path", () => {
+    const adapter = new NoneAdapter();
+    expect(adapter.migrateCommand).toBeNull();
+    expect(adapter.migrationsRelativePath).toBeNull();
+  });
+});
+
+describe("PrismaMigrationAdapter migrate command + paths", () => {
+  it("defaults to `prisma migrate deploy`", () => {
+    expect(new PrismaMigrationAdapter().migrateCommand).toBe("npx prisma migrate deploy");
+  });
+
+  it("maps each strategy to its shell command", () => {
+    expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-deploy").migrateCommand).toBe("npx prisma migrate deploy");
+    expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-dev").migrateCommand).toBe("npx prisma migrate dev");
+    expect(new PrismaMigrationAdapter("prisma/migrations", "db-push").migrateCommand).toBe("npx prisma db push");
+  });
+
+  it("mirrors the migrations path as migrationsRelativePath", () => {
+    expect(new PrismaMigrationAdapter("custom/migrations").migrationsRelativePath).toBe("custom/migrations");
+  });
 });
 
 describe("findPrismaMigrationsPath traversal limits", () => {

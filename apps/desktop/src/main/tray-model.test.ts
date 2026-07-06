@@ -228,6 +228,31 @@ describe("buildTrayModel", () => {
     expect(model.overallTone).toBe("amber");
   });
 
+  it("base pending migrations raise overallTone to amber and surface a base row", () => {
+    const model = buildTrayModel(
+      graph({
+        worktrees: [worktree()],
+        baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: "/repo", pending: ["m1", "m2"] },
+      }),
+      PROJECT,
+      null
+    );
+    expect(model.overallTone).toBe("amber");
+    expect(model.base).toEqual({ canMigrate: true, defaultBranchWorktreePath: "/repo", pending: 2 });
+  });
+
+  it("a red worktree still beats base-pending amber", () => {
+    const model = buildTrayModel(
+      graph({
+        worktrees: [worktree({ migrations: migrations({ state: "ahead", ahead: ["m"] }) })],
+        baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: "/repo", pending: ["m1"] },
+      }),
+      PROJECT,
+      null
+    );
+    expect(model.overallTone).toBe("red");
+  });
+
   it("is red overall when Postgres is unreachable and muted with no project", () => {
     expect(buildTrayModel(graph({ reachable: false }), PROJECT, null).overallTone).toBe("red");
     expect(buildTrayModel(null, null, null).overallTone).toBe("muted");
