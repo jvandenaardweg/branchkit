@@ -2,7 +2,7 @@ import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
-import { BranchIcon, DownloadIcon, EllipsisIcon, PuzzleIcon, RefreshIcon, SettingsIcon, TagIcon, WarningIcon } from "./icons";
+import { EllipsisIcon, KeyRoundIcon, MergeIcon, PuzzleIcon, RefreshIcon, SettingsIcon, TagIcon, WarningIcon } from "./icons";
 import { MigrationRow } from "./migration-diff-screen";
 import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -632,8 +632,8 @@ function ConfirmDialogSection() {
 const SETTINGS_NAV: SettingsNavItem[] = [
   { value: "connection", label: "Connection", icon: SettingsIcon },
   { value: "naming", label: "Naming", icon: TagIcon, error: true },
-  { value: "migrations", label: "Migrations", icon: BranchIcon },
-  { value: "env", label: "Env injection", icon: DownloadIcon },
+  { value: "migrations", label: "Migrations", icon: MergeIcon },
+  { value: "env", label: "Environment", icon: KeyRoundIcon },
   { value: "provisioning", label: "Provisioning", icon: RefreshIcon },
   { value: "integrations", label: "Integrations", icon: PuzzleIcon, group: "more" },
   { value: "danger", label: "Danger zone", icon: WarningIcon, group: "more" },

@@ -14,7 +14,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { DeleteProjectSection } from "./delete-project-section";
-import { BranchIcon, DatabaseIcon, DownloadIcon, PuzzleIcon, RefreshIcon, SettingsIcon, WarningIcon } from "./icons";
+import { BotIcon, BranchIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon } from "./icons";
 import { ProjectIntegrationsSection } from "./project-integrations";
 import { FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { Input, InputGroup } from "./ui/input";
@@ -23,7 +23,7 @@ import { Select } from "./ui/select";
 import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 
 /** Settings sections, in nav order. The route validates `?section=` against these. */
-export const PROJECT_SECTIONS = ["project", "connection", "migrations", "env", "provisioning", "integrations", "danger"] as const;
+export const PROJECT_SECTIONS = ["project", "git", "connection", "migrations", "integrations", "env", "provisioning"] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 interface ProjectFormProps {
@@ -353,32 +353,44 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
 
   const errors = formState.errors;
   const sectionError: Record<ProjectSection, boolean> = {
-    project: Boolean(errors.name || errors.repoDir),
+    project: Boolean(errors.name),
+    git: Boolean(errors.repoDir),
     connection: Boolean(errors.baseConnectionString || errors.naming),
     migrations: Boolean(errors.migration),
     env: Boolean(errors.injection),
     provisioning: Boolean(errors.provisioning),
     integrations: false,
-    danger: false,
   };
   const sectionMeta: { value: ProjectSection; label: string; description: string; icon: SettingsNavItem["icon"]; group?: "more" }[] = [
     {
       value: "project",
-      label: "Project",
-      icon: SettingsIcon,
-      description: "Basic details for this project and the git repository it manages.",
+      label: "General",
+      icon: Settings2Icon,
+      description: "Basic details for this project.",
+    },
+    {
+      value: "git",
+      label: "Git",
+      icon: BranchIcon,
+      description: "The git repository whose worktrees this project manages.",
     },
     {
       value: "connection",
-      label: "Connection",
+      label: "Database",
       icon: DatabaseIcon,
       description: "The Postgres server that hosts this project's per-worktree databases.",
     },
-    { value: "migrations", label: "Migrations", icon: BranchIcon, description: "How the tool assesses drift and guards promote." },
+    { value: "migrations", label: "Migrations", icon: MergeIcon, description: "How the tool assesses drift and guards promote." },
+    {
+      value: "integrations",
+      label: "AI Harnesses",
+      icon: BotIcon,
+      description: `Let coding tools provision a database branch for every worktree they create in ${initial.name}.`,
+    },
     {
       value: "env",
-      label: "Env injection",
-      icon: DownloadIcon,
+      label: "Environment",
+      icon: KeyRoundIcon,
       description: "How the per-worktree connection string reaches your app after create.",
     },
     {
@@ -387,14 +399,6 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
       icon: RefreshIcon,
       description: "Backstop automation for worktrees created outside a hook.",
     },
-    {
-      value: "integrations",
-      label: "Integrations",
-      icon: PuzzleIcon,
-      group: "more",
-      description: `Let coding tools provision a database branch for every worktree they create in ${initial.name}.`,
-    },
-    { value: "danger", label: "Danger zone", icon: WarningIcon, group: "more", description: "Irreversible actions for this project." },
   ];
   const nav: SettingsNavItem[] = sectionMeta.map((meta) => ({
     value: meta.value,
@@ -431,20 +435,30 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
               label="Name"
               layout="stacked"
             />
-            <SettingsSection description="The git repository whose worktrees this project manages." title="Repository">
+            {onDelete ? (
               <SettingRow
-                control={<FormInput control={control} name="repoDir" placeholder="/Users/you/Projects/my-app" />}
-                description="Absolute path to the git repo whose worktrees this manages."
-                label="Repository directory"
-                layout="stacked"
+                control={<DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} />}
+                description="Removes this project from the app. Its databases stay on Postgres unless you also drop them."
+                label="Delete project"
               />
-              <SettingRow
-                control={<Input disabled placeholder="no origin remote" value={remoteUrl ?? ""} />}
-                description="Derived from the repository's origin remote — where the code lives externally."
-                label="Git remote URL"
-                layout="stacked"
-              />
-            </SettingsSection>
+            ) : null}
+          </SettingsSection>
+        ) : null}
+
+        {section === "git" ? (
+          <SettingsSection>
+            <SettingRow
+              control={<FormInput control={control} name="repoDir" placeholder="/Users/you/Projects/my-app" />}
+              description="Absolute path to the git repo whose worktrees this manages."
+              label="Repository directory"
+              layout="stacked"
+            />
+            <SettingRow
+              control={<Input className="w-full" disabled placeholder="no origin remote" value={remoteUrl ?? ""} />}
+              description="Derived from the repository's origin remote — where the code lives externally."
+              label="Git remote URL"
+              layout="stacked"
+            />
           </SettingsSection>
         ) : null}
 
@@ -480,7 +494,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
             />
 
             <SettingRow
-              control={<Input disabled placeholder="derived from connection string" value={derivedBaseDb ?? ""} />}
+              control={<Input className="w-full" disabled placeholder="derived from connection string" value={derivedBaseDb ?? ""} />}
               description="Your live development database — the source of truth every branch is cloned from. Read from the connection string."
               label="Base DB"
               layout="stacked"
@@ -510,23 +524,23 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         {section === "migrations" ? (
           <SettingsSection>
             <SettingRow
-              control={<FormSelect control={control} name="migration.type" options={MIGRATION_OPTIONS} />}
+              control={<FormSelect control={control} name="migration.type" options={MIGRATION_OPTIONS} selectClassName="w-[100px]" />}
               description="'none' disables drift + the promote guard (promote allowed with a warning)."
               label="Adapter"
-              layout="stacked"
             />
             {migrationType === "prisma" ? (
               <>
                 <SettingRow
+                  control={
+                    <FormSelect control={control} name="migration.migrateStrategy" options={MIGRATE_STRATEGY_OPTIONS} selectClassName="w-[190px]" />
+                  }
+                  description="The command to run when applying pending migrations to the base database."
+                  label="Migrate strategy"
+                />
+                <SettingRow
                   control={<FormInput control={control} name="migration.migrationsPath" />}
                   description="Relative to a worktree root."
                   label="Migrations path"
-                  layout="stacked"
-                />
-                <SettingRow
-                  control={<FormSelect control={control} name="migration.migrateStrategy" options={MIGRATE_STRATEGY_OPTIONS} />}
-                  description="The command to run when applying pending migrations to the base database."
-                  label="Migrate strategy"
                   layout="stacked"
                 />
               </>
@@ -537,19 +551,18 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         {section === "env" ? (
           <SettingsSection>
             <SettingRow
-              control={<FormSelect control={control} name="injection.mode" options={INJECTION_OPTIONS} />}
+              control={<FormSelect control={control} name="injection.mode" options={INJECTION_OPTIONS} selectClassName="w-[180px]" />}
+              description="How the per-worktree connection string reaches your app after create."
               label="Mode"
-              layout="stacked"
             />
             {injectionMode === "file" ? (
               <>
                 <SettingRow
-                  control={<Select onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />}
+                  control={<Select className="w-[236px]" onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />}
                   description={
                     injectionAutoDetect ? "Resolved per worktree at create time — the preview below is the primary checkout." : undefined
                   }
                   label="Target file"
-                  layout="stacked"
                 />
                 <SettingRow control={<FormInput control={control} name="injection.key" />} label="Key" layout="stacked" />
                 {injectionAutoDetect ? <InjectionPreviewCallout envKey={injectionKey ?? ""} preview={injectionPreview} /> : null}
@@ -612,12 +625,6 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         {section === "integrations" ? (
           <SettingsSection>
             <ProjectIntegrationsSection project={initial} />
-          </SettingsSection>
-        ) : null}
-
-        {section === "danger" ? (
-          <SettingsSection>
-            {onDelete ? <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} /> : null}
           </SettingsSection>
         ) : null}
 

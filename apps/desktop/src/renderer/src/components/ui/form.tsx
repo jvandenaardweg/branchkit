@@ -53,6 +53,8 @@ export function FormInput<T extends FieldValues>({ control, name, className, ...
 type FormSelectProps<T extends FieldValues, V extends string> = BareControlProps<T> & {
   disabled?: boolean;
   options: ReadonlyArray<{ label: string; value: V }>;
+  /** Layout classes forwarded to the trigger itself (e.g. a fixed `w-40`). */
+  selectClassName?: string;
 };
 
 /** Bare select bound to a string-enum field. */
@@ -62,11 +64,18 @@ export function FormSelect<T extends FieldValues, V extends string>({
   className,
   disabled,
   options,
+  selectClassName,
 }: FormSelectProps<T, V>) {
   const { field, fieldState } = useController({ control, name });
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Select disabled={disabled} onValueChange={field.onChange} options={options} value={field.value as V} />
+      <Select
+        className={selectClassName}
+        disabled={disabled}
+        onValueChange={field.onChange}
+        options={options}
+        value={field.value as V}
+      />
       <ControlError message={fieldState.error?.message} />
     </div>
   );
