@@ -26,6 +26,9 @@ function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: Sta
   if (collation) {
     return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
   }
+  if (data.pendingMigrations && data.pendingMigrations > 0) {
+    return { status: `${data.pendingMigrations} pending migration${data.pendingMigrations === 1 ? "" : "s"}`, tone: "amber" };
+  }
   return { status: "up", tone: "green" };
 }
 

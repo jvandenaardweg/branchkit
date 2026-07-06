@@ -89,6 +89,27 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   }
   items.push({ type: "separator" });
 
+  if (activeProjectId && model.base && model.base.pending > 0) {
+    const projectId = activeProjectId;
+    items.push({ label: `Base: ${model.base.pending} pending migration${model.base.pending === 1 ? "" : "s"}`, enabled: false });
+    if (model.base.canMigrate && model.base.defaultBranchWorktreePath) {
+      const worktreePath = model.base.defaultBranchWorktreePath;
+      const { pending } = model.base;
+      items.push({
+        label: "Run base migrations…",
+        enabled: !busy,
+        click: () =>
+          confirmThenRun(
+            projectId,
+            { kind: "migrateBase", worktreePath },
+            "Run migrations",
+            `Apply ${pending} pending migration${pending === 1 ? "" : "s"} to the base database, then refresh the snapshot?`
+          ),
+      });
+    }
+    items.push({ type: "separator" });
+  }
+
   if (!activeProjectId) {
     items.push({ label: "No project configured", enabled: false });
   } else if (model.reachable && model.worktrees.length === 0) {

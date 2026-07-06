@@ -7,6 +7,8 @@ export interface BaseLikeNodeData {
   connections: number;
   drift?: SnapshotDrift | null;
   name: string;
+  /** Base role only: number of migrations committed on the default branch but not applied. */
+  pendingMigrations?: number;
   /**
    * Promote-flow accent while a DB-backed worktree is selected: gold when promotable
    * (base + snapshot), neutral gray when blocked (base only).

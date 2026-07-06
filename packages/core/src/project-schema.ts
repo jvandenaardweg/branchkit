@@ -90,8 +90,13 @@ const migrationTypeSchema = z.enum(["prisma", "none"]);
 /** Migration adapter kind. Inferred from the schema so app + core never diverge. */
 export type MigrationType = z.infer<typeof migrationTypeSchema>;
 
+const prismaMigrateStrategySchema = z.enum(["migrate-deploy", "migrate-dev", "db-push"]);
+/** Prisma-specific migration execution strategy. */
+export type PrismaMigrateStrategy = z.infer<typeof prismaMigrateStrategySchema>;
+
 export const migrationSchema = z
   .object({
+    migrateStrategy: prismaMigrateStrategySchema.optional(),
     migrationsPath: z.string().optional(),
     type: migrationTypeSchema,
   })

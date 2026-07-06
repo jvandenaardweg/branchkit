@@ -1,11 +1,11 @@
-import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, CollationMismatch } from "@shared/domain";
+import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, BaseMigrationStatus, CollationMismatch } from "@shared/domain";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
-import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
+import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus, } from "../status-pill";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible } from "../ui/collapsible";
@@ -40,6 +40,7 @@ export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
 
 export function BaseLikeDetail({
   backups = [],
+  baseMigrationStatus,
   busy,
   node,
   onAction,
@@ -48,6 +49,7 @@ export function BaseLikeDetail({
   variant,
 }: {
   backups?: BackupNode[];
+  baseMigrationStatus?: BaseMigrationStatus | null;
   busy: ActionKind | null;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
@@ -102,6 +104,9 @@ export function BaseLikeDetail({
             {node.collationMismatch.actual}. Refresh the snapshot from base (below) to rebuild it.
           </Notice>
         )
+      ) : null}
+      {variant === "base" && baseMigrationStatus ? (
+        <BaseMigrationSection busy={busy} onAction={onAction} status={baseMigrationStatus} />
       ) : null}
       {variant === "base" ? <BaseBackupActions busy={busy} onAction={onAction} /> : null}
       {variant === "base" ? (
@@ -200,6 +205,64 @@ function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
     <Badge className="self-start" tone={drift.tone}>
       ▲ {drift.summary}
     </Badge>
+  );
+}
+
+function BaseMigrationSection({
+  busy,
+  onAction,
+  status,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  status: BaseMigrationStatus;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const count = status.pending.length;
+  if (count === 0) {
+    return <InlineStatus tone="green">migrations up to date</InlineStatus>;
+  }
+  const label = `${count} migration${count === 1 ? "" : "s"} committed on the default branch but not applied`;
+  if (!status.canMigrate) {
+    return (
+      <Notice tone="amber">
+        {label}. Configure a migration strategy in project settings to run them from here.
+      </Notice>
+    );
+  }
+  if (!status.defaultBranchWorktreePath) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Notice tone="amber">{label}.</Notice>
+        <Button disabled variant="default">
+          Run migrations
+        </Button>
+        <p className="text-faint text-xs">Check out the default branch in a worktree to run migrations.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <Notice tone="amber">{label}.</Notice>
+      <Button disabled={busy !== null} onClick={() => setConfirm(true)} variant="snapshot">
+        {busy === "migrateBase" ? "running…" : "Run migrations"}
+      </Button>
+      <ConfirmDialog
+        confirmDisabled={busy !== null}
+        confirmLabel="Run migrations"
+        description={"Runs the configured migration command against the base database in the default-branch worktree, then refreshes the snapshot so new clones pick up the changes."}
+        onConfirm={() => {
+          if (status.defaultBranchWorktreePath) {
+            onAction({ kind: "migrateBase", worktreePath: status.defaultBranchWorktreePath });
+          }
+          setConfirm(false);
+        }}
+        onOpenChange={setConfirm}
+        open={confirm}
+        title={`Apply ${count} pending migration${count === 1 ? "" : "s"}?`}
+        tone="snapshot"
+      />
+    </div>
   );
 }
 

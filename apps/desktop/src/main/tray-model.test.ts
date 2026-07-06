@@ -34,6 +34,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
   return {
     backups: [],
     base: null,
+    baseMigrationStatus: null,
     orphans: [],
     snapshot: null,
     worktrees: [],

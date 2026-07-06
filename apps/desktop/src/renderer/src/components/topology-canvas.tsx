@@ -125,6 +125,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
           collationMismatch: graph.base?.collationMismatch,
           connections: graph.base?.connections ?? 0,
           name: graph.base?.name ?? baseName,
+          pendingMigrations: graph.baseMigrationStatus?.pending.length ?? 0,
           promoteHighlight: promoteFlowActive ? (promotable ? ("amber" as const) : ("neutral" as const)) : undefined,
           receivingPromote: promoteRun !== null,
           role: "base",

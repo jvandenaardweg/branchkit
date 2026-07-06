@@ -214,7 +214,7 @@ export function SetupProjectStep({
           <InputGroup>
             <Input placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} variant="bare" />
             <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-text text-sm hover:bg-panel-2"
+              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2"
               onClick={browse}
               type="button"
             >
@@ -249,7 +249,7 @@ export function SetupProjectStep({
               <CircleCheckIcon className="mr-1.5 size-3.5 shrink-0 self-center text-green" />
             ) : null}
             <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-text text-sm hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
               disabled={!baseDb || checkingConnection}
               onClick={() => runTest()}
               type="button"

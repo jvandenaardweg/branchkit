@@ -2,7 +2,15 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { type ProjectInput, projectInputSchema } from "@pg-worktrees/core/project-schema";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import type { InjectionFormat, InjectionMode, InjectionPreview, MigrationType, ProjectSummary, TestConnectionResult } from "@shared/domain";
+import type {
+  InjectionFormat,
+  InjectionMode,
+  InjectionPreview,
+  MigrationType,
+  PrismaMigrateStrategy,
+  ProjectSummary,
+  TestConnectionResult,
+} from "@shared/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { DeleteProjectSection } from "./delete-project-section";
@@ -34,6 +42,12 @@ const MIGRATION_OPTIONS: ReadonlyArray<{ label: string; value: MigrationType }> 
   { label: "None", value: "none" },
 ];
 
+const MIGRATE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: PrismaMigrateStrategy }> = [
+  { label: "prisma migrate deploy", value: "migrate-deploy" },
+  { label: "prisma migrate dev", value: "migrate-dev" },
+  { label: "prisma db push", value: "db-push" },
+];
+
 const INJECTION_OPTIONS: ReadonlyArray<{ label: string; value: InjectionMode }> = [
   { label: "Write to file", value: "file" },
   { label: "Run a command", value: "command" },
@@ -63,7 +77,11 @@ function fromSummary(initial: ProjectSummary): ProjectInput {
     repoDir: initial.repoDir,
     baseConnectionString: "",
     naming: initial.naming,
-    migration: { type: initial.migration.type, migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations" },
+    migration: {
+      type: initial.migration.type,
+      migrateStrategy: initial.migration.migrateStrategy ?? "migrate-deploy",
+      migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations",
+    },
     injection: {
       mode: initial.injection.mode,
       targetFile: initial.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
@@ -234,6 +252,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         naming: values.naming,
         migration: {
           type: values.migration.type,
+          migrateStrategy: values.migration.type === "prisma" ? values.migration.migrateStrategy : undefined,
           migrationsPath: values.migration.type === "prisma" ? values.migration.migrationsPath : undefined,
         },
         injection: normalizeInjection(values.injection),
@@ -497,12 +516,20 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
               layout="stacked"
             />
             {migrationType === "prisma" ? (
-              <SettingRow
-                control={<FormInput control={control} name="migration.migrationsPath" />}
-                description="Relative to a worktree root."
-                label="Migrations path"
-                layout="stacked"
-              />
+              <>
+                <SettingRow
+                  control={<FormInput control={control} name="migration.migrationsPath" />}
+                  description="Relative to a worktree root."
+                  label="Migrations path"
+                  layout="stacked"
+                />
+                <SettingRow
+                  control={<FormSelect control={control} name="migration.migrateStrategy" options={MIGRATE_STRATEGY_OPTIONS} />}
+                  description="The command to run when applying pending migrations to the base database."
+                  label="Migrate strategy"
+                  layout="stacked"
+                />
+              </>
             ) : null}
           </SettingsSection>
         ) : null}

@@ -2,7 +2,7 @@ import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { type MigrationDiffCounts, sumCounts } from "@pg-worktrees/core/migration-sql";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { detectCollationMismatch } from "@pg-worktrees/core/promote-presentation";
-import { assessMigrationStatus, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
+import { MIGRATION_DIR_PATTERN, assessMigrationStatus, basePendingMigrations, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -12,7 +12,16 @@ import {
   parseBackupTimestamp,
 } from "@pg-worktrees/core/worktree-naming";
 import { parseDbMeta } from "@pg-worktrees/core/worktree-ops";
-import type { BackupNode, BaseLikeNode, MigrationStatus, OrphanNode, SnapshotDrift, TopologyGraph, WorktreeNode } from "../shared/domain";
+import type {
+  BackupNode,
+  BaseLikeNode,
+  BaseMigrationStatus,
+  MigrationStatus,
+  OrphanNode,
+  SnapshotDrift,
+  TopologyGraph,
+  WorktreeNode,
+} from "../shared/domain";
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 import { cachedMigrationScan } from "./migration-scan-cache";
 import type { CatalogDb } from "./pg-client";
@@ -27,6 +36,8 @@ export interface TopologyDeps {
   getMainWorktreeRoot(): Promise<string>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
   listDatabases(): Promise<CatalogDb[]>;
+  /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */
+  listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   listWorktrees(): Promise<WorktreeInfo[]>;
   naming: NamingConfig;
 }
@@ -41,15 +52,16 @@ function formatSize(bytes: number): string {
   return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 }
 
-async function snapshotDrift(deps: TopologyDeps, baseExists: boolean, snapshotExists: boolean): Promise<SnapshotDrift | null> {
-  if (!baseExists || !snapshotExists || !deps.adapter.guardsPromote) {
+async function snapshotDrift(
+  deps: TopologyDeps,
+  baseApplied: string[] | null,
+  snapshotExists: boolean
+): Promise<SnapshotDrift | null> {
+  if (baseApplied === null || !snapshotExists || !deps.adapter.guardsPromote) {
     return null;
   }
-  const [baseApplied, snapshotApplied] = await Promise.all([
-    deps.adapter.listAppliedMigrations(deps.connector, deps.naming.baseDbName),
-    deps.adapter.listAppliedMigrations(deps.connector, deps.naming.snapshotDbName),
-  ]);
-  if (baseApplied === null || snapshotApplied === null) {
+  const snapshotApplied = await deps.adapter.listAppliedMigrations(deps.connector, deps.naming.snapshotDbName);
+  if (snapshotApplied === null) {
     return null;
   }
   return {
@@ -127,13 +139,38 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const linkedWorktrees = worktrees.filter((wt) => !wt.isMain);
   const mainWorktree = worktrees.find((wt) => wt.isMain);
 
-  // Stage 2: repo-level lookups (resolved once here rather than per worktree) plus
-  // snapshot drift. These intentionally stay uncaught, exactly as before.
-  const [drift, mainOnDisk, baseRef] = await Promise.all([
-    snapshotDrift(deps, Boolean(baseDb), Boolean(snapshotDb)),
+  // Stage 2: repo-level lookups (resolved once here rather than per worktree).
+  // Base applied migrations are fetched once and shared between snapshotDrift and
+  // baseMigrationStatus to avoid a redundant database query.
+  const [baseApplied, mainOnDisk, baseRef] = await Promise.all([
+    baseDb && deps.adapter.guardsPromote ? deps.adapter.listAppliedMigrations(deps.connector, baseDbName) : Promise.resolve(null),
     mainWorktree ? deps.adapter.listOnDiskMigrations(mainWorktree.path) : Promise.resolve([] as string[]),
     mainWorktree ? deps.getDefaultBranchRef(mainWorktree.path) : Promise.resolve(null),
   ]);
+
+  // Stage 2.5: snapshot drift (uses pre-fetched baseApplied) + default-branch
+  // migrations via git ls-tree (reads committed state, not filesystem).
+  const migrationsRelPath = deps.adapter.migrationsRelativePath;
+  const [drift, defaultBranchMigrations] = await Promise.all([
+    snapshotDrift(deps, baseApplied, Boolean(snapshotDb)),
+    baseRef && migrationsRelPath && mainWorktree
+      ? deps
+          .listTreeDirectories(mainWorktree.path, baseRef, migrationsRelPath)
+          .then((names) => names.filter((n) => MIGRATION_DIR_PATTERN.test(n)).sort())
+          .catch(() => [] as string[])
+      : Promise.resolve([] as string[]),
+  ]);
+
+  // Base migration status: pending = committed on the default branch but not applied.
+  const defaultBranch = baseRef?.replace(/^origin\//, "") ?? null;
+  const defaultBranchWorktree = defaultBranch ? worktrees.find((wt) => wt.branch === defaultBranch) : null;
+  const baseMigrationStatus: BaseMigrationStatus | null = deps.adapter.guardsPromote
+    ? {
+        canMigrate: deps.adapter.migrateCommand !== null,
+        defaultBranchWorktreePath: defaultBranchWorktree?.path ?? null,
+        pending: basePendingMigrations(baseApplied, defaultBranchMigrations),
+      }
+    : null;
 
   const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
     collationMismatch: detectCollationMismatch(db.recordedCollversion, db.actualCollversion),
@@ -227,6 +264,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   return {
     backups,
     base,
+    baseMigrationStatus,
     orphans,
     snapshot,
     worktrees: worktreeNodes,

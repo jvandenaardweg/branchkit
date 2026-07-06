@@ -144,7 +144,7 @@ function orphan(overrides: Partial<OrphanNode> = {}): OrphanNode {
 }
 
 function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
-  return { backups: [], base: null, orphans: [], snapshot: null, worktrees: [], reachable: true, ...overrides };
+  return { backups: [], base: null, baseMigrationStatus: null, orphans: [], snapshot: null, worktrees: [], reachable: true, ...overrides };
 }
 
 function snapshotNode(drift: { ahead: number; behind: number } | null) {
@@ -155,7 +155,7 @@ function project(id: string, extra: Record<string, unknown> = {}): Record<string
   return { id, name: `Project ${id}`, baseConnectionString: "postgres://localhost/base", ...extra };
 }
 
-function makeUpdate(g: TopologyGraph, projectId = "p1", builtAt = 1_000): TopologyUpdate {
+function makeUpdate(g: TopologyGraph, projectId = "p1", builtAt = 1000): TopologyUpdate {
   return { graph: g, projectId, builtAt };
 }
 

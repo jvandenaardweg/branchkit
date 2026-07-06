@@ -13,6 +13,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSafeMigrationName } from "./migration-sql";
 import type { PgConnector } from "./pg-ports";
+import type { PrismaMigrateStrategy } from "./project-schema";
 import { listOnDiskMigrations, MIGRATION_DIR_PATTERN } from "./worktree-migrations";
 
 export interface MigrationAdapter {
@@ -21,6 +22,10 @@ export interface MigrationAdapter {
    * `false` for {@link NoneAdapter}, which disables both.
    */
   readonly guardsPromote: boolean;
+  /** The shell command to apply pending migrations, or `null` when unavailable. */
+  readonly migrateCommand: string | null;
+  /** The migrations directory relative to a worktree root (e.g. `"prisma/migrations"`), or `null`. */
+  readonly migrationsRelativePath: string | null;
   /**
    * Migration names applied in `dbName`.
    *  - `string[]` (possibly empty) when the history table exists.
@@ -143,12 +148,22 @@ export async function detectPrismaMigrations(connector: PgConnector, dbName: str
   }
 }
 
+const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
+  "migrate-deploy": "npx prisma migrate deploy",
+  "migrate-dev": "npx prisma migrate dev",
+  "db-push": "npx prisma db push",
+};
+
 export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
+  readonly migrateCommand: string;
+  readonly migrationsRelativePath: string;
   private readonly migrationsPath: string;
 
-  constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH) {
+  constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH, migrateStrategy: PrismaMigrateStrategy = "migrate-deploy") {
     this.migrationsPath = migrationsPath;
+    this.migrationsRelativePath = migrationsPath;
+    this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
   }
 
   listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
@@ -193,6 +208,8 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
 /** For projects with no migration framework: disables drift + promote guard. */
 export class NoneAdapter implements MigrationAdapter {
   readonly guardsPromote = false;
+  readonly migrateCommand = null;
+  readonly migrationsRelativePath = null;
 
   listOnDiskMigrations(_worktreeDir?: string): Promise<string[]> {
     return Promise.resolve([]);

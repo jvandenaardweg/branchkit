@@ -59,6 +59,7 @@ function makeGraph(worktrees: Array<{ branch: string | null; path: string }> = [
   return {
     backups: [],
     base: null,
+    baseMigrationStatus: null,
     orphans: [],
     reachable: true,
     snapshot: null,

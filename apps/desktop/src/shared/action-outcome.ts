@@ -40,6 +40,10 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
       return exit === 0
         ? { title: "Orphans swept", body: "Orphaned worktree databases were dropped." }
         : { title: "Sweep failed", body: "The orphan sweep did not complete." };
+    case "migrateBase":
+      return exit === 0
+        ? { title: "Migrations applied", body: "The base database was migrated and the snapshot refreshed." }
+        : { title: "Migration failed", body: "The base database migration did not complete." };
     default:
       // create / ensure / drop / dropBackup succeed fast (surfaced in-app) → silent on success,
       // but a FAILURE must not be invisible — a tray-initiated op has no activity log to fall
