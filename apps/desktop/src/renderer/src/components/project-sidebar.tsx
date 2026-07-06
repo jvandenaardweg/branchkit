@@ -19,15 +19,10 @@ interface ProjectSidebarProps {
 export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenGallery, onOpenSettings }: ProjectSidebarProps) {
   return (
     <aside className="flex shrink-0 flex-col border-line border-r bg-panel" style={{ width }}>
-      <div className="app-drag flex h-12 shrink-0 items-center gap-2 pr-3 pl-20">
-        <div className="flex size-6 items-center justify-center rounded bg-panel-2 text-green">
-          <LayersIcon className="size-4" />
-        </div>
-        <span className="font-semibold text-sm text-text">pg-worktrees</span>
-      </div>
+      <div className="app-drag h-12 shrink-0" />
 
-      <div className="flex-1 overflow-y-auto p-2">
-        <h2 className="px-2 pt-2 pb-2.5 text-faint text-xs">Projects</h2>
+      <div className="flex-1 overflow-y-auto p-2 pt-0">
+        <h2 className="px-2 pt-0 pb-2.5 text-faint text-xs">Projects</h2>
         <div className="flex flex-col gap-1">
           {projects.map((project) => (
             <div
