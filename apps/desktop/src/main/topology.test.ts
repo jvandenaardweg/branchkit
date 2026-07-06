@@ -21,6 +21,8 @@ const NEVER_CONNECTOR: PgConnector = {
 
 class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote: boolean;
+  readonly migrateCommand = null;
+  readonly migrationsRelativePath = "prisma/migrations";
   /** Every db name whose applied history was queried — the poll must never touch backups. */
   readonly appliedQueries: string[] = [];
   /** How many times a migration's SQL was actually read — used to assert the scan cache. */
@@ -81,6 +83,7 @@ function deps(
     getDefaultBranchRef: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
+    listTreeDirectories: () => Promise.resolve([]),
     ...rest,
   };
 }
@@ -388,6 +391,8 @@ describe("buildTopology migrationDiffCounts", () => {
     // migrations folder) short-circuits diff counting even though state is known.
     const nullDirAdapter: MigrationAdapter = {
       guardsPromote: true,
+      migrateCommand: null,
+      migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve(["m1"]),
       migrationsDir: () => null,
       readMigrationSql: () => Promise.resolve(null),

@@ -37,6 +37,8 @@ const NAMING: NamingConfig = {
 /** Migration adapter double with fully controllable disk + applied state. */
 class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
+  readonly migrateCommand = null;
+  readonly migrationsRelativePath = null;
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
   constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
@@ -895,6 +897,8 @@ describe("syncSnapshotBeforeClone edge cases", () => {
     pg.dbs.add("app_snap");
     const throwing: MigrationAdapter = {
       guardsPromote: true,
+      migrateCommand: null,
+      migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),

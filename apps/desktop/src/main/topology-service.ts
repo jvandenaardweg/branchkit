@@ -12,7 +12,7 @@
 import { BrowserWindow } from "electron";
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
-import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listWorktrees } from "./git";
+import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listTreeDirectories, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
 import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "./pg-client";
@@ -345,6 +345,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
     connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
+    listTreeDirectories: (repoDir, ref, treePath) => listTreeDirectories(repoDir, ref, treePath),
   };
 }
 

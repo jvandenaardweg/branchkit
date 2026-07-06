@@ -37,6 +37,8 @@ export interface TrayWorktreeRow {
 export interface TrayModel {
   /** Red-only: alert (icon turns red) for hard blockers only; count = # red worktrees. */
   attention: { alert: boolean; count: number };
+  /** Base DB migration status — null when no adapter guards promote. */
+  base: { canMigrate: boolean; defaultBranchWorktreePath: string | null; pending: number } | null;
   /** Epoch ms of the graph build; the tray formats "updated Ns ago" at render time. */
   builtAt: number | null;
   headerLabel: string;
@@ -50,11 +52,11 @@ export interface TrayModel {
 }
 
 /** Worst-of tone for the status dot: red beats amber beats green; muted when nothing to rate. */
-function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null): StatusTone {
+function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null, basePending: number): StatusTone {
   if (worktrees.some((w) => w.promote.tone === "red")) {
     return "red";
   }
-  if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber") {
+  if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber" || basePending > 0) {
     return "amber";
   }
   if (worktrees.some((w) => w.promote.tone === "green")) {
@@ -69,6 +71,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "No project configured",
       attention: { alert: false, count: 0 },
+      base: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
@@ -81,6 +84,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: `${project.name}: loading…`,
       attention: { alert: false, count: 0 },
+      base: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
@@ -93,6 +97,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       reachable: false,
       headerLabel: "Postgres unreachable — is the database running?",
       attention: { alert: true, count: 0 },
+      base: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "red",
       worktrees: [],
@@ -131,15 +136,25 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
             })()
           : null;
 
+  const baseMigration = graph.baseMigrationStatus;
+  const base: TrayModel["base"] = baseMigration
+    ? {
+        canMigrate: baseMigration.canMigrate,
+        defaultBranchWorktreePath: baseMigration.defaultBranchWorktreePath,
+        pending: baseMigration.pending.length,
+      }
+    : null;
+
   return {
     reachable: true,
     headerLabel: "Connected",
     attention: { alert: redCount > 0, count: redCount },
+    base,
     orphans: {
       count: graph.orphans.length,
       sweepable: graph.orphans.filter((orphan) => !orphan.meta.protectedAt).length,
     },
-    overallTone: worstTone(worktrees, snapshot?.tone ?? null),
+    overallTone: worstTone(worktrees, snapshot?.tone ?? null, base?.pending ?? 0),
     worktrees,
     snapshot,
     builtAt,

@@ -1,4 +1,5 @@
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import { runMigrateCommand } from "@pg-worktrees/core/migration-runner";
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import {
@@ -215,6 +216,21 @@ export async function runAction(
       const dbName = await dbNameForWorktree(deps, request.worktreePath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       await ops.promoteWorktreeDb(ctx, { source: dbName, worktreePath: request.worktreePath, mainWorktreePath });
+      break;
+    }
+    case "migrateBase": {
+      if (!request.worktreePath) {
+        throw new Error("migrateBase requires a worktree with the default branch checked out");
+      }
+      const command = deps.adapter.migrateCommand;
+      if (!command) {
+        throw new Error("no migration command configured for this project");
+      }
+      const connectionString = deps.connectionStringForDb(deps.naming.baseDbName);
+      await runMigrateCommand({ command, connectionString, cwd: request.worktreePath, onEvent, signal });
+      onEvent({ type: "log", data: "migrations applied — refreshing snapshot…" });
+      deps.onSnapshotRebuildStart?.();
+      await ops.refreshSnapshot(ctx);
       break;
     }
     default:

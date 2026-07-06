@@ -69,7 +69,7 @@ export const DetailPanel = memo(function DetailPanel({
     title = <HeaderName name={graph.base.name} />;
     actions = <BaseLikeHeaderActions node={graph.base} />;
     body = (
-      <BaseLikeDetail backups={graph.backups} busy={busy} node={graph.base} onAction={onAction} projectId={projectId} variant="base" />
+      <BaseLikeDetail backups={graph.backups} baseMigrationStatus={graph.baseMigrationStatus} busy={busy} node={graph.base} onAction={onAction} projectId={projectId} variant="base" />
     );
   } else if (selectedId === "snapshot" && graph.snapshotState) {
     title = <HeaderName name={graph.snapshot?.name ?? naming.snapshotDbName} />;

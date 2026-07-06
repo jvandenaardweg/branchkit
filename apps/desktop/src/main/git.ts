@@ -199,6 +199,21 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
   return value;
 }
 
+/**
+ * List directory entries inside `treePath` on a specific git ref, without
+ * requiring that ref to be checked out. Used to read migration directories
+ * from the default branch regardless of what the working tree has checked out.
+ */
+export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
+  try {
+    const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, path]);
+    return stdout.trim().split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
   const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);

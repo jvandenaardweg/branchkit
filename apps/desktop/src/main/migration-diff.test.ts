@@ -9,6 +9,8 @@ const NAMING: NamingConfig = { baseDbName: "app_dev", snapshotDbName: "app_snap"
 
 class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
+  readonly migrateCommand = null;
+  readonly migrationsRelativePath = null;
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
   private readonly sqlByKey: Record<string, string>;

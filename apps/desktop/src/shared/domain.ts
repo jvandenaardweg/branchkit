@@ -13,10 +13,16 @@
 // project schema — the single source of validation truth shared by the renderer's
 // react-hook-form resolver and the main process. Re-exported here (types + the one
 // value) so every layer keeps a single import surface, like the naming/injection types.
-import type { MigrationSettings, MigrationType, ProjectInput, ProvisioningSettings } from "@pg-worktrees/core/project-schema";
+import type {
+  MigrationSettings,
+  MigrationType,
+  PrismaMigrateStrategy,
+  ProjectInput,
+  ProvisioningSettings,
+} from "@pg-worktrees/core/project-schema";
 
 export { DEFAULT_PROVISIONING } from "@pg-worktrees/core/project-schema";
-export type { MigrationSettings, MigrationType, ProjectInput, ProvisioningSettings };
+export type { MigrationSettings, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
 
 // Injection types are owned by @pg-worktrees/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
@@ -163,9 +169,20 @@ export interface WorktreeNode {
   slugCollisionBranches: string[];
 }
 
+export interface BaseMigrationStatus {
+  /** Whether the adapter has a configured migrate command. */
+  canMigrate: boolean;
+  /** Path of a worktree with the default branch checked out; null if none exists. */
+  defaultBranchWorktreePath: string | null;
+  /** Migrations committed on the default branch but not applied in the base DB. */
+  pending: string[];
+}
+
 export interface TopologyGraph {
   backups: BackupNode[];
   base: BaseLikeNode | null;
+  /** Migration status of the base database relative to the default branch. */
+  baseMigrationStatus: BaseMigrationStatus | null;
   /** Reason the topology could not be built (reachable=false). */
   error?: string;
   /** Dev databases no live worktree claims (empty when unreachable). */
@@ -215,6 +232,7 @@ export type ActionKind =
   | "dropBackup"
   | "dropOrphan"
   | "ensure"
+  | "migrateBase"
   | "promote"
   | "purgeProject"
   | "refresh"

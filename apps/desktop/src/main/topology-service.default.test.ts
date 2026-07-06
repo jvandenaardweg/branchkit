@@ -8,7 +8,7 @@ import type { ProjectConfig, TopologyGraph } from "../shared/domain";
 // through the singleton, so the same paths the fake-port test covers are re-covered here.
 const H = vi.hoisted(() => {
   const state = {
-    graph: { backups: [], base: null, orphans: [], snapshot: null, worktrees: [], reachable: true } as TopologyGraph,
+    graph: { backups: [], base: null, baseMigrationStatus: null, orphans: [], snapshot: null, worktrees: [], reachable: true } as TopologyGraph,
     snapshot: null as unknown,
     throw: false,
     gate: null as Promise<void> | null,
@@ -86,7 +86,7 @@ vi.mock("./topology", () => ({ buildTopology: H.buildTopology }));
 const topo = await import("./topology-service");
 
 function g(reachable: boolean, overrides: Partial<TopologyGraph> = {}): TopologyGraph {
-  return { backups: [], base: null, orphans: [], snapshot: null, worktrees: [], reachable, ...overrides };
+  return { backups: [], base: null, baseMigrationStatus: null, orphans: [], snapshot: null, worktrees: [], reachable, ...overrides };
 }
 
 function proj(id: string, connectionString: string): ProjectConfig {

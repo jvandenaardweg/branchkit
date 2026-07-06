@@ -26,6 +26,13 @@ export interface MigrationAssessment {
   state: MigrationState;
 }
 
+/** Migrations committed on the default branch but not yet applied in the base DB. */
+export function basePendingMigrations(applied: string[] | null, defaultBranchOnDisk: string[]): string[] {
+  if (applied === null) return [];
+  const appliedSet = new Set(applied);
+  return defaultBranchOnDisk.filter((m) => !appliedSet.has(m));
+}
+
 /** Migrations applied in base but missing from snapshot (snapshot is schema-behind). */
 export function migrationsBehind(baseApplied: string[], snapshotApplied: string[]): string[] {
   const snapshot = new Set(snapshotApplied);
