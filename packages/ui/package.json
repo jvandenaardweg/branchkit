@@ -1,0 +1,45 @@
+{
+  "name": "@pg-worktrees/ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared shadcn/ui (Base UI) design system for the desktop renderer: components, tokens, cn.",
+  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    "./globals.css": "./src/styles/globals.css",
+    "./components/*": "./src/components/*.tsx",
+    "./hooks/*": "./src/hooks/*.ts",
+    "./lib/*": "./src/lib/*.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "lint": "biome lint . --write",
+    "format": "biome check . --write",
+    "clean": "rm -rf .turbo node_modules"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.6.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.23.0",
+    "next-themes": "^0.4.6",
+    "shadcn": "^3.8.4",
+    "sonner": "^2.0.7",
+    "tailwind-merge": "^3.4.0",
+    "tw-animate-css": "^1.4.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.1",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "tailwindcss": "^4.3.1",
+    "typescript": "^6.0.3"
+  }
+}

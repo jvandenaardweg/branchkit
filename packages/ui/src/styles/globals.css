@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Tailwind does not auto-scan symlinked workspace packages — scan our own source. */
+@source "../";
+
+/* Dark-only app, but shadcn-generated components ship `dark:` utilities baked in;
+ * the variant (plus `class="dark"` on <html>) keeps their dark branch active. */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Token sheet. Base values are the shadcn neutral preset's DARK ramp promoted to
+ * :root (there is no light mode), with two app-specific swaps (primary = the app
+ * green, destructive = the app red) and extensions shadcn lacks: the deeper
+ * surface levels, a stronger border step, a third text level (`faint`), and the
+ * status/brand tone ramp (green/amber/red/purple/claude + soft backgrounds).
+ */
+:root {
+  --radius: 0.45rem;
+
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: var(--green);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: var(--red);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+
+  /* Surface extensions: the two deeper panel levels the app's UI relies on.
+   * --surface-3 intentionally equals --muted/--accent so hover fills match. */
+  --surface-2: oklch(0.237 0 0);
+  --surface-3: oklch(0.269 0 0);
+  --border-strong: oklch(1 0 0 / 15%); /* == --input by design */
+  --faint: oklch(0.556 0 0); /* third text level; == --ring by design */
+
+  /* Status tones (exact oklch of the previous hex palette). Status colors only —
+   * never used for focus states, which stay neutral (--ring). */
+  --green: oklch(0.69 0.165 154.46); /* #1fb86b */
+  --green-soft: oklch(0.316 0.051 164.56);
+  --amber: oklch(0.784 0.159 72.99);
+  --amber-bright: oklch(0.845 0.148 79.66);
+  --amber-soft: oklch(0.308 0.043 84.19);
+  --red: oklch(0.637 0.21 28.54);
+  --red-soft: oklch(0.264 0.051 21.08);
+  --purple: oklch(0.606 0.219 292.72);
+  --purple-soft: oklch(0.28 0.056 292.78);
+  /* Brand accent for the Claude mark (its logo orange). NOT amber — that tone
+   * carries warning semantics; this is purely a brand tint. */
+  --claude: oklch(0.672 0.131 38.76);
+
+  --chart-1: var(--green);
+  --chart-2: var(--purple);
+  --chart-3: var(--amber);
+  --chart-4: var(--red);
+  --chart-5: var(--claude);
+
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--card-foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Extensions (see :root). */
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border-strong: var(--border-strong);
+  --color-faint: var(--faint);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-amber: var(--amber);
+  --color-amber-bright: var(--amber-bright);
+  --color-amber-soft: var(--amber-soft);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
+  --color-claude: var(--claude);
+
+  /* Derived radius scale: keeps the app's rounded-md/lg/xl/2xl hierarchy
+   * (~1px tighter than Tailwind's defaults at --radius: 0.45rem). */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+
+  --font-sans:
+    "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

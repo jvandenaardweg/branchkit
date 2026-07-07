@@ -1,9 +1,9 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
 import type { ActionKind, ActionRequest, BackupNode } from "@shared/domain";
 import { useEffect, useState } from "react";
 import { ConnectionField } from "../connection-field";
-import { Button } from "../ui/button";
-import { Card } from "../ui/card";
-import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { MigrationList } from "./fields";
 
@@ -48,11 +48,11 @@ export function BackupsSection({
     <>
       <Collapsible label={`Backups (${backups.length})`}>
         {backups.length === 0 ? (
-          <p className="text-muted text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
+          <p className="text-muted-foreground text-xs">No backups yet. Create one above, or promote takes one automatically.</p>
         ) : (
           backups.map((backup) => (
             <Card key={backup.name} variant="inset">
-              <div className="truncate font-mono text-text text-xs">{backup.name}</div>
+              <div className="truncate font-mono text-foreground text-xs">{backup.name}</div>
               <div className="flex justify-between text-faint text-xs">
                 <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
                 <span>{backup.sizeLabel}</span>

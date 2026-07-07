@@ -1,12 +1,12 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { useCallback, useEffect, useState } from "react";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 import { ProvisioningExplainer } from "./provisioning-explainer";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Notice } from "./ui/notice";
 
 /**
  * Per-project Integrations content: one card per supported tool (Claude Code,
@@ -102,15 +102,15 @@ function IntegrationCard({
           <BrandChip tool={status.tool} />
           <span className="flex flex-col gap-1">
             <span className="flex items-center gap-2">
-              <span className="font-medium text-sm text-text">{status.label}</span>
+              <span className="font-medium text-foreground text-sm">{status.label}</span>
               <Badge tone={badge.tone}>{badge.label}</Badge>
               {status.detected ? <Badge tone="purple">detected</Badge> : null}
             </span>
-            <span className="text-muted text-xs">{status.description}</span>
+            <span className="text-muted-foreground text-xs">{status.description}</span>
             <span className="font-mono text-faint text-xs">
               {status.relativePath}
               {" · "}
-              <a className="underline hover:text-text" href={status.docsUrl} rel="noreferrer" target="_blank">
+              <a className="underline hover:text-foreground" href={status.docsUrl} rel="noreferrer" target="_blank">
                 docs ↗
               </a>
             </span>
@@ -132,7 +132,7 @@ function IntegrationCard({
 
       {preview ? (
         <div className="flex flex-col gap-2">
-          <p className="text-muted text-xs">
+          <p className="text-muted-foreground text-xs">
             {preview.changed
               ? `This ${preview.exists ? "merges into" : "creates"} ${preview.relativePath} — existing settings and hooks are kept:`
               : `${preview.relativePath} already contains exactly this — nothing to write:`}
@@ -140,7 +140,7 @@ function IntegrationCard({
           <IntegrationPreviewPane after={preview.after} />
           <div className="flex items-center gap-2">
             {preview.changed ? (
-              <Button disabled={busy} onClick={apply} size="sm" variant="default">
+              <Button disabled={busy} onClick={apply} size="sm">
                 {busy ? "writing…" : "Write file"}
               </Button>
             ) : null}

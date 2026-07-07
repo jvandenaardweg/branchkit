@@ -1,7 +1,7 @@
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import type { ProjectSummary } from "@shared/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
-import { EmptyState } from "../components/ui/empty-state";
 import { useProjects } from "./use-projects";
 
 type ProjectsContextValue = ReturnType<typeof useProjects>;
@@ -18,7 +18,7 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
   const value = useProjects();
   if (value.loading) {
     return (
-      <div className="h-screen bg-bg">
+      <div className="h-screen bg-background">
         <EmptyState className="h-full" title="Loading…" />
       </div>
     );

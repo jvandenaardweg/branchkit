@@ -1,9 +1,9 @@
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useRef, useState } from "react";
 import { ProjectSidebar } from "../components/project-sidebar";
 import { useProjectsContext } from "../hooks/projects-context";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
-import { cn } from "../lib/cn";
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
@@ -53,7 +53,7 @@ function Shell() {
   };
 
   return (
-    <div className={cn("relative flex h-screen bg-bg text-text", dragging && "select-none")} ref={shellRef}>
+    <div className={cn("relative flex h-screen bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
         onAdd={() => navigate({ to: "/add" })}
@@ -97,7 +97,7 @@ function Shell() {
         style={{ left: sidebarWidth }}
         tabIndex={0}
       >
-        <div className={cn("w-px transition-colors", dragging ? "bg-line-selected" : "bg-transparent group-hover:bg-line-strong")} />
+        <div className={cn("w-px transition-colors", dragging ? "bg-ring" : "bg-transparent group-hover:bg-border-strong")} />
       </div>
 
       <main className="min-w-0 flex-1">

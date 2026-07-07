@@ -1,0 +1,71 @@
+import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cva, type VariantProps } from "class-variance-authority";
+import type * as React from "react";
+
+/*
+ * shadcn (base-nova) alert with app customizations — do NOT `shadcn add
+ * --overwrite` blindly:
+ *   - tone variants (amber/green/red) added for the app's Notice callouts.
+ *   - a size axis added (padding/rounding/text pulled out of the upstream base).
+ */
+
+const alertVariants = cva(
+  "group/alert relative grid w-full gap-0.5 border text-left has-data-[slot=alert-action]:relative has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 has-data-[slot=alert-action]:pr-18 *:[svg:not([class*='size-'])]:size-4 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current",
+  {
+    variants: {
+      variant: {
+        default: "border-border bg-card text-card-foreground",
+        destructive: "border-border bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
+        // App tones (Notice): soft background + toned border/text. Status colors only.
+        amber: "border-amber/30 bg-amber-soft text-amber",
+        green: "border-green/30 bg-green-soft text-green",
+        red: "border-red/30 bg-red-soft text-red",
+      },
+      size: {
+        default: "rounded-lg px-2.5 py-2 text-sm",
+        sm: "rounded-lg px-3 py-2 text-xs",
+        md: "rounded-xl px-4 py-2.5 text-sm",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      size: "default",
+    },
+  }
+);
+
+function Alert({ className, variant, size, ...props }: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
+  return <div className={cn(alertVariants({ variant, size }), className)} data-slot="alert" role="alert" {...props} />;
+}
+
+function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      className={cn(
+        "font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
+        className
+      )}
+      data-slot="alert-title"
+      {...props}
+    />
+  );
+}
+
+function AlertDescription({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      className={cn(
+        "text-balance text-muted-foreground text-sm md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+        className
+      )}
+      data-slot="alert-description"
+      {...props}
+    />
+  );
+}
+
+function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("absolute top-2 right-2", className)} data-slot="alert-action" {...props} />;
+}
+
+export { Alert, AlertAction, AlertDescription, AlertTitle, alertVariants };

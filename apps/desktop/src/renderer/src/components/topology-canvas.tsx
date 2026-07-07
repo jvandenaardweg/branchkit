@@ -26,13 +26,13 @@ const GAP = 48;
 const ROW_SNAPSHOT_Y = 144;
 const ROW_WT_Y = 300;
 
-const EDGE_COLOR = "var(--color-line-strong)";
+const EDGE_COLOR = "var(--border-strong)";
 
 /** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
-const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-amber)", width: 14, height: 14 } as const;
+const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--amber)", width: 14, height: 14 } as const;
 
 /** Gray sibling for the blocked promote edge — same direction story, disabled tone. */
-const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--color-line-selected)", width: 14, height: 14 } as const;
+const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--ring)", width: 14, height: 14 } as const;
 
 const nodeTypes = {
   base: BaseNode,
@@ -197,7 +197,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
               animated: promoteState === "running",
               markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
               style: {
-                stroke: promoteState === "blocked" ? "var(--color-line-selected)" : "var(--color-amber)",
+                stroke: promoteState === "blocked" ? "var(--ring)" : "var(--amber)",
                 strokeWidth: 1.5,
                 strokeDasharray: "5 4",
                 opacity: dim("snapshot"),
@@ -276,9 +276,9 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         animated: opts.animated,
         label: opts.label,
         markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
-        style: { stroke: gold ? "var(--color-amber)" : "var(--color-line-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
-        labelStyle: { fill: gold ? "#000" : "var(--color-muted)", fontSize: 9, fontWeight: 600 },
-        labelBgStyle: { fill: gold ? "var(--color-amber)" : "var(--color-panel-3)", fillOpacity: 1 },
+        style: { stroke: gold ? "var(--amber)" : "var(--ring)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        labelStyle: { fill: gold ? "#000" : "var(--muted-foreground)", fontSize: 9, fontWeight: 600 },
+        labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
       };
@@ -290,7 +290,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
     } else if (promoteFlowActive && selectedWorktree) {
       // Resting selection edge is static — motion is reserved for an actually-running
       // promote (above). Blocked promotes render grayed; the gray matches the nodes'
-      // selected border (line-selected) so line + borders read as one.
+      // selected border (ring) so line + borders read as one.
       flowEdges.push(
         promoteEdge(selectedWorktree.path, {
           animated: false,
@@ -369,7 +369,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         onPaneClick={() => onSelect(null)}
         proOptions={{ hideAttribution: true }}
       >
-        <Background color="var(--color-line-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
+        <Background color="var(--border-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
         <Controls fitViewOptions={{ padding: 0.2, maxZoom: 1 }} orientation="horizontal" position="bottom-left" showInteractive={false} />
       </ReactFlow>
     </div>
@@ -401,8 +401,8 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     ...(label
       ? {
           label,
-          labelStyle: { fill: "var(--color-muted)", fontSize: 9, opacity },
-          labelBgStyle: { fill: "var(--color-panel-3)", fillOpacity: 1, opacity },
+          labelStyle: { fill: "var(--muted-foreground)", fontSize: 9, opacity },
+          labelBgStyle: { fill: "var(--surface-3)", fillOpacity: 1, opacity },
           labelBgPadding: [6, 3] as [number, number],
           labelBgBorderRadius: 9,
         }

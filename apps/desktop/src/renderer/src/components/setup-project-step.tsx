@@ -18,6 +18,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Input } from "@pg-worktrees/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
+import { Field } from "@pg-worktrees/ui/components/labeled-field";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,11 +31,6 @@ import { useForm } from "react-hook-form";
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, LayersIcon, RefreshIcon } from "./icons";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Field } from "./ui/field";
-import { Input, InputGroup } from "./ui/input";
-import { Notice } from "./ui/notice";
 
 export function SetupProjectStep({
   onCreated,
@@ -193,12 +194,12 @@ export function SetupProjectStep({
 
   return (
     <form onSubmit={handleSubmit(create)}>
-      <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-panel-2 text-green">
+      <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-surface-2 text-green">
         <LayersIcon className="size-7" />
       </div>
       <div className="mt-4 text-center">
-        <h1 className="font-semibold text-text text-xl">{title}</h1>
-        <p className="mt-1 text-muted text-sm">Branch your database the way you branch code.</p>
+        <h1 className="font-semibold text-foreground text-xl">{title}</h1>
+        <p className="mt-1 text-muted-foreground text-sm">Branch your database the way you branch code.</p>
       </div>
       <div className="mt-8 flex flex-col gap-3">
         <Field
@@ -212,14 +213,10 @@ export function SetupProjectStep({
           label="Project directory"
         >
           <InputGroup>
-            <Input placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} variant="bare" />
-            <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2"
-              onClick={browse}
-              type="button"
-            >
-              Browse
-            </button>
+            <InputGroupInput placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton onClick={browse}>Browse</InputGroupButton>
+            </InputGroupAddon>
           </InputGroup>
         </Field>
         <Field label="Project name">
@@ -236,51 +233,47 @@ export function SetupProjectStep({
           label="Connection string"
         >
           <InputGroup>
-            <Input
+            <InputGroupInput
               onBlur={() => runTest()}
               onChange={(e) => setValue("connection", e.target.value, { shouldValidate: true })}
               placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
               value={connection}
-              variant="bare"
             />
-            {checkingConnection ? (
-              <RefreshIcon className="mr-1.5 size-3.5 shrink-0 animate-spin self-center text-muted" />
-            ) : connectionCheck?.ok ? (
-              <CircleCheckIcon className="mr-1.5 size-3.5 shrink-0 self-center text-green" />
-            ) : null}
-            <button
-              className="flex shrink-0 cursor-pointer items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={!baseDb || checkingConnection}
-              onClick={() => runTest()}
-              type="button"
-            >
-              Test
-            </button>
+            <InputGroupAddon align="inline-end">
+              {checkingConnection ? (
+                <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+              ) : connectionCheck?.ok ? (
+                <CircleCheckIcon className="size-3.5 shrink-0 text-green" />
+              ) : null}
+              <InputGroupButton disabled={!baseDb || checkingConnection} onClick={() => runTest()}>
+                Test
+              </InputGroupButton>
+            </InputGroupAddon>
           </InputGroup>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
         </Field>
         <Card variant="inset">
-          <p className="text-muted text-xs">You'll get</p>
+          <p className="text-muted-foreground text-xs">You'll get</p>
           <dl className="flex flex-col gap-1 text-xs">
             <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted">base</dt>
-              <dd className="truncate font-mono text-text">{naming?.baseDbName ?? "—"}</dd>
+              <dt className="w-20 shrink-0 text-muted-foreground">base</dt>
+              <dd className="truncate font-mono text-foreground">{naming?.baseDbName ?? "—"}</dd>
             </div>
             <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted">snapshot</dt>
-              <dd className="truncate font-mono text-text">{naming?.snapshotDbName ?? "—"}</dd>
+              <dt className="w-20 shrink-0 text-muted-foreground">snapshot</dt>
+              <dd className="truncate font-mono text-foreground">{naming?.snapshotDbName ?? "—"}</dd>
             </div>
             <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted">branches</dt>
-              <dd className="truncate font-mono text-text">{naming ? `${naming.devDbPrefix}<slug>` : "—"}</dd>
+              <dt className="w-20 shrink-0 text-muted-foreground">branches</dt>
+              <dd className="truncate font-mono text-foreground">{naming ? `${naming.devDbPrefix}<slug>` : "—"}</dd>
             </div>
             <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted">env</dt>
-              <dd className="truncate font-mono text-text">auto-detect · DATABASE_URL</dd>
+              <dt className="w-20 shrink-0 text-muted-foreground">env</dt>
+              <dd className="truncate font-mono text-foreground">auto-detect · DATABASE_URL</dd>
             </div>
             <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted">migrations</dt>
-              <dd className="truncate font-mono text-text">
+              <dt className="w-20 shrink-0 text-muted-foreground">migrations</dt>
+              <dd className="truncate font-mono text-foreground">
                 {repo?.prismaMigrationsPath
                   ? `Prisma · ${repo.prismaMigrationsPath}`
                   : connectionCheck?.detectedMigration === "prisma"
@@ -299,7 +292,7 @@ export function SetupProjectStep({
               Cancel
             </Button>
           ) : null}
-          <Button className="flex-1" disabled={!canContinue} type="submit" variant="default">
+          <Button className="flex-1" disabled={!canContinue} type="submit">
             {formState.isSubmitting ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
           </Button>
         </div>

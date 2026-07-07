@@ -17,17 +17,18 @@
  * DATABASE), so a project can't be created unless the background build can succeed. Final
  * navigation is plain (no ?fresh handoff), which is why the topology no longer auto-refreshes.
  */
+
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
-import { cn } from "../lib/cn";
 import { FlickeringGrid } from "./flickering-grid";
 import { CheckIcon, ChevronLeftIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";
 import { SetupProjectStep } from "./setup-project-step";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Notice } from "./ui/notice";
 import { StepIndicator } from "./ui/step-indicator";
 
 /** Set once the project is created; the wizard then walks created.plan.steps by index. */
@@ -155,7 +156,7 @@ export function SetupWizard({
   };
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-bg text-text">
+    <div className="relative flex h-screen flex-col overflow-hidden bg-background text-foreground">
       {/* Flicker is the form aesthetic; freeze it once the enrichment steps begin, so it
           doesn't compete with a 60fps canvas. */}
       <FlickeringGrid className="pointer-events-none absolute inset-0" paused={index > 0} />
@@ -213,7 +214,7 @@ export function SetupWizard({
                           </Button>
                         ) : null}
                         {cliActionable ? (
-                          <Button disabled={cliBusy} onClick={installCli} variant="default">
+                          <Button disabled={cliBusy} onClick={installCli}>
                             {cliBusy
                               ? "installing…"
                               : created.integrations.cli.state === "stale"
@@ -221,9 +222,7 @@ export function SetupWizard({
                                 : "Install & continue"}
                           </Button>
                         ) : (
-                          <Button onClick={advance} variant="default">
-                            Continue
-                          </Button>
+                          <Button onClick={advance}>Continue</Button>
                         )}
                       </div>
                     </div>
@@ -245,9 +244,9 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <CheckIcon className="size-4 shrink-0 text-green" />
-          <h2 className="font-semibold text-base text-text">Command-line tool ready</h2>
+          <h2 className="font-semibold text-base text-foreground">Command-line tool ready</h2>
         </div>
-        <p className="text-muted text-sm">
+        <p className="text-muted-foreground text-sm">
           The <span className="font-mono">pg-worktrees</span> shim is already installed at <span className="font-mono">{cli.target}</span> —
           no action needed. Agents and worktree hooks use it to provision database branches.
         </p>
@@ -257,8 +256,8 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
   if (cli.state === "unavailable") {
     return (
       <div className="flex flex-col gap-3">
-        <h2 className="font-semibold text-base text-text">Command-line tool</h2>
-        <p className="text-muted text-sm">
+        <h2 className="font-semibold text-base text-foreground">Command-line tool</h2>
+        <p className="text-muted-foreground text-sm">
           Not available in this build — a development build without <span className="font-mono">pnpm build:cli</span>. The packaged app
           installs it for you.
         </p>
@@ -269,19 +268,19 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <h2 className="font-semibold text-base text-text">
+        <h2 className="font-semibold text-base text-foreground">
           {cli.state === "stale" ? "Update the command-line tool" : "Install the command-line tool"}
         </h2>
-        <p className="mt-1 text-muted text-sm">Agents and worktree hooks provision database branches through a small CLI:</p>
+        <p className="mt-1 text-muted-foreground text-sm">Agents and worktree hooks provision database branches through a small CLI:</p>
       </div>
       <Card padding="none" variant="inset">
-        <pre className="overflow-auto p-3 font-mono text-text text-xs">
+        <pre className="overflow-auto p-3 font-mono text-foreground text-xs">
           {`$ pg-worktrees ensure --worktree <path>
   → clones a database branch
   → writes the worktree's env file`}
         </pre>
       </Card>
-      <p className="text-muted text-xs">
+      <p className="text-muted-foreground text-xs">
         Installs to <span className="font-mono">{cli.target || "~/.local/bin/pg-worktrees"}</span>. No Docker required. Uninstall anytime
         from Settings.
       </p>
@@ -297,7 +296,7 @@ function RecapRow({ tone, label }: { tone: RecapTone; label: string }) {
       <span className="flex size-4 shrink-0 items-center justify-center">
         {tone === "ok" ? <CheckIcon className="size-4 text-green" /> : <span className="text-faint">–</span>}
       </span>
-      <span className={cn(tone === "ok" ? "text-text" : "text-muted")}>{label}</span>
+      <span className={cn(tone === "ok" ? "text-foreground" : "text-muted-foreground")}>{label}</span>
     </div>
   );
 }
@@ -323,7 +322,7 @@ function DoneStep({
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="text-center font-semibold text-lg text-text">{projectName} is ready</h2>
+      <h2 className="text-center font-semibold text-foreground text-lg">{projectName} is ready</h2>
       <div className="mx-auto flex flex-col gap-2">
         <RecapRow label={cliLabel} tone={cliTone} />
         {plan.tools.map((toolName) => {
@@ -341,11 +340,11 @@ function DoneStep({
           return <RecapRow key={tool.tool} label={label} tone={tone} />;
         })}
       </div>
-      <p className="text-center text-muted text-sm">
+      <p className="text-center text-muted-foreground text-sm">
         Try it: create a worktree from your agent or <span className="font-mono">git worktree add</span>. Its database branch appears here,
         already cloned and wired into its env file.
       </p>
-      <Button className="mx-auto" onClick={onOpen} variant="default">
+      <Button className="mx-auto" onClick={onOpen}>
         Open project
       </Button>
     </div>

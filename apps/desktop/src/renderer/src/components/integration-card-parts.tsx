@@ -5,14 +5,15 @@
  * brand chips, merge-preview pane, and manual-setup guidance identical across both,
  * so they can never drift.
  */
-import type { IntegrationsStatus, IntegrationStatus } from "@shared/api";
+
+import type { Tone } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import type { IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 import { copyText } from "../lib/copy-text";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
-import type { Tone } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Notice } from "./ui/notice";
 
 export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
   configured: { label: "configured", tone: "green" },
@@ -24,8 +25,8 @@ export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; to
 /** Rounded tile holding the tool's brand mark — Claude's spark in orange, Cursor's cube mono. */
 export function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-panel-2">
-      {tool === "claude" ? <ClaudeBrandIcon className="size-5 text-claude" /> : <CursorBrandIcon className="size-5 text-text" />}
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">
+      {tool === "claude" ? <ClaudeBrandIcon className="size-5 text-claude" /> : <CursorBrandIcon className="size-5 text-foreground" />}
     </span>
   );
 }
@@ -81,7 +82,7 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
 export function IntegrationPreviewPane({ after }: { after: string }) {
   return (
     <Card padding="none" variant="inset">
-      <pre className="max-h-64 overflow-auto p-3 font-mono text-text text-xs">{after}</pre>
+      <pre className="max-h-64 overflow-auto p-3 font-mono text-foreground text-xs">{after}</pre>
     </Card>
   );
 }
@@ -103,7 +104,7 @@ export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] })
     <Notice tone="amber">
       This file can't be merged automatically (hand-managed or unparseable). Run <span className="font-mono">{snippet}</span> in a terminal
       for a snippet to add yourself.{" "}
-      <button className="font-medium underline hover:text-text" onClick={copy} type="button">
+      <button className="font-medium underline hover:text-foreground" onClick={copy} type="button">
         {copied ? "copied" : "copy"}
       </button>
     </Notice>

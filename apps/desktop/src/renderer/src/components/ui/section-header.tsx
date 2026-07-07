@@ -1,5 +1,5 @@
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ReactNode } from "react";
-import { cn } from "../../lib/cn";
 
 interface SectionHeaderProps {
   /** Rendered right of the title block (e.g. a tab strip). */
@@ -14,8 +14,8 @@ interface SectionHeaderProps {
 export function SectionHeader({ actions, align = "start", className, description, title }: SectionHeaderProps) {
   const block = (
     <div className={align === "center" ? "text-center" : undefined}>
-      <h1 className="font-semibold text-lg text-text">{title}</h1>
-      {description ? <p className="mt-1 text-muted text-sm">{description}</p> : null}
+      <h1 className="font-semibold text-foreground text-lg">{title}</h1>
+      {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
     </div>
   );
   if (!actions) {
@@ -31,5 +31,5 @@ export function SectionHeader({ actions, align = "start", className, description
 
 /** Panel-level heading (h2), shared by detail-panel sections and the gallery. */
 export function SectionTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <h2 className={cn("mb-1 font-medium text-sm text-text", className)}>{children}</h2>;
+  return <h2 className={cn("mb-1 font-medium text-foreground text-sm", className)}>{children}</h2>;
 }

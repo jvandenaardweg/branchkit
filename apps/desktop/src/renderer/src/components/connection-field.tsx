@@ -1,7 +1,7 @@
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
 import { useState } from "react";
 import { copyText } from "../lib/copy-text";
 import { CheckIcon, CopyIcon } from "./icons";
-import { Input, InputGroup } from "./ui/input";
 
 export function ConnectionField({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -15,18 +15,15 @@ export function ConnectionField({ value }: { value: string }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-muted text-xs">connection string</span>
+      <span className="text-muted-foreground text-xs">connection string</span>
       <InputGroup>
-        <Input onFocus={(event) => event.currentTarget.select()} readOnly value={value} variant="bare" />
-        <button
-          aria-label="Copy connection string"
-          className="flex shrink-0 items-center gap-1 border-line border-l px-2 text-text text-xs hover:bg-panel-2"
-          onClick={copy}
-          type="button"
-        >
-          {copied ? <CheckIcon className="size-4 text-green" /> : <CopyIcon className="size-4" />}
-          {copied ? "copied" : "copy"}
-        </button>
+        <InputGroupInput onFocus={(event) => event.currentTarget.select()} readOnly value={value} />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton aria-label="Copy connection string" onClick={copy}>
+            {copied ? <CheckIcon className="size-4 text-green" /> : <CopyIcon className="size-4" />}
+            {copied ? "copied" : "copy"}
+          </InputGroupButton>
+        </InputGroupAddon>
       </InputGroup>
     </div>
   );

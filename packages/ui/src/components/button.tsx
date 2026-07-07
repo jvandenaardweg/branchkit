@@ -1,0 +1,76 @@
+import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cva, type VariantProps } from "class-variance-authority";
+
+/*
+ * shadcn (base-nova) button with app customizations — do NOT `shadcn add --overwrite`
+ * blindly; re-apply the marked blocks after diffing (`shadcn add button --diff`):
+ *   - `destructive` restyled to the app's soft treatment (soft red bg + toned text).
+ *   - `snapshot` variant added (amber fill, black text) for base/snapshot overwrites.
+ *   - `ghost` keeps the app's muted resting text.
+ *   - `square` boolean maps the text sizes onto the icon sizes (icon-only buttons).
+ */
+
+const BUTTON_VARIANTS = {
+  default: "bg-primary text-primary-foreground hover:bg-primary/80",
+  outline:
+    "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+  secondary:
+    "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+  // App: resting text stays muted (icon buttons recede until hovered).
+  ghost:
+    "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
+  // App: soft destructive treatment (data loss), not a filled red button.
+  destructive: "border-red/40 bg-red-soft text-red hover:bg-red/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+  // App: amber-filled confirm for base/snapshot overwrites (ConfirmDialog tone).
+  snapshot: "bg-amber text-black hover:bg-amber/90",
+  link: "text-primary underline-offset-4 hover:underline",
+} as const;
+
+const buttonVariants = cva(
+  "group/button inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-lg border border-transparent bg-clip-padding font-medium text-sm outline-none transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  {
+    variants: {
+      variant: BUTTON_VARIANTS,
+      size: {
+        default: "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        xs: "h-6 gap-1 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),10px)] px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        icon: "size-8",
+        "icon-xs":
+          "size-6 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),10px)] [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-7 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),12px)]",
+        "icon-lg": "size-9",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      size: "default",
+    },
+  }
+);
+
+/** Variant/size keys, for the gallery's exhaustive rendering. */
+const BUTTON_VARIANT_KEYS = Object.keys(BUTTON_VARIANTS) as (keyof typeof BUTTON_VARIANTS)[];
+
+/** `square` maps each text size onto its icon-only counterpart. */
+const SQUARE_SIZES = {
+  default: "icon",
+  xs: "icon-xs",
+  sm: "icon-sm",
+  lg: "icon-lg",
+} as const;
+
+type ButtonProps = ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    /** Render as a square, icon-only button (equal width/height, no horizontal padding) so a single glyph sits centered. */
+    square?: boolean;
+  };
+
+function Button({ className, variant = "default", size = "default", square = false, ...props }: ButtonProps) {
+  const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
+  return <ButtonPrimitive className={cn(buttonVariants({ variant, size: resolvedSize, className }))} data-slot="button" {...props} />;
+}
+
+export { BUTTON_VARIANT_KEYS, Button, buttonVariants };

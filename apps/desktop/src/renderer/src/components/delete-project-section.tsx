@@ -1,12 +1,12 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { PurgePreviewEntry } from "@shared/domain";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { ActivityLine } from "./activity-log";
-import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { FormCheckboxField } from "./ui/form";
-import { Notice } from "./ui/notice";
 
 interface DeleteProjectSectionProps {
   baseDbName: string;
@@ -110,7 +110,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
           ) : preview.length === 0 ? (
             <p className="text-faint text-xs">No managed databases found — only the project entry will be removed.</p>
           ) : (
-            <ul className="flex flex-col gap-0.5 rounded-md bg-panel-2 px-2 py-1.5 font-mono text-text text-xs">
+            <ul className="flex flex-col gap-0.5 rounded-md bg-surface-2 px-2 py-1.5 font-mono text-foreground text-xs">
               {preview.map((entry) => (
                 <li className="truncate" key={entry.name} title={entry.name}>
                   {entry.name}
@@ -122,7 +122,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
         ) : null}
 
         {runner.events.length > 0 ? (
-          <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-panel-2 px-2 py-1.5 font-mono text-xs">
+          <div className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-surface-2 px-2 py-1.5 font-mono text-xs">
             {runner.events.map((event) => (
               <ActivityLine className="shrink-0" event={event} key={event.id} />
             ))}

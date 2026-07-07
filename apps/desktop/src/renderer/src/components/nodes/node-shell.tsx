@@ -1,7 +1,7 @@
+import { TONES } from "@pg-worktrees/ui/components/badge";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import { Handle, Position } from "@xyflow/react";
 import type { ReactNode } from "react";
-import { cn } from "../../lib/cn";
-import { TONES } from "../ui/badge";
 
 interface NodeShellProps {
   accent: "amber" | "green" | "muted" | "purple";
@@ -18,13 +18,13 @@ interface NodeShellProps {
 }
 
 const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, string> = {
-  default: "border-line-selected",
+  default: "border-ring",
   amber: "border-amber-bright",
 };
 
 const HIGHLIGHT_BORDER: Record<NonNullable<NodeShellProps["promoteHighlight"]>, string> = {
   amber: "border-amber-bright",
-  neutral: "border-line-selected",
+  neutral: "border-ring",
 };
 
 export function NodeShell({
@@ -42,12 +42,12 @@ export function NodeShell({
   return (
     <div
       className={cn(
-        "rounded-xl border bg-panel-2 shadow-lg transition-colors",
+        "rounded-xl border bg-surface-2 shadow-lg transition-colors",
         promoteHighlight
           ? HIGHLIGHT_BORDER[promoteHighlight]
           : selected
             ? SELECTED_BORDER[selectedTone]
-            : "border-line hover:border-line-strong"
+            : "border-border hover:border-border-strong"
       )}
       style={{ width }}
     >
@@ -64,13 +64,15 @@ export function NodeShell({
       <div className="flex items-center gap-3 px-3.5 py-3">
         <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[accent])}>{icon}</div>
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium text-sm text-text">{title}</div>
-          <div className="truncate text-muted text-xs">{subtitle}</div>
+          <div className="truncate font-medium text-foreground text-sm">{title}</div>
+          <div className="truncate text-muted-foreground text-xs">{subtitle}</div>
         </div>
         {titleRight}
       </div>
       {footer ? (
-        <div className="flex items-center gap-3 border-line border-t px-3.5 py-2 font-mono text-[11px] text-muted">{footer}</div>
+        <div className="flex items-center gap-3 border-border border-t px-3.5 py-2 font-mono text-[11px] text-muted-foreground">
+          {footer}
+        </div>
       ) : null}
       <Handle className="!border-0 !bg-transparent" id="source-bottom" position={Position.Bottom} type="source" />
     </div>

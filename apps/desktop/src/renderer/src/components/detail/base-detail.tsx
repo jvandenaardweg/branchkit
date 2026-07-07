@@ -1,3 +1,8 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@pg-worktrees/ui/components/dropdown-menu";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, BaseMigrationStatus, CollationMismatch } from "@shared/domain";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
@@ -5,13 +10,8 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
-import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus, } from "../status-pill";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Collapsible } from "../ui/collapsible";
+import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { Menu, MenuItem } from "../ui/menu";
-import { Notice } from "../ui/notice";
 import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
 import { Field } from "./fields";
@@ -25,16 +25,19 @@ export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
     }
   };
   return (
-    <Menu
-      trigger={
-        <Button aria-label="More actions" size="sm" square variant="ghost">
-          <EllipsisIcon />
-        </Button>
-      }
-    >
-      <MenuItem onClick={() => copy("connection string", node.connectionString)}>Copy connection string</MenuItem>
-      <MenuItem onClick={() => copy("database name", node.name)}>Copy database name</MenuItem>
-    </Menu>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button aria-label="More actions" size="sm" square variant="ghost">
+            <EllipsisIcon />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-auto min-w-40">
+        <DropdownMenuItem onClick={() => copy("connection string", node.connectionString)}>Copy connection string</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => copy("database name", node.name)}>Copy database name</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -112,7 +115,7 @@ export function BaseLikeDetail({
       {variant === "base" ? (
         <>
           {/* Full-bleed divider (cancels the panel's p-4) so history + backups read as their own section. */}
-          <div className="-mx-4 border-line border-t" />
+          <div className="-mx-4 border-border border-t" />
           {history}
           <BackupsSection backups={backups} busy={busy} onAction={onAction} projectId={projectId} />
         </>
@@ -182,7 +185,7 @@ function CollationRepairSection({
 function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onAction: (request: ActionRequest) => void }) {
   return (
     <div className="flex flex-col gap-2">
-      <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })} variant="default">
+      <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })}>
         {busy === "backup" ? "running…" : "Create backup"}
       </Button>
       <p className="text-faint text-xs">A full copy of base, also taken automatically before every promote.</p>
@@ -224,19 +227,13 @@ function BaseMigrationSection({
   }
   const label = `${count} migration${count === 1 ? "" : "s"} committed on the default branch but not applied`;
   if (!status.canMigrate) {
-    return (
-      <Notice tone="amber">
-        {label}. Configure a migration strategy in project settings to run them from here.
-      </Notice>
-    );
+    return <Notice tone="amber">{label}. Configure a migration strategy in project settings to run them from here.</Notice>;
   }
   if (!status.defaultBranchWorktreePath) {
     return (
       <div className="flex flex-col gap-2">
         <Notice tone="amber">{label}.</Notice>
-        <Button disabled variant="default">
-          Run migrations
-        </Button>
+        <Button disabled>Run migrations</Button>
         <p className="text-faint text-xs">Check out the default branch in a worktree to run migrations.</p>
       </div>
     );
@@ -250,7 +247,9 @@ function BaseMigrationSection({
       <ConfirmDialog
         confirmDisabled={busy !== null}
         confirmLabel="Run migrations"
-        description={"Runs the configured migration command against the base database in the default-branch worktree, then refreshes the snapshot so new clones pick up the changes."}
+        description={
+          "Runs the configured migration command against the base database in the default-branch worktree, then refreshes the snapshot so new clones pick up the changes."
+        }
         onConfirm={() => {
           if (status.defaultBranchWorktreePath) {
             onAction({ kind: "migrateBase", worktreePath: status.defaultBranchWorktreePath });
@@ -280,7 +279,7 @@ function SnapshotDriftActions({
   const drift = snapshotDriftStatus(node.drift);
   return (
     <div className="flex flex-col gap-2">
-      <Button disabled={busy !== null || rebuilding} onClick={() => onAction({ kind: "refresh" })} variant="default">
+      <Button disabled={busy !== null || rebuilding} onClick={() => onAction({ kind: "refresh" })}>
         {busy === "refresh"
           ? "running…"
           : drift.known && !drift.inSync

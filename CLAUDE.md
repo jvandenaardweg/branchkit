@@ -80,7 +80,8 @@ derive different names or policies.
 
 ## Architecture
 
-Two workspaces: `packages/core` and `apps/desktop`. The critical rule is that **all naming
+Three workspaces: `packages/core`, `packages/ui` (the shared shadcn/Base UI design system —
+see "Desktop renderer UI conventions"), and `apps/desktop`. The critical rule is that **all naming
 and migration logic lives in `packages/core` and is imported by both the CLI and the app**,
 so the app can never predict a database name or promote-safety verdict that differs from what
 the actual DB operations do.
@@ -189,35 +190,59 @@ template to have zero active connections and the dev server is always connected 
 
 ## Desktop renderer UI conventions
 
-The renderer has an in-repo design system in `apps/desktop/src/renderer/src/components/ui/`
-(styled on the `globals.css` tokens, behavior from **Base UI** — `@base-ui/react`).
+The design system is **shadcn/ui on Base UI** (style `base-nova`) living in
+`packages/ui` (`@pg-worktrees/ui`): shadcn-managed components + the CSS-variable token
+sheet (`packages/ui/src/styles/globals.css`) + `cn`. A handful of app-specific composites
+stay in `apps/desktop/src/renderer/src/components/ui/` (`ConfirmDialog`, `Form*` RHF
+adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndicator`).
 
-1. **Primitives first.** Never hand-roll a control that exists in `components/ui/`:
-   `Button`, `Badge`, `Input`/`InputGroup`, `Field`, `Checkbox`/`CheckboxField`, `Select`,
-   `Card`, `Notice`, `SectionHeader`/`SectionTitle`, `EmptyState`, `SegmentedControl`,
-   `Tooltip`, `Toast` (`useToast`; action outcomes fire automatically via
-   `use-action-runner` + `shared/action-outcome`), `Page`, `ConfirmDialog` (+ the
-   `dialog.tsx` parts it composes).
-2. **`className` on a primitive is layout-only** (`flex-1`, `w-full`, `mt-2`, `shrink-0`);
-   visual variation goes through props (`variant` / `tone` / `padding` / `size` / `mono`).
-   `cn` is a naive join — conflicting Tailwind utilities are resolved by stylesheet order,
-   not class order, so overriding a primitive's visual classes is undefined behavior.
-3. **Token rules.** Surfaces: `bg-panel` page card, `bg-panel-2` nested/inset, `bg-panel-3`
-   hover/active. Radii: `rounded-2xl` screen shells, `rounded-xl` page cards + dialogs,
-   `rounded-lg` inset/nested cards + segmented shells, `rounded-md` controls. Focus is
-   always neutral (`focus:border-line-selected`); green/amber/red are status tones — never
-   use them for focus states.
-4. **`Tone`/`TONES`/`DOT_TONES` live in `ui/badge.tsx`**; use `Notice` for red/amber/green
-   callout blocks instead of hand-built border/bg/text combos.
-5. **Destructive or irreversible actions confirm via `ConfirmDialog`** (tone
+1. **Primitives first, from `@pg-worktrees/ui/components/*`.** Never hand-roll a control
+   that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `Field`
+   (`labeled-field`), `Checkbox`/`CheckboxField`, `Select` (`select-simple` wrapper or the
+   compositional `select` parts), `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
+   (on Alert), `EmptyState` (on Empty), `Tooltip`, `Collapsible`, `DropdownMenu`,
+   `AlertDialog`, Sonner `Toaster`/`toast`. App-side: `ConfirmDialog`, `useToast` (action
+   outcomes fire automatically via `use-action-runner` + `shared/action-outcome`).
+2. **Add/upgrade shadcn components via the CLI, never by hand**:
+   `pnpm dlx shadcn@latest add <name> -c packages/ui`, then
+   `pnpm --filter=@pg-worktrees/ui format`. Manage upstream drift with `add --diff`.
+   **Never run `add --overwrite` or `eject` blindly** — `button`, `badge`, `card`,
+   `alert`, `tooltip`, `collapsible`, `sonner`, `input` carry app customizations marked
+   by header comments (re-apply them after any overwrite).
+3. **`className` on a primitive stays layout-only by convention** (`flex-1`, `w-full`,
+   `mt-2`); visual variation goes through props (`variant` / `tone` / `padding` / `size` /
+   `mono`). `cn` is now `tailwind-merge`, so consumer classes *can* override primitive
+   visuals — that power is for the wrappers in `packages/ui`, not feature code.
+4. **Token rules** (all defined in `packages/ui/src/styles/globals.css`; raw `:root`
+   vars, `--color-*` is `@theme inline` and not emitted). Surfaces: `bg-card` page card,
+   `bg-surface-2` nested/inset, `bg-surface-3` hover/active (== `bg-muted`/`bg-accent`).
+   Lines: `border-border`, stronger `border-border-strong` (== `--input`). Text:
+   `text-foreground` / `text-muted-foreground` / `text-faint`. Focus is always neutral
+   (`ring`/`border-ring`); green/amber/red are status tones — never use them for focus.
+   JS-consumed colors (React Flow, prism) must reference raw vars (`var(--ring)`,
+   `var(--amber)`), never `--color-*`. Radii derive from `--radius: 0.45rem`:
+   `rounded-2xl` screen shells, `rounded-xl` page cards + dialogs, `rounded-lg`
+   inset/nested cards + segmented shells + controls (shadcn default), `rounded-md` small
+   inner elements.
+5. **Dark-only.** The preset's dark values live in `:root`; `<html class="dark">` exists
+   solely so shadcn's baked-in `dark:` utilities stay on their dark branch — do not add a
+   light theme or remove the class.
+6. **Button divergences from stock shadcn**: bare `<Button>` is the filled green primary;
+   `destructive` is restyled soft (soft red bg + toned text); a `snapshot` variant (amber
+   fill) exists for base/snapshot overwrites; `square` maps text sizes onto icon sizes.
+7. **`Tone`/`TONES`/`DOT_TONES` live in `@pg-worktrees/ui/components/badge`** (`Tone` must
+   stay exactly `"amber"|"green"|"muted"|"purple"|"red"` — core's `StatusTone` is a subset);
+   use `Notice` for red/amber/green callout blocks instead of hand-built combos.
+8. **Destructive or irreversible actions confirm via `ConfirmDialog`** (tone
    `destructive` = red for data loss, `snapshot` = amber for base/snapshot overwrites; use
    `typeToConfirm` for the highest-stakes ones). No inline arm/confirm boxes. Compose the
-   `ui/dialog.tsx` parts directly only when ConfirmDialog can't express the flow.
-6. **`Tooltip` is for explanatory hover content only**; truncated-text reveal keeps the
+   `alert-dialog` parts directly only when ConfirmDialog can't express the flow.
+9. **`Tooltip` is for explanatory hover content only**; truncated-text reveal keeps the
    native `title=` attribute.
-7. **The gallery is the contract**: `gallery-screen.tsx` (dev-only, sidebar footer →
-   "Components") must show every primitive and variant — new ones are added there in the
-   same change.
+10. **The gallery is the contract**: `gallery-screen.tsx` (dev-only, sidebar footer →
+    "Components") must show every primitive and variant — new ones are added there in the
+    same change (variant lists render from exported records like `BUTTON_VARIANT_KEYS` and
+    `TONES`, so new variants appear automatically).
 
 ---
 

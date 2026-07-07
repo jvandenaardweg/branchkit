@@ -1,13 +1,13 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { OrphanNode, TopologyGraph } from "@shared/domain";
 import { memo, useMemo } from "react";
 import { useNow } from "../hooks/use-now";
-import { cn } from "../lib/cn";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { LockIcon } from "./icons";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
-import { Badge } from "./ui/badge";
-import { EmptyState } from "./ui/empty-state";
 
 interface DashboardTableProps {
   graph: TopologyGraph;
@@ -26,7 +26,7 @@ function AheadBehind({ ahead, behind }: { ahead: number | null; behind: number |
     <span className="font-mono text-xs">
       {ahead > 0 ? <span className="text-amber">+{ahead}</span> : null}
       {ahead > 0 && behind > 0 ? <span className="text-faint"> / </span> : null}
-      {behind > 0 ? <span className="text-muted">−{behind}</span> : null}
+      {behind > 0 ? <span className="text-muted-foreground">−{behind}</span> : null}
     </span>
   );
 }
@@ -45,7 +45,7 @@ function Changes({ count }: { count: number }) {
 
 // Header cells stay pinned while rows scroll; the inset shadow stands in for a border,
 // which would scroll away with the collapsed table borders.
-const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-panel px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--color-line)]";
+const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-card px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--border)]";
 
 export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
   const now = useNow();
@@ -56,7 +56,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
         className="min-h-0 flex-1"
         title={
           <>
-            No linked worktrees. Add one with <code className="text-text">git worktree add</code>.
+            No linked worktrees. Add one with <code className="text-foreground">git worktree add</code>.
           </>
         }
         variant="card"
@@ -65,12 +65,14 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel">
-      <div className="shrink-0 border-line border-b px-4 py-2.5 font-medium text-sm text-text">Worktrees ({graph.worktrees.length})</div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
+      <div className="shrink-0 border-border border-b px-4 py-2.5 font-medium text-foreground text-sm">
+        Worktrees ({graph.worktrees.length})
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[1000px] text-sm">
           <thead>
-            <tr className="text-left text-muted text-xs">
+            <tr className="text-left text-muted-foreground text-xs">
               <th className={HEADER_CELL}>Branch</th>
               <th className={HEADER_CELL}>Last commit</th>
               <th className={HEADER_CELL}>vs main</th>
@@ -88,8 +90,8 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
               return (
                 <tr
                   className={cn(
-                    "cursor-pointer border-line border-t transition-colors hover:bg-panel-2",
-                    selectedId === id && "bg-panel-2"
+                    "cursor-pointer border-border border-t transition-colors hover:bg-surface-2",
+                    selectedId === id && "bg-surface-2"
                   )}
                   key={wt.path}
                   onClick={() => onSelect(id)}
@@ -97,10 +99,10 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       <WorktreeStatusDot dbExists={wt.dbExists} />
-                      <span className="text-text">{wt.branch ?? "(detached)"}</span>
+                      <span className="text-foreground">{wt.branch ?? "(detached)"}</span>
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-muted" title={wt.lastCommitSubject ?? undefined}>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground" title={wt.lastCommitSubject ?? undefined}>
                     {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5">
@@ -109,7 +111,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <Changes count={wt.dirtyCount} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted text-xs">
+                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted-foreground text-xs">
                     {wt.dbExists ? (
                       <span className="inline-flex items-center gap-1.5" title={wt.meta.protectedAt ? "Protected" : undefined}>
                         {wt.meta.protectedAt ? <LockIcon className="size-3 shrink-0 text-green" /> : null}
@@ -125,8 +127,11 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-muted">{wt.dbExists ? wt.sizeLabel : "—"}</td>
-                  <td className="max-w-[280px] truncate px-4 py-2.5 text-muted text-xs" title={wt.lastCommitSubject ?? undefined}>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{wt.dbExists ? wt.sizeLabel : "—"}</td>
+                  <td
+                    className="max-w-[280px] truncate px-4 py-2.5 text-muted-foreground text-xs"
+                    title={wt.lastCommitSubject ?? undefined}
+                  >
                     {wt.lastCommitSubject ?? "—"}
                   </td>
                 </tr>
@@ -154,22 +159,22 @@ function OrphansSection({
   selectedId: SelectionId;
 }) {
   return (
-    <div className="border-line border-t">
-      <div className="px-4 py-2.5 font-medium text-sm text-text">Orphaned databases ({orphans.length})</div>
+    <div className="border-border border-t">
+      <div className="px-4 py-2.5 font-medium text-foreground text-sm">Orphaned databases ({orphans.length})</div>
       {orphans.map((orphan) => (
         <button
           className={cn(
-            "flex w-full cursor-pointer items-center gap-3 border-line border-t px-4 py-2.5 text-left transition-colors hover:bg-panel-2",
-            selectedId === "orphans" && "bg-panel-2"
+            "flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left transition-colors hover:bg-surface-2",
+            selectedId === "orphans" && "bg-surface-2"
           )}
           key={orphan.name}
           onClick={() => onSelect("orphans")}
           type="button"
         >
-          <span className="min-w-0 truncate font-mono text-muted text-xs">{orphan.name}</span>
+          <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{orphan.name}</span>
           {orphan.meta.protectedAt ? <Badge tone="green">protected</Badge> : null}
           {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} conn</Badge> : null}
-          <span className="ml-auto whitespace-nowrap text-muted text-xs">{orphan.sizeLabel}</span>
+          <span className="ml-auto whitespace-nowrap text-muted-foreground text-xs">{orphan.sizeLabel}</span>
         </button>
       ))}
     </div>

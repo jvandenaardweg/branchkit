@@ -1,10 +1,10 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import { type ActionKind, type ActionRequest, type SnapshotRebuildKind, type SnapshotRunState, snapshotRebuildKind } from "@shared/domain";
 import type { ActivityEntry } from "../../hooks/use-action-runner";
 import { ActivityLine } from "../activity-log";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Card } from "../ui/card";
-import { Notice } from "../ui/notice";
 
 /**
  * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
@@ -71,7 +71,7 @@ export function SnapshotRunDetail({
         <Badge className="self-start" tone={state.status === "rebuilding" ? "amber" : "red"}>
           {state.status === "rebuilding" ? copy.badge : copy.failedBadge}
         </Badge>
-        <p className="text-muted text-xs leading-relaxed">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           {state.status === "rebuilding" ? `${copy.body} New worktree databases can be created once it finishes.` : copy.failedBody}
         </p>
       </div>
@@ -86,7 +86,7 @@ export function SnapshotRunDetail({
               </Card>
             ) : null
           ) : (
-            <p className="text-muted text-xs">Started from another surface — no live log.</p>
+            <p className="text-muted-foreground text-xs">Started from another surface — no live log.</p>
           )}
           {copy.noun ? (
             <Notice tone="amber">
@@ -100,7 +100,7 @@ export function SnapshotRunDetail({
       ) : (
         <>
           <Notice tone="red">{state.error}</Notice>
-          <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })} variant="default">
+          <Button disabled={busy !== null} onClick={() => onAction({ kind: "refresh" })}>
             Rebuild snapshot from base
           </Button>
         </>

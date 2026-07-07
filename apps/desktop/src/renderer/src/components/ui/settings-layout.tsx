@@ -1,7 +1,7 @@
+import { Badge, DOT_TONES } from "@pg-worktrees/ui/components/badge";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ComponentType, ReactNode, SVGProps } from "react";
-import { cn } from "../../lib/cn";
 import { CheckIcon } from "../icons";
-import { Badge, DOT_TONES } from "./badge";
 
 export type SaveState = "error" | "idle" | "saved" | "saving";
 
@@ -32,15 +32,15 @@ interface SettingsLayoutProps {
 export function SettingsLayout({ nav, active, onNavigate, title, description, status, children }: SettingsLayoutProps) {
   return (
     <div className="flex h-full min-h-0">
-      <div className="w-60 shrink-0 overflow-y-auto border-line border-r p-3">
+      <div className="w-60 shrink-0 overflow-y-auto border-border border-r p-3">
         <SettingsNav active={active} items={nav} onNavigate={onNavigate} />
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="flex max-w-2xl flex-col gap-6 p-8">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="font-semibold text-2xl text-text">{title}</h1>
-              {description ? <p className="mt-1 text-muted text-sm">{description}</p> : null}
+              <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
+              {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
             </div>
             {status ? <SaveStatus state={status} /> : null}
           </div>
@@ -69,7 +69,7 @@ export function SettingsNav({
         <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
       ))}
       {more.length > 0 ? (
-        <div className="mt-3 flex flex-col gap-1 border-line border-t pt-3">
+        <div className="mt-3 flex flex-col gap-1 border-border border-t pt-3">
           {more.map((item) => (
             <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
           ))}
@@ -85,7 +85,7 @@ function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; a
     <button
       className={cn(
         "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm",
-        active ? "bg-panel-2 text-text" : "text-muted hover:bg-panel-2 hover:text-text"
+        active ? "bg-surface-2 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
       )}
       onClick={() => onNavigate(item.value)}
       type="button"
@@ -103,8 +103,8 @@ export function SettingsSection({ title, description, children }: { title?: Reac
     <section className="flex flex-col">
       {title || description ? (
         <div className="mb-3">
-          {title ? <h2 className="font-medium text-sm text-text">{title}</h2> : null}
-          {description ? <p className="mt-0.5 text-muted text-xs">{description}</p> : null}
+          {title ? <h2 className="font-medium text-foreground text-sm">{title}</h2> : null}
+          {description ? <p className="mt-0.5 text-muted-foreground text-xs">{description}</p> : null}
         </div>
       ) : null}
       {children}
@@ -126,13 +126,13 @@ export function SettingRow({ label, description, control, layout = "inline" }: S
   const labelBlock =
     label || description ? (
       <div className="min-w-0">
-        {label ? <div className="font-medium text-sm text-text">{label}</div> : null}
-        {description ? <p className="mt-0.5 text-muted text-sm">{description}</p> : null}
+        {label ? <div className="font-medium text-foreground text-sm">{label}</div> : null}
+        {description ? <p className="mt-0.5 text-muted-foreground text-sm">{description}</p> : null}
       </div>
     ) : null;
 
   return (
-    <div className="border-line border-b py-5 last:border-b-0">
+    <div className="border-border border-b py-5 last:border-b-0">
       {layout === "inline" ? (
         <div className="flex items-center justify-between gap-8">
           {labelBlock}

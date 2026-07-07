@@ -1,10 +1,17 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@pg-worktrees/ui/components/alert-dialog";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Input } from "@pg-worktrees/ui/components/input";
 import { type ReactNode, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { Button } from "./button";
-import { DialogActions, DialogDescription, DialogPopup, DialogRoot, DialogTitle } from "./dialog";
-import { Input } from "./input";
 
 interface ConfirmDialogProps {
   /** Swaps the confirm label and locks the dialog open while the action runs. */
@@ -27,8 +34,8 @@ interface ConfirmDialogProps {
 }
 
 /**
- * The one confirm surface for destructive/irreversible actions. Built on
- * AlertDialog, so Esc/outside-click do not dismiss it — Cancel is the way out.
+ * The one confirm surface for destructive/irreversible actions. Built on the
+ * shadcn AlertDialog, so Esc/outside-click do not dismiss it — Cancel is the way out.
  *
  * The type-to-confirm gate is a minimal react-hook-form: a zod refine that the typed
  * text equals `expected`, with `formState.isValid` gating the confirm button — the same
@@ -72,10 +79,12 @@ export function ConfirmDialog({
   const typeGateLocked = typeToConfirm !== undefined && !formState.isValid;
 
   return (
-    <DialogRoot onOpenChange={(next) => !busy && onOpenChange(next)} open={open}>
-      <DialogPopup>
-        <DialogTitle>{title}</DialogTitle>
-        {description ? <DialogDescription>{description}</DialogDescription> : null}
+    <AlertDialog onOpenChange={(next) => !busy && onOpenChange(next)} open={open}>
+      <AlertDialogContent className="max-w-md gap-3 sm:max-w-md">
+        <AlertDialogHeader className="place-items-start gap-1.5 text-left">
+          <AlertDialogTitle className="text-sm">{title}</AlertDialogTitle>
+          {description ? <AlertDialogDescription className="text-xs leading-relaxed">{description}</AlertDialogDescription> : null}
+        </AlertDialogHeader>
         {children}
         {typeToConfirm ? (
           <div className="flex flex-col gap-2">
@@ -87,7 +96,7 @@ export function ConfirmDialog({
             />
           </div>
         ) : null}
-        <DialogActions>
+        <AlertDialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
           <Button
             disabled={busy || confirmDisabled || typeGateLocked}
             onClick={onConfirm}
@@ -98,8 +107,8 @@ export function ConfirmDialog({
           <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">
             Cancel
           </Button>
-        </DialogActions>
-      </DialogPopup>
-    </DialogRoot>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

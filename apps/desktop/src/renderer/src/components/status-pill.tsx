@@ -14,11 +14,11 @@ import {
   type WorktreeVerdict,
   worktreeVerdict,
 } from "@pg-worktrees/core/promote-presentation";
+import { Badge, DOT_TONES, type Tone } from "@pg-worktrees/ui/components/badge";
+import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import type { MigrationStatus } from "@shared/domain";
 import type { ReactNode } from "react";
 import { InfoIcon } from "./icons";
-import { Badge, DOT_TONES, type Tone } from "./ui/badge";
-import { Tooltip } from "./ui/tooltip";
 
 export type { PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
@@ -51,7 +51,12 @@ export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) 
 }
 
 const STATUS_GLYPHS: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "–", red: "⛔" };
-const STATUS_GLYPH_TONES: Record<StatusTone, string> = { amber: "text-amber", green: "text-green", muted: "text-muted", red: "text-red" };
+const STATUS_GLYPH_TONES: Record<StatusTone, string> = {
+  amber: "text-amber",
+  green: "text-green",
+  muted: "text-muted-foreground",
+  red: "text-red",
+};
 
 /**
  * A calm, pill-less status line: a tone-tinted glyph + muted text. The resting, healthy
@@ -60,7 +65,7 @@ const STATUS_GLYPH_TONES: Record<StatusTone, string> = { amber: "text-amber", gr
  */
 export function InlineStatus({ children, tone }: { children: ReactNode; tone: StatusTone }) {
   return (
-    <div className="flex items-center gap-2 text-muted text-sm">
+    <div className="flex items-center gap-2 text-muted-foreground text-sm">
       <span aria-hidden className={STATUS_GLYPH_TONES[tone]}>
         {STATUS_GLYPHS[tone]}
       </span>
@@ -114,7 +119,7 @@ export function connectionsActiveLabel(count: number): string {
 export function NodeMetaLine({ children, connections, sizeLabel }: { children?: ReactNode; connections: number; sizeLabel: string }) {
   const status = connections > 0 ? "running" : "idle";
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted text-xs">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
       <StatusDot title={status} tone="green" />
       <span>{status}</span>
       <span>{sizeLabel}</span>
