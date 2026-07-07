@@ -80,14 +80,14 @@ export class ErrorBoundary extends Component<Props, State> {
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button onClick={this.handleRetry}>
-              <RefreshIcon />
+              <RefreshIcon data-icon="inline-start" />
               Try again
             </Button>
             <Button onClick={() => window.location.reload()} variant="outline">
               Reload app
             </Button>
             <Button onClick={() => copyText(details)} variant="ghost">
-              <CopyIcon />
+              <CopyIcon data-icon="inline-start" />
               Copy error
             </Button>
           </div>

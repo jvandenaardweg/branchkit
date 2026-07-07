@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
+import { LockIcon } from "../icons";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { SectionTitle } from "../ui/section-header";
 
@@ -79,7 +80,13 @@ export function OrphansDetail({
                 <ConnectionField value={orphan.connectionString} />
                 <div className="flex gap-2">
                   {pinned ? null : (
-                    <Button className="flex-1" disabled={disabled} onClick={() => setConfirmDelete(orphan.name)} size="sm" variant="ghost">
+                    <Button
+                      className="flex-1"
+                      disabled={disabled}
+                      onClick={() => setConfirmDelete(orphan.name)}
+                      size="sm"
+                      variant="destructive"
+                    >
                       Drop database
                     </Button>
                   )}
@@ -88,8 +95,9 @@ export function OrphansDetail({
                     disabled={disabled}
                     onClick={() => onSetProtected(orphan.name, !pinned)}
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                   >
+                    <LockIcon data-icon="inline-start" />
                     {pinned ? "Unprotect" : "Protect"}
                   </Button>
                 </div>

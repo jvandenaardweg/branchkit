@@ -318,7 +318,7 @@ export function SetupProjectStep({
           <Button className="flex-1" disabled={!canContinue} type="submit">
             {formState.isSubmitting ? (
               <>
-                <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
                 {existingProjectId ? "Saving…" : "Creating…"}
               </>
             ) : (

@@ -200,7 +200,7 @@ function CliToolSection() {
               <Button disabled={busy} onClick={() => run("uninstall")} size="sm" variant="ghost">
                 {pending === "uninstall" ? (
                   <>
-                    <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                    <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
                     Uninstalling…
                   </>
                 ) : (
@@ -211,7 +211,7 @@ function CliToolSection() {
             <Button disabled={!status || status.state === "unavailable" || busy} onClick={() => run("install")} size="sm" variant="outline">
               {pending === "install" ? (
                 <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
                   Installing…
                 </>
               ) : status?.state === "installed" ? (

@@ -124,7 +124,7 @@ function HookToolCard({
             <Button disabled={disabled || busy} onClick={setUp} size="sm">
               {busy ? (
                 <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
                   Setting up…
                 </>
               ) : status.state === "stale" ? (

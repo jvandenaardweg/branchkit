@@ -17,6 +17,14 @@ import { Input } from "@pg-worktrees/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
 import { Field } from "@pg-worktrees/ui/components/labeled-field";
 import { Notice } from "@pg-worktrees/ui/components/notice";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@pg-worktrees/ui/components/popover";
 import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
 import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { Switch } from "@pg-worktrees/ui/components/switch";
@@ -81,6 +89,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <SwitchSection />
       <SegmentedSection />
       <MenuSection />
+      <PopoverSection />
       <CollapsibleSection />
       <MigrationDiffSection />
       <CardsSection />
@@ -144,12 +153,12 @@ function ButtonGroupSection() {
       <div className="flex flex-wrap items-center gap-4">
         <ButtonGroup>
           <Button variant="outline">
-            <ChevronLeftIcon />
+            <ChevronLeftIcon data-icon="inline-start" />
             Prev
           </Button>
           <Button variant="outline">
             Next
-            <ChevronRightIcon />
+            <ChevronRightIcon data-icon="inline-end" />
           </Button>
         </ButtonGroup>
         <ButtonGroup>
@@ -537,6 +546,37 @@ function MenuSection() {
           </DropdownMenuContent>
         </DropdownMenu>
         <span className="text-muted-foreground text-xs">Overflow menu for rare/secondary actions. Keyboard: arrows, Enter, Esc.</span>
+      </div>
+    </Card>
+  );
+}
+
+function PopoverSection() {
+  return (
+    <Card>
+      <SectionTitle>Popover</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button size="sm" variant="outline">
+                Open popover
+              </Button>
+            }
+          />
+          <PopoverContent align="start" className="max-h-64 w-72 overflow-y-auto">
+            <PopoverHeader>
+              <PopoverTitle>Popover title</PopoverTitle>
+              <PopoverDescription>Anchored below the trigger; the body scrolls once it overflows its max height.</PopoverDescription>
+            </PopoverHeader>
+            <div className="flex flex-col gap-1.5 text-muted-foreground text-xs">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
+                <p key={n}>Scrollable row {n}</p>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+        <span className="text-muted-foreground text-xs">Click-triggered overlay for richer content; scrolls past its max height.</span>
       </div>
     </Card>
   );
