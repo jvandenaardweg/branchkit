@@ -10,7 +10,7 @@ worktree/branch gets its own database branch, instantly cloned from an idle snap
 a base database, so parallel branches never stomp each other's schema or Prisma
 migration history. Git worktrees/branches are only how database branches are named and
 discovered — the tool manages databases and never creates or removes worktrees. It
-targets a **Prisma-based** managed repo (the default base DB is `acme_development`).
+targets a **Prisma-based** managed repo (the default base DB is `app_development`).
 
 The repo has been reshaped from an extracted in-repo dev tool into a standalone,
 multi-project **Electron app** (`apps/desktop`). The earlier Next.js reference UI
@@ -157,10 +157,10 @@ Postgres catalogs.
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| base | `acme_development` | Authoritative live dev DB; source of truth for data. |
-| snapshot | `acme_snapshot` | Idle point-in-time copy of base; exists only to be cloned. |
-| worktree | `acme_dev_<branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
-| backup | `acme_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
+| base | `app_development` | Authoritative live dev DB; source of truth for data. |
+| snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. |
+| worktree | `app_dev_<branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
+| backup | `app_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
 
 Worktree DBs clone from the **snapshot**, not base, because `CREATE … TEMPLATE` requires the
 template to have zero active connections and the dev server is always connected to base.

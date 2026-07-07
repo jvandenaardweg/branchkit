@@ -120,7 +120,7 @@ async function withTmpDirAsync(fn: (dir: string) => Promise<void>): Promise<void
 
 describe("assertSafeIdentifier", () => {
   it("accepts plain identifiers", () => {
-    expect(() => assertSafeIdentifier("db", "acme_dev_foo")).not.toThrow();
+    expect(() => assertSafeIdentifier("db", "app_dev_foo")).not.toThrow();
   });
   it.each([
     ["with space", "foo bar"],
@@ -205,8 +205,8 @@ describe("patchEnvDatabaseUrl", () => {
     withTmpDir((dir) => {
       const envPath = join(dir, ".env");
       writeFileSync(envPath, "DATABASE_URL=postgres://u:p@localhost:5432/olddb\n");
-      patchEnvDatabaseUrl(envPath, "acme_dev_x");
-      expect(readFileSync(envPath, "utf8")).toContain("/acme_dev_x");
+      patchEnvDatabaseUrl(envPath, "app_dev_x");
+      expect(readFileSync(envPath, "utf8")).toContain("/app_dev_x");
     });
   });
   it("preserves surrounding quotes and trailing content", () => {
@@ -251,13 +251,13 @@ describe("patchWorktreeEnv", () => {
   it("patches an existing .env", () => {
     withTmpDir((dir) => {
       writeFileSync(join(dir, ".env"), "DATABASE_URL=postgres://u:p@localhost:5432/olddb\n");
-      patchWorktreeEnv(dir, "acme_dev_y");
-      expect(readFileSync(join(dir, ".env"), "utf8")).toContain("acme_dev_y");
+      patchWorktreeEnv(dir, "app_dev_y");
+      expect(readFileSync(join(dir, ".env"), "utf8")).toContain("app_dev_y");
     });
   });
   it("logs guidance when no .env exists", () => {
     withTmpDir((dir) => {
-      patchWorktreeEnv(dir, "acme_dev_z");
+      patchWorktreeEnv(dir, "app_dev_z");
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("no .env"));
     });
   });
@@ -265,11 +265,11 @@ describe("patchWorktreeEnv", () => {
 
 describe("resolveName", () => {
   it("uses an explicit name argument", () => {
-    expect(resolveName("mybranch", "/repo/main")).toBe("acme_dev_mybranch");
+    expect(resolveName("mybranch", "/repo/main")).toBe("app_dev_mybranch");
   });
   it("derives the name from the worktree branch", () => {
     shell.branchByPath.set("/repo/wt", "feature/login");
-    expect(resolveName(undefined, "/repo/wt")).toBe("acme_dev_feature_login");
+    expect(resolveName(undefined, "/repo/wt")).toBe("app_dev_feature_login");
   });
   it("throws on detached HEAD with no explicit name", () => {
     shell.branchByPath.set("/repo/wt", "HEAD");
@@ -349,8 +349,8 @@ describe("helper container + dockerExecArgs", () => {
 
 describe("low-level SQL helpers", () => {
   it("runSql returns the query output", () => {
-    shell.seed(["acme_development"]);
-    expect(runSql(conn, "SELECT 1 FROM pg_database WHERE datname = 'acme_development';")).toBe("1");
+    shell.seed(["app_development"]);
+    expect(runSql(conn, "SELECT 1 FROM pg_database WHERE datname = 'app_development';")).toBe("1");
   });
   it("runSqlBatch runs multiple statements in one session", () => {
     runSqlBatch(conn, [`CREATE DATABASE "a";`, `CREATE DATABASE "b";`]);
@@ -403,9 +403,9 @@ describe("assertNotProtected", () => {
 
 describe("cloneViaTemplate / cloneViaDump", () => {
   it("cloneViaTemplate drops the target then creates it from the template", () => {
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_snapshot", ["m1"]);
     shell.seed(["target"]);
-    cloneViaTemplate(conn, "acme_snapshot", "target");
+    cloneViaTemplate(conn, "app_snapshot", "target");
     expect(shell.dbs.has("target")).toBe(true);
     expect(shell.applied.get("target")).toEqual(["m1"]);
   });
@@ -414,9 +414,9 @@ describe("cloneViaTemplate / cloneViaDump", () => {
     expect(() => cloneViaTemplate(conn, "ok", "bad dst")).toThrow(/invalid target database/);
   });
   it("cloneViaDump recreates the target and streams the dump", async () => {
-    shell.setApplied("acme_development", ["m1", "m2"]);
-    await cloneViaDump(conn, "acme_development", "acme_snapshot");
-    expect(shell.dbs.has("acme_snapshot")).toBe(true);
+    shell.setApplied("app_development", ["m1", "m2"]);
+    await cloneViaDump(conn, "app_development", "app_snapshot");
+    expect(shell.dbs.has("app_snapshot")).toBe(true);
     expect(shell.spawnCalls.some((c) => c.args.includes("pg_dump"))).toBe(true);
   });
 });
@@ -446,18 +446,18 @@ describe("streamDumpRestore", () => {
 
 describe("refreshSnapshot / backupBase", () => {
   it("refreshSnapshot rebuilds the snapshot and stamps it", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await refreshSnapshot(conn);
-    expect(shell.dbs.has("acme_snapshot")).toBe(true);
-    expect(readDbMetaCli(conn, "acme_snapshot")).toHaveProperty("snapshotAt");
+    expect(shell.dbs.has("app_snapshot")).toBe(true);
+    expect(readDbMetaCli(conn, "app_snapshot")).toHaveProperty("snapshotAt");
   });
   it("refreshSnapshot throws when base is missing", async () => {
     await expect(refreshSnapshot(conn)).rejects.toThrow(/does not exist/);
   });
   it("backupBase returns the timestamped backup name", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     const name = await backupBase(conn);
-    expect(name).toMatch(/^acme_development_bak_\d{14}$/);
+    expect(name).toMatch(/^app_development_bak_\d{14}$/);
     expect(shell.dbs.has(name)).toBe(true);
   });
   it("backupBase throws when base is missing", async () => {
@@ -467,13 +467,13 @@ describe("refreshSnapshot / backupBase", () => {
 
 describe("dropBackupDb", () => {
   it("refuses a non-backup name", () => {
-    expect(() => dropBackupDb(conn, "acme_dev_foo")).toThrow(/not a backup database/);
+    expect(() => dropBackupDb(conn, "app_dev_foo")).toThrow(/not a backup database/);
   });
   it("refuses base and snapshot", () => {
-    expect(() => dropBackupDb(conn, "acme_development")).toThrow(/not a backup database/);
+    expect(() => dropBackupDb(conn, "app_development")).toThrow(/not a backup database/);
   });
   it("drops a real backup", () => {
-    const name = "acme_development_bak_20260101000000";
+    const name = "app_development_bak_20260101000000";
     shell.seed([name]);
     dropBackupDb(conn, name);
     expect(shell.dbs.has(name)).toBe(false);
@@ -525,8 +525,8 @@ describe("replaceBaseAndSnapshot", () => {
   it("throws when the preservation backup collides with the source timestamp", async () => {
     // A backup whose name equals the current timestamp-derived preservation name.
     const stamp = timestamp();
-    const src = `acme_development_bak_${stamp}`;
-    shell.setApplied("acme_development", ["m1"]);
+    const src = `app_development_bak_${stamp}`;
+    shell.setApplied("app_development", ["m1"]);
     shell.seed([src]);
     await expect(
       replaceBaseAndSnapshot(conn, src, { baseMeta: { restoredFrom: src }, cloneBase: "template", opLabel: "restore" })
@@ -539,8 +539,8 @@ describe("replaceBaseAndSnapshot", () => {
       cloneBase: "template",
       opLabel: "promote",
     });
-    expect(shell.dbs.has("acme_development")).toBe(true);
-    expect(shell.dbs.has("acme_snapshot")).toBe(true);
+    expect(shell.dbs.has("app_development")).toBe(true);
+    expect(shell.dbs.has("app_snapshot")).toBe(true);
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("does not exist"));
   });
 });
@@ -555,70 +555,70 @@ describe("promoteWorktreeDb", () => {
         connection: conn,
         mainWorktreePath: mainPath,
         skipConfirm: true,
-        source: "acme_dev_x",
+        source: "app_dev_x",
         worktreePath: wtPath,
       })
     ).rejects.toThrow(/nothing to promote/);
   });
   it("refuses to promote base or snapshot onto itself", async () => {
-    shell.seed(["acme_snapshot"]);
+    shell.seed(["app_snapshot"]);
     await expect(
       promoteWorktreeDb({
         connection: conn,
         mainWorktreePath: mainPath,
         skipConfirm: true,
-        source: "acme_snapshot",
+        source: "app_snapshot",
         worktreePath: wtPath,
       })
     ).rejects.toThrow(/onto itself/);
   });
   it("promotes a safe source and stamps lastPromotedAt", async () => {
-    shell.setApplied("acme_development", ["20240101_a"]);
-    shell.setApplied("acme_dev_feature", ["20240101_a"]);
-    shell.setComment("acme_dev_feature", { clonedFrom: "acme_snapshot" });
-    shell.setApplied("acme_dev_feature", ["20240101_a"]);
+    shell.setApplied("app_development", ["20240101_a"]);
+    shell.setApplied("app_dev_feature", ["20240101_a"]);
+    shell.setComment("app_dev_feature", { clonedFrom: "app_snapshot" });
+    shell.setApplied("app_dev_feature", ["20240101_a"]);
     const spy = vi.spyOn(await import("./worktree-migrations"), "listOnDiskMigrations").mockResolvedValue(["20240101_a"]);
     await promoteWorktreeDb({
       connection: conn,
       mainWorktreePath: mainPath,
       skipConfirm: true,
-      source: "acme_dev_feature",
+      source: "app_dev_feature",
       worktreePath: wtPath,
     });
-    expect(readDbMetaCli(conn, "acme_dev_feature")).toHaveProperty("lastPromotedAt");
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("promotedFrom", "acme_dev_feature");
+    expect(readDbMetaCli(conn, "app_dev_feature")).toHaveProperty("lastPromotedAt");
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("promotedFrom", "app_dev_feature");
     spy.mockRestore();
   });
 });
 
 describe("syncSnapshotBeforeClone", () => {
   it("builds the snapshot when it is missing", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await syncSnapshotBeforeClone(conn);
-    expect(shell.dbs.has("acme_snapshot")).toBe(true);
+    expect(shell.dbs.has("app_snapshot")).toBe(true);
   });
   it("returns early when base is missing but snapshot exists", async () => {
-    shell.seed(["acme_snapshot"]);
+    shell.seed(["app_snapshot"]);
     await syncSnapshotBeforeClone(conn);
     // no refresh should have run (base missing) — snapshot untouched, no dump
     expect(shell.spawnCalls).toHaveLength(0);
   });
   it("refreshes when the snapshot drifted from base", async () => {
-    shell.setApplied("acme_development", ["m1", "m2"]);
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_development", ["m1", "m2"]);
+    shell.setApplied("app_snapshot", ["m1"]);
     await syncSnapshotBeforeClone(conn);
     expect(shell.spawnCalls.some((c) => c.args.includes("pg_dump"))).toBe(true);
   });
   it("leaves the snapshot as-is when in sync", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_snapshot", ["m1"]);
     await syncSnapshotBeforeClone(conn);
     expect(shell.spawnCalls).toHaveLength(0);
   });
   it("warns and proceeds when migrations cannot be compared", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.seed(["acme_snapshot"]);
-    shell.applied.set("acme_snapshot", "error");
+    shell.setApplied("app_development", ["m1"]);
+    shell.seed(["app_snapshot"]);
+    shell.applied.set("app_snapshot", "error");
     await syncSnapshotBeforeClone(conn);
     expect(warnSpy.mock.calls.flat().join(" ")).toContain("could not compare");
   });
@@ -626,49 +626,49 @@ describe("syncSnapshotBeforeClone", () => {
 
 describe("createWorktreeDb / ensureWorktreeDb", () => {
   beforeEach(() => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_snapshot", ["m1"]);
   });
   it("createWorktreeDb clones and stamps provenance", async () => {
     await withTmpDirAsync(async (dir) => {
       writeFileSync(join(dir, ".env"), "DATABASE_URL=postgres://u:p@localhost:5432/olddb\n");
-      await createWorktreeDb(conn, dir, "acme_dev_new");
-      expect(shell.dbs.has("acme_dev_new")).toBe(true);
-      expect(readDbMetaCli(conn, "acme_dev_new")).toHaveProperty("clonedFrom", "acme_snapshot");
+      await createWorktreeDb(conn, dir, "app_dev_new");
+      expect(shell.dbs.has("app_dev_new")).toBe(true);
+      expect(readDbMetaCli(conn, "app_dev_new")).toHaveProperty("clonedFrom", "app_snapshot");
     });
   });
   it("ensureWorktreeDb skips cloning when the db already exists", async () => {
-    shell.setComment("acme_dev_keep", { clonedFrom: "acme_snapshot" });
+    shell.setComment("app_dev_keep", { clonedFrom: "app_snapshot" });
     await withTmpDirAsync(async (dir) => {
-      await ensureWorktreeDb(conn, dir, "acme_dev_keep");
+      await ensureWorktreeDb(conn, dir, "app_dev_keep");
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("already exists"));
     });
   });
   it("ensureWorktreeDb clones when the db is missing", async () => {
     await withTmpDirAsync(async (dir) => {
-      await ensureWorktreeDb(conn, dir, "acme_dev_fresh");
-      expect(shell.dbs.has("acme_dev_fresh")).toBe(true);
+      await ensureWorktreeDb(conn, dir, "app_dev_fresh");
+      expect(shell.dbs.has("app_dev_fresh")).toBe(true);
     });
   });
 });
 
 describe("list / orphans / sweep", () => {
   it("queryWorktreeDbNames returns dev-prefixed names only", () => {
-    shell.seed(["acme_dev_a", "acme_dev_b", "acme_development", "unrelated"]);
-    expect(queryWorktreeDbNames(conn)).toEqual(["acme_dev_a", "acme_dev_b"]);
+    shell.seed(["app_dev_a", "app_dev_b", "app_development", "unrelated"]);
+    expect(queryWorktreeDbNames(conn)).toEqual(["app_dev_a", "app_dev_b"]);
   });
   it("listWorktreeDbs logs a friendly message when empty", () => {
     listWorktreeDbs(conn);
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("no per-worktree databases"));
   });
   it("computeOrphans finds dev dbs with no matching branch", () => {
-    shell.seed(["acme_dev_gone", "acme_dev_main"]);
+    shell.seed(["app_dev_gone", "app_dev_main"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
-    expect(computeOrphans(conn)).toEqual(["acme_dev_gone"]);
+    expect(computeOrphans(conn)).toEqual(["app_dev_gone"]);
   });
   it("listOrphanDbs marks protected orphans", () => {
-    shell.seed(["acme_dev_gone"]);
-    shell.setComment("acme_dev_gone", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    shell.seed(["app_dev_gone"]);
+    shell.setComment("app_dev_gone", { protectedAt: "2026-01-01T00:00:00.000Z" });
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     listOrphanDbs(conn);
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("(protected)"));
@@ -679,12 +679,12 @@ describe("list / orphans / sweep", () => {
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("no orphaned databases"));
   });
   it("sweepOrphanDbs drops unprotected orphans and skips protected ones", async () => {
-    shell.seed(["acme_dev_gone", "acme_dev_pinned"]);
-    shell.setComment("acme_dev_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    shell.seed(["app_dev_gone", "app_dev_pinned"]);
+    shell.setComment("app_dev_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     await sweepOrphanDbs(conn, true);
-    expect(shell.dbs.has("acme_dev_gone")).toBe(false);
-    expect(shell.dbs.has("acme_dev_pinned")).toBe(true);
+    expect(shell.dbs.has("app_dev_gone")).toBe(false);
+    expect(shell.dbs.has("app_dev_pinned")).toBe(true);
   });
   it("sweepOrphanDbs reports when there are none", async () => {
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
@@ -751,22 +751,22 @@ describe("confirmDestructive", () => {
 describe("restoreBackup", () => {
   const mainPath = "/repo/main";
   it("refuses a non-backup name", async () => {
-    await expect(restoreBackup(conn, "acme_dev_x", mainPath, true)).rejects.toThrow(/not a backup database/);
+    await expect(restoreBackup(conn, "app_dev_x", mainPath, true)).rejects.toThrow(/not a backup database/);
   });
   it("throws when the backup does not exist", async () => {
-    await expect(restoreBackup(conn, "acme_development_bak_20260101000000", mainPath, true)).rejects.toThrow(/nothing to restore/);
+    await expect(restoreBackup(conn, "app_development_bak_20260101000000", mainPath, true)).rejects.toThrow(/nothing to restore/);
   });
   it("restores a backup over base and snapshot", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.setApplied(backup, ["m1"]);
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     const spy = vi.spyOn(await import("./worktree-migrations"), "listOnDiskMigrations").mockResolvedValue(["m1"]);
     await restoreBackup(conn, backup, mainPath, true);
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("restoredFrom", backup);
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("restoredFrom", backup);
     spy.mockRestore();
   });
   it("aborts when the user declines the confirmation", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.setApplied(backup, ["m1"]);
     Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
     vi.mocked(createInterface).mockReturnValue({ close: vi.fn(), question: vi.fn().mockResolvedValue("n") } as never);
@@ -781,7 +781,7 @@ describe("main dispatch", () => {
   const origUrl = process.env.DATABASE_URL;
 
   beforeEach(() => {
-    process.env.DATABASE_URL = "postgres://postgres:pw@localhost:5432/acme_development";
+    process.env.DATABASE_URL = "postgres://postgres:pw@localhost:5432/app_development";
     exitSpy = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
   });
   afterEach(() => {
@@ -808,14 +808,14 @@ describe("main dispatch", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
   it("lists worktree dbs", async () => {
-    shell.seed(["acme_dev_a"]);
+    shell.seed(["app_dev_a"]);
     await runMain("list");
-    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("acme_dev_a"));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("app_dev_a"));
   });
   it("routes refresh", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await runMain("refresh");
-    expect(shell.dbs.has("acme_snapshot")).toBe(true);
+    expect(shell.dbs.has("app_snapshot")).toBe(true);
   });
   it("requires a name for drop-backup", async () => {
     await expect(runMain("drop-backup")).rejects.toThrow(/name required/);
@@ -824,18 +824,18 @@ describe("main dispatch", () => {
     await expect(runMain("restore-backup")).rejects.toThrow(/name required/);
   });
   it("routes create with an explicit name", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_snapshot", ["m1"]);
     await runMain("create", "mybranch");
-    expect(shell.dbs.has("acme_dev_mybranch")).toBe(true);
+    expect(shell.dbs.has("app_dev_mybranch")).toBe(true);
   });
   it("routes drop with an explicit name", async () => {
-    shell.seed(["acme_dev_gone"]);
+    shell.seed(["app_dev_gone"]);
     await runMain("drop", "gone");
-    expect(shell.dbs.has("acme_dev_gone")).toBe(false);
+    expect(shell.dbs.has("app_dev_gone")).toBe(false);
   });
   it("stops the helper container in the finally block", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await runMain("refresh");
     expect(shell.execCalls.some((c) => c.file === "docker" && c.args[0] === "rm")).toBe(true);
   });
@@ -843,47 +843,47 @@ describe("main dispatch", () => {
     await expect(runMain("list", "--worktree", "/no/such/worktree/path")).rejects.toThrow(/does not exist/);
   });
   it("routes backup", async () => {
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await runMain("backup");
-    expect([...shell.dbs].some((d) => /acme_development_bak_\d{14}/.test(d))).toBe(true);
+    expect([...shell.dbs].some((d) => /app_development_bak_\d{14}/.test(d))).toBe(true);
   });
   it("routes drop-backup with a name", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.seed([backup]);
     await runMain("drop-backup", backup);
     expect(shell.dbs.has(backup)).toBe(false);
   });
   it("routes restore-backup with a name", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.setApplied(backup, ["m1"]);
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     await runMain("restore-backup", backup, "--yes");
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("restoredFrom", backup);
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("restoredFrom", backup);
   });
   it("routes ensure", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_snapshot", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_snapshot", ["m1"]);
     await runMain("ensure", "ensured");
-    expect(shell.dbs.has("acme_dev_ensured")).toBe(true);
+    expect(shell.dbs.has("app_dev_ensured")).toBe(true);
   });
   it("routes promote", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_dev_feat", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_dev_feat", ["m1"]);
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1"]);
     await runMain("promote", "feat", "--yes");
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("promotedFrom", "acme_dev_feat");
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("promotedFrom", "app_dev_feat");
   });
   it("routes orphans", async () => {
-    shell.seed(["acme_dev_gone"]);
+    shell.seed(["app_dev_gone"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     await runMain("orphans");
-    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("acme_dev_gone"));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("app_dev_gone"));
   });
   it("routes sweep", async () => {
-    shell.seed(["acme_dev_gone"]);
+    shell.seed(["app_dev_gone"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     await runMain("sweep", "--yes");
-    expect(shell.dbs.has("acme_dev_gone")).toBe(false);
+    expect(shell.dbs.has("app_dev_gone")).toBe(false);
   });
 });
 
@@ -931,22 +931,22 @@ describe("additional branch coverage", () => {
     expect(() => resolveName("---", "/repo/main")).toThrow(/could not derive/);
   });
   it("listOrphanDbs prints a bare name for an unprotected orphan", () => {
-    shell.seed(["acme_dev_free"]);
+    shell.seed(["app_dev_free"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     listOrphanDbs(conn);
-    expect(logSpy).toHaveBeenCalledWith("acme_dev_free");
+    expect(logSpy).toHaveBeenCalledWith("app_dev_free");
   });
   it("restoreBackup warns when the backup is behind main", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.setApplied(backup, ["m1"]);
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1", "m2"]);
     await restoreBackup(conn, backup, "/repo/main", true);
     expect(warnSpy.mock.calls.flat().join(" ")).toContain("behind the main checkout");
   });
   it("promoteWorktreeDb aborts when the confirmation is declined", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_dev_x", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_dev_x", ["m1"]);
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1"]);
     setTTY(true);
     vi.mocked(createInterface).mockReturnValue({ close: vi.fn(), question: vi.fn().mockResolvedValue("n") } as never);
@@ -954,24 +954,24 @@ describe("additional branch coverage", () => {
       connection: conn,
       mainWorktreePath: "/repo/main",
       skipConfirm: false,
-      source: "acme_dev_x",
+      source: "app_dev_x",
       worktreePath: "/repo/wt",
     });
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("aborted"));
     // base untouched (no promote happened)
-    expect(readDbMetaCli(conn, "acme_development")).not.toHaveProperty("promotedFrom");
+    expect(readDbMetaCli(conn, "app_development")).not.toHaveProperty("promotedFrom");
   });
   it("sweepOrphanDbs aborts when the confirmation is declined", async () => {
-    shell.seed(["acme_dev_gone"]);
+    shell.seed(["app_dev_gone"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     setTTY(true);
     vi.mocked(createInterface).mockReturnValue({ close: vi.fn(), question: vi.fn().mockResolvedValue("no") } as never);
     await sweepOrphanDbs(conn, false);
-    expect(shell.dbs.has("acme_dev_gone")).toBe(true);
+    expect(shell.dbs.has("app_dev_gone")).toBe(true);
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("aborted"));
   });
   it("replaceBaseAndSnapshot reports a preserved backup when the replace fails", async () => {
-    shell.setApplied("acme_development", ["m1"]); // base exists -> preservation backup is made
+    shell.setApplied("app_development", ["m1"]); // base exists -> preservation backup is made
     // source "ghost" does not exist, so cloneViaTemplate(ghost -> base) fails
     await expect(
       replaceBaseAndSnapshot(conn, "ghost", { baseMeta: { restoredFrom: "ghost" }, cloneBase: "template", opLabel: "restore" })
@@ -986,17 +986,17 @@ describe("additional branch coverage", () => {
     expect(parseArgs(["--unknown", "myname"]).nameArg).toBe("myname");
   });
   it("restoreBackup proceeds silently when the backup migration history is unreadable", async () => {
-    const backup = "acme_development_bak_20260101000000";
+    const backup = "app_development_bak_20260101000000";
     shell.seed([backup]);
     shell.applied.set(backup, "error"); // listAppliedMigrations throws -> caught, restore proceeds
-    shell.setApplied("acme_development", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1"]);
     await restoreBackup(conn, backup, "/repo/main", true);
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("restoredFrom", backup);
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("restoredFrom", backup);
   });
   it("promoteWorktreeDb proceeds when the confirmation is accepted", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_dev_ok", ["m1"]);
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_dev_ok", ["m1"]);
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1"]);
     setTTY(true);
     vi.mocked(createInterface).mockReturnValue({ close: vi.fn(), question: vi.fn().mockResolvedValue("yes") } as never);
@@ -1004,33 +1004,33 @@ describe("additional branch coverage", () => {
       connection: conn,
       mainWorktreePath: "/repo/main",
       skipConfirm: false,
-      source: "acme_dev_ok",
+      source: "app_dev_ok",
       worktreePath: "/repo/wt",
     });
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("promotedFrom", "acme_dev_ok");
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("promotedFrom", "app_dev_ok");
   });
   it("promoteWorktreeDb warns but succeeds when stamping lastPromotedAt fails", async () => {
-    shell.setApplied("acme_development", ["m1"]);
-    shell.setApplied("acme_dev_stamp", ["m1"]);
-    shell.failCommentDbs.add("acme_dev_stamp"); // only the source's stamp comment fails
+    shell.setApplied("app_development", ["m1"]);
+    shell.setApplied("app_dev_stamp", ["m1"]);
+    shell.failCommentDbs.add("app_dev_stamp"); // only the source's stamp comment fails
     vi.mocked(listOnDiskMigrations).mockResolvedValue(["m1"]);
     await promoteWorktreeDb({
       connection: conn,
       mainWorktreePath: "/repo/main",
       skipConfirm: true,
-      source: "acme_dev_stamp",
+      source: "app_dev_stamp",
       worktreePath: "/repo/wt",
     });
     expect(warnSpy.mock.calls.flat().join(" ")).toContain("could not stamp lastPromotedAt");
-    expect(readDbMetaCli(conn, "acme_development")).toHaveProperty("promotedFrom", "acme_dev_stamp");
+    expect(readDbMetaCli(conn, "app_development")).toHaveProperty("promotedFrom", "app_dev_stamp");
   });
   it("sweepOrphanDbs proceeds when the confirmation is accepted", async () => {
-    shell.seed(["acme_dev_gone"]);
+    shell.seed(["app_dev_gone"]);
     shell.porcelain = "worktree /repo/main\nbranch refs/heads/main\n";
     setTTY(true);
     vi.mocked(createInterface).mockReturnValue({ close: vi.fn(), question: vi.fn().mockResolvedValue("y") } as never);
     await sweepOrphanDbs(conn, false);
-    expect(shell.dbs.has("acme_dev_gone")).toBe(false);
+    expect(shell.dbs.has("app_dev_gone")).toBe(false);
   });
   it("isMainModule is false when imported and true when it is the entry file", () => {
     const origArgv = process.argv;

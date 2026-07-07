@@ -58,9 +58,9 @@ required. See also [CLAUDE.md](CLAUDE.md) for repo conventions/invariants.
 - Already generic: `WORKTREE_REPO_DIR` / `--repo` selects the managed repo (not the tool's own
   cwd); `resolveConnection` prefers `DATABASE_URL` over a repo `.env`; git ops are parametrized
   by repo dir in both [apps/worktree-ui/lib/git.ts](apps/worktree-ui/lib/git.ts) and the CLI.
-- Still to genericize: naming defaults are acme-flavored (`BASE_DB=acme_development`),
-  the Prisma migrations path is hardcoded (`packages/database/prisma/schema/migrations`), and the
-  DB ops still shell out to `psql`/`pg_dump`/`pg_restore` inside a `postgres:16` Docker container.
+- Still to genericize: the Prisma migrations path is hardcoded
+  (`packages/database/prisma/schema/migrations`), and the DB ops still shell out to
+  `psql`/`pg_dump`/`pg_restore` inside a `postgres:16` Docker container.
 
 ## Source material (behavior to preserve)
 

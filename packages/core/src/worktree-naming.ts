@@ -10,7 +10,7 @@
  *
  * Every naming helper accepts an optional trailing {@link NamingConfig} so the
  * desktop app can drive naming per-project. When omitted it falls back to
- * {@link DEFAULT_NAMING} (the acme-flavored, env-overridable defaults),
+ * {@link DEFAULT_NAMING} (the generic, env-overridable defaults),
  * so the existing CLI keeps working unchanged.
  */
 
@@ -27,12 +27,9 @@ export interface NamingConfig {
 }
 
 // `process` is guarded so this module stays loadable in the app's sandboxed renderer.
-// brand-check-ignore-next-line: Expected, real local dev database name
-export const BASE_DB = (typeof process === "undefined" ? undefined : process.env.BASE_DB) ?? "acme_development";
-// brand-check-ignore-next-line: Expected, real local dev database name
-export const SNAPSHOT_DB = "acme_snapshot";
-// brand-check-ignore-next-line: Expected, real local dev database name
-export const DEV_DB_PREFIX = "acme_dev_";
+export const BASE_DB = (typeof process === "undefined" ? undefined : process.env.BASE_DB) ?? "app_development";
+export const SNAPSHOT_DB = "app_snapshot";
+export const DEV_DB_PREFIX = "app_dev_";
 export const BACKUP_INFIX = "_bak_";
 export const MAX_IDENTIFIER_LENGTH = 63;
 /** Fixed width of the `YYYYMMDDHHMMSS` stamp appended to a backup db name. */
@@ -40,7 +37,7 @@ export const BACKUP_TIMESTAMP_LENGTH = 14;
 /** Max devDbPrefix length enforced by assertNamingSafe (worktree-ops). */
 export const MAX_DEV_DB_PREFIX_LENGTH = 40;
 
-/** The legacy, acme-flavored defaults used when no config is supplied. */
+/** The generic defaults used when no config is supplied. */
 export const DEFAULT_NAMING: NamingConfig = {
   baseDbName: BASE_DB,
   snapshotDbName: SNAPSHOT_DB,

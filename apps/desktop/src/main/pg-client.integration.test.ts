@@ -1,0 +1,130 @@
+/**
+ * Integration tests that run {@link ./pg-client} against a REAL Postgres server
+ * spun up with testcontainers. Unlike the fake-`pg` unit tests, these exercise the
+ * actual catalog SQL — the PG-version-conditional collation columns, the
+ * namespace LIKE filter, `shobj_description`, and `pg_database_size()` — plus the
+ * real connector/`testConnection` round-trip. This replaces the ad-hoc live
+ * "add a project → topology.get" block that the in-app smoke run used to carry.
+ *
+ * Docker is required. When it is unavailable the whole suite is skipped (so
+ * Docker-less CI stays green); the fast fake-`pg` suites remain the coverage floor.
+ */
+import { execFileSync } from "node:child_process";
+import { backupDbPrefix, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
+
+function hasDocker(): boolean {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TIMEOUT = 60_000;
+// Distinctive names so the namespace filter is meaningfully exercised.
+const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "pgwt_base", devDbPrefix: "pgwt_dev_", snapshotDbName: "pgwt_snap" };
+
+const suite = hasDocker() ? describe : describe.skip;
+
+suite("pg-client against a real Postgres (testcontainers)", () => {
+  let container: StartedPostgreSqlContainer;
+  let baseUri: string;
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:16").start();
+    baseUri = container.getConnectionUri();
+
+    // Seed the project's namespace plus one unrelated DB the filter must ignore.
+    const connector = createConnector(baseUri);
+    await connector.withClient("postgres", async (client) => {
+      for (const db of [
+        NAMING.baseDbName,
+        NAMING.snapshotDbName,
+        `${NAMING.devDbPrefix}feature`,
+        `${backupDbPrefix(NAMING)}20260101000000`,
+        "unrelated",
+      ]) {
+        await client.query(`CREATE DATABASE ${db};`);
+      }
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    await container?.stop();
+  });
+
+  it(
+    "testConnection reports a reachable, CREATE-DATABASE-capable base DB",
+    async () => {
+      const result = await testConnection(baseUri, [16]);
+      expect(result.ok).toBe(true);
+      expect(result.canCreateDatabase).toBe(true);
+      expect(result.serverVersion).toMatch(/^16\./);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "testConnection fails cleanly when the base DB is missing",
+    async () => {
+      const url = new URL(baseUri);
+      url.pathname = "/does_not_exist";
+      const result = await testConnection(url.toString());
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("does not exist");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "listDatabases returns only the project namespace when given naming",
+    async () => {
+      const connector = createConnector(baseUri);
+      const names = (await listDatabases(connector, NAMING)).map((d) => d.name).sort();
+      expect(names).toEqual(
+        [`${backupDbPrefix(NAMING)}20260101000000`, NAMING.baseDbName, `${NAMING.devDbPrefix}feature`, NAMING.snapshotDbName].sort()
+      );
+    },
+    TIMEOUT
+  );
+
+  it(
+    "listDatabases without naming lists all non-template DBs (superset incl. unrelated)",
+    async () => {
+      const connector = createConnector(baseUri);
+      const names = (await listDatabases(connector)).map((d) => d.name);
+      expect(names).toContain("unrelated");
+      expect(names).toContain(NAMING.baseDbName);
+      expect(names).not.toContain("template1");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "listDatabases reads the provenance comment and size for a namespaced DB",
+    async () => {
+      const connector = createConnector(baseUri);
+      await connector.withClient("postgres", async (client) => {
+        await client.query(
+          `COMMENT ON DATABASE ${NAMING.snapshotDbName} IS '${JSON.stringify({ snapshotAt: "2026-01-01" }).replace(/'/g, "''")}';`
+        );
+      });
+      const snap = (await listDatabases(connector, NAMING)).find((d) => d.name === NAMING.snapshotDbName);
+      expect(snap?.comment).toContain("snapshotAt");
+      expect(snap?.sizeBytes).toBeGreaterThan(0);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "serverMajorVersion reports the container's major",
+    async () => {
+      expect(await serverMajorVersion(createConnector(baseUri))).toBe(16);
+    },
+    TIMEOUT
+  );
+});
