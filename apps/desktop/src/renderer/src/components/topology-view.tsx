@@ -2,7 +2,7 @@ import { Badge } from "@pg-worktrees/ui/components/badge";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { cn } from "@pg-worktrees/ui/lib/utils";
-import type { ProjectSummary, TopologyGraph } from "@shared/domain";
+import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
@@ -11,6 +11,7 @@ import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
 import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
+import { OrphansButton } from "./orphans-button";
 import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
@@ -36,6 +37,15 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
+  const reachable = graph?.reachable ?? !error;
+  // Fire-and-forget pin toggle for the header's orphans popover (mirrors the detail pane's
+  // handler); main re-polls and pushes a fresh graph, so the new state lands via the normal update.
+  const handleSetProtected = useCallback(
+    (dbName: string, value: boolean) => {
+      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
+    },
+    [project.id]
+  );
 
   const contextValue = useMemo<TopologyViewContextValue>(
     () => ({ busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
@@ -44,7 +54,17 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Header graph={graph} loading={loading} onRefresh={refresh} project={project} selectedId={selectedId} />
+      <Header
+        busy={busy}
+        graph={graph}
+        loading={loading}
+        onAction={run}
+        onRefresh={refresh}
+        onSetProtected={handleSetProtected}
+        project={project}
+        reachable={reachable}
+        selectedId={selectedId}
+      />
       <TopologyViewContext.Provider value={contextValue}>{children}</TopologyViewContext.Provider>
     </div>
   );
@@ -289,16 +309,24 @@ function selectionCrumb(selectedId: SelectionId, graph: TopologyGraph | null): s
 }
 
 const Header = memo(function Header({
+  busy,
   graph,
   loading,
+  onAction,
   onRefresh,
+  onSetProtected,
   project,
+  reachable,
   selectedId,
 }: {
+  busy: ActionKind | null;
   graph: TopologyGraph | null;
   loading: boolean;
+  onAction: (request: ActionRequest) => void;
   onRefresh: () => void;
+  onSetProtected: (dbName: string, value: boolean) => void;
   project: ProjectSummary;
+  reachable: boolean;
   selectedId: SelectionId;
 }) {
   const crumb = selectionCrumb(selectedId, graph);
@@ -316,6 +344,9 @@ const Header = memo(function Header({
       </nav>
 
       <div className="app-no-drag flex items-center gap-2">
+        {graph && graph.orphans.length > 0 ? (
+          <OrphansButton busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />
+        ) : null}
         <PruneButton onPruned={onRefresh} projectId={project.id} />
         <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
           <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />

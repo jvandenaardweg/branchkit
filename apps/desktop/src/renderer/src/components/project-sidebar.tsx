@@ -66,16 +66,16 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
 
       <div className="border-border border-t p-2">
         <Button className="w-full justify-start" onClick={onAdd} variant="ghost">
-          <PlusIcon className="size-4" />
+          <PlusIcon className="size-4" data-icon="inline-start" />
           Add project
         </Button>
         <Button className="w-full justify-start" onClick={onOpenSettings} variant="ghost">
-          <SettingsIcon className="size-4" />
+          <SettingsIcon className="size-4" data-icon="inline-start" />
           Settings
         </Button>
         {onOpenGallery ? (
           <Button className="w-full justify-start" onClick={onOpenGallery} variant="ghost">
-            <LayersIcon className="size-4" />
+            <LayersIcon className="size-4" data-icon="inline-start" />
             Components
           </Button>
         ) : null}

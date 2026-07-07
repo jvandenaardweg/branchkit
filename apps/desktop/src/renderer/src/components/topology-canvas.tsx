@@ -431,7 +431,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
             {graph.reachable ? "Nothing to show here yet." : "Postgres unreachable — the topology can't be drawn."}
           </p>
           <Button onClick={onRefresh} size="sm" variant="outline">
-            <RefreshIcon />
+            <RefreshIcon data-icon="inline-start" />
             Retry
           </Button>
         </div>

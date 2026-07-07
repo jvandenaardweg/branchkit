@@ -113,7 +113,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
             <Button disabled={pruning || loading || nothingToPrune} onClick={confirm}>
               {pruning ? (
                 <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
                   Pruning…
                 </>
               ) : (
