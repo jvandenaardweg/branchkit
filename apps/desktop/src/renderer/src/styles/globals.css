@@ -85,10 +85,20 @@ body {
   background-color: var(--ring);
 }
 
+/*
+ * Topology edge color. Opaque equivalent of the node border's rendered look: the node's
+ * `border-border` (10% white) composites over `--node` (0.205) to ~0.285. Edges sit on the
+ * darker canvas, so the same alpha token would read fainter — this solid value matches the
+ * border. Consumed by both the React Flow stroke default and topology-canvas.tsx.
+ */
+:root {
+  --edge: oklch(0.285 0 0);
+}
+
 /* React Flow dark surface — the canvas recedes to the darkest chrome tone so nodes float above it. */
 .react-flow {
   --xy-background-color: var(--background);
-  --xy-edge-stroke: var(--border-strong);
+  --xy-edge-stroke: var(--edge);
   --xy-edge-stroke-width: 1.5;
 }
 

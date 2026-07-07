@@ -29,7 +29,8 @@ const GAP = 48;
 const ROW_SNAPSHOT_Y = 144;
 const ROW_WT_Y = 300;
 
-const EDGE_COLOR = "var(--border-strong)";
+// `--edge` (styles/globals.css): opaque equivalent of the node border's rendered color.
+const EDGE_COLOR = "var(--edge)";
 
 /** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
 const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--amber)", width: 14, height: 14 } as const;
