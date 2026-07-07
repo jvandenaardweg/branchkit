@@ -133,9 +133,8 @@ export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migra
   const safety = promoteSafety(migrations, dbExists);
   return (
     <Tooltip content={safety.title}>
-      <Badge tone={safety.tone}>
-        {safety.icon} {safety.label}
-      </Badge>
+      {/* The "N ahead" status drops its icon — the ⛔ reads as noise beside the count; the red tone already carries the severity. */}
+      <Badge tone={safety.tone}>{migrations.ahead.length > 0 ? safety.label : `${safety.icon} ${safety.label}`}</Badge>
     </Tooltip>
   );
 }

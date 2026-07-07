@@ -44,7 +44,7 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       const announce = (code: number) => {
         const spec = notificationFor(request.kind, code === 0 ? 0 : 1);
         if (spec) {
-          toast({ description: spec.body, title: spec.title, tone: code === 0 ? "green" : "red" });
+          toast({ description: spec.body, title: spec.title, type: code === 0 ? "success" : "error" });
         }
       };
 

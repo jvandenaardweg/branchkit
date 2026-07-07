@@ -42,7 +42,7 @@ export function NodeShell({
   return (
     <div
       className={cn(
-        "rounded-xl border bg-surface-2 shadow-lg transition-colors",
+        "rounded-xl border bg-node shadow-lg transition-colors",
         promoteHighlight
           ? HIGHLIGHT_BORDER[promoteHighlight]
           : selected
@@ -62,7 +62,7 @@ export function NodeShell({
       <Handle className="!border-0 !bg-transparent" id="target-left" position={Position.Left} type="target" />
       <Handle className="!border-0 !bg-transparent" id="target-right" position={Position.Right} type="target" />
       <div className="flex items-center gap-3 px-3.5 py-3">
-        <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[accent])}>{icon}</div>
+        <div className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", TONES[accent])}>{icon}</div>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-foreground text-sm">{title}</div>
           <div className="truncate text-muted-foreground text-xs">{subtitle}</div>

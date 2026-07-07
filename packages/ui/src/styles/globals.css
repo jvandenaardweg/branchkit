@@ -19,9 +19,9 @@
 :root {
   --radius: 0.45rem;
 
-  --background: oklch(0.145 0 0);
+  --background: oklch(0.155 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.175 0 0);
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
@@ -29,9 +29,9 @@
   --primary-foreground: oklch(0 0 0);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
+  --muted: oklch(0.285 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --accent: oklch(0.285 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: var(--red);
   --destructive-foreground: oklch(0.985 0 0);
@@ -41,8 +41,12 @@
 
   /* Surface extensions: the two deeper panel levels the app's UI relies on.
    * --surface-3 intentionally equals --muted/--accent so hover fills match. */
-  --surface-2: oklch(0.237 0 0);
-  --surface-3: oklch(0.269 0 0);
+  --surface-2: oklch(0.245 0 0);
+  --surface-3: oklch(0.285 0 0);
+  /* Raised topology-node surface: sits above the recessed canvas but reads dimmer
+   * than --surface-2. Same L as --sidebar today, but its own token so nodes and the
+   * sidebar can be tuned independently. */
+  --node: oklch(0.205 0 0);
   --border-strong: oklch(1 0 0 / 15%); /* == --input by design */
   --faint: oklch(0.556 0 0); /* third text level; == --ring by design */
 
@@ -67,7 +71,7 @@
   --chart-4: var(--red);
   --chart-5: var(--claude);
 
-  --sidebar: var(--card);
+  --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: var(--card-foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -114,6 +118,7 @@
   /* Extensions (see :root). */
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
+  --color-node: var(--node);
   --color-border-strong: var(--border-strong);
   --color-faint: var(--faint);
   --color-green: var(--green);
@@ -150,4 +155,12 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Sonner toast title: bolder + full-strength foreground so it reads as the headline
+   (the description stays at Sonner's muted weight). !important beats Sonner's own
+   runtime-injected `[data-title] { font-weight: 500 }` regardless of inject order. */
+[data-sonner-toast] [data-title] {
+  font-weight: 600 !important;
+  color: var(--foreground) !important;
 }

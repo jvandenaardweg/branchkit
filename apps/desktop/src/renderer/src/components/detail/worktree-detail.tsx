@@ -37,7 +37,7 @@ export function WorktreeHeaderTitle({ worktree }: { worktree: WorktreeNode }) {
   const pinned = Boolean(worktree.meta.protectedAt);
   return (
     <>
-      <span className="min-w-0 truncate font-mono text-foreground text-sm" title={worktree.dbName}>
+      <span className="min-w-0 truncate text-foreground text-sm" title={worktree.dbName}>
         {worktree.dbName}
       </span>
       {worktree.isCurrent ? (

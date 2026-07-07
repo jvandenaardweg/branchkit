@@ -31,10 +31,10 @@ interface DetailPanelProps {
   width: number;
 }
 
-/** The pane header's title for a base/snapshot node: just the database name (mono, truncated). */
+/** The pane header's title for a base/snapshot node: just the database name (truncated). */
 function HeaderName({ name }: { name: string }) {
   return (
-    <span className="min-w-0 truncate font-mono text-foreground text-sm" title={name}>
+    <span className="min-w-0 truncate text-foreground text-sm" title={name}>
       {name}
     </span>
   );

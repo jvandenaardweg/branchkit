@@ -85,9 +85,9 @@ body {
   background-color: var(--ring);
 }
 
-/* React Flow dark surface — let the canvas blend into the panel. */
+/* React Flow dark surface — the canvas recedes to the darkest chrome tone so nodes float above it. */
 .react-flow {
-  --xy-background-color: var(--card);
+  --xy-background-color: var(--background);
   --xy-edge-stroke: var(--border-strong);
   --xy-edge-stroke-width: 1.5;
 }
@@ -96,42 +96,16 @@ body {
   display: none;
 }
 
+/* Sonner renders its toaster at the document root. Shift the top-center stack right by
+   half the sidebar width so toasts center within the content area, not the whole window.
+   `--pgwt-sidebar-width` is published on :root by the shell (falls back to 0 off-shell). */
+[data-sonner-toaster][data-x-position="center"] {
+  left: calc(50% + var(--pgwt-sidebar-width, 0px) / 2) !important;
+}
+
 .react-flow__handle {
   pointer-events: none;
   opacity: 0;
-}
-
-/* Minimalistic Controls: flat dark buttons, no shadow, subtle separators. */
-.react-flow__controls {
-  overflow: hidden;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.react-flow__controls-button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--muted-foreground);
-  background: var(--surface-2);
-  border-bottom-color: var(--border);
-}
-
-.react-flow__controls-button:hover {
-  color: var(--foreground);
-  background: var(--surface-3);
-}
-
-.react-flow__controls.horizontal .react-flow__controls-button {
-  border-right-color: var(--border);
-}
-
-.react-flow__controls-button svg {
-  max-width: 12px;
-  max-height: 12px;
-  fill: currentColor;
 }
 
 /* Drag region for the frameless (hiddenInset) title bar. */

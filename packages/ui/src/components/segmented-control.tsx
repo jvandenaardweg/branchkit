@@ -19,7 +19,7 @@ interface SegmentedControlProps<T extends string> {
 export function SegmentedControl<T extends string>({ className, leading, onValueChange, options, value }: SegmentedControlProps<T>) {
   return (
     <ToggleGroup
-      className={cn("h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-surface-2 text-xs", className)}
+      className={cn("h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-input/30 text-xs", className)}
       onValueChange={(next) => {
         const selected = next[0];
         if (selected !== undefined && selected !== value) {

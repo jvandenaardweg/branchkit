@@ -3,7 +3,6 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
-import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -13,12 +12,12 @@ import { useTopology } from "../hooks/use-topology";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
-import { RefreshIcon } from "./icons";
+import { ChevronRightIcon, RefreshIcon } from "./icons";
+import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
-import { SectionHeader } from "./ui/section-header";
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
@@ -51,7 +50,6 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
         graph={graph}
         loading={loading}
         onRefresh={refresh}
-        onSelect={setSelectedId}
         onShowAllChange={setShowAll}
         project={project}
         selectedId={selectedId}
@@ -162,7 +160,7 @@ export function TopologyPanes({
       <div className="flex min-h-0 flex-1 flex-col" ref={splitRef}>
         <div className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden" ref={topPaneRef} style={{ flexBasis: `${topFraction * 100}%` }}>
           <div className="relative min-w-0 flex-1">
-            <CanvasChrome down={!reachable} project={project} />
+            <CanvasChrome down={!reachable} />
             {graph ? (
               <TopologyCanvas
                 baseName={project.naming.baseDbName}
@@ -277,11 +275,32 @@ export function TopologyPanes({
   );
 }
 
+/** The trailing breadcrumb crumb for the current selection: the selected database's name
+ * (worktree clone / base / snapshot), or null when nothing (or a nameless group) is selected. */
+function selectionCrumb(selectedId: SelectionId, graph: TopologyGraph | null): string | null {
+  if (!selectedId) {
+    return null;
+  }
+  if (selectedId === "base") {
+    return graph?.base?.name ?? "base";
+  }
+  if (selectedId === "snapshot") {
+    return graph?.snapshot?.name ?? "snapshot";
+  }
+  if (selectedId === "orphans") {
+    return "orphans";
+  }
+  if (selectedId.startsWith("wt:")) {
+    const wt = graph?.worktrees.find((w) => `wt:${w.path}` === selectedId);
+    return wt?.dbName ?? null;
+  }
+  return null;
+}
+
 const Header = memo(function Header({
   graph,
   loading,
   onRefresh,
-  onSelect,
   onShowAllChange,
   project,
   selectedId,
@@ -290,25 +309,31 @@ const Header = memo(function Header({
   graph: TopologyGraph | null;
   loading: boolean;
   onRefresh: () => void;
-  onSelect: (id: SelectionId) => void;
   onShowAllChange: (value: boolean) => void;
   project: ProjectSummary;
   selectedId: SelectionId;
   showAll: boolean;
 }) {
+  const crumb = selectionCrumb(selectedId, graph);
   return (
-    <div className="app-drag flex h-12 shrink-0 items-center justify-between border-border border-b px-6">
-      <div className="flex items-center gap-2.5">
-        <SectionHeader title={project.name} />
-      </div>
+    <div className="app-drag flex h-10 shrink-0 items-center justify-between border-border border-b px-4">
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+        <ProjectAvatar className="size-4" project={project} />
+        <h1 className="truncate font-medium text-muted-foreground">{project.name}</h1>
+        {crumb ? (
+          <>
+            <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
+            <span className="truncate font-medium text-muted-foreground">{crumb}</span>
+          </>
+        ) : null}
+      </nav>
 
       <div className="app-no-drag flex items-center gap-2">
         <ShowToggle onChange={onShowAllChange} showAll={showAll} />
         <PruneButton onPruned={onRefresh} projectId={project.id} />
-        <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} square variant="outline">
+        <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
           <RefreshIcon className={cn(loading && "animate-spin")} />
         </Button>
-        <WorktreeSelector graph={graph} onSelect={onSelect} selectedId={selectedId} />
       </div>
     </div>
   );
@@ -317,6 +342,7 @@ const Header = memo(function Header({
 function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void; showAll: boolean }) {
   return (
     <SegmentedControl
+      className="h-6"
       leading="Show"
       onValueChange={(value) => onChange(value === "all")}
       options={[
@@ -325,32 +351,6 @@ function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void;
       ]}
       value={showAll ? "all" : "db"}
     />
-  );
-}
-
-function WorktreeSelector({
-  graph,
-  onSelect,
-  selectedId,
-}: {
-  graph: TopologyGraph | null;
-  onSelect: (id: SelectionId) => void;
-  selectedId: SelectionId;
-}) {
-  return (
-    <div className="flex h-8 items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
-      <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
-      <Select
-        mono={false}
-        onValueChange={(value) => onSelect(value || null)}
-        options={[
-          { label: "all", value: "" },
-          ...(graph?.worktrees.map((wt) => ({ label: wt.branch ?? wt.path, value: `wt:${wt.path}` })) ?? []),
-        ]}
-        value={selectedId?.startsWith("wt:") ? selectedId : ""}
-        variant="inline"
-      />
-    </div>
   );
 }
 
@@ -392,14 +392,11 @@ function ProvisioningHint({
   );
 }
 
-function CanvasChrome({ down, project }: { down: boolean; project: ProjectSummary }) {
+function CanvasChrome({ down }: { down: boolean }) {
   return (
-    <>
-      <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2">
-        <Badge tone={down ? "red" : "green"}>◐ {down ? "Postgres unreachable" : "Connected"}</Badge>
-      </div>
-      <div className="pointer-events-none absolute right-4 bottom-3 z-10 text-faint text-xs">{project.name}</div>
-    </>
+    <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2">
+      <Badge tone={down ? "red" : "green"}>◐ {down ? "Postgres unreachable" : "Connected"}</Badge>
+    </div>
   );
 }
 

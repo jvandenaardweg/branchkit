@@ -61,7 +61,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
   return (
     <>
       <Tooltip content="Remove git records for worktrees whose folder was deleted. Does not delete any files.">
-        <Button onClick={openDialog} variant="outline">
+        <Button onClick={openDialog} size="xs" variant="outline">
           Prune stale
         </Button>
       </Tooltip>

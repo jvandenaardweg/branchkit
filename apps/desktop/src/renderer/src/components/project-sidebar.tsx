@@ -18,8 +18,8 @@ interface ProjectSidebarProps {
 
 export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenGallery, onOpenSettings }: ProjectSidebarProps) {
   return (
-    <aside className="flex shrink-0 flex-col border-border border-r bg-card" style={{ width }}>
-      <div className="app-drag h-12 shrink-0" />
+    <aside className="flex shrink-0 flex-col border-border border-r bg-sidebar" style={{ width }}>
+      <div className="app-drag h-10 shrink-0" />
 
       <div className="flex-1 overflow-y-auto p-2 pt-0">
         <h2 className="px-2 pt-0 pb-2.5 text-faint text-xs">Projects</h2>
@@ -92,11 +92,16 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
  * falling back to a monogram tile — same shape/size — when the repo has no GitHub
  * remote or the avatar hasn't loaded yet, so rows stay aligned.
  */
-function ProjectAvatar({ project }: { project: ProjectSummary }) {
+export function ProjectAvatar({ project, className }: { project: ProjectSummary; className?: string }) {
   const avatar = useProjectAvatar(project.id);
   const monogram = project.name.trim().charAt(0).toUpperCase() || "?";
   return (
-    <div className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-3 font-medium text-muted-foreground text-xs">
+    <div
+      className={cn(
+        "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-3 font-medium text-muted-foreground text-xs",
+        className
+      )}
+    >
       {avatar ? <img alt="" className="size-full object-cover" src={avatar} /> : <span>{monogram}</span>}
     </div>
   );

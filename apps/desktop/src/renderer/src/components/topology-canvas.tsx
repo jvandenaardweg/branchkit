@@ -1,12 +1,14 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { ButtonGroup } from "@pg-worktrees/ui/components/button-group";
 import type { TopologyGraph } from "@shared/domain";
 import {
   Background,
   BackgroundVariant,
-  Controls,
   type Edge,
   MarkerType,
   type Node,
   type NodeMouseHandler,
+  Panel,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -14,6 +16,7 @@ import {
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
+import { FitViewIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
 import { SummaryNode } from "./nodes/summary-node";
@@ -370,7 +373,25 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         proOptions={{ hideAttribution: true }}
       >
         <Background color="var(--border-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
-        <Controls fitViewOptions={{ padding: 0.2, maxZoom: 1 }} orientation="horizontal" position="bottom-left" showInteractive={false} />
+        <Panel position="bottom-left">
+          <ButtonGroup aria-label="Canvas controls">
+            <Button aria-label="Zoom out" onClick={() => reactFlow.zoomOut()} size="xs" square variant="outline">
+              <ZoomOutIcon />
+            </Button>
+            <Button
+              aria-label="Fit view"
+              onClick={() => reactFlow.fitView({ maxZoom: 1, padding: 0.2 })}
+              size="xs"
+              square
+              variant="outline"
+            >
+              <FitViewIcon />
+            </Button>
+            <Button aria-label="Zoom in" onClick={() => reactFlow.zoomIn()} size="xs" square variant="outline">
+              <ZoomInIcon />
+            </Button>
+          </ButtonGroup>
+        </Panel>
       </ReactFlow>
     </div>
   );
