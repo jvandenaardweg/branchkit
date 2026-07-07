@@ -22,10 +22,6 @@ export interface MigrationAdapter {
    * `false` for {@link NoneAdapter}, which disables both.
    */
   readonly guardsPromote: boolean;
-  /** The shell command to apply pending migrations, or `null` when unavailable. */
-  readonly migrateCommand: string | null;
-  /** The migrations directory relative to a worktree root (e.g. `"prisma/migrations"`), or `null`. */
-  readonly migrationsRelativePath: string | null;
   /**
    * Migration names applied in `dbName`.
    *  - `string[]` (possibly empty) when the history table exists.
@@ -42,6 +38,8 @@ export interface MigrationAdapter {
   listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null>;
   /** Migration folder names committed on disk in a worktree (sorted). */
   listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
+  /** The shell command to apply pending migrations, or `null` when unavailable. */
+  readonly migrateCommand: string | null;
   /**
    * Absolute path of this worktree's migrations directory — the stable identity a scan
    * cache keys on (migration folders are immutable once written). `null` means this
@@ -50,6 +48,8 @@ export interface MigrationAdapter {
    * SQL inspection is then disabled while migration listing keeps working.
    */
   migrationsDir(worktreeDir: string): string | null;
+  /** The migrations directory relative to a worktree root (e.g. `"prisma/migrations"`), or `null`. */
+  readonly migrationsRelativePath: string | null;
   /**
    * The raw SQL text of migration `name` under `worktreeDir`, or `null` when it cannot
    * be read (missing file, or a name that fails the adapter's safety/naming checks).

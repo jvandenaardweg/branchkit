@@ -1,5 +1,5 @@
-import type { CliInstallStatus, IntegrationsStatus, IntegrationState, IntegrationStatus, IntegrationTool } from "./api";
 import { describe, expect, it } from "vitest";
+import type { CliInstallStatus, IntegrationState, IntegrationStatus, IntegrationsStatus, IntegrationTool } from "./api";
 import { planWizardSteps } from "./setup-wizard-model";
 
 function cli(state: CliInstallStatus["state"]): CliInstallStatus {
@@ -69,7 +69,9 @@ describe("planWizardSteps", () => {
   });
 
   it("keeps original order when detection does not distinguish tools", () => {
-    const bothDetected = planWizardSteps(status("installed", [tool("claude", "not-configured", true), tool("cursor", "not-configured", true)]));
+    const bothDetected = planWizardSteps(
+      status("installed", [tool("claude", "not-configured", true), tool("cursor", "not-configured", true)])
+    );
     expect(bothDetected.tools).toEqual(["claude", "cursor"]);
 
     const noneDetected = planWizardSteps(status("installed", [CLAUDE_UNSET, CURSOR_UNSET]));
