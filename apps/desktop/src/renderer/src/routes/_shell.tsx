@@ -1,6 +1,6 @@
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { ProjectSidebar } from "../components/project-sidebar";
 import { useProjectsContext } from "../hooks/projects-context";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
@@ -29,6 +29,16 @@ function Shell() {
   // Live value during a drag; committed to state ONCE on pointerup.
   const liveSidebarWidthRef = useRef(sidebarWidth);
 
+  // Publish the sidebar width to :root so the body-level Sonner <Toaster> can center
+  // toasts within the content area (right of the sidebar) instead of the whole window.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--pgwt-sidebar-width", `${sidebarWidth}px`);
+    return () => {
+      root.style.removeProperty("--pgwt-sidebar-width");
+    };
+  }, [sidebarWidth]);
+
   // During the drag the DOM is mutated directly (sidebar width, handle position,
   // aria-valuenow) — one setState + one localStorage write per drag instead of per
   // move. Safe against concurrent re-renders (e.g. a topology push): React only
@@ -49,6 +59,7 @@ function Shell() {
       sidebar.style.width = `${width}px`;
     }
     event.currentTarget.style.left = `${width}px`;
+    document.documentElement.style.setProperty("--pgwt-sidebar-width", `${width}px`);
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
   };
 

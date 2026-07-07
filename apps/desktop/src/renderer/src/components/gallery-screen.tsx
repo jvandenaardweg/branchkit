@@ -557,11 +557,23 @@ function ToastSection() {
         </Button>
         <Button
           onClick={() =>
-            toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", tone: "red" })
+            toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", type: "error" })
           }
           variant="outline"
         >
-          Failure toast
+          Error toast
+        </Button>
+        <Button
+          onClick={() => toast({ description: "The snapshot is 3 migrations behind base.", title: "Snapshot is stale", type: "warning" })}
+          variant="outline"
+        >
+          Warning toast
+        </Button>
+        <Button
+          onClick={() => toast({ description: "Provisioning ran in the background.", title: "Database ensured", type: "info" })}
+          variant="outline"
+        >
+          Info toast
         </Button>
       </div>
       <p className="text-faint text-xs">Auto-dismiss after 5s; hover pauses the timer. Fired by finished actions via use-action-runner.</p>

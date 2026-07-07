@@ -159,7 +159,7 @@ export function SetupWizard({
     <div className="relative flex h-screen flex-col overflow-hidden bg-background text-foreground">
       {/* Flicker is the form aesthetic; freeze it once the enrichment steps begin, so it
           doesn't compete with a 60fps canvas. */}
-      <FlickeringGrid className="pointer-events-none absolute inset-0" paused={index > 0} />
+      <FlickeringGrid className="pointer-events-none absolute inset-0" maxOpacity={0.1} paused={index > 0} />
       {/* Keeps the frameless window draggable; content stays padded away (py-14). */}
       <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" />
       <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">
@@ -168,7 +168,7 @@ export function SetupWizard({
           <div className="px-8">
             <StepIndicator current={step} steps={stepperSteps} />
           </div>
-          <Card className="w-full p-8 shadow-[0_25px_100px_25px_rgba(0,0,0,0.65)]" variant="shell">
+          <Card className="w-full p-8 shadow-[0_8px_50px_0_rgba(0,0,0,0.3)]" variant="shell">
             {/* The project form stays mounted (hidden past step 1) so stepping Back preserves
                 its input; existingProjectId makes a re-Continue update rather than re-create. */}
             <div className={index === 0 ? "" : "hidden"}>

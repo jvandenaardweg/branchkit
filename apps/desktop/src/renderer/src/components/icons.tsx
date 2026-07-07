@@ -6,6 +6,7 @@ export {
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
+  ChevronRight as ChevronRightIcon,
   CircleCheck as CircleCheckIcon,
   Copy as CopyIcon,
   Database as DatabaseIcon,
@@ -16,6 +17,7 @@ export {
   KeyRound as KeyRoundIcon,
   Layers as LayersIcon,
   Lock as LockIcon,
+  Maximize as FitViewIcon,
   Merge as MergeIcon,
   Plus as PlusIcon,
   Puzzle as PuzzleIcon,
@@ -26,4 +28,6 @@ export {
   TriangleAlert as WarningIcon,
   Unlink as UnlinkIcon,
   Upload as UploadIcon,
+  ZoomIn as ZoomInIcon,
+  ZoomOut as ZoomOutIcon,
 } from "lucide-react";
