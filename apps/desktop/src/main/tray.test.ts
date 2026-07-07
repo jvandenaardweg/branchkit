@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MenuItemConstructorOptions } from "electron";
 import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
+import type { MenuItemConstructorOptions } from "electron";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
 
@@ -36,11 +36,11 @@ const electronMock = vi.hoisted(() => {
 
 interface FakeTrayLike {
   handlers: Record<string, () => void>;
-  setToolTip: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  setContextMenu: ReturnType<typeof vi.fn>;
   setImage: ReturnType<typeof vi.fn>;
   setTitle: ReturnType<typeof vi.fn>;
-  setContextMenu: ReturnType<typeof vi.fn>;
-  on: ReturnType<typeof vi.fn>;
+  setToolTip: ReturnType<typeof vi.fn>;
 }
 
 vi.mock("electron", () => ({
@@ -148,7 +148,16 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
 }
 
 function snapshotNode(drift: { ahead: number; behind: number } | null) {
-  return { collationMismatch: null, connectionString: "", connections: 0, drift, exists: true, meta: {}, name: "app_snap", sizeLabel: "1 MB" };
+  return {
+    collationMismatch: null,
+    connectionString: "",
+    connections: 0,
+    drift,
+    exists: true,
+    meta: {},
+    name: "app_snap",
+    sizeLabel: "1 MB",
+  };
 }
 
 function project(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -366,7 +375,10 @@ describe("worktree submenu actions", () => {
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
     expect(actionMock.runProjectAction).toHaveBeenCalledTimes(1);
-    expect(actionMock.runProjectAction.mock.calls[0][0]).toMatchObject({ projectId: "p1", request: { kind: "ensure", worktreePath: "/repo/nodb" } });
+    expect(actionMock.runProjectAction.mock.calls[0][0]).toMatchObject({
+      projectId: "p1",
+      request: { kind: "ensure", worktreePath: "/repo/nodb" },
+    });
   });
 
   it("Drop database confirms then runs when confirmed", async () => {
@@ -410,7 +422,10 @@ describe("runTrayAction lifecycle and guards", () => {
     storeMock.state.projects = [project("p1")];
     initTray({ showMainWindow });
     g = graph({
-      worktrees: [worktree({ branch: "wt", dbExists: false, path: "/repo/wt" }), worktree({ branch: "wt2", dbExists: false, path: "/repo/wt2" })],
+      worktrees: [
+        worktree({ branch: "wt", dbExists: false, path: "/repo/wt" }),
+        worktree({ branch: "wt2", dbExists: false, path: "/repo/wt2" }),
+      ],
       snapshot: snapshotNode({ ahead: 0, behind: 0 }),
     });
     topoMock.state.activeId = "p1";

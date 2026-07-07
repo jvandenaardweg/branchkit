@@ -162,9 +162,9 @@ describe("injectConnection", () => {
 
   it("refuses a target that escapes the worktree", async () => {
     const dir = await tmp();
-    await expect(injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")).rejects.toThrow(
-      /outside the worktree/
-    );
+    await expect(
+      injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
+    ).rejects.toThrow(/outside the worktree/);
     await expect(
       injectConnection({ mode: "file", targetFile: "/etc/pgwt-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
     ).rejects.toThrow(/outside the worktree/);
@@ -188,7 +188,11 @@ describe("injectConnection", () => {
   it("explicit settings bypass detection even when other env files exist", async () => {
     const dir = await tmp();
     await writeFile(join(dir, ".envrc"), "");
-    const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", targetFile: ".env", format: "dotenv" }, dir, "postgres://x/db");
+    const outcome = await injectConnection(
+      { mode: "file", key: "DATABASE_URL", targetFile: ".env", format: "dotenv" },
+      dir,
+      "postgres://x/db"
+    );
     expect(outcome.wroteFile).toBe(join(dir, ".env"));
     expect(await readFile(join(dir, ".env"), "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
   });
