@@ -2,8 +2,9 @@
  * Vendored from magicui's FlickeringGrid (MIT), adapted for this app: repo `cn`,
  * gray/low-opacity defaults, and a static single frame under prefers-reduced-motion.
  */
+
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import { type ComponentPropsWithoutRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cn } from "../lib/cn";
 
 interface FlickeringGridProps extends ComponentPropsWithoutRef<"div"> {
   color?: string;

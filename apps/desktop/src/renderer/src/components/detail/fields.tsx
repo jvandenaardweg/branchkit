@@ -1,18 +1,18 @@
+import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { cn } from "../../lib/cn";
 import { copyText } from "../../lib/copy-text";
 import { reveal } from "../../lib/reveal";
 import { CheckIcon, CopyIcon } from "../icons";
-import { Tooltip } from "../ui/tooltip";
 
 // Row spacing comes from the wrapping Card's flex gap, so rows carry no padding.
 export function Field({ label, value, mono }: { label: string; mono?: boolean; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <span
-        className={cn("min-w-0 truncate text-right text-text text-xs", mono && "font-mono")}
+        className={cn("min-w-0 truncate text-right text-foreground text-xs", mono && "font-mono")}
         title={typeof value === "string" ? value : undefined}
       >
         {value}
@@ -31,10 +31,10 @@ export function PathField({ label, value }: { label: string; value: string }) {
   };
   return (
     <div className="flex items-start justify-between gap-3">
-      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
         <button
-          className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-text text-xs hover:text-green hover:underline"
+          className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-foreground text-xs hover:text-green hover:underline"
           dir="rtl"
           onClick={() => reveal(value)}
           title={`Open in file manager: ${value}`}
@@ -43,7 +43,7 @@ export function PathField({ label, value }: { label: string; value: string }) {
           <bdi>{value}</bdi>
         </button>
         <Tooltip content="Copy path">
-          <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-text" onClick={copy} type="button">
+          <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-foreground" onClick={copy} type="button">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
           </button>
         </Tooltip>
@@ -63,13 +63,18 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   };
   return (
     <div className="flex items-start justify-between gap-3">
-      <span className="shrink-0 text-muted text-xs">{label}</span>
+      <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="min-w-0 truncate font-mono text-text text-xs" title={value}>
+        <span className="min-w-0 truncate font-mono text-foreground text-xs" title={value}>
           {value}
         </span>
         <Tooltip content={`Copy ${label}`}>
-          <button aria-label={`Copy ${label}`} className="shrink-0 cursor-pointer text-faint hover:text-text" onClick={copy} type="button">
+          <button
+            aria-label={`Copy ${label}`}
+            className="shrink-0 cursor-pointer text-faint hover:text-foreground"
+            onClick={copy}
+            type="button"
+          >
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
           </button>
         </Tooltip>

@@ -1,5 +1,5 @@
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
 
 const STEPS: Array<{ body: string; title: string }> = [
   {
@@ -30,20 +30,20 @@ export function ProvisioningExplainer({ compact = false, onOpenIntegrations }: {
   return (
     <Card padding="md" variant="inset">
       <div>
-        <p className="font-medium text-text text-xs">{compact ? "No worktree databases yet" : "How zero-click provisioning works"}</p>
+        <p className="font-medium text-foreground text-xs">{compact ? "No worktree databases yet" : "How zero-click provisioning works"}</p>
         {compact ? (
-          <p className="mt-1 text-muted text-xs">Set up an integration once and every new worktree gets its own database:</p>
+          <p className="mt-1 text-muted-foreground text-xs">Set up an integration once and every new worktree gets its own database:</p>
         ) : null}
       </div>
       <ol className="flex flex-col gap-2.5">
         {steps.map((step, index) => (
           <li className="flex items-start gap-2.5" key={step.title}>
-            <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-panel-3 font-medium text-[10px] text-muted">
+            <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-surface-3 font-medium text-[10px] text-muted-foreground">
               {index + 1}
             </span>
             <span className="flex flex-col gap-0.5 text-xs">
-              <span className="font-medium text-text">{step.title}</span>
-              <span className="text-muted">{step.body}</span>
+              <span className="font-medium text-foreground">{step.title}</span>
+              <span className="text-muted-foreground">{step.body}</span>
             </span>
           </li>
         ))}

@@ -2,7 +2,7 @@
  * Brand marks for the agent integrations (wizard + Integrations tab). These are their
  * own `<svg>`s — NOT the monochrome `base` from icons.tsx — because they are filled
  * shapes, not stroked line icons. Both fill `currentColor`, so consumers tint them:
- * `text-claude` for Claude's starburst (its brand orange), `text-text` for Cursor's
+ * `text-claude` for Claude's starburst (its brand orange), `text-foreground` for Cursor's
  * cube (monochrome on the dark surface). Paths are hand-embedded and tuned for ~20px.
  */
 import type { SVGProps } from "react";
@@ -21,7 +21,7 @@ export function ClaudeBrandIcon(props: SVGProps<SVGSVGElement>) {
 
 /**
  * Cursor's isometric cube: a hexagon silhouette split into three rhombus faces. On the
- * dark surface it renders monochrome (`text-text`) with the faces separated by opacity
+ * dark surface it renders monochrome (`text-foreground`) with the faces separated by opacity
  * so the 3D form still reads without color.
  */
 export function CursorBrandIcon(props: SVGProps<SVGSVGElement>) {

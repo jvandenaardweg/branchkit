@@ -1,7 +1,7 @@
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { MigrationDiffScreen } from "../../../../components/migration-diff-screen";
-import { useTopologyView } from "../../../../components/topology-view";
-import { EmptyState } from "../../../../components/ui/empty-state";
+import { useTopologyView } from "../../../../components/topology-view-context";
 
 // Exported so the generated route tree can name this route's search type (TS4023 otherwise).
 export interface DiffSearch {

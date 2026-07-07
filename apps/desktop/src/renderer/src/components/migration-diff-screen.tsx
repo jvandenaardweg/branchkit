@@ -1,29 +1,29 @@
 import { migrationSqlSummary, type StatusTone } from "@pg-worktrees/core/promote-presentation";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { useEffect, useState } from "react";
-import { cn } from "../lib/cn";
 import { RefreshIcon } from "./icons";
-import { Button } from "./ui/button";
-import { Collapsible } from "./ui/collapsible";
-import { EmptyState } from "./ui/empty-state";
-import { Notice } from "./ui/notice";
 
 /**
- * Prism theme driven entirely by our design tokens (via `var(--color-*)`), so the SQL
+ * Prism theme driven entirely by our design tokens (via raw `var(--*)` tokens), so the SQL
  * highlighting stays consistent with the rest of the app — keywords purple, strings and
  * quoted identifiers green, numbers amber, comments faint, punctuation/operators muted.
  * Using CSS variables (not hex) means it follows any future theme without a code change.
  */
 const SQL_THEME: PrismTheme = {
-  plain: { color: "var(--color-text)" },
+  plain: { color: "var(--foreground)" },
   styles: [
-    { types: ["keyword"], style: { color: "var(--color-purple)" } },
-    { types: ["string", "char", "variable"], style: { color: "var(--color-green)" } },
-    { types: ["number", "boolean"], style: { color: "var(--color-amber-bright)" } },
-    { types: ["comment"], style: { color: "var(--color-faint)", fontStyle: "italic" } },
-    { types: ["operator", "punctuation"], style: { color: "var(--color-muted)" } },
-    { types: ["function"], style: { color: "var(--color-text)" } },
+    { types: ["keyword"], style: { color: "var(--purple)" } },
+    { types: ["string", "char", "variable"], style: { color: "var(--green)" } },
+    { types: ["number", "boolean"], style: { color: "var(--amber-bright)" } },
+    { types: ["comment"], style: { color: "var(--faint)", fontStyle: "italic" } },
+    { types: ["operator", "punctuation"], style: { color: "var(--muted-foreground)" } },
+    { types: ["function"], style: { color: "var(--foreground)" } },
   ],
 };
 
@@ -38,7 +38,7 @@ function plural(n: number): string {
   return n === 1 ? "" : "s";
 }
 
-const TONE_TEXT: Record<StatusTone, string> = { amber: "text-amber", green: "text-green", muted: "text-muted", red: "text-red" };
+const TONE_TEXT: Record<StatusTone, string> = { amber: "text-amber", green: "text-green", muted: "text-muted-foreground", red: "text-red" };
 
 /**
  * The dedicated schema-changes screen: a worktree's ahead/pending/behind migrations,
@@ -84,13 +84,13 @@ export function MigrationDiffScreen({ onBack, projectId, worktree }: { onBack: (
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-start justify-between gap-3 border-line border-b px-6 py-3">
+      <div className="flex items-start justify-between gap-3 border-border border-b px-6 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <Button onClick={onBack} size="sm" variant="ghost">
             ← Back
           </Button>
           <div className="min-w-0">
-            <h2 className="truncate font-medium text-sm text-text" title={worktree.branch ?? worktree.dbName}>
+            <h2 className="truncate font-medium text-foreground text-sm" title={worktree.branch ?? worktree.dbName}>
               Schema changes — {worktree.branch ?? worktree.dbName} vs base
             </h2>
             {diff && summary.known ? <p className={cn("text-xs", TONE_TEXT[summary.tone])}>{summary.summary}</p> : null}
@@ -176,7 +176,7 @@ function DiffSection({
         <span className="text-faint">— {description}</span>
       </div>
       {/* Flat list: hairline dividers between migrations, no per-row boxes. */}
-      <div className="divide-y divide-line border-line border-t border-b">
+      <div className="divide-y divide-border border-border border-t border-b">
         {migrations.map((migration) => (
           <MigrationRow key={migration.migration} migration={migration} />
         ))}
@@ -221,7 +221,7 @@ export function MigrationRow({ migration }: { migration: MigrationSqlSummary }) 
         defaultOpen={counts.destructive > 0}
         label={
           <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
-            <span className="min-w-0 truncate font-mono text-sm text-text" title={name}>
+            <span className="min-w-0 truncate font-mono text-foreground text-sm" title={name}>
               {name}
             </span>
             <span className={cn("shrink-0 text-xs", unreadable ? "text-amber" : "text-faint")}>{meta}</span>
@@ -302,7 +302,7 @@ function buildBlock(statements: SqlStatement[]): { code: string; severities: Sql
 const GUTTER: Record<SqlSeverity, string> = {
   destructive: "bg-red-soft text-red",
   warn: "bg-amber-soft text-amber",
-  info: "bg-panel-3 text-faint",
+  info: "bg-surface-3 text-faint",
 };
 
 /** A migration's SQL as a Prism-highlighted code block with a severity-tinted line-number gutter. */
@@ -311,7 +311,7 @@ function SqlBlock({ statements }: { statements: SqlStatement[] }) {
   return (
     <Highlight code={code} language="sql" theme={SQL_THEME}>
       {({ getLineProps, getTokenProps, tokens }) => (
-        <div className="overflow-x-auto rounded-md bg-panel-2 py-1 font-mono text-xs leading-relaxed">
+        <div className="overflow-x-auto rounded-md bg-surface-2 py-1 font-mono text-xs leading-relaxed">
           {tokens.map((line, index) => (
             <div key={index} {...getLineProps({ line, className: "flex items-stretch" })}>
               <span className={cn("mr-3 shrink-0 select-none px-2 text-right tabular-nums", GUTTER[severities[index] ?? "info"])}>

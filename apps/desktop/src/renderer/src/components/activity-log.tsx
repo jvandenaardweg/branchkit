@@ -1,13 +1,13 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import type { ActivityEntry } from "../hooks/use-action-runner";
-import { cn } from "../lib/cn";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
-  start: "text-text",
-  log: "text-muted",
+  start: "text-foreground",
+  log: "text-muted-foreground",
   error: "text-red",
   exit: "text-faint",
 };
@@ -75,7 +75,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
     return (
       <Card className="shrink-0" padding="none">
         <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
-          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
           <ActivityLine className="min-w-0 flex-1" event={shown} />
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear
@@ -91,9 +91,9 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   return (
     <Card className="max-h-[45%] shrink-0 overflow-hidden" padding="none">
       <div className="flex min-h-0 flex-col text-xs">
-        <div className="flex shrink-0 items-center gap-2 border-line border-b px-3 py-1.5">
-          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted" /> : null}
-          <span className="min-w-0 flex-1 truncate font-medium text-text">
+        <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-1.5">
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">
             Activity <span className="font-normal text-faint">· {events.length} event(s)</span>
           </span>
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">

@@ -1,11 +1,11 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ActionKind, ActionRequest, OrphanNode } from "@shared/domain";
 import { useState } from "react";
 import { ConnectionField } from "../connection-field";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { Notice } from "../ui/notice";
 import { SectionTitle } from "../ui/section-header";
 
 export function OrphansDetail({
@@ -30,7 +30,7 @@ export function OrphansDetail({
     return (
       <div className="flex flex-col gap-3">
         <SectionTitle>Orphaned databases</SectionTitle>
-        <p className="text-muted text-xs">Orphan state unknown — Postgres is unreachable.</p>
+        <p className="text-muted-foreground text-xs">Orphan state unknown — Postgres is unreachable.</p>
       </div>
     );
   }
@@ -42,15 +42,15 @@ export function OrphansDetail({
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle>Orphaned databases ({orphans.length})</SectionTitle>
-      <p className="text-muted text-xs leading-relaxed">
+      <p className="text-muted-foreground text-xs leading-relaxed">
         Worktree databases whose worktree no longer exists. They keep using disk until dropped. Protect one to keep it around.
       </p>
       {orphans.length === 0 ? (
-        <p className="text-muted text-xs">No orphaned databases.</p>
+        <p className="text-muted-foreground text-xs">No orphaned databases.</p>
       ) : (
         <>
           {sweepable.length > 0 ? (
-            <Button disabled={disabled} onClick={() => setConfirmSweep(true)} variant="default">
+            <Button disabled={disabled} onClick={() => setConfirmSweep(true)}>
               {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
             </Button>
           ) : null}
@@ -58,7 +58,7 @@ export function OrphansDetail({
             const pinned = Boolean(orphan.meta.protectedAt);
             return (
               <Card key={orphan.name} variant="inset">
-                <div className="truncate font-mono text-text text-xs">{orphan.name}</div>
+                <div className="truncate font-mono text-foreground text-xs">{orphan.name}</div>
                 <div className="flex items-center justify-between text-faint text-xs">
                   <span>{orphan.meta.clonedAt ? `cloned ${new Date(orphan.meta.clonedAt).toLocaleString()}` : "unknown origin"}</span>
                   <span>{orphan.sizeLabel}</span>

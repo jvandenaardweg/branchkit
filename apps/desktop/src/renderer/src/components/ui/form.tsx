@@ -9,14 +9,16 @@
  * comes straight from `fieldState.error?.message` — the message produced by the shared zod
  * rules in `@pg-worktrees/core/project-schema`.
  */
+
+import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
+import { FieldError } from "@pg-worktrees/ui/components/field";
+import { Input } from "@pg-worktrees/ui/components/input";
+import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
+import { Select } from "@pg-worktrees/ui/components/select-simple";
+import { Switch } from "@pg-worktrees/ui/components/switch";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ComponentProps, ReactNode } from "react";
 import { type Control, type FieldPath, type FieldValues, useController } from "react-hook-form";
-import { cn } from "../../lib/cn";
-import { CheckboxField } from "./checkbox";
-import { Input } from "./input";
-import { SegmentedControl } from "./segmented-control";
-import { Select } from "./select";
-import { Switch } from "./switch";
 
 /** Props every adapter shares: the form control + the (typed) field path it binds. */
 interface FormControlProps<T extends FieldValues> {
@@ -32,8 +34,8 @@ interface FormControlProps<T extends FieldValues> {
 type BareControlProps<T extends FieldValues> = Pick<FormControlProps<T>, "className" | "control" | "name">;
 
 /** Validation message shown directly under a bare control, matching the {@link Field} error style. */
-function ControlError({ message }: { message?: string }) {
-  return message ? <p className="text-red text-xs">{message}</p> : null;
+function ControlError({ error }: { error?: { message?: string } }) {
+  return error?.message ? <FieldError className="text-red text-xs" errors={[error]} /> : null;
 }
 
 type FormInputProps<T extends FieldValues> = BareControlProps<T> &
@@ -45,7 +47,7 @@ export function FormInput<T extends FieldValues>({ control, name, className, ...
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <Input name={field.name} onBlur={field.onBlur} onChange={field.onChange} value={field.value ?? ""} {...inputProps} />
-      <ControlError message={fieldState.error?.message} />
+      <ControlError error={fieldState.error} />
     </div>
   );
 }
@@ -69,14 +71,8 @@ export function FormSelect<T extends FieldValues, V extends string>({
   const { field, fieldState } = useController({ control, name });
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Select
-        className={selectClassName}
-        disabled={disabled}
-        onValueChange={field.onChange}
-        options={options}
-        value={field.value as V}
-      />
-      <ControlError message={fieldState.error?.message} />
+      <Select className={selectClassName} disabled={disabled} onValueChange={field.onChange} options={options} value={field.value as V} />
+      <ControlError error={fieldState.error} />
     </div>
   );
 }
@@ -96,7 +92,7 @@ export function FormSegmentedControl<T extends FieldValues, V extends string>({
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <SegmentedControl onValueChange={field.onChange} options={options} value={field.value as V} />
-      <ControlError message={fieldState.error?.message} />
+      <ControlError error={fieldState.error} />
     </div>
   );
 }

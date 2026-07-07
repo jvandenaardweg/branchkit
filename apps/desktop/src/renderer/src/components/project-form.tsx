@@ -2,6 +2,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { type ProjectInput, projectInputSchema } from "@pg-worktrees/core/project-schema";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
+import { Input } from "@pg-worktrees/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Select } from "@pg-worktrees/ui/components/select-simple";
 import type {
   InjectionFormat,
   InjectionMode,
@@ -17,9 +21,6 @@ import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon } from "./icons";
 import { ProjectIntegrationsSection } from "./project-integrations";
 import { FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
-import { Input, InputGroup } from "./ui/input";
-import { Notice } from "./ui/notice";
-import { Select } from "./ui/select";
 import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 
 /** Settings sections, in nav order. The route validates `?section=` against these. */
@@ -126,20 +127,20 @@ function normalizeInjection(injection: ProjectInput["injection"]): ProjectInput[
 function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPreview | null; envKey: string }) {
   const key = envKey.trim() || "DATABASE_URL";
   return (
-    <div className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-xs">
+    <div className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs">
       {preview ? (
         <>
-          <div className="text-muted">
-            In <span className="text-text">{preview.worktreeName}</span> we'd {preview.willCreate ? "create" : "update"}{" "}
-            <span className="font-mono text-text">{preview.targetFile}</span> <span className="text-faint">({preview.format})</span>
+          <div className="text-muted-foreground">
+            In <span className="text-foreground">{preview.worktreeName}</span> we'd {preview.willCreate ? "create" : "update"}{" "}
+            <span className="font-mono text-foreground">{preview.targetFile}</span> <span className="text-faint">({preview.format})</span>
           </div>
-          <div className="mt-1.5 font-mono text-text">
+          <div className="mt-1.5 font-mono text-foreground">
             {preview.format === "shell" ? `export ${key}=` : `${key}=`}
             <span className="text-faint">…</span>
           </div>
         </>
       ) : (
-        <span className="text-muted">Detecting the worktree's env file…</span>
+        <span className="text-muted-foreground">Detecting the worktree's env file…</span>
       )}
     </div>
   );
@@ -468,21 +469,17 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
               control={
                 <div className="flex flex-col gap-1.5">
                   <InputGroup>
-                    <Input
+                    <InputGroupInput
                       name="baseConnectionString"
                       onChange={(event) => setValue("baseConnectionString", event.target.value, { shouldValidate: true })}
                       placeholder="postgres://postgres:postgres@localhost:5432/postgres"
                       value={connection ?? ""}
-                      variant="bare"
                     />
-                    <button
-                      className="flex shrink-0 items-center border-line border-l px-3 text-sm text-text hover:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={!connection || testing}
-                      onClick={test}
-                      type="button"
-                    >
-                      {testing ? "testing…" : "Test"}
-                    </button>
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton disabled={!connection || testing} onClick={test}>
+                        {testing ? "testing…" : "Test"}
+                      </InputGroupButton>
+                    </InputGroupAddon>
                   </InputGroup>
                   {errors.baseConnectionString?.message ? <p className="text-red text-xs">{errors.baseConnectionString.message}</p> : null}
                   {testResult ? <TestResultBadge result={testResult} /> : null}
@@ -532,7 +529,12 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
               <>
                 <SettingRow
                   control={
-                    <FormSelect control={control} name="migration.migrateStrategy" options={MIGRATE_STRATEGY_OPTIONS} selectClassName="w-[190px]" />
+                    <FormSelect
+                      control={control}
+                      name="migration.migrateStrategy"
+                      options={MIGRATE_STRATEGY_OPTIONS}
+                      selectClassName="w-[190px]"
+                    />
                   }
                   description="The command to run when applying pending migrations to the base database."
                   label="Migrate strategy"

@@ -1,9 +1,9 @@
+import { Toaster } from "@pg-worktrees/ui/components/sonner";
+import { TooltipProvider } from "@pg-worktrees/ui/components/tooltip";
 import { createHashHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/error-boundary";
-import { ToastProvider } from "./components/ui/toast";
-import { TooltipProvider } from "./components/ui/tooltip";
 import { routeTree } from "./routeTree.gen";
 import "./styles/globals.css";
 
@@ -32,9 +32,8 @@ createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
       <TooltipProvider>
-        <ToastProvider>
-          <RouterProvider router={router} />
-        </ToastProvider>
+        <RouterProvider router={router} />
+        <Toaster />
       </TooltipProvider>
     </ErrorBoundary>
   </StrictMode>

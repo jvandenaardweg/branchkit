@@ -1,20 +1,15 @@
-import type { ActionKind, ActionRequest, ActionResult, ProjectSummary, TopologyGraph } from "@shared/domain";
-import {
-  createContext,
-  memo,
-  type PointerEvent,
-  type ReactNode,
-  type Ref,
-  useCallback,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { type ActivityEntry, useActionRunner } from "../hooks/use-action-runner";
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
+import { Select } from "@pg-worktrees/ui/components/select-simple";
+import { cn } from "@pg-worktrees/ui/lib/utils";
+import type { ProjectSummary, TopologyGraph } from "@shared/domain";
+import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
+import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { useTopology } from "../hooks/use-topology";
-import { cn } from "../lib/cn";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
@@ -22,13 +17,8 @@ import { RefreshIcon } from "./icons";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { EmptyState } from "./ui/empty-state";
-import { Notice } from "./ui/notice";
+import { TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
 import { SectionHeader } from "./ui/section-header";
-import { SegmentedControl } from "./ui/segmented-control";
-import { Select } from "./ui/select";
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
@@ -36,32 +26,6 @@ const SPLIT_DEFAULT = 0.667;
 const DETAIL_MIN = 280;
 const DETAIL_MAX = 560;
 const DETAIL_DEFAULT = 380;
-
-interface TopologyViewContextValue {
-  busy: ActionKind | null;
-  clear: () => void;
-  error: string | null;
-  events: ActivityEntry[];
-  graph: TopologyGraph | null;
-  loading: boolean;
-  project: ProjectSummary;
-  refresh: () => void;
-  run: (request: ActionRequest) => Promise<ActionResult | null>;
-  selectedId: SelectionId;
-  setSelectedId: (id: SelectionId) => void;
-  showAll: boolean;
-}
-
-const TopologyViewContext = createContext<TopologyViewContextValue | null>(null);
-
-/** The live topology + action-runner state the diff sub-route and panes share. */
-export function useTopologyView(): TopologyViewContextValue {
-  const ctx = useContext(TopologyViewContext);
-  if (!ctx) {
-    throw new Error("useTopologyView must be used within a TopologyView");
-  }
-  return ctx;
-}
 
 /**
  * The topology layout: the project Header plus a context carrying the live graph +
@@ -220,7 +184,7 @@ export function TopologyPanes({
             aria-valuenow={Math.round(detailWidth)}
             className={cn(
               "group relative z-10 w-px shrink-0 cursor-col-resize transition-colors",
-              detailDragging ? "bg-line-selected" : "bg-line hover:bg-line-strong"
+              detailDragging ? "bg-ring" : "bg-border hover:bg-border-strong"
             )}
             onDoubleClick={() => setDetailWidth(DETAIL_DEFAULT)}
             onKeyDown={(event) => {
@@ -276,7 +240,7 @@ export function TopologyPanes({
           aria-valuenow={Math.round(topFraction * 100)}
           className={cn(
             "group relative z-10 h-px shrink-0 cursor-row-resize transition-colors",
-            dragging ? "bg-line-selected" : "bg-line hover:bg-line-strong"
+            dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
           )}
           onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
           onKeyDown={(event) => {
@@ -333,7 +297,7 @@ const Header = memo(function Header({
   showAll: boolean;
 }) {
   return (
-    <div className="app-drag flex h-12 shrink-0 items-center justify-between border-line border-b px-6">
+    <div className="app-drag flex h-12 shrink-0 items-center justify-between border-border border-b px-6">
       <div className="flex items-center gap-2.5">
         <SectionHeader title={project.name} />
       </div>
@@ -374,8 +338,8 @@ function WorktreeSelector({
   selectedId: SelectionId;
 }) {
   return (
-    <div className="flex h-8 items-stretch overflow-hidden rounded-lg border border-line bg-panel-2">
-      <span className="flex items-center border-line border-r px-3 text-muted text-xs">Worktree</span>
+    <div className="flex h-8 items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
+      <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
       <Select
         mono={false}
         onValueChange={(value) => onSelect(value || null)}
@@ -415,7 +379,7 @@ function ProvisioningHint({
       <ProvisioningExplainer compact onOpenIntegrations={onOpenIntegrations} />
       <button
         aria-label="Dismiss"
-        className="absolute top-3 right-3 text-faint text-xs hover:text-text"
+        className="absolute top-3 right-3 text-faint text-xs hover:text-foreground"
         onClick={() => {
           localStorage.setItem(storageKey, "1");
           setDismissed(true);
@@ -451,9 +415,9 @@ function DetailPanelPlaceholder({
   width: number;
 }) {
   return (
-    <aside className="flex shrink-0 flex-col bg-panel" ref={ref} style={{ width }}>
-      <div className="flex h-[52px] shrink-0 items-center border-line border-b px-4">
-        <span className="font-medium text-sm text-text">Details</span>
+    <aside className="flex shrink-0 flex-col bg-card" ref={ref} style={{ width }}>
+      <div className="flex h-[52px] shrink-0 items-center border-border border-b px-4">
+        <span className="font-medium text-foreground text-sm">Details</span>
       </div>
       <EmptyState className="flex-1 p-6" title={loading ? "Loading topology…" : (error ?? "No data")} tone={loading ? "muted" : "red"} />
     </aside>

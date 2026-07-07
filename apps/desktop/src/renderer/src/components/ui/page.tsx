@@ -1,5 +1,5 @@
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ReactNode } from "react";
-import { cn } from "../../lib/cn";
 
 /** Scrolling settings-style screen shell: full-height scroll + centered column. */
 export function Page({ children, className }: { children: ReactNode; className?: string }) {

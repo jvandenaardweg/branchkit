@@ -1,8 +1,8 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary } from "@shared/domain";
 import { useProjectAvatar } from "../hooks/use-project-avatar";
-import { cn } from "../lib/cn";
 import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
-import { Button } from "./ui/button";
 
 interface ProjectSidebarProps {
   activeId: string | null;
@@ -18,7 +18,7 @@ interface ProjectSidebarProps {
 
 export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenGallery, onOpenSettings }: ProjectSidebarProps) {
   return (
-    <aside className="flex shrink-0 flex-col border-line border-r bg-panel" style={{ width }}>
+    <aside className="flex shrink-0 flex-col border-border border-r bg-card" style={{ width }}>
       <div className="app-drag h-12 shrink-0" />
 
       <div className="flex-1 overflow-y-auto p-2 pt-0">
@@ -28,7 +28,7 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
             <div
               className={cn(
                 "group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-sm",
-                project.id === activeId ? "bg-panel-2 text-text" : "text-muted hover:bg-panel-2 hover:text-text"
+                project.id === activeId ? "bg-surface-2 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
               )}
               key={project.id}
               onClick={() => onSelect(project.id)}
@@ -55,9 +55,9 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
         </div>
       </div>
 
-      <div className="border-line border-t p-2">
+      <div className="border-border border-t p-2">
         <button
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted text-sm hover:bg-panel-2 hover:text-text"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
           onClick={onAdd}
           type="button"
         >
@@ -65,7 +65,7 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
           Add project
         </button>
         <button
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted text-sm hover:bg-panel-2 hover:text-text"
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
           onClick={onOpenSettings}
           type="button"
         >
@@ -74,7 +74,7 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
         </button>
         {onOpenGallery ? (
           <button
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted text-sm hover:bg-panel-2 hover:text-text"
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
             onClick={onOpenGallery}
             type="button"
           >
@@ -96,7 +96,7 @@ function ProjectAvatar({ project }: { project: ProjectSummary }) {
   const avatar = useProjectAvatar(project.id);
   const monogram = project.name.trim().charAt(0).toUpperCase() || "?";
   return (
-    <div className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-panel-3 font-medium text-muted text-xs">
+    <div className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-3 font-medium text-muted-foreground text-xs">
       {avatar ? <img alt="" className="size-full object-cover" src={avatar} /> : <span>{monogram}</span>}
     </div>
   );

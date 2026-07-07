@@ -1,3 +1,4 @@
+import { Button } from "@pg-worktrees/ui/components/button";
 import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@shared/domain";
 import type { ReactNode, Ref } from "react";
 import { memo } from "react";
@@ -7,7 +8,6 @@ import { OrphansDetail } from "./detail/orphans-detail";
 import { SnapshotRunDetail } from "./detail/snapshot-run-detail";
 import { WorktreeDetail, WorktreeHeaderActions, WorktreeHeaderTitle } from "./detail/worktree-detail";
 import type { SelectionId } from "./topology-canvas";
-import { Button } from "./ui/button";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
@@ -34,7 +34,7 @@ interface DetailPanelProps {
 /** The pane header's title for a base/snapshot node: just the database name (mono, truncated). */
 function HeaderName({ name }: { name: string }) {
   return (
-    <span className="min-w-0 truncate font-mono text-sm text-text" title={name}>
+    <span className="min-w-0 truncate font-mono text-foreground text-sm" title={name}>
       {name}
     </span>
   );
@@ -63,13 +63,21 @@ export const DetailPanel = memo(function DetailPanel({
   let body: ReactNode = null;
   // The pane header carries the selected entity's identity + actions; non-worktree
   // panes keep the generic "Details" title (they render their own name in the body).
-  let title: ReactNode = <span className="font-medium text-sm text-text">Details</span>;
+  let title: ReactNode = <span className="font-medium text-foreground text-sm">Details</span>;
   let actions: ReactNode = null;
   if (selectedId === "base" && graph.base) {
     title = <HeaderName name={graph.base.name} />;
     actions = <BaseLikeHeaderActions node={graph.base} />;
     body = (
-      <BaseLikeDetail backups={graph.backups} baseMigrationStatus={graph.baseMigrationStatus} busy={busy} node={graph.base} onAction={onAction} projectId={projectId} variant="base" />
+      <BaseLikeDetail
+        backups={graph.backups}
+        baseMigrationStatus={graph.baseMigrationStatus}
+        busy={busy}
+        node={graph.base}
+        onAction={onAction}
+        projectId={projectId}
+        variant="base"
+      />
     );
   } else if (selectedId === "snapshot" && graph.snapshotState) {
     title = <HeaderName name={graph.snapshot?.name ?? naming.snapshotDbName} />;
@@ -119,8 +127,8 @@ export const DetailPanel = memo(function DetailPanel({
   }
 
   return (
-    <aside className="flex h-full shrink-0 flex-col bg-panel" ref={ref} style={{ width }}>
-      <div className="flex h-[52px] shrink-0 items-center gap-2 border-line border-b px-4">
+    <aside className="flex h-full shrink-0 flex-col bg-card" ref={ref} style={{ width }}>
+      <div className="flex h-[52px] shrink-0 items-center gap-2 border-border border-b px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
         <div className="flex shrink-0 items-center gap-1">
           {actions}
@@ -132,7 +140,7 @@ export const DetailPanel = memo(function DetailPanel({
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-4">
-        {body ?? <p className="pt-8 text-center text-muted text-sm">Select a node in the topology or table to see details.</p>}
+        {body ?? <p className="pt-8 text-center text-muted-foreground text-sm">Select a node in the topology or table to see details.</p>}
       </div>
     </aside>
   );

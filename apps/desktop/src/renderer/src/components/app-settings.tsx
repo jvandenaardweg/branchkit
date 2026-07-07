@@ -1,9 +1,9 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Switch } from "@pg-worktrees/ui/components/switch";
 import type { CliInstallStatus, LoginItemState } from "@shared/api";
 import { type ReactNode, useEffect, useState } from "react";
 import { DownloadIcon, SettingsIcon } from "./icons";
-import { Button } from "./ui/button";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
-import { Switch } from "./ui/switch";
 import { useToast } from "./ui/toast";
 
 const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; description: ReactNode }[] = [

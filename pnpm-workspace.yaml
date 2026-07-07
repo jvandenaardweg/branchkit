@@ -4,6 +4,7 @@ packages:
 
 allowBuilds:
   cpu-features: false
+  msw: false
   electron: true
   electron-winstaller: false
   esbuild: true

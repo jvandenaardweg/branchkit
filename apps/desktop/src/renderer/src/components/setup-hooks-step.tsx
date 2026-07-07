@@ -6,13 +6,14 @@
  * fast path. When the CLI shim is missing the cards are disabled behind a CliBanner
  * whose install re-enables them.
  */
+
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Notice } from "./ui/notice";
 
 export function SetupHooksStep({
   integrations,
@@ -36,8 +37,8 @@ export function SetupHooksStep({
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <h2 className="font-semibold text-base text-text">Connect your agent</h2>
-        <p className="mt-1 text-muted text-sm">
+        <h2 className="font-semibold text-base text-foreground">Connect your agent</h2>
+        <p className="mt-1 text-muted-foreground text-sm">
           When your agent creates a worktree, the hook clones it a database branch and writes its env file — zero clicks.
         </p>
       </div>
@@ -103,11 +104,11 @@ function HookToolCard({
         <BrandChip tool={status.tool} />
         <div className="flex flex-1 flex-col gap-1">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-sm text-text">{status.label}</span>
+            <span className="font-medium text-foreground text-sm">{status.label}</span>
             <Badge tone={badge.tone}>{badge.label}</Badge>
             {status.detected ? <Badge tone="purple">detected</Badge> : null}
           </div>
-          <span className="text-muted text-xs">{status.description}</span>
+          <span className="text-muted-foreground text-xs">{status.description}</span>
         </div>
       </div>
 
@@ -115,11 +116,11 @@ function HookToolCard({
         <ManualSetupNotice tool={status.tool} />
       ) : (
         <div className="flex items-center justify-end gap-3">
-          <button className="text-faint text-xs underline hover:text-text" onClick={togglePreview} type="button">
+          <button className="text-faint text-xs underline hover:text-foreground" onClick={togglePreview} type="button">
             {preview ? "hide preview" : "preview"}
           </button>
           {isConfigured ? null : (
-            <Button disabled={disabled || busy} onClick={setUp} size="sm" variant="default">
+            <Button disabled={disabled || busy} onClick={setUp} size="sm">
               {busy ? "setting up…" : status.state === "stale" ? "Update" : "Set up"}
             </Button>
           )}

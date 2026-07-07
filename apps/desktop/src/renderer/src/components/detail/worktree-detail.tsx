@@ -1,3 +1,14 @@
+import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
+import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@pg-worktrees/ui/components/dropdown-menu";
+import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ActionKind, ActionRequest, CollationMismatch, MigrationDiffCounts, MigrationStatus, WorktreeNode } from "@shared/domain";
 import { useState } from "react";
 import { useNow } from "../../hooks/use-now";
@@ -17,12 +28,7 @@ import {
   type WorktreeVerdict,
   worktreeVerdict,
 } from "../status-pill";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Collapsible } from "../ui/collapsible";
 import { ConfirmDialog } from "../ui/confirm-dialog";
-import { Menu, MenuItem, MenuSeparator } from "../ui/menu";
-import { Notice } from "../ui/notice";
 import { useToast } from "../ui/toast";
 import { CopyField, Field, PathField } from "./fields";
 
@@ -31,7 +37,7 @@ export function WorktreeHeaderTitle({ worktree }: { worktree: WorktreeNode }) {
   const pinned = Boolean(worktree.meta.protectedAt);
   return (
     <>
-      <span className="min-w-0 truncate font-mono text-sm text-text" title={worktree.dbName}>
+      <span className="min-w-0 truncate font-mono text-foreground text-sm" title={worktree.dbName}>
         {worktree.dbName}
       </span>
       {worktree.isCurrent ? (
@@ -84,26 +90,31 @@ export function WorktreeHeaderActions({
   const unmerged = unmergedMigrationsWarning(worktree.migrations);
   return (
     <>
-      <Menu
-        trigger={
-          <Button aria-label="More actions" size="sm" square variant="ghost">
-            <EllipsisIcon />
-          </Button>
-        }
-      >
-        {connectionString ? <MenuItem onClick={() => copy("connection string", connectionString)}>Copy connection string</MenuItem> : null}
-        <MenuItem onClick={() => copy("worktree path", path)}>Copy worktree path</MenuItem>
-        <MenuItem onClick={() => copy("database name", dbName)}>Copy database name</MenuItem>
-        {branch ? <MenuItem onClick={() => copy("branch name", branch)}>Copy branch name</MenuItem> : null}
-        <MenuSeparator />
-        <MenuItem disabled={disabled} onClick={() => onSetProtected(dbName, !pinned)}>
-          {pinned ? "Unprotect database" : "Protect database"}
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="destructive">
-          Drop database…
-        </MenuItem>
-      </Menu>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button aria-label="More actions" size="sm" square variant="ghost">
+              <EllipsisIcon />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end" className="w-auto min-w-40">
+          {connectionString ? (
+            <DropdownMenuItem onClick={() => copy("connection string", connectionString)}>Copy connection string</DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onClick={() => copy("worktree path", path)}>Copy worktree path</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => copy("database name", dbName)}>Copy database name</DropdownMenuItem>
+          {branch ? <DropdownMenuItem onClick={() => copy("branch name", branch)}>Copy branch name</DropdownMenuItem> : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={disabled} onClick={() => onSetProtected(dbName, !pinned)}>
+            {pinned ? "Unprotect database" : "Protect database"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={disabled || pinned} onClick={() => setConfirmDrop(true)} variant="destructive">
+            Drop database…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ConfirmDialog
         confirmDisabled={disabled}
         confirmLabel="Confirm drop"
@@ -258,7 +269,7 @@ export function WorktreeDetail({
       ) : null}
 
       {/* Full-bleed divider (cancels the panel's p-4) so metadata reads as its own section. */}
-      <div className="-mx-4 border-line border-t" />
+      <div className="-mx-4 border-border border-t" />
 
       <Collapsible label="Details">
         <CopyField label="database" value={worktree.dbName} />
@@ -326,7 +337,7 @@ function MigrationSection({
   const tone: "amber" | "red" = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
   return (
     // -mx-4 cancels the pane's p-4 so the divider rules span the full pane width.
-    <div className="-mx-4 flex flex-col gap-3 border-line border-t border-b px-4 py-4">
+    <div className="-mx-4 flex flex-col gap-3 border-border border-t border-b px-4 py-4">
       <Notice className="flex flex-col gap-1.5" tone={tone}>
         <p className="font-medium">{line.text}</p>
         {explanation ? <p>{explanation}</p> : null}
@@ -359,7 +370,7 @@ function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
   return (
     <div>
       <InlineStatus tone={verdict.tone}>{verdict.headline}</InlineStatus>
-      {verdict.explanation ? <p className="pl-4 text-muted text-xs">{verdict.explanation}</p> : null}
+      {verdict.explanation ? <p className="pl-4 text-muted-foreground text-xs">{verdict.explanation}</p> : null}
     </div>
   );
 }

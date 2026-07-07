@@ -1,32 +1,39 @@
+import { Badge, DOT_TONES, TONES, type Tone } from "@pg-worktrees/ui/components/badge";
+import { BUTTON_VARIANT_KEYS, Button } from "@pg-worktrees/ui/components/button";
+import { Card } from "@pg-worktrees/ui/components/card";
+import { Checkbox } from "@pg-worktrees/ui/components/checkbox";
+import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
+import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@pg-worktrees/ui/components/dropdown-menu";
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { Input } from "@pg-worktrees/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
+import { Field } from "@pg-worktrees/ui/components/labeled-field";
+import { Notice } from "@pg-worktrees/ui/components/notice";
+import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
+import { Select } from "@pg-worktrees/ui/components/select-simple";
+import { Switch } from "@pg-worktrees/ui/components/switch";
+import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { EllipsisIcon, KeyRoundIcon, MergeIcon, PuzzleIcon, RefreshIcon, SettingsIcon, TagIcon, WarningIcon } from "./icons";
 import { MigrationRow } from "./migration-diff-screen";
-import { Badge, DOT_TONES, TONES, type Tone } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Card } from "./ui/card";
-import { Checkbox, CheckboxField } from "./ui/checkbox";
-import { Collapsible } from "./ui/collapsible";
 import { ConfirmDialog } from "./ui/confirm-dialog";
-import { EmptyState } from "./ui/empty-state";
-import { Field } from "./ui/field";
 import { FormCheckboxField, FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
-import { Input, InputGroup } from "./ui/input";
-import { Menu, MenuItem, MenuSeparator } from "./ui/menu";
-import { Notice } from "./ui/notice";
 import { Page } from "./ui/page";
 import { SectionHeader, SectionTitle } from "./ui/section-header";
-import { SegmentedControl } from "./ui/segmented-control";
-import { Select } from "./ui/select";
 import { type SaveState, SaveStatus, SettingRow, SettingsNav, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { StepIndicator } from "./ui/step-indicator";
-import { Switch } from "./ui/switch";
 import { useToast } from "./ui/toast";
-import { Tooltip } from "./ui/tooltip";
 
-const BUTTON_VARIANTS = ["default", "outline", "ghost", "destructive", "snapshot"] as const;
 const BADGE_TONES = Object.keys(TONES) as Tone[];
 
 /**
@@ -75,25 +82,25 @@ function ButtonsSection() {
       <SectionTitle>Button</SectionTitle>
       {(["default", "sm"] as const).map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={size}>
-          {BUTTON_VARIANTS.map((variant) => (
+          {BUTTON_VARIANT_KEYS.map((variant) => (
             <Button key={variant} size={size} variant={variant}>
               {variant}
             </Button>
           ))}
-          <Button disabled size={size}>
+          <Button disabled size={size} variant="outline">
             disabled
           </Button>
         </div>
       ))}
-      <p className="text-muted text-xs">square (icon-only)</p>
+      <p className="text-muted-foreground text-xs">square (icon-only)</p>
       {(["default", "sm"] as const).map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={`square-${size}`}>
-          {BUTTON_VARIANTS.map((variant) => (
+          {BUTTON_VARIANT_KEYS.map((variant) => (
             <Button aria-label={`${variant} action`} key={variant} size={size} square variant={variant}>
               <EllipsisIcon />
             </Button>
           ))}
-          <Button aria-label="disabled action" disabled size={size} square>
+          <Button aria-label="disabled action" disabled size={size} square variant="outline">
             <EllipsisIcon />
           </Button>
         </div>
@@ -119,11 +126,11 @@ function BadgesSection() {
             {tone.charAt(0).toUpperCase()}
           </Badge>
         ))}
-        <span className="text-muted text-xs">size="count" — fixed 16px circle for a single number/glyph</span>
+        <span className="text-muted-foreground text-xs">size="count" — fixed 16px circle for a single number/glyph</span>
       </div>
       <div className="flex items-center gap-3">
         {BADGE_TONES.map((tone) => (
-          <span className="flex items-center gap-1.5 text-muted text-xs" key={tone}>
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={tone}>
             <span className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} />
             {tone}
           </span>
@@ -179,16 +186,16 @@ function BrandIconsSection() {
       <SectionTitle>Brand marks</SectionTitle>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-col items-center gap-1">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-panel-2">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-surface-2">
             <ClaudeBrandIcon className="size-5 text-claude" />
           </span>
           <span className="text-faint text-xs">Claude · text-claude</span>
         </div>
         <div className="flex flex-col items-center gap-1">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-panel-2">
-            <CursorBrandIcon className="size-5 text-text" />
+          <span className="flex size-8 items-center justify-center rounded-lg bg-surface-2">
+            <CursorBrandIcon className="size-5 text-foreground" />
           </span>
-          <span className="text-faint text-xs">Cursor · text-text</span>
+          <span className="text-faint text-xs">Cursor · text-foreground</span>
         </div>
       </div>
       <p className="text-faint text-xs">Own filled SVGs (not the stroked icons.tsx base); consumers tint via currentColor.</p>
@@ -217,10 +224,10 @@ function FormSection() {
       </div>
       <Field hint="InputGroup: bare input + adjacent button under one border." label="Input group">
         <InputGroup>
-          <Input readOnly value="postgres://postgres@localhost:5432/app_dev" variant="bare" />
-          <button className="flex shrink-0 items-center border-line border-l px-2 text-text text-xs hover:bg-panel-2" type="button">
-            copy
-          </button>
+          <InputGroupInput readOnly value="postgres://postgres@localhost:5432/app_dev" />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton>copy</InputGroupButton>
+          </InputGroupAddon>
         </InputGroup>
       </Field>
     </Card>
@@ -301,8 +308,8 @@ function SelectSection() {
           />
         </Field>
         <Field hint="Inline variant inside a labeled shell." label="Inline variant">
-          <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-line bg-panel-2">
-            <span className="flex items-center border-line border-r px-3 text-muted text-xs">Worktree</span>
+          <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
+            <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
             <Select
               mono={false}
               onValueChange={setInline}
@@ -330,7 +337,7 @@ function CheckboxSection() {
       <div className="flex items-center gap-3">
         <Checkbox checked={bare} onCheckedChange={setBare} />
         <Checkbox checked disabled onCheckedChange={() => {}} />
-        <span className="text-muted text-xs">bare + disabled</span>
+        <span className="text-muted-foreground text-xs">bare + disabled</span>
       </div>
       <CheckboxField
         checked={withHint}
@@ -352,7 +359,9 @@ function SwitchSection() {
         <Switch checked={on} onCheckedChange={setOn} />
         <Switch checked disabled onCheckedChange={() => {}} />
         <Switch checked={false} disabled onCheckedChange={() => {}} />
-        <span className="text-muted text-xs">on · disabled-on · disabled-off — persistent boolean preferences (settings toggles).</span>
+        <span className="text-muted-foreground text-xs">
+          on · disabled-on · disabled-off — persistent boolean preferences (settings toggles).
+        </span>
       </div>
       <Card variant="inset">
         <SettingRow
@@ -388,24 +397,27 @@ function MenuSection() {
     <Card>
       <SectionTitle>Menu</SectionTitle>
       <div className="flex items-center gap-3">
-        <Menu
-          trigger={
-            <Button aria-label="More actions" size="sm" variant="ghost">
-              <EllipsisIcon />
-            </Button>
-          }
-        >
-          <MenuItem onClick={() => {}}>Protect database</MenuItem>
-          <MenuItem onClick={() => {}}>Reveal in file manager</MenuItem>
-          <MenuSeparator />
-          <MenuItem disabled onClick={() => {}}>
-            Disabled item
-          </MenuItem>
-          <MenuItem onClick={() => {}} variant="destructive">
-            Drop database…
-          </MenuItem>
-        </Menu>
-        <span className="text-muted text-xs">Overflow menu for rare/secondary actions. Keyboard: arrows, Enter, Esc.</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button aria-label="More actions" size="sm" variant="ghost">
+                <EllipsisIcon />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="w-auto min-w-40">
+            <DropdownMenuItem onClick={() => {}}>Protect database</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => {}}>Reveal in file manager</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled onClick={() => {}}>
+              Disabled item
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => {}} variant="destructive">
+              Drop database…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span className="text-muted-foreground text-xs">Overflow menu for rare/secondary actions. Keyboard: arrows, Enter, Esc.</span>
       </div>
     </Card>
   );
@@ -417,12 +429,12 @@ function CollapsibleSection() {
       <SectionTitle>Collapsible</SectionTitle>
       <Card variant="inset">
         <Collapsible label="history">
-          <p className="text-muted text-xs">Closed by default — the chevron rotates and the height animates open.</p>
+          <p className="text-muted-foreground text-xs">Closed by default — the chevron rotates and the height animates open.</p>
         </Collapsible>
       </Card>
       <Card variant="inset">
         <Collapsible defaultOpen label="history">
-          <p className="text-muted text-xs">This one starts open via defaultOpen.</p>
+          <p className="text-muted-foreground text-xs">This one starts open via defaultOpen.</p>
         </Collapsible>
       </Card>
     </Card>
@@ -467,18 +479,18 @@ function MigrationDiffSection() {
           defaultOpen
           label={
             <span className="flex items-center gap-2">
-              <span className="font-mono text-text text-xs">rich ReactNode label</span>
+              <span className="font-mono text-foreground text-xs">rich ReactNode label</span>
               <Badge tone="red">2 destructive</Badge>
             </span>
           }
         >
-          <p className="text-muted text-xs">
+          <p className="text-muted-foreground text-xs">
             Collapsible now accepts a ReactNode label — a migration name plus severity badges live in the trigger.
           </p>
         </Collapsible>
       </Card>
       {/* Flat schema-diff list: left severity rail + line-numbered SQL (destructive fixture starts open). */}
-      <div className="divide-y divide-line border-line border-t border-b">
+      <div className="divide-y divide-border border-border border-t border-b">
         {DIFF_FIXTURES.map((migration) => (
           <MigrationRow key={migration.migration} migration={migration} />
         ))}
@@ -492,13 +504,13 @@ function CardsSection() {
     <Card>
       <SectionTitle>Card</SectionTitle>
       <Card variant="inset">
-        <p className="text-muted text-xs">inset — nested panel surface (bg-panel-2, rounded-lg).</p>
+        <p className="text-muted-foreground text-xs">inset — nested panel surface (bg-surface-2, rounded-lg).</p>
       </Card>
       <Card as="fieldset" legend="fieldset legend" variant="inset">
-        <p className="text-muted text-xs">as="fieldset" with a legend.</p>
+        <p className="text-muted-foreground text-xs">as="fieldset" with a legend.</p>
       </Card>
       <Card className="p-4" variant="shell">
-        <p className="text-muted text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
+        <p className="text-muted-foreground text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
       </Card>
     </Card>
   );
@@ -653,13 +665,13 @@ function SettingsLayoutSection() {
       </p>
       <div className="flex items-center gap-3">
         {SAVE_STATES.map((state) => (
-          <span className="flex items-center gap-1.5 text-muted text-xs" key={state}>
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={state}>
             <SaveStatus state={state} />
             <span className="text-faint">{state}</span>
           </span>
         ))}
       </div>
-      <div className="flex gap-4 rounded-xl border border-line bg-panel p-3">
+      <div className="flex gap-4 rounded-xl border border-border bg-card p-3">
         <div className="w-48 shrink-0">
           <SettingsNav active={active} items={SETTINGS_NAV} onNavigate={setActive} />
         </div>
@@ -691,9 +703,9 @@ const RADII = [
 ];
 
 const SURFACES = [
-  { className: "bg-panel", label: "panel · page card" },
-  { className: "bg-panel-2", label: "panel-2 · nested/inset" },
-  { className: "bg-panel-3", label: "panel-3 · hover/active" },
+  { className: "bg-card", label: "panel · page card" },
+  { className: "bg-surface-2", label: "panel-2 · nested/inset" },
+  { className: "bg-surface-3", label: "panel-3 · hover/active" },
 ];
 
 function SwatchSection() {
@@ -703,7 +715,7 @@ function SwatchSection() {
       <div className="flex flex-wrap gap-3">
         {RADII.map((radius) => (
           <div className="flex flex-col items-center gap-1" key={radius.className}>
-            <div className={`size-14 border border-line bg-panel-2 ${radius.className}`} />
+            <div className={`size-14 border border-border bg-surface-2 ${radius.className}`} />
             <span className="text-faint text-xs">{radius.label}</span>
           </div>
         ))}
@@ -711,19 +723,19 @@ function SwatchSection() {
       <div className="flex flex-wrap gap-3">
         {SURFACES.map((surface) => (
           <div className="flex flex-col items-center gap-1" key={surface.className}>
-            <div className={`size-14 rounded-lg border border-line ${surface.className}`} />
+            <div className={`size-14 rounded-lg border border-border ${surface.className}`} />
             <span className="text-faint text-xs">{surface.label}</span>
           </div>
         ))}
       </div>
       <div className="flex flex-wrap gap-3">
         <div className="flex flex-col items-center gap-1">
-          <div className="size-14 rounded-lg border border-line bg-claude" />
+          <div className="size-14 rounded-lg border border-border bg-claude" />
           <span className="text-faint text-xs">claude · brand tint</span>
         </div>
       </div>
       <p className="text-faint text-xs">
-        Focus is always neutral (line-selected); green/amber/red are status tones, never focus. `claude` is a brand tint only.
+        Focus is always neutral (ring); green/amber/red are status tones, never focus. `claude` is a brand tint only.
       </p>
     </Card>
   );
