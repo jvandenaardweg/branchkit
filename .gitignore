@@ -10,6 +10,7 @@ next-env.d.ts
 !.env.example
 .DS_Store
 .claude/worktrees/
+.claude/skills/ui-ux-pro-max/scripts/__pycache__/
 # Build artifact of apps/desktop/scripts/build-cli.mjs (the vendored pg binaries stay tracked).
 apps/desktop/resources/cli/
 # Vitest coverage reports.
