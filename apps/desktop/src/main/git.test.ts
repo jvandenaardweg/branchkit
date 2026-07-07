@@ -47,11 +47,11 @@ beforeEach(() => {
 
 describe("parseGithubOwner", () => {
   it("extracts the owner from every github.com remote form", () => {
-    expect(parseGithubOwner("git@github.com:acme-com/app.git")).toBe("acme-com");
-    expect(parseGithubOwner("https://github.com/acme-com/app.git")).toBe("acme-com");
-    expect(parseGithubOwner("https://github.com/acme-com/app")).toBe("acme-com");
-    expect(parseGithubOwner("ssh://git@github.com/acme-com/app.git")).toBe("acme-com");
-    expect(parseGithubOwner("https://github.com/acme-com/app/")).toBe("acme-com");
+    expect(parseGithubOwner("git@github.com:acme/app.git")).toBe("acme");
+    expect(parseGithubOwner("https://github.com/acme/app.git")).toBe("acme");
+    expect(parseGithubOwner("https://github.com/acme/app")).toBe("acme");
+    expect(parseGithubOwner("ssh://git@github.com/acme/app.git")).toBe("acme");
+    expect(parseGithubOwner("https://github.com/acme/app/")).toBe("acme");
   });
 
   it("returns null for non-github or malformed remotes", () => {
@@ -63,14 +63,14 @@ describe("parseGithubOwner", () => {
 
 describe("toExternalGitUrl", () => {
   it("rewrites scp and ssh remotes to a browsable https url and strips .git", () => {
-    expect(toExternalGitUrl("git@github.com:acme-com/app.git")).toBe("https://github.com/acme-com/app");
-    expect(toExternalGitUrl("ssh://git@github.com/acme-com/app.git")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("git@github.com:acme/app.git")).toBe("https://github.com/acme/app");
+    expect(toExternalGitUrl("ssh://git@github.com/acme/app.git")).toBe("https://github.com/acme/app");
     expect(toExternalGitUrl("git://gitlab.com/owner/repo.git")).toBe("https://gitlab.com/owner/repo");
   });
 
   it("normalizes http(s) remotes and leaves anything else untouched", () => {
-    expect(toExternalGitUrl("https://github.com/acme-com/app.git")).toBe("https://github.com/acme-com/app");
-    expect(toExternalGitUrl("https://github.com/acme-com/app")).toBe("https://github.com/acme-com/app");
+    expect(toExternalGitUrl("https://github.com/acme/app.git")).toBe("https://github.com/acme/app");
+    expect(toExternalGitUrl("https://github.com/acme/app")).toBe("https://github.com/acme/app");
     expect(toExternalGitUrl("/local/path/to/repo")).toBe("/local/path/to/repo");
   });
 });
@@ -79,15 +79,15 @@ describe("originRemoteUrl / githubOwner", () => {
   it("reads and caches the origin remote url per repo dir", async () => {
     mockGit((args) => {
       if (args.includes("remote") && args.includes("get-url")) {
-        return "git@github.com:acme-com/app.git\n";
+        return "git@github.com:acme/app.git\n";
       }
       throw new Error(`unexpected git call: ${args.join(" ")}`);
     });
 
-    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme-com/app.git");
-    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme-com/app.git");
+    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme/app.git");
+    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme/app.git");
     expect(execFileMock).toHaveBeenCalledTimes(1);
-    expect(await githubOwner("/repo")).toBe("acme-com");
+    expect(await githubOwner("/repo")).toBe("acme");
   });
 
   it("caches a missing origin as null (no repeated git calls)", async () => {

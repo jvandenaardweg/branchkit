@@ -102,28 +102,8 @@ function createWindow(): BrowserWindow {
           // `[].every()` is vacuously true — an empty bundle must read as a failure.
           const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
           console.log("PGWT_PGBIN", JSON.stringify({ majors, pgDump }));
-
-          // Optional live integration: add a project (exercising safeStorage), fetch its
-          // topology via IPC, then remove it. Driven entirely through window.api.
-          if (process.env.PGWT_TEST_CONN && process.env.PGWT_TEST_REPO) {
-            const input = {
-              name: "smoke-test",
-              repoDir: process.env.PGWT_TEST_REPO,
-              baseConnectionString: process.env.PGWT_TEST_CONN,
-              naming: {
-                baseDbName: "acme_development",
-                snapshotDbName: "acme_snapshot",
-                devDbPrefix: "acme_dev_",
-                backupInfix: "_bak_",
-              },
-              migration: { type: "prisma", migrationsPath: "packages/database/prisma/schema/migrations" },
-              injection: { mode: "display" },
-            };
-            const integration = await win.webContents.executeJavaScript(
-              `(async () => { const p = await window.api.projects.add(${JSON.stringify(input)}); try { const t = await window.api.topology.get(p.id); return JSON.stringify({ ok: true, reachable: t.reachable, base: t.base?.name, worktrees: t.worktrees.length, withDb: t.worktrees.filter(w => w.dbExists).length }); } finally { await window.api.projects.remove(p.id); } })()`
-            );
-            console.log("PGWT_INTEGRATION", integration);
-          }
+          // The live provision + catalog-read path is covered by pg-client.integration.test.ts
+          // (testcontainers Postgres), so the in-app smoke run stays a pure render/IPC check.
         } catch (error) {
           console.error("PGWT_SMOKE_FAIL", error instanceof Error ? error.message : error);
         } finally {

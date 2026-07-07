@@ -7,21 +7,21 @@
  *
  * Solution: give each worktree its own database, cloned from a snapshot of your
  * complete local dev data. Because the seed is only a thin slice, the snapshot DB
- * is a full copy of `acme_development` (your accumulated local data),
+ * is a full copy of `app_development` (your accumulated local data),
  * refreshed on demand. New worktree DBs are created with
  * `CREATE DATABASE ... TEMPLATE snapshot`, which is a fast filesystem copy that
  * carries all rows along — and never touches your running dev DB.
  *
  * Commands:
  *   refresh                 Rebuild the snapshot DB from BASE_DB (live-safe pg_dump | pg_restore)
- *   backup                  Snapshot BASE_DB to acme_development_bak_<timestamp>
+ *   backup                  Snapshot BASE_DB to app_development_bak_<timestamp>
  *   drop-backup <name>      Drop a timestamped backup database (refuses non-backup names)
  *   restore-backup <name> [--yes]  Restore a backup over BASE_DB + snapshot (current base is preserved as a new backup first)
- *   create [name]           Create acme_dev_<name> from snapshot + patch this worktree's .env (destructive: re-clones)
+ *   create [name]           Create app_dev_<name> from snapshot + patch this worktree's .env (destructive: re-clones)
  *   ensure [name]           Idempotent create: clone from snapshot only if missing, else just patch .env (used by worktree setup)
- *   drop    [name]          Drop acme_dev_<name>
+ *   drop    [name]          Drop app_dev_<name>
  *   promote [name] [--yes]  Replace BASE_DB + snapshot with this branch's DB (backs up base first)
- *   list                    List all acme_dev_* databases
+ *   list                    List all app_dev_* databases
  *   orphans                 List worktree databases whose worktree no longer exists
  *   sweep [--yes]           Drop all orphaned worktree databases (protected ones are skipped)
  *
@@ -37,7 +37,7 @@
  * Env overrides:
  *   DATABASE_URL       connection to the local Postgres (preferred over the repo's .env)
  *   WORKTREE_REPO_DIR  git repo whose worktrees are managed (or pass --repo <dir>)
- *   BASE_DB            source DB for snapshot      (default: acme_development)
+ *   BASE_DB            source DB for snapshot      (default: app_development)
  *   PG_IMAGE           client image                 (default: postgres:16)
  *
  * Usage:
@@ -823,7 +823,7 @@ async function sweepOrphanDbs(connection: Connection, skipConfirm: boolean, repo
 function resolveName(arg: string | undefined, targetPath: string): string {
   const branch = arg ?? getBranchForPath(targetPath);
   // A detached worktree reports the literal ref "HEAD"; every one would collide on
-  // acme_dev_head and silently overwrite each other. Require an explicit name.
+  // app_dev_head and silently overwrite each other. Require an explicit name.
   if (!arg && branch === "HEAD") {
     throw new Error(
       `worktree at ${targetPath} is in detached HEAD state — cannot derive a unique database name. Pass one explicitly, e.g. "worktree:db:create <name>".`

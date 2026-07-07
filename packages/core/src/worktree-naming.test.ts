@@ -38,7 +38,7 @@ describe("slugifyBranch", () => {
   it("truncates long branch names to fit postgres identifier limit", () => {
     const longBranch = "a".repeat(100);
     const slug = slugifyBranch(longBranch);
-    expect(`acme_dev_${slug}`.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+    expect(`app_dev_${slug}`.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
   });
 
   it("collides for branches that normalize to the same slug", () => {
@@ -48,13 +48,13 @@ describe("slugifyBranch", () => {
 
 describe("devDbNameForBranch", () => {
   it("prefixes slug with dev db prefix", () => {
-    expect(devDbNameForBranch("main")).toBe("acme_dev_main");
+    expect(devDbNameForBranch("main")).toBe("app_dev_main");
   });
 });
 
 describe("shadowDbNameFor", () => {
   it("appends the shadow suffix to short parent names", () => {
-    expect(shadowDbNameFor("acme_dev_main")).toBe("acme_dev_main_shadow");
+    expect(shadowDbNameFor("app_dev_main")).toBe("app_dev_main_shadow");
   });
 
   it("truncates the parent (never the suffix) to stay within the identifier limit", () => {
@@ -106,7 +106,7 @@ describe("parseBackupTimestamp", () => {
   });
 
   it("returns null for unrelated database names", () => {
-    expect(parseBackupTimestamp("acme_dev_feature")).toBeNull();
+    expect(parseBackupTimestamp("app_dev_feature")).toBeNull();
   });
 
   it("returns null when the trailing stamp is too short", () => {
@@ -124,7 +124,7 @@ describe("isBackupDbName", () => {
   });
 
   it("rejects worktree and base names", () => {
-    expect(isBackupDbName("acme_dev_main")).toBe(false);
+    expect(isBackupDbName("app_dev_main")).toBe(false);
     expect(isBackupDbName(BASE_DB)).toBe(false);
   });
 });
@@ -132,29 +132,29 @@ describe("isBackupDbName", () => {
 describe("findOrphanDbNames", () => {
   const dbs = [
     BASE_DB,
-    "acme_snapshot",
-    "acme_dev_main",
-    "acme_dev_feature_foo",
-    "acme_dev_gone_branch",
+    "app_snapshot",
+    "app_dev_main",
+    "app_dev_feature_foo",
+    "app_dev_gone_branch",
     `${BASE_DB}_bak_20260630143022`,
     "unrelated_db",
   ];
 
   it("returns dev-prefixed databases no live branch claims, sorted", () => {
-    expect(findOrphanDbNames(dbs, ["main"])).toEqual(["acme_dev_feature_foo", "acme_dev_gone_branch"]);
+    expect(findOrphanDbNames(dbs, ["main"])).toEqual(["app_dev_feature_foo", "app_dev_gone_branch"]);
   });
 
   it("never reports base, snapshot, backup, or non-prefixed databases", () => {
-    expect(findOrphanDbNames(dbs, [])).toEqual(["acme_dev_feature_foo", "acme_dev_gone_branch", "acme_dev_main"]);
+    expect(findOrphanDbNames(dbs, [])).toEqual(["app_dev_feature_foo", "app_dev_gone_branch", "app_dev_main"]);
   });
 
   it("treats a slug-collision database as claimed while either branch lives", () => {
-    expect(findOrphanDbNames(["acme_dev_feature_foo"], ["feature/foo"])).toEqual([]);
-    expect(findOrphanDbNames(["acme_dev_feature_foo"], ["feature-foo"])).toEqual([]);
+    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature/foo"])).toEqual([]);
+    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature-foo"])).toEqual([]);
   });
 
   it("does not let an empty-slug branch claim the bare prefix", () => {
-    expect(findOrphanDbNames(["acme_dev_"], ["///"])).toEqual(["acme_dev_"]);
+    expect(findOrphanDbNames(["app_dev_"], ["///"])).toEqual(["app_dev_"]);
   });
 
   it("respects a custom naming config", () => {
@@ -163,13 +163,13 @@ describe("findOrphanDbNames", () => {
   });
 
   it("treats a live branch's shadow database as claimed", () => {
-    const names = ["acme_dev_main", "acme_dev_main_shadow"];
+    const names = ["app_dev_main", "app_dev_main_shadow"];
     expect(findOrphanDbNames(names, ["main"])).toEqual([]);
   });
 
   it("reports a dead branch's shadow database as orphaned alongside its parent", () => {
-    const names = ["acme_dev_gone", "acme_dev_gone_shadow"];
-    expect(findOrphanDbNames(names, ["main"])).toEqual(["acme_dev_gone", "acme_dev_gone_shadow"]);
+    const names = ["app_dev_gone", "app_dev_gone_shadow"];
+    expect(findOrphanDbNames(names, ["main"])).toEqual(["app_dev_gone", "app_dev_gone_shadow"]);
   });
 });
 
@@ -177,13 +177,13 @@ describe("findSlugCollisions", () => {
   it("groups branches that map to the same dev database", () => {
     const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"]);
     expect(collisions.size).toBe(1);
-    expect(collisions.get("acme_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
+    expect(collisions.get("app_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
   });
 });
 
 describe("assertSafeIdentifier", () => {
   it("accepts plain identifiers", () => {
-    expect(() => assertSafeIdentifier("db", "acme_dev_main")).not.toThrow();
+    expect(() => assertSafeIdentifier("db", "app_dev_main")).not.toThrow();
   });
 
   it("rejects names with unsafe characters", () => {
