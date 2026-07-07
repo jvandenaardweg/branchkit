@@ -38,10 +38,21 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
 
 export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: ActivityEntry[]; onClear: () => void }) {
   const [expanded, setExpanded] = useState(false);
+  // Drives the "jump to latest" pill: false while the user has scrolled up from the end.
+  const [atBottom, setAtBottom] = useState(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // Follow the newest line while an action streams, but stop the moment the user
   // scrolls up to read — re-engage when they scroll back to the end.
   const stickToEndRef = useRef(true);
+
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      stickToEndRef.current = true;
+      setAtBottom(true);
+    }
+  };
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -61,6 +72,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
       className="shrink-0"
       onClick={() => {
         stickToEndRef.current = true;
+        setAtBottom(true);
         setExpanded(!expanded);
       }}
       size="sm"
@@ -75,7 +87,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
     return (
       <Card className="shrink-0" padding="none">
         <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
-          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
           <ActivityLine className="min-w-0 flex-1" event={shown} />
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear
@@ -92,7 +104,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
     <Card className="max-h-[45%] shrink-0 overflow-hidden" padding="none">
       <div className="flex min-h-0 flex-col text-xs">
         <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-1.5">
-          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : null}
+          {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">
             Activity <span className="font-normal text-faint">· {events.length} event(s)</span>
           </span>
@@ -101,19 +113,33 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
           </Button>
           {toggle}
         </div>
-        <div
-          className="flex flex-col gap-0.5 overflow-y-auto px-3 py-2"
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            stickToEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-          }}
-          ref={scrollRef}
-        >
-          {events.map((event) => (
-            // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
-            // once the list hits max-h; keep line height and let the container scroll.
-            <ActivityLine className="shrink-0" event={event} key={event.id} />
-          ))}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2"
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+              stickToEndRef.current = nearBottom;
+              setAtBottom(nearBottom);
+            }}
+            ref={scrollRef}
+          >
+            {events.map((event) => (
+              // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
+              // once the list hits max-h; keep line height and let the container scroll.
+              <ActivityLine className="shrink-0" event={event} key={event.id} />
+            ))}
+          </div>
+          {atBottom ? null : (
+            <button
+              className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border-strong bg-surface-3 px-2.5 py-1 text-muted-foreground shadow-md outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={jumpToLatest}
+              type="button"
+            >
+              <ChevronDownIcon className="size-3.5" />
+              New lines
+            </button>
+          )}
         </div>
       </div>
     </Card>

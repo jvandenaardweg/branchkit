@@ -7,7 +7,10 @@ import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { useEffect, useState } from "react";
-import { RefreshIcon } from "./icons";
+import { copyText } from "../lib/copy-text";
+import { CopyIcon, RefreshIcon } from "./icons";
+import { StatusToneIcon } from "./status-pill";
+import { useToast } from "./ui/toast";
 
 /**
  * Prism theme driven entirely by our design tokens (via raw `var(--*)` tokens), so the SQL
@@ -21,17 +24,17 @@ const SQL_THEME: PrismTheme = {
     { types: ["keyword"], style: { color: "var(--purple)" } },
     { types: ["string", "char", "variable"], style: { color: "var(--green)" } },
     { types: ["number", "boolean"], style: { color: "var(--amber-bright)" } },
-    { types: ["comment"], style: { color: "var(--faint)", fontStyle: "italic" } },
+    { types: ["comment"], style: { color: "var(--muted-foreground)", fontStyle: "italic" } },
     { types: ["operator", "punctuation"], style: { color: "var(--muted-foreground)" } },
     { types: ["function"], style: { color: "var(--foreground)" } },
   ],
 };
 
 /** One diff section's fixed heading copy + accent, keyed by relation. */
-const SECTIONS: Array<{ description: string; glyph: string; relation: MigrationRelation; textClass: string; title: string }> = [
-  { relation: "ahead", glyph: "▲", title: "AHEAD", description: "applied here, not on main", textClass: "text-red" },
-  { relation: "pending", glyph: "⚠", title: "PENDING", description: "on disk, not applied", textClass: "text-amber" },
-  { relation: "behind", glyph: "▼", title: "BEHIND", description: "on main, missing here", textClass: "text-red" },
+const SECTIONS: Array<{ description: string; relation: MigrationRelation; textClass: string; title: string; tone: StatusTone }> = [
+  { relation: "ahead", title: "AHEAD", description: "applied here, not on main", textClass: "text-red", tone: "red" },
+  { relation: "pending", title: "PENDING", description: "on disk, not applied", textClass: "text-amber", tone: "amber" },
+  { relation: "behind", title: "BEHIND", description: "on main, missing here", textClass: "text-red", tone: "red" },
 ];
 
 function plural(n: number): string {
@@ -97,7 +100,7 @@ export function MigrationDiffScreen({ onBack, projectId, worktree }: { onBack: (
           </div>
         </div>
         <Button aria-label="Refresh" disabled={loading} onClick={reload} square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin")} />
+          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
         </Button>
       </div>
 
@@ -120,7 +123,7 @@ function DiffBody({
   onRetry: () => void;
 }) {
   if (loading) {
-    return <EmptyState title="Loading schema changes…" />;
+    return <DiffLoading />;
   }
   if (error) {
     return (
@@ -140,12 +143,39 @@ function DiffBody({
       {SECTIONS.map((section) => (
         <DiffSection
           description={section.description}
-          glyph={section.glyph}
           key={section.relation}
           migrations={diff.migrations.filter((migration) => migration.relation === section.relation)}
+          relation={section.relation}
           textClass={section.textClass}
           title={section.title}
+          tone={section.tone}
         />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Section-list skeleton shown while the diff loads — shared by the screen and the deep-link
+ * route so both render the same placeholder. A couple of tone-neutral pulsing sections stand
+ * in for the ahead/pending/behind lists.
+ */
+export function DiffLoading() {
+  return (
+    <div aria-busy="true" className="flex animate-pulse flex-col gap-6 motion-reduce:animate-none" role="status">
+      <span className="sr-only">Loading schema changes…</span>
+      {[0, 1].map((section) => (
+        <div className="flex flex-col gap-2" key={section}>
+          <div className="h-3 w-40 rounded bg-surface-3" />
+          <div className="divide-y divide-border border-border border-t border-b">
+            {[0, 1, 2].map((row) => (
+              <div className="flex items-center gap-2 py-2.5 pl-3" key={row}>
+                <div className="h-3 w-64 rounded bg-surface-2" />
+                <div className="h-3 w-16 rounded bg-surface-2" />
+              </div>
+            ))}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -153,25 +183,28 @@ function DiffBody({
 
 function DiffSection({
   description,
-  glyph,
   migrations,
+  relation,
   textClass,
   title,
+  tone,
 }: {
   description: string;
-  glyph: string;
   migrations: MigrationSqlSummary[];
+  relation: MigrationRelation;
   textClass: string;
   title: string;
+  tone: StatusTone;
 }) {
   if (migrations.length === 0) {
     return null;
   }
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline gap-2 text-xs">
-        <span className={cn("font-medium", textClass)}>
-          {glyph} {title}
+      <div className="flex items-center gap-2 text-xs">
+        <span className={cn("flex items-center gap-1.5 font-medium", textClass)}>
+          <StatusToneIcon state={relation} tone={tone} />
+          {title}
         </span>
         <span className="text-faint">— {description}</span>
       </div>
@@ -302,30 +335,43 @@ function buildBlock(statements: SqlStatement[]): { code: string; severities: Sql
 const GUTTER: Record<SqlSeverity, string> = {
   destructive: "bg-red-soft text-red",
   warn: "bg-amber-soft text-amber",
-  info: "bg-surface-3 text-faint",
+  info: "bg-surface-3 text-muted-foreground",
 };
+
+const SQL_SCROLL_CLASS = "overflow-x-auto rounded-md bg-surface-2 py-1 font-mono text-xs leading-relaxed";
 
 /** A migration's SQL as a Prism-highlighted code block with a severity-tinted line-number gutter. */
 function SqlBlock({ statements }: { statements: SqlStatement[] }) {
   const { code, severities } = buildBlock(statements);
+  const toast = useToast();
+  const copy = async () => {
+    const ok = await copyText(code);
+    toast(ok ? { title: "SQL copied" } : { description: "Could not copy the SQL to the clipboard.", title: "Copy failed", type: "error" });
+  };
   return (
-    <Highlight code={code} language="sql" theme={SQL_THEME}>
-      {({ getLineProps, getTokenProps, tokens }) => (
-        <div className="overflow-x-auto rounded-md bg-surface-2 py-1 font-mono text-xs leading-relaxed">
-          {tokens.map((line, index) => (
-            <div key={index} {...getLineProps({ line, className: "flex items-stretch" })}>
-              <span className={cn("mr-3 shrink-0 select-none px-2 text-right tabular-nums", GUTTER[severities[index] ?? "info"])}>
-                {index + 1}
-              </span>
-              <span className="whitespace-pre pr-3">
-                {line.map((token, tokenIndex) => (
-                  <span key={tokenIndex} {...getTokenProps({ token })} />
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </Highlight>
+    <div className="relative">
+      <Button aria-label="Copy SQL" className="absolute top-1 right-1 z-10" onClick={copy} size="icon-xs" variant="ghost">
+        <CopyIcon aria-hidden />
+      </Button>
+      <Highlight code={code} language="sql" theme={SQL_THEME}>
+        {({ getLineProps, getTokenProps, tokens }) => (
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable code region is intentionally keyboard-focusable so long SQL can be scrolled without a mouse.
+          <div aria-label="SQL statements" className={SQL_SCROLL_CLASS} role="group" tabIndex={0}>
+            {tokens.map((line, index) => (
+              <div key={index} {...getLineProps({ line, className: "flex items-stretch" })}>
+                <span className={cn("mr-3 shrink-0 select-none px-2 text-right tabular-nums", GUTTER[severities[index] ?? "info"])}>
+                  {index + 1}
+                </span>
+                <span className="whitespace-pre pr-3">
+                  {line.map((token, tokenIndex) => (
+                    <span key={tokenIndex} {...getTokenProps({ token })} />
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Highlight>
+    </div>
   );
 }

@@ -68,10 +68,10 @@ describe("migrationPillLabel", () => {
     expect(migrationPillLabel(status({ state: "unknown", guarded: false })).text).toBe("no adapter");
   });
 
-  it("labels each blocking state", () => {
-    expect(migrationPillLabel(status({ state: "pending", pending: ["a"] })).text).toBe("⚠ 1 pending");
-    expect(migrationPillLabel(status({ state: "behind", behind: ["a"] })).text).toBe("▼ 1 missing");
-    expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"] })).text).toBe("▲ 1 not on main");
+  it("labels each blocking state, splitting glyph from text", () => {
+    expect(migrationPillLabel(status({ state: "pending", pending: ["a"] }))).toMatchObject({ glyph: "⚠", text: "1 pending" });
+    expect(migrationPillLabel(status({ state: "behind", behind: ["a"] }))).toMatchObject({ glyph: "▼", text: "1 missing" });
+    expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"] }))).toMatchObject({ glyph: "▲", text: "1 not on main" });
   });
 });
 
@@ -119,18 +119,18 @@ describe("migrationSummaryLine", () => {
   });
 
   it("is green in sync", () => {
-    expect(migrationSummaryLine(status({}))).toEqual({ text: "✓ in sync", tone: "green" });
+    expect(migrationSummaryLine(status({}))).toEqual({ text: "in sync", tone: "green" });
   });
 
   it("joins nonzero sets ahead → behind → pending, red when a promote is blocked", () => {
     expect(migrationSummaryLine(status({ state: "ahead", ahead: ["a", "b"], pending: ["p"] }))).toEqual({
-      text: "▲ 2 not on main · ⚠ 1 pending",
+      text: "2 not on main · 1 pending",
       tone: "red",
     });
   });
 
   it("is amber for pending only", () => {
-    expect(migrationSummaryLine(status({ state: "pending", pending: ["p"] }))).toEqual({ text: "⚠ 1 pending", tone: "amber" });
+    expect(migrationSummaryLine(status({ state: "pending", pending: ["p"] }))).toEqual({ text: "1 pending", tone: "amber" });
   });
 });
 
@@ -199,14 +199,14 @@ describe("unmergedMigrationsWarning", () => {
   it("warns with singular copy for one ahead migration", () => {
     expect(unmergedMigrationsWarning(status({ state: "ahead", ahead: ["m1"] }))).toEqual({
       count: 1,
-      text: "▲ 1 migration applied here isn't on main yet — its applied state will be discarded, though the migration file stays on disk.",
+      text: "1 migration applied here isn't on main yet — its applied state will be discarded, though the migration file stays on disk.",
     });
   });
 
   it("warns with plural copy for several ahead migrations", () => {
     expect(unmergedMigrationsWarning(status({ state: "ahead", ahead: ["m1", "m2", "m3"] }))).toEqual({
       count: 3,
-      text: "▲ 3 migrations applied here aren't on main yet — their applied state will be discarded, though the migration files stay on disk.",
+      text: "3 migrations applied here aren't on main yet — their applied state will be discarded, though the migration files stay on disk.",
     });
   });
 });
@@ -341,10 +341,10 @@ describe("worktreeVerdict", () => {
 
 describe("migrationPillLabel/summary extra branches", () => {
   it("labels the in-sync state", () => {
-    expect(migrationPillLabel(status({ state: "in_sync" })).text).toBe("✓ in sync");
+    expect(migrationPillLabel(status({ state: "in_sync" }))).toMatchObject({ glyph: "✓", text: "in sync" });
   });
 
   it("includes the behind set in the summary line", () => {
-    expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] })).text).toBe("▼ 2 missing");
+    expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] })).text).toBe("2 missing");
   });
 });

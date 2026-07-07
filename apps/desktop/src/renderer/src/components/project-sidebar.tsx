@@ -25,21 +25,30 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
         <h2 className="px-2 pt-0 pb-2.5 text-faint text-xs">Projects</h2>
         <div className="flex flex-col gap-1">
           {projects.map((project) => (
-            <div
-              className={cn(
-                "group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-sm",
-                project.id === activeId ? "bg-surface-2 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-              )}
-              key={project.id}
-              onClick={() => onSelect(project.id)}
-            >
-              <ProjectAvatar project={project} />
-              <div className="min-w-0 flex-1 truncate font-medium" title={project.repoDir}>
-                {project.name}
-              </div>
+            <div className="group relative flex items-center" key={project.id}>
+              <button
+                aria-current={project.id === activeId ? "page" : undefined}
+                className={cn(
+                  "relative flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
+                  // active project never looks merely hovered.
+                  project.id === activeId
+                    ? "bg-surface-3 text-foreground"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                )}
+                onClick={() => onSelect(project.id)}
+                title={project.name}
+                type="button"
+              >
+                <ProjectAvatar project={project} />
+                <div className="min-w-0 flex-1 truncate font-medium">{project.name}</div>
+              </button>
               <Button
                 aria-label="Edit project"
-                className="app-no-drag shrink-0 opacity-0 group-hover:opacity-100"
+                // Centered via auto-margins (inset-y-0 + my-auto), NOT a transform: the Button's
+                // own `active:translate-y-px` press nudge would otherwise replace a centering
+                // transform and drop the button ~14px out from under the cursor, eating the click.
+                className="app-no-drag absolute inset-y-0 right-1 my-auto opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
                 onClick={(event) => {
                   event.stopPropagation();
                   onEdit(project);
@@ -56,31 +65,19 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
       </div>
 
       <div className="border-border border-t p-2">
-        <button
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
-          onClick={onAdd}
-          type="button"
-        >
+        <Button className="w-full justify-start" onClick={onAdd} variant="ghost">
           <PlusIcon className="size-4" />
           Add project
-        </button>
-        <button
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
-          onClick={onOpenSettings}
-          type="button"
-        >
+        </Button>
+        <Button className="w-full justify-start" onClick={onOpenSettings} variant="ghost">
           <SettingsIcon className="size-4" />
           Settings
-        </button>
+        </Button>
         {onOpenGallery ? (
-          <button
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground text-sm hover:bg-surface-2 hover:text-foreground"
-            onClick={onOpenGallery}
-            type="button"
-          >
+          <Button className="w-full justify-start" onClick={onOpenGallery} variant="ghost">
             <LayersIcon className="size-4" />
             Components
-          </button>
+          </Button>
         ) : null}
       </div>
     </aside>

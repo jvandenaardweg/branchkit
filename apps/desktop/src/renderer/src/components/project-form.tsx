@@ -18,7 +18,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { DeleteProjectSection } from "./delete-project-section";
-import { BotIcon, BranchIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon } from "./icons";
+import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
 import { ProjectIntegrationsSection } from "./project-integrations";
 import { FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
@@ -150,7 +150,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
   const { control, handleSubmit, watch, setValue, setError, formState } = useForm<ProjectInput>({
     resolver: zodResolver(projectInputSchema),
     defaultValues: fromSummary(initial),
-    mode: "onChange",
+    mode: "onTouched",
   });
 
   const [testing, setTesting] = useState(false);
@@ -428,22 +428,29 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
           }
         }}
       >
+        {errors.root?.message ? <Notice tone="red">{errors.root.message}</Notice> : null}
         {section === "project" ? (
-          <SettingsSection>
-            <SettingRow
-              control={<FormInput control={control} mono={false} name="name" placeholder="My App" />}
-              description="The display name for this project, shown in the sidebar and menu bar."
-              label="Name"
-              layout="stacked"
-            />
-            {onDelete ? (
+          <>
+            <SettingsSection>
               <SettingRow
-                control={<DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} />}
-                description="Removes this project from the app. Its databases stay on Postgres unless you also drop them."
-                label="Delete project"
+                control={<FormInput control={control} mono={false} name="name" placeholder="My App" />}
+                description="The display name for this project, shown in the sidebar and menu bar."
+                label="Name"
+                layout="stacked"
               />
+            </SettingsSection>
+            {onDelete ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-red/40 p-4">
+                <div>
+                  <h2 className="font-medium text-red text-sm">Danger zone</h2>
+                  <p className="mt-0.5 text-muted-foreground text-xs">
+                    Removes this project from the app. Its databases stay on Postgres unless you also drop them.
+                  </p>
+                </div>
+                <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} />
+              </div>
             ) : null}
-          </SettingsSection>
+          </>
         ) : null}
 
         {section === "git" ? (
@@ -470,14 +477,25 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                 <div className="flex flex-col gap-1.5">
                   <InputGroup>
                     <InputGroupInput
+                      autoCapitalize="off"
+                      autoComplete="off"
+                      autoCorrect="off"
                       name="baseConnectionString"
                       onChange={(event) => setValue("baseConnectionString", event.target.value, { shouldValidate: true })}
                       placeholder="postgres://postgres:postgres@localhost:5432/postgres"
+                      spellCheck={false}
                       value={connection ?? ""}
                     />
                     <InputGroupAddon align="inline-end">
                       <InputGroupButton disabled={!connection || testing} onClick={test}>
-                        {testing ? "testing…" : "Test"}
+                        {testing ? (
+                          <>
+                            <RefreshIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
+                            Testing…
+                          </>
+                        ) : (
+                          "Test"
+                        )}
                       </InputGroupButton>
                     </InputGroupAddon>
                   </InputGroup>
@@ -629,8 +647,6 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
             <ProjectIntegrationsSection project={initial} />
           </SettingsSection>
         ) : null}
-
-        {errors.root?.message ? <Notice tone="red">{errors.root.message}</Notice> : null}
       </div>
     </SettingsLayout>
   );
@@ -638,12 +654,18 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
 
 function TestResultBadge({ result }: { result: TestConnectionResult }) {
   if (!result.ok) {
-    return <span className="text-red text-xs">✕ {result.error}</span>;
+    return (
+      <span className="text-red text-xs">
+        <XIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
+        {result.error}
+      </span>
+    );
   }
   return (
     <span className="text-xs">
       <span className="text-green">
-        ✓ {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
+        <CircleCheckIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
+        {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
         {result.isSuperuser ? " · superuser" : result.canCreateDatabase ? " · can create DB" : ""}
       </span>
       {result.warning ? <span className="text-amber"> · {result.warning}</span> : null}

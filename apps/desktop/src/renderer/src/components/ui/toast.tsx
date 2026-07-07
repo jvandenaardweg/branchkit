@@ -11,12 +11,19 @@ interface ToastSpec {
 }
 
 /**
+ * Longer on-screen time for the toasts a user must actually read and act on: errors and
+ * warnings can carry a sentence of failure detail that 5s doesn't cover. success/info keep
+ * the Sonner `<Toaster>` default (5s) by leaving `duration` undefined.
+ */
+const TOAST_DURATIONS: Partial<Record<ToastType, number>> = { error: 12_000, warning: 8000 };
+
+/**
  * Transient top-center notifications for finished actions, rendered by the Sonner
  * `<Toaster>` mounted in main.tsx. This shim keeps the app's historical `useToast()(spec)`
  * API while Sonner owns stacking/swipe/hover-pause behavior and the per-type icon.
  */
 export function useToast(): (spec: ToastSpec) => void {
   return ({ description, title, type = "success" }) => {
-    toast[type](title, { description });
+    toast[type](title, { description, duration: TOAST_DURATIONS[type] });
   };
 }

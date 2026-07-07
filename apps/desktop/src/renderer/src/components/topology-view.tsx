@@ -2,7 +2,6 @@ import { Badge } from "@pg-worktrees/ui/components/badge";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { Notice } from "@pg-worktrees/ui/components/notice";
-import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -12,10 +11,11 @@ import { useTopology } from "../hooks/use-topology";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
-import { ChevronRightIcon, RefreshIcon } from "./icons";
+import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
 import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
+import { StatusToneIcon } from "./status-pill";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
 
@@ -36,25 +36,16 @@ const DETAIL_DEFAULT = 380;
 export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
-  const [showAll, setShowAll] = useState(false);
   const { busy, clear, events, run } = useActionRunner(project.id, refresh);
 
   const contextValue = useMemo<TopologyViewContextValue>(
-    () => ({ busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll }),
-    [busy, clear, error, events, graph, loading, project, refresh, run, selectedId, showAll]
+    () => ({ busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
+    [busy, clear, error, events, graph, loading, project, refresh, run, selectedId]
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Header
-        graph={graph}
-        loading={loading}
-        onRefresh={refresh}
-        onShowAllChange={setShowAll}
-        project={project}
-        selectedId={selectedId}
-        showAll={showAll}
-      />
+      <Header graph={graph} loading={loading} onRefresh={refresh} project={project} selectedId={selectedId} />
       <TopologyViewContext.Provider value={contextValue}>{children}</TopologyViewContext.Provider>
     </div>
   );
@@ -74,7 +65,7 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewSchemaChanges: (worktreePath: string) => void;
 }) {
-  const { busy, clear, error, events, graph, loading, project, run, selectedId, setSelectedId, showAll } = useTopologyView();
+  const { busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } = useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -165,6 +156,7 @@ export function TopologyPanes({
               <TopologyCanvas
                 baseName={project.naming.baseDbName}
                 graph={graph}
+                onRefresh={refresh}
                 onSelect={setSelectedId}
                 selectedId={selectedId}
                 showAll={showAll}
@@ -301,18 +293,14 @@ const Header = memo(function Header({
   graph,
   loading,
   onRefresh,
-  onShowAllChange,
   project,
   selectedId,
-  showAll,
 }: {
   graph: TopologyGraph | null;
   loading: boolean;
   onRefresh: () => void;
-  onShowAllChange: (value: boolean) => void;
   project: ProjectSummary;
   selectedId: SelectionId;
-  showAll: boolean;
 }) {
   const crumb = selectionCrumb(selectedId, graph);
   return (
@@ -329,30 +317,14 @@ const Header = memo(function Header({
       </nav>
 
       <div className="app-no-drag flex items-center gap-2">
-        <ShowToggle onChange={onShowAllChange} showAll={showAll} />
         <PruneButton onPruned={onRefresh} projectId={project.id} />
         <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin")} />
+          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
         </Button>
       </div>
     </div>
   );
 });
-
-function ShowToggle({ onChange, showAll }: { onChange: (value: boolean) => void; showAll: boolean }) {
-  return (
-    <SegmentedControl
-      className="h-6"
-      leading="Show"
-      onValueChange={(value) => onChange(value === "all")}
-      options={[
-        { label: "With DB", value: "db" },
-        { label: "All", value: "all" },
-      ]}
-      value={showAll ? "all" : "db"}
-    />
-  );
-}
 
 /**
  * Empty-state education: worktrees exist but none has a database yet — the exact
@@ -377,17 +349,19 @@ function ProvisioningHint({
   return (
     <div className="relative shrink-0">
       <ProvisioningExplainer compact onOpenIntegrations={onOpenIntegrations} />
-      <button
+      <Button
         aria-label="Dismiss"
-        className="absolute top-3 right-3 text-faint text-xs hover:text-foreground"
+        className="absolute top-2 right-2"
         onClick={() => {
           localStorage.setItem(storageKey, "1");
           setDismissed(true);
         }}
-        type="button"
+        size="sm"
+        square
+        variant="ghost"
       >
-        ✕
-      </button>
+        <XIcon />
+      </Button>
     </div>
   );
 }
@@ -395,7 +369,10 @@ function ProvisioningHint({
 function CanvasChrome({ down }: { down: boolean }) {
   return (
     <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2">
-      <Badge tone={down ? "red" : "green"}>◐ {down ? "Postgres unreachable" : "Connected"}</Badge>
+      <Badge tone={down ? "red" : "green"}>
+        <StatusToneIcon className="size-3" tone={down ? "red" : "green"} />
+        {down ? "Postgres unreachable" : "Connected"}
+      </Badge>
     </div>
   );
 }

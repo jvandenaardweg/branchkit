@@ -13,10 +13,10 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
-import { FitViewIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
+import { FitViewIcon, RefreshIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode } from "./nodes/node-data";
 import { SummaryNode } from "./nodes/summary-node";
@@ -49,6 +49,8 @@ interface TopologyCanvasProps {
   /** Naming-derived base DB name — the node's title while the DB is absent mid-promote. */
   baseName: string;
   graph: TopologyGraph;
+  /** Re-poll the topology; wired to the empty/unreachable overlay's retry button. */
+  onRefresh: () => void;
   onSelect: (id: SelectionId) => void;
   selectedId: SelectionId;
   showAll: boolean;
@@ -71,8 +73,17 @@ export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvas
   );
 });
 
-function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
+function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
+  // Reduced-motion: the dashed promote edges use React Flow's JS-driven dashdraw (not a CSS
+  // animation the global stylesheet can suppress), so gate it here and fall back to a static edge.
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReducedMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   // The last (showAll, node-count) we animated a fit for. Idempotent by design: a
   // one-shot "skip first" boolean is unsafe because StrictMode double-invokes the
   // mount effect — the first run would consume the skip and the second would fire an
@@ -197,7 +208,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
               target: "snapshot",
               targetHandle: "target-top",
               type: "smoothstep",
-              animated: promoteState === "running",
+              animated: promoteState === "running" && !reducedMotion,
               markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
               style: {
                 stroke: promoteState === "blocked" ? "var(--ring)" : "var(--amber)",
@@ -289,7 +300,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
 
     if (promoteRun?.sourceWorktreePath && visibleWorktrees.some((wt) => wt.path === promoteRun.sourceWorktreePath)) {
       // A promote is running: the live edge outranks the selection-driven one.
-      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: true, gold: true, label: "promoting…" }));
+      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: !reducedMotion, gold: true, label: "promoting…" }));
     } else if (promoteFlowActive && selectedWorktree) {
       // Resting selection edge is static — motion is reserved for an actually-running
       // promote (above). Blocked promotes render grayed; the gray matches the nodes'
@@ -305,7 +316,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
 
     return { nodes: flowNodes, edges: flowEdges };
     // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
-  }, [graph, selectedId, showAll, now, baseName]);
+  }, [graph, selectedId, showAll, now, baseName, reducedMotion]);
 
   useEffect(() => {
     if (nodes.length === 0) {
@@ -320,7 +331,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
     // appearing/disappearing). Re-running the effect with an unchanged signature (e.g.
     // StrictMode's second mount invocation) is a no-op.
     if (previous !== null && previous !== signature) {
-      reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 400 });
+      reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 280 });
     }
   }, [showAll, nodes.length, reactFlow]);
 
@@ -355,8 +366,28 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
     onSelect(node.id);
   };
 
+  // React Flow makes each node's wrapper the tab stop (nodesFocusable); Enter/Space on the
+  // focused node selects it, mirroring a click. The summary node stays inert, like onNodeClick.
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+    const nodeEl = (document.activeElement as HTMLElement | null)?.closest(".react-flow__node") as HTMLElement | null;
+    const id = nodeEl?.getAttribute("data-id");
+    const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
+    if (!node || node.type === "summary") {
+      return;
+    }
+    event.preventDefault();
+    onSelect(node.id);
+  };
+
+  // The canvas is blank (just dots) when Postgres is unreachable or nothing resolved to a node —
+  // offer a message + retry instead of an empty grid.
+  const showOverlay = !graph.reachable || nodes.length === 0;
+
   return (
-    <div className="h-full w-full" ref={containerRef}>
+    <div className="relative h-full w-full" onKeyDown={handleKeyDown} ref={containerRef}>
       <ReactFlow
         edges={edges}
         edgesFocusable={false}
@@ -367,6 +398,7 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
         nodes={nodes}
         nodesConnectable={false}
         nodesDraggable={false}
+        nodesFocusable
         nodeTypes={nodeTypes}
         onNodeClick={handleNodeClick}
         onPaneClick={() => onSelect(null)}
@@ -393,6 +425,17 @@ function TopologyCanvasInner({ baseName, graph, onSelect, selectedId, showAll, s
           </ButtonGroup>
         </Panel>
       </ReactFlow>
+      {showOverlay ? (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center">
+          <p className="text-muted-foreground text-sm">
+            {graph.reachable ? "Nothing to show here yet." : "Postgres unreachable — the topology can't be drawn."}
+          </p>
+          <Button onClick={onRefresh} size="sm" variant="outline">
+            <RefreshIcon />
+            Retry
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

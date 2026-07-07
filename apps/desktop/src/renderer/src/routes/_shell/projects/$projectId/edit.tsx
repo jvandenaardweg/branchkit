@@ -1,4 +1,6 @@
-import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { PROJECT_SECTIONS, ProjectForm, type ProjectSection } from "../../../../components/project-form";
 import { useProjectFromParams, useProjectsContext } from "../../../../hooks/projects-context";
 
@@ -22,12 +24,15 @@ function EditProject() {
   const project = useProjectFromParams(projectId);
 
   if (!project) {
-    return <Navigate replace to="/" />;
+    return <ProjectNotFound />;
   }
 
   return (
     <ProjectForm
       initial={project}
+      // Remount on project change: RHF seeds defaultValues once, so without a per-project key
+      // navigating between two projects' edit pages would keep the first project's form values.
+      key={project.id}
       onDelete={async (id) => {
         await remove(id);
         await navigate({ to: "/" });
@@ -39,6 +44,26 @@ function EditProject() {
         await update(project.id, input);
       }}
       section={section}
+    />
+  );
+}
+
+/**
+ * Landing here with a stale deep link (project id no longer exists) would otherwise
+ * redirect with no explanation — so acknowledge the miss briefly, then return home.
+ */
+function ProjectNotFound() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const timer = setTimeout(() => navigate({ replace: true, to: "/" }), 2000);
+    return () => clearTimeout(timer);
+  }, [navigate]);
+  return (
+    <EmptyState
+      className="h-full"
+      description="It may have been removed. Returning to the dashboard…"
+      title="Project not found"
+      tone="red"
     />
   );
 }

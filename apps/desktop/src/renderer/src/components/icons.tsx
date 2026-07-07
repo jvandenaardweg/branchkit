@@ -2,6 +2,9 @@
 // names so call sites import from one place.
 export {
   Archive as ArchiveIcon,
+  ArrowDown as ArrowDownIcon,
+  ArrowUp as ArrowUpIcon,
+  Ban as BlockedIcon,
   Bot as BotIcon,
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
@@ -12,6 +15,7 @@ export {
   Database as DatabaseIcon,
   Download as DownloadIcon,
   Ellipsis as EllipsisIcon,
+  ExternalLink as ExternalLinkIcon,
   GitBranch as BranchIcon,
   Info as InfoIcon,
   KeyRound as KeyRoundIcon,
@@ -19,6 +23,7 @@ export {
   Lock as LockIcon,
   Maximize as FitViewIcon,
   Merge as MergeIcon,
+  Minus as MinusIcon,
   Plus as PlusIcon,
   Puzzle as PuzzleIcon,
   RefreshCw as RefreshIcon,
@@ -28,6 +33,7 @@ export {
   TriangleAlert as WarningIcon,
   Unlink as UnlinkIcon,
   Upload as UploadIcon,
+  X as XIcon,
   ZoomIn as ZoomInIcon,
   ZoomOut as ZoomOutIcon,
 } from "lucide-react";

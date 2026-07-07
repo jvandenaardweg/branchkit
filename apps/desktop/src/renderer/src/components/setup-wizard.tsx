@@ -26,7 +26,7 @@ import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@s
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
 import { FlickeringGrid } from "./flickering-grid";
-import { CheckIcon, ChevronLeftIcon } from "./icons";
+import { CheckIcon, ChevronLeftIcon, MinusIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";
 import { SetupProjectStep } from "./setup-project-step";
 import { StepIndicator } from "./ui/step-indicator";
@@ -294,7 +294,7 @@ function RecapRow({ tone, label }: { tone: RecapTone; label: string }) {
   return (
     <div className="flex items-center gap-2.5 text-sm">
       <span className="flex size-4 shrink-0 items-center justify-center">
-        {tone === "ok" ? <CheckIcon className="size-4 text-green" /> : <span className="text-faint">–</span>}
+        {tone === "ok" ? <CheckIcon className="size-4 text-green" /> : <MinusIcon aria-hidden className="size-4 text-faint" />}
       </span>
       <span className={cn(tone === "ok" ? "text-foreground" : "text-muted-foreground")}>{label}</span>
     </div>

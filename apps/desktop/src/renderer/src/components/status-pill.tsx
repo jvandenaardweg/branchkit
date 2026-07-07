@@ -16,9 +16,10 @@ import {
 } from "@pg-worktrees/core/promote-presentation";
 import { Badge, DOT_TONES, type Tone } from "@pg-worktrees/ui/components/badge";
 import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
+import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationStatus } from "@shared/domain";
-import type { ReactNode } from "react";
-import { InfoIcon } from "./icons";
+import type { ComponentType, ReactNode, SVGProps } from "react";
+import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
 export type { PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
@@ -38,8 +39,14 @@ export {
 };
 
 export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
-  const { text, tone } = migrationPillLabel(migrations);
-  return <Badge tone={tone}>{text}</Badge>;
+  const { glyph, text, tone } = migrationPillLabel(migrations);
+  return (
+    <Badge tone={tone}>
+      {/* `glyph` is empty only for the default (no database / no adapter) state, which stays icon-free. */}
+      {glyph ? <StatusToneIcon className="size-3" state={migrations.state} tone={tone} /> : null}
+      {text}
+    </Badge>
+  );
 }
 
 export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) {
@@ -50,7 +57,6 @@ export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) 
   );
 }
 
-const STATUS_GLYPHS: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "–", red: "⛔" };
 const STATUS_GLYPH_TONES: Record<StatusTone, string> = {
   amber: "text-amber",
   green: "text-green",
@@ -58,17 +64,42 @@ const STATUS_GLYPH_TONES: Record<StatusTone, string> = {
   red: "text-red",
 };
 
+/** Base tone → Lucide icon (the SVG replacements for the old ✓ ⚠ – ⛔ glyph vocabulary). */
+const STATUS_TONE_ICONS: Record<StatusTone, ComponentType<SVGProps<SVGSVGElement>>> = {
+  amber: WarningIcon,
+  green: CheckIcon,
+  muted: MinusIcon,
+  red: BlockedIcon,
+};
+
+/** More specific icons for the migration states that carry a direction (▲ ahead / ▼ behind). */
+const MIGRATION_STATE_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
+  ahead: ArrowUpIcon,
+  behind: ArrowDownIcon,
+  in_sync: CheckIcon,
+  pending: WarningIcon,
+};
+
 /**
- * A calm, pill-less status line: a tone-tinted glyph + muted text. The resting, healthy
+ * The single mapping of a {@link StatusTone} (and, when it disambiguates, a migration
+ * `state`) to a Lucide icon, tinted by the same tone classes the old glyphs used. Always
+ * decorative (`aria-hidden`) — the adjacent text carries the meaning for screen readers.
+ * Replaces the ✓ ⛔ ▲ ▼ ⚠ ◐ – Unicode glyphs across the renderer.
+ */
+export function StatusToneIcon({ className, state, tone }: { className?: string; state?: string; tone: StatusTone }) {
+  const Icon = (state && MIGRATION_STATE_ICONS[state]) || STATUS_TONE_ICONS[tone];
+  return <Icon aria-hidden className={cn("size-3.5 shrink-0", STATUS_GLYPH_TONES[tone], className)} />;
+}
+
+/**
+ * A calm, pill-less status line: a tone-tinted icon + muted text. The resting, healthy
  * state ("in sync with base") should recede — it never earns a filled Badge or Notice,
  * only drift does — so the branch and snapshot panes render it identically through this.
  */
 export function InlineStatus({ children, tone }: { children: ReactNode; tone: StatusTone }) {
   return (
     <div className="flex items-center gap-2 text-muted-foreground text-sm">
-      <span aria-hidden className={STATUS_GLYPH_TONES[tone]}>
-        {STATUS_GLYPHS[tone]}
-      </span>
+      <StatusToneIcon tone={tone} />
       <span>{children}</span>
     </div>
   );
@@ -119,7 +150,7 @@ export function connectionsActiveLabel(count: number): string {
 export function NodeMetaLine({ children, connections, sizeLabel }: { children?: ReactNode; connections: number; sizeLabel: string }) {
   const status = connections > 0 ? "running" : "idle";
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs tabular-nums">
       <StatusDot title={status} tone="green" />
       <span>{status}</span>
       <span>{sizeLabel}</span>
@@ -133,8 +164,11 @@ export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migra
   const safety = promoteSafety(migrations, dbExists);
   return (
     <Tooltip content={safety.title}>
-      {/* The "N ahead" status drops its icon — the ⛔ reads as noise beside the count; the red tone already carries the severity. */}
-      <Badge tone={safety.tone}>{migrations.ahead.length > 0 ? safety.label : `${safety.icon} ${safety.label}`}</Badge>
+      {/* The "N ahead" status drops its icon — it reads as noise beside the count; the red tone already carries the severity. */}
+      <Badge tone={safety.tone}>
+        {migrations.ahead.length > 0 ? null : <StatusToneIcon className="size-3" state={migrations.state} tone={safety.tone} />}
+        {safety.label}
+      </Badge>
     </Tooltip>
   );
 }

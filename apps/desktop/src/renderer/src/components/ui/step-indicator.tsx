@@ -16,14 +16,19 @@ export interface Step {
 export function StepIndicator({ steps, current }: { steps: Step[]; current: string }) {
   const currentIndex = steps.findIndex((step) => step.id === current);
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" role="list">
       {steps.map((step, index) => {
         const status = currentIndex >= 0 && index < currentIndex ? "done" : index === currentIndex ? "current" : "upcoming";
         return (
           <Fragment key={step.id}>
             {index > 0 ? <span aria-hidden className="h-px flex-1 bg-border" /> : null}
-            <span className="flex items-center gap-1.5">
+            <span aria-current={status === "current" ? "step" : undefined} className="flex items-center gap-1.5" role="listitem">
               <Marker status={status} />
+              {status === "current" ? (
+                <span className="sr-only">
+                  Step {index + 1} of {steps.length}:{" "}
+                </span>
+              ) : null}
               <span
                 className={cn(
                   "whitespace-nowrap font-medium text-sm",

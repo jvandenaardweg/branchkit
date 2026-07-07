@@ -1,6 +1,5 @@
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
-import { MigrationDiffScreen } from "../../../../components/migration-diff-screen";
+import { DiffLoading, MigrationDiffScreen } from "../../../../components/migration-diff-screen";
 import { useTopologyView } from "../../../../components/topology-view-context";
 
 // Exported so the generated route tree can name this route's search type (TS4023 otherwise).
@@ -30,7 +29,11 @@ function DiffRoute() {
     // settles — resolved without the worktree, or rejected outright — fall back to the panes,
     // which surface any load error. Waiting on `!graph` would strand a failed load here forever.
     if (wt && loading) {
-      return <EmptyState className="h-full" title="Loading schema changes…" />;
+      return (
+        <div className="h-full overflow-y-auto p-6">
+          <DiffLoading />
+        </div>
+      );
     }
     return <Navigate params={{ projectId }} replace to="/projects/$projectId" />;
   }

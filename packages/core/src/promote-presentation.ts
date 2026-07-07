@@ -22,8 +22,13 @@ export interface SnapshotDrift {
   behind: number;
 }
 
-/** Label + tone for the migration-state pill. */
+/**
+ * Label + tone for the migration-state pill. `glyph` is the tone symbol kept *separate*
+ * from `text` so React surfaces can render a Lucide icon while native contexts (the macOS
+ * tray menu) compose `glyph + text`. Empty for the default (no database / no adapter) state.
+ */
 export interface MigrationPillLabel {
+  glyph: string;
   text: string;
   tone: StatusTone;
 }
@@ -31,15 +36,15 @@ export interface MigrationPillLabel {
 export function migrationPillLabel(migrations: MigrationStatus): MigrationPillLabel {
   switch (migrations.state) {
     case "in_sync":
-      return { text: "✓ in sync", tone: "green" };
+      return { glyph: "✓", text: "in sync", tone: "green" };
     case "pending":
-      return { text: `⚠ ${migrations.pending.length} pending`, tone: "amber" };
+      return { glyph: "⚠", text: `${migrations.pending.length} pending`, tone: "amber" };
     case "behind":
-      return { text: `▼ ${migrations.behind.length} missing`, tone: "red" };
+      return { glyph: "▼", text: `${migrations.behind.length} missing`, tone: "red" };
     case "ahead":
-      return { text: `▲ ${migrations.ahead.length} not on main`, tone: "red" };
+      return { glyph: "▲", text: `${migrations.ahead.length} not on main`, tone: "red" };
     default:
-      return { text: migrations.guarded ? "no database" : "no adapter", tone: "muted" };
+      return { glyph: "", text: migrations.guarded ? "no database" : "no adapter", tone: "muted" };
   }
 }
 
@@ -87,9 +92,9 @@ export function migrationSqlSummary(input: MigrationDiff | MigrationDiffCounts |
 
 /**
  * The worktree detail pane's one-line migration summary — the compact replacement for
- * the old ahead/behind/pending name lists. Joins the nonzero sets with the same glyph
- * vocabulary as {@link migrationPillLabel}; red when a promote is blocked by ahead/behind,
- * amber for pending only, green in sync, muted when untracked/unknown.
+ * the old ahead/behind/pending name lists. Joins the nonzero sets (the words "not on
+ * main"/"missing"/"pending" already disambiguate, so no glyphs); red when a promote is
+ * blocked by ahead/behind, amber for pending only, green in sync, muted when untracked/unknown.
  */
 export function migrationSummaryLine(migrations: MigrationStatus): { text: string; tone: StatusTone } {
   if (!migrations.guarded) {
@@ -100,16 +105,16 @@ export function migrationSummaryLine(migrations: MigrationStatus): { text: strin
   }
   const parts: string[] = [];
   if (migrations.ahead.length > 0) {
-    parts.push(`▲ ${migrations.ahead.length} not on main`);
+    parts.push(`${migrations.ahead.length} not on main`);
   }
   if (migrations.behind.length > 0) {
-    parts.push(`▼ ${migrations.behind.length} missing`);
+    parts.push(`${migrations.behind.length} missing`);
   }
   if (migrations.pending.length > 0) {
-    parts.push(`⚠ ${migrations.pending.length} pending`);
+    parts.push(`${migrations.pending.length} pending`);
   }
   if (parts.length === 0) {
-    return { text: "✓ in sync", tone: "green" };
+    return { text: "in sync", tone: "green" };
   }
   const tone: StatusTone = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
   return { text: parts.join(" · "), tone };
@@ -273,7 +278,7 @@ export function unmergedMigrationsWarning(migrations: MigrationStatus): { count:
   const one = count === 1;
   return {
     count,
-    text: `▲ ${count} migration${one ? "" : "s"} applied here ${one ? "isn't" : "aren't"} on main yet — ${one ? "its" : "their"} applied state will be discarded, though the migration file${one ? "" : "s"} ${one ? "stays" : "stay"} on disk.`,
+    text: `${count} migration${one ? "" : "s"} applied here ${one ? "isn't" : "aren't"} on main yet — ${one ? "its" : "their"} applied state will be discarded, though the migration file${one ? "" : "s"} ${one ? "stays" : "stay"} on disk.`,
   };
 }
 

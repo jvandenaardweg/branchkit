@@ -1,8 +1,9 @@
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
-import { Component, type ErrorInfo, type ReactNode } from "react";
-import { RefreshIcon } from "./icons";
+import { Component, createRef, type ErrorInfo, type ReactNode } from "react";
+import { copyText } from "../lib/copy-text";
+import { CopyIcon, RefreshIcon } from "./icons";
 
 interface Props {
   children: ReactNode;
@@ -15,12 +16,13 @@ interface State {
 /**
  * Top-level error boundary. A render-time throw anywhere below would otherwise blank the
  * window (React unmounts the whole tree on an uncaught error), so we catch it and show a
- * centered card with the failure and a reload. Deliberately self-contained: it wraps the
- * app's providers (any of which could be what threw) and its own UI leans only on
+ * centered card with the failure and recovery affordances. Deliberately self-contained: it
+ * wraps the app's providers (any of which could be what threw) and its own UI leans only on
  * context-free primitives, so the fallback can always render.
  */
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
+  private headingRef = createRef<HTMLHeadingElement>();
 
   static getDerivedStateFromError(error: Error): State {
     return { error };
@@ -32,18 +34,36 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error("Uncaught render error:", error, info.componentStack);
   }
 
+  componentDidUpdate(_prevProps: Props, prevState: State) {
+    // Move focus to the alert heading when the fallback first appears so a screen reader
+    // (and keyboard) land on the error, not wherever focus was when the tree unmounted.
+    if (!prevState.error && this.state.error) {
+      this.headingRef.current?.focus();
+    }
+  }
+
+  private handleRetry = () => {
+    // Soft recovery: clear the error and re-render the tree. If whatever threw is
+    // deterministic it'll throw again and we're back here — but transient throws recover
+    // without losing the whole window (which a full reload would).
+    this.setState({ error: null });
+  };
+
   render() {
     const { error } = this.state;
     if (!error) {
       return this.props.children;
     }
+    const details = `${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ""}`;
     return (
-      <div className="flex h-screen items-center justify-center bg-background p-6 text-foreground">
+      <div className="flex h-screen items-center justify-center bg-background p-6 text-foreground" role="alert">
         <Card className="w-full max-w-lg" variant="default">
-          <h1 className="font-semibold text-base text-foreground">Something went wrong</h1>
+          <h1 className="font-semibold text-base text-foreground outline-none" ref={this.headingRef} tabIndex={-1}>
+            Something went wrong
+          </h1>
           <p className="text-muted-foreground text-sm">
-            The app hit an unexpected error and couldn't finish rendering. Reloading usually clears it — if it keeps happening, the details
-            below can help track down the cause.
+            The app hit an unexpected error and couldn't finish rendering. Trying again usually clears a transient glitch; if it keeps
+            happening, reload — the details below can help track down the cause.
           </p>
           <Notice tone="red">
             <p className="break-words font-medium">
@@ -51,14 +71,26 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
           </Notice>
           {error.stack ? (
-            <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-2 p-3 font-mono text-[11px] text-muted-foreground leading-relaxed">
-              {error.stack}
-            </pre>
+            <details className="rounded-lg border border-border bg-surface-2">
+              <summary className="cursor-pointer select-none px-3 py-2 font-medium text-muted-foreground text-sm">Details</summary>
+              <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words border-border border-t px-3 py-2 font-mono text-[11px] text-muted-foreground leading-relaxed">
+                {error.stack}
+              </pre>
+            </details>
           ) : null}
-          <Button className="self-start" onClick={() => window.location.reload()}>
-            <RefreshIcon />
-            Reload app
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={this.handleRetry}>
+              <RefreshIcon />
+              Try again
+            </Button>
+            <Button onClick={() => window.location.reload()} variant="outline">
+              Reload app
+            </Button>
+            <Button onClick={() => copyText(details)} variant="ghost">
+              <CopyIcon />
+              Copy error
+            </Button>
+          </div>
         </Card>
       </div>
     );

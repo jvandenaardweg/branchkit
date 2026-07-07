@@ -1,5 +1,6 @@
 import { Badge, DOT_TONES, TONES, type Tone } from "@pg-worktrees/ui/components/badge";
 import { BUTTON_VARIANT_KEYS, Button } from "@pg-worktrees/ui/components/button";
+import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "@pg-worktrees/ui/components/button-group";
 import { Card } from "@pg-worktrees/ui/components/card";
 import { Checkbox } from "@pg-worktrees/ui/components/checkbox";
 import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
@@ -24,8 +25,23 @@ import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
-import { EllipsisIcon, KeyRoundIcon, MergeIcon, PuzzleIcon, RefreshIcon, SettingsIcon, TagIcon, WarningIcon } from "./icons";
-import { MigrationRow } from "./migration-diff-screen";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  KeyRoundIcon,
+  MergeIcon,
+  PuzzleIcon,
+  RefreshIcon,
+  SettingsIcon,
+  TagIcon,
+  WarningIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from "./icons";
+import { DiffLoading, MigrationRow } from "./migration-diff-screen";
+import { type StatusTone, StatusToneIcon } from "./status-pill";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { FormCheckboxField, FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { Page } from "./ui/page";
@@ -53,7 +69,9 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
         title="Components"
       />
       <ButtonsSection />
+      <ButtonGroupSection />
       <BadgesSection />
+      <StatusIconsSection />
       <StepIndicatorSection />
       <BrandIconsSection />
       <FormSection />
@@ -66,6 +84,8 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <CollapsibleSection />
       <MigrationDiffSection />
       <CardsSection />
+      <DangerZoneSection />
+      <JumpToLatestSection />
       <SettingsLayoutSection />
       <EmptyStateSection />
       <TooltipSection />
@@ -76,12 +96,15 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
   );
 }
 
+const BUTTON_SIZES = ["xs", "sm", "default", "lg"] as const;
+
 function ButtonsSection() {
   return (
     <Card>
       <SectionTitle>Button</SectionTitle>
-      {(["default", "sm"] as const).map((size) => (
+      {BUTTON_SIZES.map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={size}>
+          <span className="w-14 shrink-0 font-mono text-faint text-xs">{size}</span>
           {BUTTON_VARIANT_KEYS.map((variant) => (
             <Button key={variant} size={size} variant={variant}>
               {variant}
@@ -93,8 +116,9 @@ function ButtonsSection() {
         </div>
       ))}
       <p className="text-muted-foreground text-xs">square (icon-only)</p>
-      {(["default", "sm"] as const).map((size) => (
+      {BUTTON_SIZES.map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={`square-${size}`}>
+          <span className="w-14 shrink-0 font-mono text-faint text-xs">{size}</span>
           {BUTTON_VARIANT_KEYS.map((variant) => (
             <Button aria-label={`${variant} action`} key={variant} size={size} square variant={variant}>
               <EllipsisIcon />
@@ -105,6 +129,65 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+    </Card>
+  );
+}
+
+function ButtonGroupSection() {
+  return (
+    <Card>
+      <SectionTitle>ButtonGroup</SectionTitle>
+      <p className="text-faint text-xs">
+        Joins related buttons into one segmented cluster: shared borders, only the outer corners rounded. Compose with a text cell or a
+        separator; `orientation="vertical"` stacks them.
+      </p>
+      <div className="flex flex-wrap items-center gap-4">
+        <ButtonGroup>
+          <Button variant="outline">
+            <ChevronLeftIcon />
+            Prev
+          </Button>
+          <Button variant="outline">
+            Next
+            <ChevronRightIcon />
+          </Button>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Button aria-label="Zoom out" square variant="outline">
+            <ZoomOutIcon />
+          </Button>
+          <Button aria-label="Zoom in" square variant="outline">
+            <ZoomInIcon />
+          </Button>
+          <Button aria-label="More" square variant="outline">
+            <EllipsisIcon />
+          </Button>
+        </ButtonGroup>
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <ButtonGroup>
+          <ButtonGroupText>Sort</ButtonGroupText>
+          <Button variant="outline">Newest</Button>
+          <Button variant="outline">Oldest</Button>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Button variant="outline">Copy</Button>
+          <ButtonGroupSeparator />
+          <Button variant="outline">Paste</Button>
+        </ButtonGroup>
+        {/* Split button: a primary action + an overflow trigger sharing one seam. */}
+        <ButtonGroup>
+          <Button>Promote</Button>
+          <Button aria-label="More promote actions" square>
+            <ChevronDownIcon />
+          </Button>
+        </ButtonGroup>
+      </div>
+      <ButtonGroup orientation="vertical">
+        <Button variant="outline">Top</Button>
+        <Button variant="outline">Middle</Button>
+        <Button variant="outline">Bottom</Button>
+      </ButtonGroup>
     </Card>
   );
 }
@@ -142,6 +225,42 @@ function BadgesSection() {
       <Notice size="md" tone="red">
         Red notice (md) — screen-level banner, e.g. Postgres unreachable.
       </Notice>
+    </Card>
+  );
+}
+
+const STATUS_TONES: StatusTone[] = ["green", "amber", "red", "muted"];
+const MIGRATION_STATES: { label: string; state: string; tone: StatusTone }[] = [
+  { label: "in_sync", state: "in_sync", tone: "green" },
+  { label: "pending", state: "pending", tone: "amber" },
+  { label: "ahead", state: "ahead", tone: "red" },
+  { label: "behind", state: "behind", tone: "red" },
+];
+
+function StatusIconsSection() {
+  return (
+    <Card>
+      <SectionTitle>StatusToneIcon</SectionTitle>
+      <p className="text-faint text-xs">
+        The single tone → Lucide-icon mapping that replaces the old ✓ ⛔ ▲ ▼ ⚠ – glyphs. Always aria-hidden; the adjacent text carries the
+        meaning. Pass a migration `state` for the directional ahead/behind arrows.
+      </p>
+      <div className="flex flex-wrap items-center gap-4">
+        {STATUS_TONES.map((tone) => (
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={tone}>
+            <StatusToneIcon tone={tone} />
+            {tone}
+          </span>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        {MIGRATION_STATES.map(({ label, state, tone }) => (
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={label}>
+            <StatusToneIcon state={state} tone={tone} />
+            {label}
+          </span>
+        ))}
+      </div>
     </Card>
   );
 }
@@ -495,6 +614,12 @@ function MigrationDiffSection() {
           <MigrationRow key={migration.migration} migration={migration} />
         ))}
       </div>
+      <p className="text-faint text-xs">
+        DiffLoading — the section-list skeleton shown while the diff loads (shared by the route + screen):
+      </p>
+      <Card variant="inset">
+        <DiffLoading />
+      </Card>
     </Card>
   );
 }
@@ -512,6 +637,48 @@ function CardsSection() {
       <Card className="p-4" variant="shell">
         <p className="text-muted-foreground text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
       </Card>
+    </Card>
+  );
+}
+
+function JumpToLatestSection() {
+  return (
+    <Card>
+      <SectionTitle>Jump-to-latest pill</SectionTitle>
+      <p className="text-faint text-xs">
+        Appears over a scrolled-up log (e.g. the activity log) and scrolls back to the newest line on click. Focus-visible ring; the chevron
+        is decorative.
+      </p>
+      <div className="relative h-16 overflow-hidden rounded-lg border border-border bg-card">
+        <button
+          className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border-strong bg-surface-3 px-2.5 py-1 text-muted-foreground shadow-md outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          type="button"
+        >
+          <ChevronDownIcon className="size-3.5" />
+          New lines
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+function DangerZoneSection() {
+  return (
+    <Card>
+      <SectionTitle>Danger zone block</SectionTitle>
+      <p className="text-faint text-xs">
+        Bordered, visually set-apart container for irreversible actions — used at the bottom of a settings section so a destructive control
+        never sits inline with ordinary rows.
+      </p>
+      <div className="flex flex-col gap-3 rounded-xl border border-red/40 p-4">
+        <div>
+          <h2 className="font-medium text-red text-sm">Danger zone</h2>
+          <p className="mt-0.5 text-muted-foreground text-xs">Deleting removes this project and drops every managed database.</p>
+        </div>
+        <Button className="self-start" variant="destructive">
+          Delete project…
+        </Button>
+      </div>
     </Card>
   );
 }

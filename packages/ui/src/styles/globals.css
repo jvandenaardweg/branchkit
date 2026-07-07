@@ -164,3 +164,21 @@
   font-weight: 600 !important;
   color: var(--foreground) !important;
 }
+
+/*
+ * Global reduced-motion honoring. When the OS asks for less motion, neutralize app-wide:
+ * tw-animate-css enter/exit (`animate-in`/`animate-out`), spinners (`animate-spin`),
+ * pulses (`animate-pulse`), and any CSS transition — so nothing sweeps, spins, or fades.
+ * Components add `motion-reduce:animate-none` as belt-and-suspenders on explicit spinners;
+ * decorative canvas animations gate on a matchMedia check in JS.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
