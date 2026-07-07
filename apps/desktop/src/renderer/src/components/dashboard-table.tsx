@@ -1,11 +1,11 @@
 import { Badge } from "@pg-worktrees/ui/components/badge";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { cn } from "@pg-worktrees/ui/lib/utils";
-import type { OrphanNode, TopologyGraph } from "@shared/domain";
-import { memo, useMemo } from "react";
+import type { OrphanNode, TopologyGraph, WorktreeNode } from "@shared/domain";
+import { memo, useMemo, useState } from "react";
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
-import { LockIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon, LockIcon } from "./icons";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 
@@ -47,9 +47,73 @@ function Changes({ count }: { count: number }) {
 // which would scroll away with the collapsed table borders.
 const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-card px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--border)]";
 
+type SortKey = "branch" | "changes" | "lastCommit" | "message";
+
+interface SortState {
+  dir: "asc" | "desc";
+  key: SortKey;
+}
+
+// Comparators return the ascending order; the header flips the sign for a descending sort.
+const SORT_COMPARATORS: Record<SortKey, (a: WorktreeNode, b: WorktreeNode) => number> = {
+  branch: (a, b) => (a.branch ?? "").localeCompare(b.branch ?? ""),
+  changes: (a, b) => a.dirtyCount - b.dirtyCount,
+  lastCommit: (a, b) => (a.lastCommitAt ?? 0) - (b.lastCommitAt ?? 0),
+  message: (a, b) => (a.lastCommitSubject ?? "").localeCompare(b.lastCommitSubject ?? ""),
+};
+
+// The direction a freshly-picked column sorts in: recency/counts read high-first, names A→Z.
+const SORT_DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
+  branch: "asc",
+  changes: "desc",
+  lastCommit: "desc",
+  message: "asc",
+};
+
+/** A sortable column header: clicking toggles direction (or activates the column), with `aria-sort` + a direction arrow on the active one. */
+function SortHeader({
+  label,
+  onSort,
+  sort,
+  sortKey,
+}: {
+  label: string;
+  onSort: (key: SortKey) => void;
+  sort: SortState;
+  sortKey: SortKey;
+}) {
+  const active = sort.key === sortKey;
+  return (
+    <th aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={HEADER_CELL} scope="col">
+      <button
+        className="-mx-1 flex cursor-pointer items-center gap-1 rounded px-1 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => onSort(sortKey)}
+        type="button"
+      >
+        {label}
+        {active ? (
+          sort.dir === "asc" ? (
+            <ArrowUpIcon aria-hidden className="size-3" />
+          ) : (
+            <ArrowDownIcon aria-hidden className="size-3" />
+          )
+        ) : null}
+      </button>
+    </th>
+  );
+}
+
 export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
   const now = useNow();
-  const sorted = useMemo(() => [...graph.worktrees].sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0)), [graph.worktrees]);
+  const [sort, setSort] = useState<SortState>({ dir: "desc", key: "lastCommit" });
+  // Toggle direction when re-clicking the active column; otherwise switch to the new column's natural default.
+  const onSort = (key: SortKey) =>
+    setSort((prev) => (prev.key === key ? { dir: prev.dir === "asc" ? "desc" : "asc", key } : { dir: SORT_DEFAULT_DIR[key], key }));
+  const sorted = useMemo(() => {
+    const compare = SORT_COMPARATORS[sort.key];
+    const factor = sort.dir === "asc" ? 1 : -1;
+    return [...graph.worktrees].sort((a, b) => factor * compare(a, b));
+  }, [graph.worktrees, sort]);
   if (graph.worktrees.length === 0 && graph.orphans.length === 0) {
     return (
       <EmptyState
@@ -70,31 +134,58 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
         Worktrees ({graph.worktrees.length})
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full min-w-[1000px] text-sm">
+        <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm">
           <thead>
             <tr className="text-left text-muted-foreground text-xs">
-              <th className={HEADER_CELL}>Branch</th>
-              <th className={HEADER_CELL}>Last commit</th>
-              <th className={HEADER_CELL}>vs main</th>
-              <th className={HEADER_CELL}>Changes</th>
-              <th className={HEADER_CELL}>Database</th>
-              <th className={HEADER_CELL}>Migrations</th>
-              <th className={HEADER_CELL}>Promote</th>
-              <th className={HEADER_CELL}>Size</th>
-              <th className={HEADER_CELL}>Last commit message</th>
+              <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
+              <SortHeader label="Last commit" onSort={onSort} sort={sort} sortKey="lastCommit" />
+              <th className={HEADER_CELL} scope="col">
+                vs main
+              </th>
+              <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
+              <th className={HEADER_CELL} scope="col">
+                Database
+              </th>
+              <th className={HEADER_CELL} scope="col">
+                Migrations
+              </th>
+              <th className={HEADER_CELL} scope="col">
+                Promote
+              </th>
+              <th className={HEADER_CELL} scope="col">
+                Size
+              </th>
+              <SortHeader label="Last commit message" onSort={onSort} sort={sort} sortKey="message" />
             </tr>
           </thead>
           <tbody>
+            {sorted.length === 0 ? (
+              <tr className="border-border border-t">
+                <td className="px-4 py-3 text-muted-foreground text-xs" colSpan={9}>
+                  No worktrees.
+                </td>
+              </tr>
+            ) : null}
             {sorted.map((wt) => {
               const id = `wt:${wt.path}`;
+              const selected = selectedId === id;
               return (
                 <tr
+                  aria-selected={selected}
                   className={cn(
-                    "cursor-pointer border-border border-t transition-colors hover:bg-surface-2",
-                    selectedId === id && "bg-surface-2"
+                    "cursor-pointer border-border border-t outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    // Selected reads a step brighter than the hover fill, so it never looks merely hovered.
+                    selected ? "bg-surface-3" : "hover:bg-surface-2"
                   )}
                   key={wt.path}
                   onClick={() => onSelect(id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelect(id);
+                    }
+                  }}
+                  tabIndex={0}
                 >
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <div className="flex items-center gap-2">
@@ -102,7 +193,10 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                       <span className="text-foreground">{wt.branch ?? "(detached)"}</span>
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground" title={wt.lastCommitSubject ?? undefined}>
+                  <td
+                    className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums"
+                    title={wt.lastCommitSubject ?? undefined}
+                  >
                     {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5">
@@ -127,7 +221,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                   <td className="whitespace-nowrap px-4 py-2.5">
                     <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{wt.dbExists ? wt.sizeLabel : "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums">{wt.dbExists ? wt.sizeLabel : "—"}</td>
                   <td
                     className="max-w-[280px] truncate px-4 py-2.5 text-muted-foreground text-xs"
                     title={wt.lastCommitSubject ?? undefined}
@@ -158,15 +252,17 @@ function OrphansSection({
   orphans: OrphanNode[];
   selectedId: SelectionId;
 }) {
+  // Selecting any orphan opens the shared orphans detail pane, so the whole group is the
+  // selection — highlight the section header, not the individual rows (which all share the
+  // "orphans" id and would otherwise light up together).
   return (
     <div className="border-border border-t">
-      <div className="px-4 py-2.5 font-medium text-foreground text-sm">Orphaned databases ({orphans.length})</div>
+      <div className={cn("relative px-4 py-2.5 font-medium text-foreground text-sm", selectedId === "orphans" && "bg-surface-3")}>
+        Orphaned databases ({orphans.length})
+      </div>
       {orphans.map((orphan) => (
         <button
-          className={cn(
-            "flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left transition-colors hover:bg-surface-2",
-            selectedId === "orphans" && "bg-surface-2"
-          )}
+          className="flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           key={orphan.name}
           onClick={() => onSelect("orphans")}
           type="button"

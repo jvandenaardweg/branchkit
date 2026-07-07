@@ -13,6 +13,7 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
+import { RefreshIcon } from "./icons";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 
 export function SetupHooksStep({
@@ -121,7 +122,16 @@ function HookToolCard({
           </button>
           {isConfigured ? null : (
             <Button disabled={disabled || busy} onClick={setUp} size="sm">
-              {busy ? "setting up…" : status.state === "stale" ? "Update" : "Set up"}
+              {busy ? (
+                <>
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  Setting up…
+                </>
+              ) : status.state === "stale" ? (
+                "Update"
+              ) : (
+                "Set up"
+              )}
             </Button>
           )}
         </div>

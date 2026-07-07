@@ -114,7 +114,8 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       path: w.path,
       dbName: w.dbName,
       dbExists: w.dbExists,
-      pill: migrationPillLabel(w.migrations).text,
+      // Native menu text: recompose the glyph the renderer now draws as an icon.
+      pill: ((label) => (label.glyph ? `${label.glyph} ${label.text}` : label.text))(migrationPillLabel(w.migrations)),
       promote: promoteSafety(w.migrations, w.dbExists),
     }));
   // Red-only attention: only a `red` promote tone (migrations ahead / missing) counts —

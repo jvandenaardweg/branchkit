@@ -4,6 +4,8 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ActionKind, ActionRequest, OrphanNode } from "@shared/domain";
 import { useState } from "react";
+import { useNow } from "../../hooks/use-now";
+import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { SectionTitle } from "../ui/section-header";
@@ -21,6 +23,7 @@ export function OrphansDetail({
   orphans: OrphanNode[];
   reachable: boolean;
 }) {
+  const now = useNow();
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmSweep, setConfirmSweep] = useState(false);
   const disabled = busy !== null;
@@ -60,7 +63,13 @@ export function OrphansDetail({
               <Card key={orphan.name} variant="inset">
                 <div className="truncate font-mono text-foreground text-xs">{orphan.name}</div>
                 <div className="flex items-center justify-between text-faint text-xs">
-                  <span>{orphan.meta.clonedAt ? `cloned ${new Date(orphan.meta.clonedAt).toLocaleString()}` : "unknown origin"}</span>
+                  {orphan.meta.clonedAt ? (
+                    <span title={new Date(orphan.meta.clonedAt).toLocaleString()}>
+                      cloned {relativeTimeFromIso(orphan.meta.clonedAt, now)}
+                    </span>
+                  ) : (
+                    <span>unknown origin</span>
+                  )}
                   <span>{orphan.sizeLabel}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

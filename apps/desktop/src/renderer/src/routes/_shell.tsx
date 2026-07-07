@@ -72,7 +72,7 @@ function Shell() {
           navigate({ to: "/projects/$projectId/edit", params: { projectId: project.id }, search: { section: "project" } })
         }
         onOpenGallery={import.meta.env.DEV ? () => navigate({ to: "/gallery" }) : undefined}
-        onOpenSettings={() => navigate({ to: "/settings" })}
+        onOpenSettings={() => navigate({ to: "/settings", search: { section: "general" } })}
         onSelect={(id) => navigate({ to: "/projects/$projectId", params: { projectId: id } })}
         projects={projects}
         width={sidebarWidth}

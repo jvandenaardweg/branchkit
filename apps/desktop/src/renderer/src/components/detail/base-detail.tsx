@@ -9,7 +9,7 @@ import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
-import { EllipsisIcon } from "../icons";
+import { EllipsisIcon, WarningIcon } from "../icons";
 import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
@@ -206,7 +206,8 @@ function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
     <InlineStatus tone="green">{drift.summary}</InlineStatus>
   ) : (
     <Badge className="self-start" tone={drift.tone}>
-      ▲ {drift.summary}
+      <WarningIcon aria-hidden className="size-3" />
+      {drift.summary}
     </Badge>
   );
 }

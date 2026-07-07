@@ -195,8 +195,8 @@ export const DEFAULT_PROVISIONING: ProvisioningSettings = {
 
 /** Payload to create/update a project. A 1:1 mirror of the old `ConfigStore.validate`. */
 export const projectInputSchema = z.object({
-  name: z.string().trim().min(1, "project name is required"),
-  repoDir: z.string().trim().min(1, "repository directory is required"),
+  name: z.string().trim().min(1, "project name is required — enter a name for this project"),
+  repoDir: z.string().trim().min(1, "repository directory is required — choose the git repository folder"),
   baseConnectionString: connectionStringSchema,
   naming: namingSchema,
   migration: migrationSchema,

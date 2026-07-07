@@ -27,10 +27,10 @@ import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useController, useForm } from "react-hook-form";
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
-import { CircleCheckIcon, LayersIcon, RefreshIcon } from "./icons";
+import { CircleCheckIcon, LayersIcon, RefreshIcon, XIcon } from "./icons";
 
 export function SetupProjectStep({
   onCreated,
@@ -46,14 +46,18 @@ export function SetupProjectStep({
   existingProjectId: string | null;
   title: string;
 }) {
-  const { watch, setValue, handleSubmit, setError, clearErrors, formState } = useForm<SetupProjectValues>({
+  const { watch, setValue, handleSubmit, setError, clearErrors, formState, control } = useForm<SetupProjectValues>({
     resolver: zodResolver(setupProjectSchema),
     defaultValues: { name: "", repo: null, connection: "" },
-    mode: "onChange",
+    mode: "onTouched",
   });
   const name = watch("name");
   const repo = watch("repo");
   const connection = watch("connection");
+  // Register the typed fields with the form so RHF's shouldFocusError can focus the first
+  // invalid one on submit; onChange still flows through setValue (the browse auto-fill relies on it).
+  const { field: nameControl } = useController({ control, name: "name" });
+  const { field: connectionControl } = useController({ control, name: "connection" });
 
   // Refuse a directory already managed by another project — a second project on the same repo
   // would derive the same database names and stomp the first. Editing (existingProjectId) skips
@@ -211,6 +215,7 @@ export function SetupProjectStep({
                 : undefined
           }
           label="Project directory"
+          required
         >
           <InputGroup>
             <InputGroupInput placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} />
@@ -219,24 +224,42 @@ export function SetupProjectStep({
             </InputGroupAddon>
           </InputGroup>
         </Field>
-        <Field label="Project name">
-          <Input onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })} placeholder="My App" value={name} />
+        <Field label="Project name" required>
+          <Input
+            onBlur={nameControl.onBlur}
+            onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })}
+            placeholder="My App"
+            ref={nameControl.ref}
+            value={name}
+          />
         </Field>
         <Field
           error={
-            connection && !naming
-              ? "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
-              : connectionCheck && !connectionCheck.ok
-                ? `✕ ${connectionCheck.error}`
-                : undefined
+            connection && !naming ? (
+              "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
+            ) : connectionCheck && !connectionCheck.ok ? (
+              <span className="inline-flex items-center gap-1">
+                <XIcon aria-hidden className="size-3.5 shrink-0" />
+                {connectionCheck.error}
+              </span>
+            ) : undefined
           }
           label="Connection string"
+          required
         >
           <InputGroup>
             <InputGroupInput
-              onBlur={() => runTest()}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              onBlur={() => {
+                connectionControl.onBlur();
+                runTest();
+              }}
               onChange={(e) => setValue("connection", e.target.value, { shouldValidate: true })}
               placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
+              ref={connectionControl.ref}
+              spellCheck={false}
               value={connection}
             />
             <InputGroupAddon align="inline-end">
@@ -288,12 +311,19 @@ export function SetupProjectStep({
         {rootError ? <Notice tone="red">{rootError}</Notice> : null}
         <div className="flex gap-2">
           {onCancel ? (
-            <Button className="flex-1" onClick={onCancel} type="button" variant="outline">
+            <Button className="flex-1" disabled={formState.isSubmitting} onClick={onCancel} type="button" variant="outline">
               Cancel
             </Button>
           ) : null}
           <Button className="flex-1" disabled={!canContinue} type="submit">
-            {formState.isSubmitting ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
+            {formState.isSubmitting ? (
+              <>
+                <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                {existingProjectId ? "Saving…" : "Creating…"}
+              </>
+            ) : (
+              "Continue"
+            )}
           </Button>
         </div>
       </div>

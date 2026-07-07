@@ -11,6 +11,7 @@ import { Notice } from "@pg-worktrees/ui/components/notice";
 import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
+import { RefreshIcon } from "./icons";
 import { useToast } from "./ui/toast";
 
 /**
@@ -110,7 +111,14 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
 
           <AlertDialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
             <Button disabled={pruning || loading || nothingToPrune} onClick={confirm}>
-              {pruning ? "pruning…" : "Prune stale"}
+              {pruning ? (
+                <>
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  Pruning…
+                </>
+              ) : (
+                "Prune stale"
+              )}
             </Button>
             <Button disabled={pruning} onClick={() => setOpen(false)} variant="outline">
               {nothingToPrune ? "Close" : "Cancel"}

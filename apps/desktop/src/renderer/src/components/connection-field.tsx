@@ -17,7 +17,15 @@ export function ConnectionField({ value }: { value: string }) {
     <div className="flex flex-col gap-1">
       <span className="text-muted-foreground text-xs">connection string</span>
       <InputGroup>
-        <InputGroupInput onFocus={(event) => event.currentTarget.select()} readOnly value={value} />
+        <InputGroupInput
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          onFocus={(event) => event.currentTarget.select()}
+          readOnly
+          spellCheck={false}
+          value={value}
+        />
         <InputGroupAddon align="inline-end">
           <InputGroupButton aria-label="Copy connection string" onClick={copy}>
             {copied ? <CheckIcon className="size-4 text-green" /> : <CopyIcon className="size-4" />}

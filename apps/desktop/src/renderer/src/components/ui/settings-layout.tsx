@@ -1,6 +1,7 @@
 import { Badge, DOT_TONES } from "@pg-worktrees/ui/components/badge";
+import { FieldControlProvider } from "@pg-worktrees/ui/components/labeled-field";
 import { cn } from "@pg-worktrees/ui/lib/utils";
-import type { ComponentType, ReactNode, SVGProps } from "react";
+import { type ComponentType, type ReactNode, type SVGProps, useId } from "react";
 import { CheckIcon } from "../icons";
 
 export type SaveState = "error" | "idle" | "saved" | "saving";
@@ -83,9 +84,12 @@ function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; a
   const Icon = item.icon;
   return (
     <button
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm",
-        active ? "bg-surface-2 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+        "relative flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+        // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
+        // active section never looks merely hovered.
+        active ? "bg-surface-3 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
       )}
       onClick={() => onNavigate(item.value)}
       type="button"
@@ -123,27 +127,41 @@ interface SettingRowProps {
 
 /** One settings row: label + description on the left, control beside or below it, closed by a hairline divider. */
 export function SettingRow({ label, description, control, layout = "inline" }: SettingRowProps) {
+  const uid = useId();
+  const controlId = `${uid}-control`;
+  const descriptionId = `${uid}-description`;
   const labelBlock =
     label || description ? (
       <div className="min-w-0">
-        {label ? <div className="font-medium text-foreground text-sm">{label}</div> : null}
-        {description ? <p className="mt-0.5 text-muted-foreground text-sm">{description}</p> : null}
+        {/* A real <label htmlFor> so clicking the label focuses the control the row wraps (via FieldControlProvider). */}
+        {label ? (
+          <label className="block font-medium text-foreground text-sm" htmlFor={controlId}>
+            {label}
+          </label>
+        ) : null}
+        {description ? (
+          <p className="mt-0.5 text-muted-foreground text-sm" id={descriptionId}>
+            {description}
+          </p>
+        ) : null}
       </div>
     ) : null;
 
   return (
     <div className="border-border border-b py-5 last:border-b-0">
-      {layout === "inline" ? (
-        <div className="flex items-center justify-between gap-8">
-          {labelBlock}
-          <div className="shrink-0">{control}</div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {labelBlock}
-          <div className="w-full">{control}</div>
-        </div>
-      )}
+      <FieldControlProvider value={{ controlId, describedBy: description ? descriptionId : undefined, invalid: false }}>
+        {layout === "inline" ? (
+          <div className="flex items-center justify-between gap-8">
+            {labelBlock}
+            <div className="shrink-0">{control}</div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {labelBlock}
+            <div className="w-full">{control}</div>
+          </div>
+        )}
+      </FieldControlProvider>
     </div>
   );
 }

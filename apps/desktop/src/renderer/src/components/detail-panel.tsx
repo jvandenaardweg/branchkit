@@ -7,6 +7,7 @@ import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
 import { OrphansDetail } from "./detail/orphans-detail";
 import { SnapshotRunDetail } from "./detail/snapshot-run-detail";
 import { WorktreeDetail, WorktreeHeaderActions, WorktreeHeaderTitle } from "./detail/worktree-detail";
+import { XIcon } from "./icons";
 import type { SelectionId } from "./topology-canvas";
 
 interface DetailPanelProps {
@@ -134,7 +135,7 @@ export const DetailPanel = memo(function DetailPanel({
           {actions}
           {selectedId ? (
             <Button aria-label="Close details" onClick={onClose} size="sm" square variant="ghost">
-              ✕
+              <XIcon />
             </Button>
           ) : null}
         </div>

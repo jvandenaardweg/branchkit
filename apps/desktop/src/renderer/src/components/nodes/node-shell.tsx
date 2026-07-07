@@ -7,6 +7,8 @@ interface NodeShellProps {
   accent: "amber" | "green" | "muted" | "purple";
   footer?: ReactNode;
   icon: ReactNode;
+  /** False for the non-selectable summary node: no pointer cursor, no hover feedback. */
+  interactive?: boolean;
   /** Promote-flow accent (base node): gold when promotable, neutral gray when blocked. */
   promoteHighlight?: "amber" | "neutral";
   selected?: boolean;
@@ -31,6 +33,7 @@ export function NodeShell({
   accent,
   footer,
   icon,
+  interactive = true,
   promoteHighlight,
   selected,
   selectedTone = "default",
@@ -39,15 +42,22 @@ export function NodeShell({
   titleRight,
   width = 260,
 }: NodeShellProps) {
+  const borderClass = promoteHighlight ? HIGHLIGHT_BORDER[promoteHighlight] : selected ? SELECTED_BORDER[selectedTone] : "border-border";
   return (
     <div
       className={cn(
-        "rounded-xl border bg-node shadow-lg transition-colors",
-        promoteHighlight
-          ? HIGHLIGHT_BORDER[promoteHighlight]
-          : selected
-            ? SELECTED_BORDER[selectedTone]
-            : "border-border hover:border-border-strong"
+        "rounded-xl border bg-node shadow-lg transition-all",
+        borderClass,
+        // Nodes are focusable via React Flow's `nodesFocusable` (the wrapper gets the tab stop and
+        // React Flow's own CSS clears its outline), so the focus ring is driven off the wrapper's
+        // `.selectable:focus-visible` state — a class with no underscores, so the arbitrary variant's
+        // `_`→space rule stays safe. Selected nodes keep their tinted border AND still get a hover cue.
+        interactive
+          ? cn(
+              "cursor-pointer hover:shadow-xl [.selectable:focus-visible_&]:ring-2 [.selectable:focus-visible_&]:ring-ring",
+              !(selected || promoteHighlight) && "hover:border-border-strong"
+            )
+          : "cursor-default"
       )}
       style={{ width }}
     >

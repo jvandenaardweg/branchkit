@@ -3,6 +3,8 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
 import type { ActionKind, ActionRequest, BackupNode } from "@shared/domain";
 import { useEffect, useState } from "react";
+import { useNow } from "../../hooks/use-now";
+import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { MigrationList } from "./fields";
@@ -18,6 +20,7 @@ export function BackupsSection({
   onAction: (request: ActionRequest) => void;
   projectId: string;
 }) {
+  const now = useNow();
   const [confirm, setConfirm] = useState<{ mode: "delete" | "restore"; name: string } | null>(null);
   const [behindMain, setBehindMain] = useState<string[] | null>(null);
   const disabled = busy !== null;
@@ -54,7 +57,11 @@ export function BackupsSection({
             <Card key={backup.name} variant="inset">
               <div className="truncate font-mono text-foreground text-xs">{backup.name}</div>
               <div className="flex justify-between text-faint text-xs">
-                <span>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "unknown date"}</span>
+                {backup.createdAt ? (
+                  <span title={new Date(backup.createdAt).toLocaleString()}>{relativeTimeFromIso(backup.createdAt, now)}</span>
+                ) : (
+                  <span>unknown date</span>
+                )}
                 <span>{backup.sizeLabel}</span>
               </div>
               <ConnectionField value={backup.connectionString} />
@@ -104,12 +111,17 @@ export function BackupsSection({
         title={confirm?.mode === "restore" ? "Restore backup?" : "Delete backup?"}
         tone={confirm?.mode === "restore" ? "snapshot" : "destructive"}
       >
-        {confirm?.mode === "restore" && behindMain?.length ? (
-          <MigrationList
-            items={behindMain}
-            title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
-            tone="amber"
-          />
+        {confirm?.mode === "restore" ? (
+          behindMain === null ? (
+            // Reserve a line while the advisory hint loads so the dialog doesn't jump when it resolves.
+            <p className="text-muted-foreground text-xs">Checking migrations behind main…</p>
+          ) : behindMain.length ? (
+            <MigrationList
+              items={behindMain}
+              title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+              tone="amber"
+            />
+          ) : null
         ) : null}
       </ConfirmDialog>
     </>

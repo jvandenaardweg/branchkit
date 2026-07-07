@@ -9,7 +9,7 @@ import {
 } from "@pg-worktrees/ui/components/alert-dialog";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Input } from "@pg-worktrees/ui/components/input";
-import { type ReactNode, useEffect } from "react";
+import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -88,9 +88,14 @@ export function ConfirmDialog({
         {children}
         {typeToConfirm ? (
           <div className="flex flex-col gap-2">
-            <p className="text-amber text-xs">{typeToConfirm.prompt}</p>
+            <p className="text-amber text-xs" id="confirm-type-prompt">
+              {typeToConfirm.prompt}
+            </p>
             <Input
-              onChange={(event) => setValue("confirmText", event.target.value, { shouldValidate: true })}
+              aria-describedby="confirm-type-prompt"
+              aria-label="Type to confirm"
+              autoFocus
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setValue("confirmText", event.target.value, { shouldValidate: true })}
               placeholder={typeToConfirm.placeholder ?? typeToConfirm.expected}
               value={watch("confirmText")}
             />

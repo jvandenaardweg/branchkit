@@ -1,8 +1,8 @@
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Switch } from "@pg-worktrees/ui/components/switch";
 import type { CliInstallStatus, LoginItemState } from "@shared/api";
-import { type ReactNode, useEffect, useState } from "react";
-import { DownloadIcon, SettingsIcon } from "./icons";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { DownloadIcon, RefreshIcon, SettingsIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
 
@@ -23,12 +23,22 @@ const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; d
 
 const NAV: SettingsNavItem[] = SECTIONS.map(({ value, label, icon }) => ({ value, label, icon }));
 
-export function AppSettings() {
-  const [active, setActive] = useState("general");
-  const activeMeta = SECTIONS.find((s) => s.value === active) ?? SECTIONS[0];
+/** Settings sections, in nav order. The route validates `?section=` against these. */
+export const APP_SECTIONS = ["general", "cli"] as const;
+export type AppSection = (typeof APP_SECTIONS)[number];
+
+/** The active section is driven by the route's `?section=` search param (deep-linkable). */
+export function AppSettings({ section, onSectionChange }: { section: AppSection; onSectionChange: (section: AppSection) => void }) {
+  const activeMeta = SECTIONS.find((s) => s.value === section) ?? SECTIONS[0];
   return (
-    <SettingsLayout active={active} description={activeMeta.description} nav={NAV} onNavigate={setActive} title={activeMeta.label}>
-      {active === "general" ? <GeneralSection /> : <CliToolSection />}
+    <SettingsLayout
+      active={section}
+      description={activeMeta.description}
+      nav={NAV}
+      onNavigate={(value) => onSectionChange(value as AppSection)}
+      title={activeMeta.label}
+    >
+      {section === "general" ? <GeneralSection /> : <CliToolSection />}
     </SettingsLayout>
   );
 }
@@ -37,6 +47,11 @@ function GeneralSection() {
   const [state, setState] = useState<LoginItemState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The pending-approval / error copy live in the row's description; id them so the Switch can
+  // point aria-describedby at whichever is currently shown.
+  const helperId = useId();
+  const approvalId = `${helperId}-approval`;
+  const errorId = `${helperId}-error`;
 
   // The OS is the source of truth: read on mount and re-read on window focus, so a
   // change made in System Settings (e.g. approving the login item) is picked up.
@@ -82,6 +97,9 @@ function GeneralSection() {
       <SettingRow
         control={
           <Switch
+            aria-describedby={
+              [state?.status === "pending-approval" ? approvalId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined
+            }
             checked={state?.status === "on" || state?.status === "pending-approval"}
             disabled={!state || state.status === "unsupported" || busy}
             onCheckedChange={toggle}
@@ -93,12 +111,16 @@ function GeneralSection() {
             {state?.status === "unsupported" ? (
               <span>Unavailable — development build, or the login-item state couldn't be read from macOS.</span>
             ) : state?.status === "pending-approval" ? (
-              <span className="text-amber">
+              <span className="text-amber" id={approvalId}>
                 Waiting for approval — allow pg-worktrees under System Settings → General → Login Items & Extensions (Login Items before
                 macOS 15).
               </span>
             ) : null}
-            {error ? <span className="text-red">{error}</span> : null}
+            {error ? (
+              <span className="text-red" id={errorId}>
+                {error}
+              </span>
+            ) : null}
           </span>
         }
         label="Launch at login"
@@ -176,11 +198,27 @@ function CliToolSection() {
           <span className="flex shrink-0 items-center gap-2">
             {canUninstall ? (
               <Button disabled={busy} onClick={() => run("uninstall")} size="sm" variant="ghost">
-                {pending === "uninstall" ? "uninstalling…" : "Uninstall"}
+                {pending === "uninstall" ? (
+                  <>
+                    <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                    Uninstalling…
+                  </>
+                ) : (
+                  "Uninstall"
+                )}
               </Button>
             ) : null}
             <Button disabled={!status || status.state === "unavailable" || busy} onClick={() => run("install")} size="sm" variant="outline">
-              {pending === "install" ? "installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
+              {pending === "install" ? (
+                <>
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+                  Installing…
+                </>
+              ) : status?.state === "installed" ? (
+                "Reinstall"
+              ) : (
+                "Install"
+              )}
             </Button>
           </span>
         }

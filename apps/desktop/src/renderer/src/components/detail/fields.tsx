@@ -7,13 +7,14 @@ import { reveal } from "../../lib/reveal";
 import { CheckIcon, CopyIcon } from "../icons";
 
 // Row spacing comes from the wrapping Card's flex gap, so rows carry no padding.
-export function Field({ label, value, mono }: { label: string; mono?: boolean; value: ReactNode }) {
+// `title` lets callers supply the truncation-reveal text for a ReactNode value (a string value uses itself).
+export function Field({ label, value, mono, title }: { label: string; mono?: boolean; title?: string; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <span
         className={cn("min-w-0 truncate text-right text-foreground text-xs", mono && "font-mono")}
-        title={typeof value === "string" ? value : undefined}
+        title={title ?? (typeof value === "string" ? value : undefined)}
       >
         {value}
       </span>
@@ -33,15 +34,16 @@ export function PathField({ label, value }: { label: string; value: string }) {
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
-        <button
-          className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-foreground text-xs hover:text-green hover:underline"
-          dir="rtl"
-          onClick={() => reveal(value)}
-          title={`Open in file manager: ${value}`}
-          type="button"
-        >
-          <bdi>{value}</bdi>
-        </button>
+        <Tooltip content={`Open in file manager: ${value}`}>
+          <button
+            className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-foreground text-xs hover:text-green hover:underline"
+            dir="rtl"
+            onClick={() => reveal(value)}
+            type="button"
+          >
+            <bdi>{value}</bdi>
+          </button>
+        </Tooltip>
         <Tooltip content="Copy path">
           <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-foreground" onClick={copy} type="button">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}

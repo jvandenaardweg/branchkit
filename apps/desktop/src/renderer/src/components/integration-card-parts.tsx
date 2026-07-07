@@ -104,9 +104,9 @@ export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] })
     <Notice tone="amber">
       This file can't be merged automatically (hand-managed or unparseable). Run <span className="font-mono">{snippet}</span> in a terminal
       for a snippet to add yourself.{" "}
-      <button className="font-medium underline hover:text-foreground" onClick={copy} type="button">
+      <Button aria-live="polite" className="h-auto p-0" onClick={copy} size="sm" variant="link">
         {copied ? "copied" : "copy"}
-      </button>
+      </Button>
     </Notice>
   );
 }

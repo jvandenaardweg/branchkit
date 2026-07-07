@@ -13,11 +13,12 @@
 import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
 import { FieldError } from "@pg-worktrees/ui/components/field";
 import { Input } from "@pg-worktrees/ui/components/input";
+import { useFieldControlContext } from "@pg-worktrees/ui/components/labeled-field";
 import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
 import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { Switch } from "@pg-worktrees/ui/components/switch";
 import { cn } from "@pg-worktrees/ui/lib/utils";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 import { type Control, type FieldPath, type FieldValues, useController } from "react-hook-form";
 
 /** Props every adapter shares: the form control + the (typed) field path it binds. */
@@ -33,9 +34,27 @@ interface FormControlProps<T extends FieldValues> {
 /** The bare adapters only need the control + field path (the label/description live on the row). */
 type BareControlProps<T extends FieldValues> = Pick<FormControlProps<T>, "className" | "control" | "name">;
 
+/**
+ * Wires a bare control to the label + hint published by its enclosing {@link Field} /
+ * SettingRow (via {@link useFieldControlContext}) and to its own error node: returns the
+ * control `id`, `aria-invalid`, and an `aria-describedby` pointing at the hint(s) and — when
+ * present — the {@link ControlError}, plus that error's stable id. Only controls whose
+ * primitive forwards arbitrary props (Input, Switch) apply the id/aria; every adapter still
+ * renders ControlError, whose `role="alert"` announces the message on appearance.
+ */
+function useControlAria(hasError: boolean): {
+  aria: { "aria-describedby"?: string; "aria-invalid"?: true; id?: string };
+  errorId: string;
+} {
+  const ctx = useFieldControlContext();
+  const errorId = useId();
+  const describedBy = [ctx?.describedBy, hasError ? errorId : null].filter(Boolean).join(" ") || undefined;
+  return { aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId }, errorId };
+}
+
 /** Validation message shown directly under a bare control, matching the {@link Field} error style. */
-function ControlError({ error }: { error?: { message?: string } }) {
-  return error?.message ? <FieldError className="text-red text-xs" errors={[error]} /> : null;
+function ControlError({ error, id }: { error?: { message?: string }; id?: string }) {
+  return error?.message ? <FieldError className="text-red text-xs" errors={[error]} id={id} /> : null;
 }
 
 type FormInputProps<T extends FieldValues> = BareControlProps<T> &
@@ -44,10 +63,11 @@ type FormInputProps<T extends FieldValues> = BareControlProps<T> &
 /** Bare text input bound to a string field — pair with a SettingRow that owns the label + description. */
 export function FormInput<T extends FieldValues>({ control, name, className, ...inputProps }: FormInputProps<T>) {
   const { field, fieldState } = useController({ control, name });
+  const { aria, errorId } = useControlAria(Boolean(fieldState.error));
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Input name={field.name} onBlur={field.onBlur} onChange={field.onChange} value={field.value ?? ""} {...inputProps} />
-      <ControlError error={fieldState.error} />
+      <Input name={field.name} onBlur={field.onBlur} onChange={field.onChange} value={field.value ?? ""} {...aria} {...inputProps} />
+      <ControlError error={fieldState.error} id={errorId} />
     </div>
   );
 }
@@ -100,7 +120,17 @@ export function FormSegmentedControl<T extends FieldValues, V extends string>({
 /** Bare on/off switch bound to a boolean field — pair with a SettingRow that owns the label + description. */
 export function FormSwitch<T extends FieldValues>({ control, name, className, disabled }: BareControlProps<T> & { disabled?: boolean }) {
   const { field } = useController({ control, name });
-  return <Switch checked={Boolean(field.value)} className={className} disabled={disabled} onCheckedChange={field.onChange} />;
+  const { aria } = useControlAria(false);
+  return (
+    <Switch
+      aria-describedby={aria["aria-describedby"]}
+      checked={Boolean(field.value)}
+      className={className}
+      disabled={disabled}
+      id={aria.id}
+      onCheckedChange={field.onChange}
+    />
+  );
 }
 
 /** Checkbox + label row bound to a boolean field (checkbox-left layout). Errors are rare here, so no Field wrapper. */

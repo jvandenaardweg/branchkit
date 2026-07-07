@@ -4,7 +4,9 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
+import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+import { ExternalLinkIcon, XIcon } from "./icons";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 
@@ -110,19 +112,34 @@ function IntegrationCard({
             <span className="font-mono text-faint text-xs">
               {status.relativePath}
               {" · "}
-              <a className="underline hover:text-foreground" href={status.docsUrl} rel="noreferrer" target="_blank">
-                docs ↗
+              <a
+                className="inline-flex items-center gap-0.5 underline hover:text-foreground"
+                href={status.docsUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                docs
+                <ExternalLinkIcon aria-hidden className="size-3" />
               </a>
             </span>
             {status.tool === "cursor" ? (
               <span className="text-faint text-xs">
-                Cursor has no removal hook — databases of deleted worktrees are swept from here (or enable auto-drop in General).
+                Cursor has no removal hook — databases of deleted worktrees are swept from here (or enable{" "}
+                <Link
+                  className="underline hover:text-foreground"
+                  params={{ projectId }}
+                  search={{ section: "provisioning" }}
+                  to="/projects/$projectId/edit"
+                >
+                  auto-drop
+                </Link>{" "}
+                in Provisioning).
               </span>
             ) : null}
           </span>
         </span>
         {status.state === "manual" ? null : preview === null ? (
-          <Button disabled={disabled} onClick={openPreview} size="sm" variant="outline">
+          <Button disabled={disabled} onClick={openPreview} size="sm" variant={status.state === "configured" ? "outline" : "default"}>
             {status.state === "configured" ? "Review" : status.state === "stale" ? "Update…" : "Configure…"}
           </Button>
         ) : null}
@@ -152,10 +169,15 @@ function IntegrationCard({
       ) : null}
 
       {written ? (
-        <Notice tone="green">
-          Wrote {status.relativePath}. The commands reference <span className="font-mono">$HOME/.local/bin/pg-worktrees</span>, so the file
-          is portable — but before committing it, make sure teammates install the CLI too
-          {status.tool === "claude" ? " (a missing command would block Claude Code's worktree creation)" : ""}.
+        <Notice aria-live="polite" className="flex items-start justify-between gap-3" tone="green">
+          <span>
+            Wrote {status.relativePath}. The commands reference <span className="font-mono">$HOME/.local/bin/pg-worktrees</span>, so the
+            file is portable — but before committing it, make sure teammates install the CLI too
+            {status.tool === "claude" ? " (a missing command would block Claude Code's worktree creation)" : ""}.
+          </span>
+          <Button aria-label="Dismiss" onClick={() => setWritten(false)} size="sm" square variant="ghost">
+            <XIcon aria-hidden />
+          </Button>
         </Notice>
       ) : null}
       {error ? <Notice tone="red">{error}</Notice> : null}
