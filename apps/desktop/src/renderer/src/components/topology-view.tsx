@@ -1,7 +1,6 @@
 import { Badge } from "@pg-worktrees/ui/components/badge";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
-import { Notice } from "@pg-worktrees/ui/components/notice";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -139,12 +138,12 @@ export function TopologyPanes({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
+      {graph && !graph.reachable ? (
+        <div className="shrink-0 border-border border-b bg-red-soft px-4 py-2.5 text-red text-sm">
+          Postgres unreachable — {graph.error ?? "check the project's connection string."}
+        </div>
+      ) : null}
       <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
-        {graph && !graph.reachable ? (
-          <Notice size="md" tone="red">
-            Postgres unreachable — {graph.error ?? "check the project's connection string."}
-          </Notice>
-        ) : null}
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
       </div>
 
