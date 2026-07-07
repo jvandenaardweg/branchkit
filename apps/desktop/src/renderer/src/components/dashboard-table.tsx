@@ -23,10 +23,10 @@ function AheadBehind({ ahead, behind }: { ahead: number | null; behind: number |
     return <span className="text-faint text-xs">in sync</span>;
   }
   return (
-    <span className="font-mono text-xs">
-      {ahead > 0 ? <span className="text-amber">+{ahead}</span> : null}
+    <span className="font-mono text-xs tabular-nums">
+      {ahead > 0 ? <span className="text-green">+{ahead}</span> : null}
       {ahead > 0 && behind > 0 ? <span className="text-faint"> / </span> : null}
-      {behind > 0 ? <span className="text-muted-foreground">−{behind}</span> : null}
+      {behind > 0 ? <span className="text-red">−{behind}</span> : null}
     </span>
   );
 }
@@ -140,7 +140,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
               <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
               <SortHeader label="Last commit" onSort={onSort} sort={sort} sortKey="lastCommit" />
               <th className={HEADER_CELL} scope="col">
-                vs main
+                branch vs main
               </th>
               <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
               <th className={HEADER_CELL} scope="col">
@@ -166,14 +166,16 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                 </td>
               </tr>
             ) : null}
-            {sorted.map((wt) => {
+            {sorted.map((wt, index) => {
               const id = `wt:${wt.path}`;
               const selected = selectedId === id;
               return (
                 <tr
                   aria-selected={selected}
                   className={cn(
-                    "cursor-pointer border-border border-t outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    "cursor-pointer outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    // Row separators only between rows — the first row sits flush under the header.
+                    index > 0 && "border-border border-t",
                     // Selected reads a step brighter than the hover fill, so it never looks merely hovered.
                     selected ? "bg-surface-3" : "hover:bg-surface-2"
                   )}
@@ -222,11 +224,10 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                     <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums">{wt.dbExists ? wt.sizeLabel : "—"}</td>
-                  <td
-                    className="max-w-[280px] truncate px-4 py-2.5 text-muted-foreground text-xs"
-                    title={wt.lastCommitSubject ?? undefined}
-                  >
-                    {wt.lastCommitSubject ?? "—"}
+                  {/* Truncate on an inner div, not the td: overflow:hidden on a border-collapse
+                      cell clips its half of the shared border, which reads fainter on hover. */}
+                  <td className="px-4 py-2.5 text-muted-foreground text-xs" title={wt.lastCommitSubject ?? undefined}>
+                    <div className="max-w-[280px] truncate">{wt.lastCommitSubject ?? "—"}</div>
                   </td>
                 </tr>
               );
