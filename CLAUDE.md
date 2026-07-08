@@ -188,6 +188,30 @@ template to have zero active connections and the dev server is always connected 
 - Tooling: **Biome** (via `ultracite`) for lint/format — 2-space indent, line width 140,
   double quotes, semicolons. **Vitest** for tests.
 
+## Commit conventions
+
+Commits on `main` are the release contract: **release-please parses every commit subject**
+to derive the next version + `CHANGELOG.md`, and a lefthook `commit-msg` hook runs
+**commitlint** (`@commitlint/config-conventional`) so a non-conforming subject can't land.
+Follow these when committing:
+
+- **Subject is Conventional Commits**: `type(scope): description` — lowercase type,
+  lowercase description, imperative mood, no trailing period, ≤ ~72 chars. Body (the *why*)
+  after a blank line; footers (`BREAKING CHANGE:`, `Refs:`) last.
+- **Choose the type by user impact, not by which files changed.** Releasing + shown in the
+  changelog: `feat` (minor bump), `fix`/`perf`/`revert`/`deps` (patch). Housekeeping — **no
+  release, hidden from the changelog**: `docs`, `style`, `refactor`, `test`, `build`, `ci`,
+  `chore`. Never bury a user-facing change under `chore`/`refactor` — it ships invisibly.
+- **Breaking changes**: add `!` after the type (`feat!:`) **and** a `BREAKING CHANGE: <what
+  broke + migration>` footer. ⚠️ We're pre-1.0 with default bump rules, so a breaking commit
+  jumps straight to `1.0.0` — **flag it and confirm with the user before committing `!`.**
+- **One logical change per commit** — the subject becomes a changelog line, so it must stand
+  alone (no "wip", "address review", or feature+refactor bundled together).
+- **Scope is cosmetic here** (single package): use `desktop`/`core`/`ui`/`release`/`deps` for
+  changelog grouping; it does not affect the version or tag.
+- Force a specific version with a `Release-As: X.Y.Z` footer. Bypass the hook only when truly
+  necessary with `git commit --no-verify`.
+
 ## Desktop renderer UI conventions
 
 The design system is **shadcn/ui on Base UI** (style `base-nova`) living in
