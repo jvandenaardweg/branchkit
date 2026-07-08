@@ -64,12 +64,30 @@ The app is built and packaged from `apps/desktop`, not via the Turbo `build` tas
 ```bash
 pnpm --filter=@pg-worktrees/desktop vendor:pg   # vendor per-arch pg_dump/pg_restore binaries
 pnpm --filter=@pg-worktrees/desktop compile     # build:cli + electron-vite build
-pnpm --filter=@pg-worktrees/desktop dist        # produce the .dmg + .zip (electron-builder)
+pnpm --filter=@pg-worktrees/desktop pack:dir    # unsigned local app bundle (no signing needed)
+pnpm --filter=@pg-worktrees/desktop dist        # produce the signed .dmg + .zip (electron-builder)
 ```
 
-Signing and notarization are wired but off by default (see `apps/desktop/electron-builder.yml`):
-provide the `CSC_*` / `APPLE_*` environment variables and flip `notarize: true` to ship
-signed builds. `dist` publishes to the GitHub Releases feed configured in that file.
+`notarize: true` is set in `apps/desktop/electron-builder.yml`, but it **skips gracefully**
+when the `APPLE_*` creds are absent — so `pack:dir` / `dist` still produce a working local
+build without any signing setup. Provide `CSC_LINK` / `CSC_KEY_PASSWORD` +
+`APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` to sign + notarize.
+
+## Releasing
+
+Releases are automated end-to-end (see `.github/workflows/`):
+
+- **Conventional Commits are required on `main`.** [release-please](https://github.com/googleapis/release-please)
+  derives the next version and the changelog from commit prefixes: `fix:` → patch, `feat:` →
+  minor, `feat!:` / a `BREAKING CHANGE:` footer → major. `chore:` / `docs:` / `refactor:` /
+  `test:` don't bump the version. A commit that doesn't move a version is fine — just keep the
+  prefix.
+- release-please maintains a rolling **release PR**; merging it tags `vX.Y.Z`, publishes a
+  GitHub Release whose body is the changelog, and triggers `release-build.yml` to sign,
+  notarize, and attach the macOS `.dmg` + `.zip` (+ `latest-mac.yml` for the in-app updater).
+- The tag, `apps/desktop/package.json` version, and the release assets stay in lock-step;
+  never hand-edit versions or delete a published release's `.zip` / `.blockmap` /
+  `latest-mac.yml` (the updater resolves "latest" from them).
 
 ## The dev-only Docker CLI
 

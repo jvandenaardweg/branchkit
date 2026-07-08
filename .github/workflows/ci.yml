@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Cancel superseded runs on a PR branch; never cancel a push to main.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
+    # present on ubuntu runners and absent on the macOS ones.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # biome ci is non-mutating (the root `lint` script runs `biome lint --write`,
+      # which would rewrite files — never run that in CI).
+      - name: Lint + format check
+        run: pnpm exec biome ci .
+
+      # type-check depends on ^build, so core/ui dists are built first.
+      - name: Type-check
+        run: pnpm turbo run type-check
+
+      - name: Test
+        run: pnpm turbo run test

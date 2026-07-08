@@ -156,7 +156,7 @@ export function SetupWizard({
   };
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-full flex-col overflow-hidden bg-background text-foreground">
       {/* Flicker is the form aesthetic; freeze it once the enrichment steps begin, so it
           doesn't compete with a 60fps canvas. */}
       <FlickeringGrid className="pointer-events-none absolute inset-0" maxOpacity={0.1} paused={index > 0} />

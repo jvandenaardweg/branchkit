@@ -29,15 +29,20 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # Signing + notarization are wired but disabled by default so a local unsigned
-  # build succeeds. Provide CSC_LINK / CSC_KEY_PASSWORD + APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD
-  # / APPLE_TEAM_ID in the environment and set notarize: true to ship signed builds.
-  notarize: false
+  # notarize: true, but it SKIPS gracefully when the APPLE_* creds are absent — logs
+  # "skipped macOS notarization" and continues, so a local unsigned `dist`/`pack:dir`
+  # still works. Partial creds hard-error; CI hard-fails up front if any is missing.
+  # Provide CSC_LINK / CSC_KEY_PASSWORD + APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
+  # APPLE_TEAM_ID to sign + notarize.
+  notarize: true
+  # arm64 only: only arm64 pg_dump/pg_restore binaries are vendored under resources/pg/,
+  # so an x64 build would ship broken. Zip must stay alongside the dmg — Squirrel.Mac
+  # auto-updates from the zip; the dmg is the human installer.
   target:
     - target: dmg
-      arch: [arm64, x64]
+      arch: [arm64]
     - target: zip
-      arch: [arm64, x64]
+      arch: [arm64]
 # Flip Electron fuses at package time (applied right before signing, once per arch).
 # https://www.electron.build/docs/tutorials/adding-electron-fuses/
 electronFuses:
@@ -55,8 +60,12 @@ electronFuses:
   # electron-builder skips signing, and the fuse flip otherwise leaves a broken
   # ad-hoc signature (SIGKILL at launch). A real signing step later re-signs anyway.
   resetAdHocDarwinSignature: true
-# electron-updater feed. Point owner/repo at the real GitHub repo before publishing.
+# electron-updater feed (GitHub Releases).
 publish:
   provider: github
-  owner: pg-worktrees
+  owner: jvandenaardweg
   repo: pg-worktrees
+  # releaseType: release (not the default `draft`): release-please already publishes the
+  # release, and electron-publish REFUSES to upload to a published release when it expects
+  # a draft ("existing type not compatible with publishing type").
+  releaseType: release
