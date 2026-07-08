@@ -113,6 +113,18 @@ describe("createConfigStore", () => {
     expect(store.getLastActiveProjectId()).toBeNull();
   });
 
+  it("round-trips autoUpdateEnabled through the store (default true)", () => {
+    const store = createConfigStore();
+    expect(store.getAutoUpdateEnabled()).toBe(true);
+
+    store.setAutoUpdateEnabled(false);
+    expect(store.getAutoUpdateEnabled()).toBe(false);
+    expect(mocks.stores[0].get("autoUpdateEnabled")).toBe(false);
+
+    store.setAutoUpdateEnabled(true);
+    expect(store.getAutoUpdateEnabled()).toBe(true);
+  });
+
   it("refuses to store a secret when safeStorage encryption is unavailable", () => {
     mocks.isEncryptionAvailable.mockReturnValue(false);
     const store = createConfigStore();

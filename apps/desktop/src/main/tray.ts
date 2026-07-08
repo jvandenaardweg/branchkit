@@ -6,14 +6,16 @@
  * behind a native confirm dialog (Promote = simple Yes/No).
  */
 import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
-import { IPC, type TopologyUpdate } from "../shared/api";
+import { IPC, type TopologyUpdate, type UpdateStatus } from "../shared/api";
 import type { ActionKind, ActionRequest, ProjectSummary } from "../shared/domain";
+import { updatePresentation } from "../shared/update-presentation";
 import * as actionService from "./action-service";
 import { connectionStringForDb } from "./pg-client";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { trayStatusIcon } from "./tray-icons";
 import { buildTrayModel, relativeTime, type TrayModel, type TrayWorktreeRow } from "./tray-model";
+import { installDownloadedUpdate, onUpdaterStatus } from "./updater";
 
 /** Re-poll on hover only when the cached graph is at least this stale. */
 const MOUSE_ENTER_STALE_MS = 5000;
@@ -23,12 +25,19 @@ let showMainWindow: () => void = () => {};
 /** The action kind currently running (from the tray), shown as a transient menu row. */
 let runningKind: ActionKind | null = null;
 let runCounter = 0;
+/** Latest updater status, surfaced as a menu hint. Module-level like `runningKind` — it isn't topology-derived. */
+let updateStatus: UpdateStatus | null = null;
 
 export function initTray(deps: { showMainWindow: () => void }): void {
   showMainWindow = deps.showMainWindow;
   tray = new Tray(trayStatusIcon("muted", nativeTheme.shouldUseDarkColors));
   tray.setToolTip("pg-worktrees");
   topologyService.subscribe((update) => renderFromUpdate(update));
+  // Reflect update availability in the menu (module-level state + re-render, like runningKind).
+  onUpdaterStatus((status) => {
+    updateStatus = status;
+    renderFromLatest();
+  });
   // The icon is a non-template (coloured-dot) image, so re-render on appearance changes
   // to keep the glyph legible against a light/dark menu bar.
   nativeTheme.on("updated", () => renderFromLatest());
@@ -152,9 +161,34 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   }
   items.push({ label: "Open pg-worktrees", click: () => showMainWindow() });
   items.push({ label: `Updated ${relativeTime(model.builtAt)}`, enabled: false });
+
+  // Same canonical presentation the window's banner uses (shared model) — the menu row is
+  // clickable only for a downloaded update (install); every other visible state is a hint.
+  const update = updatePresentation(updateStatus);
+  if (update.visible) {
+    items.push({ type: "separator" });
+    items.push(
+      update.action === "install"
+        ? { label: update.menuLabel, click: () => void runUpdateInstall() }
+        : { label: update.menuLabel, enabled: false }
+    );
+  }
+
   items.push({ type: "separator" });
   items.push({ role: "quit" });
   return items;
+}
+
+/** Install a downloaded update (shares the DB-action busy-guard); tell the user if it's deferred. */
+async function runUpdateInstall(): Promise<void> {
+  const result = await installDownloadedUpdate();
+  if (!result.ok && result.reason === "busy") {
+    dialog.showMessageBoxSync({
+      type: "info",
+      buttons: ["OK"],
+      message: "The update will install after the running action finishes.",
+    });
+  }
 }
 
 function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean): MenuItemConstructorOptions[] {

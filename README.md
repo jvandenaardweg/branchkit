@@ -46,12 +46,15 @@ fights over.
 
 ## Install
 
-pg-worktrees is a **macOS** app.
+pg-worktrees is a **macOS** app for **Apple Silicon**.
 
-1. Download the latest `.dmg` from
-   [Releases](https://github.com/pg-worktrees/pg-worktrees/releases/latest) — `…-arm64.dmg`
-   (Apple Silicon) or `…-x64.dmg` (Intel).
+1. Download the latest `…-arm64.dmg` from
+   [Releases](https://github.com/jvandenaardweg/pg-worktrees/releases/latest).
 2. Drag **pg-worktrees** into Applications and launch it.
+
+Updates are delivered **in the app** — it checks GitHub Releases in the background, shows a
+banner when a new version is available, and (with automatic updates on, the default)
+installs it the next time you quit. No re-downloading.
 
 You'll also need a **local PostgreSQL server (13+)** with a role that can `CREATE DATABASE`,
 and a repo to develop in — Prisma projects get full migration guarding; any other repo works

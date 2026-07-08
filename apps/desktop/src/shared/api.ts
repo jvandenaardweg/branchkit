@@ -63,6 +63,16 @@ export const IPC = {
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
   updateCheck: "update:check",
+  /** Renderer -> main: begin downloading the available update. */
+  updateDownload: "update:download",
+  /** Renderer -> main: quit + install a downloaded update now (refused while a DB action runs). */
+  updateInstall: "update:install",
+  /** Renderer -> main: the last broadcast UpdateStatus (replay for a window opened after a check). */
+  updateGetState: "update:getState",
+  /** Renderer -> main: read the automatic-updates setting. */
+  updateGetAuto: "update:getAutoUpdate",
+  /** Renderer -> main: write the automatic-updates setting; returns the applied value. */
+  updateSetAuto: "update:setAutoUpdate",
   /** main -> renderer broadcast for updater status. */
   updateStatus: "update:status",
   loginItemGet: "login-item:get",
@@ -85,10 +95,10 @@ export interface TopologyUpdate {
 
 export type UpdateStatus =
   | { state: "checking" }
-  | { state: "available"; version: string }
+  | { state: "available"; version: string; releaseNotes: string | null }
   | { state: "not-available" }
   | { state: "downloading"; percent: number }
-  | { state: "downloaded"; version: string }
+  | { state: "downloaded"; version: string; releaseNotes: string | null }
   | { state: "error"; message: string };
 
 /** Install state of the `pg-worktrees` PATH shim (the disk is the source of truth). */
@@ -266,6 +276,16 @@ export interface Api {
   };
   update: {
     check(): Promise<void>;
+    /** Start downloading the available update (progress streams via onStatus). */
+    download(): Promise<void>;
+    /** Quit + install a downloaded update. `{ok:false, reason:"busy"}` when a DB action is running. */
+    install(): Promise<{ ok: boolean; reason?: "busy" }>;
+    /** The last broadcast status (replayed on mount, since a broadcast can predate the window). */
+    getStatus(): Promise<UpdateStatus | null>;
+    /** Whether updates download + install-on-quit automatically. */
+    getAutoUpdate(): Promise<boolean>;
+    /** Persist the automatic-updates setting; returns the applied value. */
+    setAutoUpdate(enabled: boolean): Promise<boolean>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;
   };
 }

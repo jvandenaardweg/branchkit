@@ -1,0 +1,100 @@
+import { Button } from "@pg-worktrees/ui/components/button";
+import type { UpdateStatus } from "@shared/api";
+import { useEffect, useState } from "react";
+import { updateBannerModel } from "../lib/update-banner-model";
+import { ChangelogDialog } from "./changelog-dialog";
+import { CircleCheckIcon, DownloadIcon, WarningIcon } from "./icons";
+import { useToast } from "./ui/toast";
+
+/** tone → strip colours (tone tokens only; layout stays in the JSX). */
+const TONE_STRIP: Record<"danger" | "info" | "success", string> = {
+  info: "border-border-strong bg-surface-2 text-foreground",
+  success: "border-green/40 bg-green/10 text-foreground",
+  danger: "border-red/40 bg-red/10 text-foreground",
+};
+
+const TONE_ICON = {
+  info: DownloadIcon,
+  success: CircleCheckIcon,
+  danger: WarningIcon,
+} as const;
+
+/**
+ * Persistent, non-dismissable update strip mounted globally (in the root layout, above
+ * every screen). Subscribes to the pushed updater status and replays the last one on
+ * mount — a status can be broadcast before this window opened. All presentation comes
+ * from the pure `updateBannerModel`; this component only wires the buttons.
+ */
+export function UpdateBanner() {
+  const toast = useToast();
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Replay the last status for a window that opened after a check already ran.
+    window.api.update.getStatus().then((initial) => {
+      if (!cancelled) {
+        setStatus(initial);
+      }
+    });
+    const unsubscribe = window.api.update.onStatus((next) => setStatus(next));
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const model = updateBannerModel(status);
+  if (!model.visible) {
+    return null;
+  }
+
+  const Icon = TONE_ICON[model.tone];
+
+  const runAction = async () => {
+    setBusy(true);
+    try {
+      if (model.action === "download") {
+        await window.api.update.download();
+      } else if (model.action === "install") {
+        const result = await window.api.update.install();
+        if (!result.ok && result.reason === "busy") {
+          toast({ title: "Update will install after the running action finishes" });
+        }
+      } else if (model.action === "retry") {
+        await window.api.update.check();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {/* Sits at the very top of the window (hiddenInset titlebar), so clear the macOS traffic lights on the left. */}
+      <div className={`flex items-center gap-3 border-b py-2 pr-4 pl-20 text-sm ${TONE_STRIP[model.tone]}`}>
+        <Icon aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">{model.headline}</span>
+        {model.releaseNotes ? (
+          <Button className="shrink-0" onClick={() => setChangelogOpen(true)} size="sm" variant="link">
+            View changelog
+          </Button>
+        ) : null}
+        {model.action && model.buttonLabel ? (
+          <Button
+            className="shrink-0"
+            disabled={busy}
+            onClick={runAction}
+            size="sm"
+            variant={model.action === "retry" ? "outline" : "default"}
+          >
+            {model.buttonLabel}
+          </Button>
+        ) : null}
+      </div>
+      <ChangelogDialog onOpenChange={setChangelogOpen} open={changelogOpen} releaseNotes={model.releaseNotes} version={model.version} />
+    </>
+  );
+}

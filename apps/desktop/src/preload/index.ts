@@ -64,6 +64,11 @@ const api: Api = {
   setDbProtected: (projectId, dbName, value) => ipcRenderer.invoke(IPC.dbSetProtected, projectId, dbName, value),
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
+    download: () => ipcRenderer.invoke(IPC.updateDownload),
+    install: () => ipcRenderer.invoke(IPC.updateInstall),
+    getStatus: () => ipcRenderer.invoke(IPC.updateGetState),
+    getAutoUpdate: () => ipcRenderer.invoke(IPC.updateGetAuto),
+    setAutoUpdate: (enabled) => ipcRenderer.invoke(IPC.updateSetAuto, enabled),
     onStatus: (listener) => {
       const wrapped = (_event: IpcRendererEvent, status: UpdateStatus) => listener(status);
       ipcRenderer.on(IPC.updateStatus, wrapped);

@@ -33,9 +33,12 @@ export interface SecretBox {
 /** Persistence for the project list (electron-store in prod, in-memory in tests). */
 export interface ProjectsPersistence {
   read(): StoredProject[];
+  /** Whether updates download + install-on-quit automatically (defaults to true when unset). */
+  readAutoUpdateEnabled?(): boolean;
   /** The last project the user viewed; drives the tray + the single topology poll. */
   readLastActiveProjectId?(): string | null;
   write(projects: StoredProject[]): void;
+  writeAutoUpdateEnabled?(enabled: boolean): void;
   writeLastActiveProjectId?(id: string | null): void;
 }
 
@@ -154,6 +157,15 @@ export class ConfigStore {
 
   setLastActiveProjectId(id: string | null): void {
     this.persistence.writeLastActiveProjectId?.(id);
+  }
+
+  /** Automatic background download + install-on-quit; defaults to on when the store can't read it. */
+  getAutoUpdateEnabled(): boolean {
+    return this.persistence.readAutoUpdateEnabled?.() ?? true;
+  }
+
+  setAutoUpdateEnabled(enabled: boolean): void {
+    this.persistence.writeAutoUpdateEnabled?.(enabled);
   }
 
   /**

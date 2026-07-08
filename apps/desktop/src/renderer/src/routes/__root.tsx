@@ -1,5 +1,6 @@
 import { createRootRoute, Navigate, Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { UpdateBanner } from "../components/update-banner";
 import { ProjectsProvider } from "../hooks/projects-context";
 
 export const Route = createRootRoute({
@@ -25,7 +26,12 @@ function RootLayout() {
 
   return (
     <ProjectsProvider>
-      <Outlet />
+      <div className="flex h-screen min-h-0 flex-col">
+        <UpdateBanner />
+        <div className="min-h-0 flex-1">
+          <Outlet />
+        </div>
+      </div>
     </ProjectsProvider>
   );
 }

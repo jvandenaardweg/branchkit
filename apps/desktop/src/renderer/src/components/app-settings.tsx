@@ -47,6 +47,8 @@ function GeneralSection() {
   const [state, setState] = useState<LoginItemState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null);
+  const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -92,6 +94,39 @@ function GeneralSection() {
     }
   };
 
+  // Read the automatic-updates setting on mount and re-read on focus (matches the
+  // login-item pattern; the config store is the source of truth).
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await window.api.update.getAutoUpdate();
+        if (!cancelled) {
+          setAutoUpdate(next);
+        }
+      } catch (err) {
+        console.error("update.getAutoUpdate failed:", err);
+      }
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+
+  const toggleAutoUpdate = async (enabled: boolean) => {
+    setAutoUpdateBusy(true);
+    try {
+      setAutoUpdate(await window.api.update.setAutoUpdate(enabled));
+    } catch (err) {
+      console.error("update.setAutoUpdate failed:", err);
+    } finally {
+      setAutoUpdateBusy(false);
+    }
+  };
+
   return (
     <SettingsSection>
       <SettingRow
@@ -124,6 +159,13 @@ function GeneralSection() {
           </span>
         }
         label="Launch at login"
+      />
+      <SettingRow
+        control={
+          <Switch checked={autoUpdate ?? false} disabled={autoUpdate === null || autoUpdateBusy} onCheckedChange={toggleAutoUpdate} />
+        }
+        description="Download updates in the background and install them when the app restarts."
+        label="Automatic updates"
       />
     </SettingsSection>
   );

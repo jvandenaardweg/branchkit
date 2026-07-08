@@ -33,7 +33,6 @@ const H = vi.hoisted(() => {
   const createPollingConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
   const notifyDbDown = vi.fn();
-  // biome-ignore lint/suspicious/noExplicitAny: test double for injected TopologyDeps
   const buildTopology = vi.fn(async (deps: any) => {
     // Invoke every deps arrow so topologyDepsFor's closures are covered.
     await deps.listDatabases();

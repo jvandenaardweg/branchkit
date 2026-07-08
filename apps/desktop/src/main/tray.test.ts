@@ -17,7 +17,9 @@ const electronMock = vi.hoisted(() => {
     setTitle = vi.fn();
     setContextMenu = vi.fn();
     on = vi.fn((event: string, cb: () => void) => (this.handlers[event] = cb));
-    constructor(public image: unknown) {
+    image: unknown;
+    constructor(image: unknown) {
+      this.image = image;
       trayInstances.push(this as unknown as FakeTrayLike);
     }
   }
@@ -95,7 +97,7 @@ vi.mock("./pg-client", () => ({ connectionStringForDb: vi.fn((conn: string, db: 
 
 const storeMock = vi.hoisted(() => {
   const setLastActiveProjectId = vi.fn();
-  const state: { projects: Array<Record<string, unknown>> } = { projects: [] };
+  const state: { projects: Record<string, unknown>[] } = { projects: [] };
   const configStore = {
     list: () => state.projects,
     get: (id: string) => state.projects.find((p) => p.id === id) ?? null,

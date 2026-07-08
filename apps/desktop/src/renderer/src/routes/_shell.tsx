@@ -64,7 +64,7 @@ function Shell() {
   };
 
   return (
-    <div className={cn("relative flex h-screen bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
+    <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
         onAdd={() => navigate({ to: "/add" })}
