@@ -1,0 +1,10 @@
+# Git hooks, managed by lefthook. Installed into .git/hooks by `lefthook install`, which
+# the root package.json `prepare` script runs on every `pnpm install` (so contributors and
+# CI get the hooks automatically). See https://lefthook.dev/configuration/.
+#
+# The commit-msg hook enforces Conventional Commits (commitlint), which is what release-please
+# parses to derive the version bump + CHANGELOG. Bypass in a pinch with `git commit --no-verify`.
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: pnpm exec commitlint --edit {1}
