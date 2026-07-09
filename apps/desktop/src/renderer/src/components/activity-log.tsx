@@ -2,6 +2,7 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
+
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
 

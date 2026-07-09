@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The module shells out to git/docker via child_process and reads TTY input via
@@ -23,6 +24,7 @@ vi.mock("./worktree-migrations", async (importOriginal) => {
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+
 import { FakeShell } from "./testing/fake-shell";
 import {
   assertNotProtected,
@@ -1041,7 +1043,7 @@ describe("additional branch coverage", () => {
       expect(isMainModule()).toBe(false);
       process.argv = ["node", "/definitely/not/here/xyz.ts"]; // realpath throws -> caught -> false
       expect(isMainModule()).toBe(false);
-      process.argv = ["node", fileURLToPath(new URL("./worktree-db.ts", import.meta.url))];
+      process.argv = ["node", fileURLToPath(new URL("worktree-db.ts", import.meta.url))];
       expect(isMainModule()).toBe(true);
     } finally {
       process.argv = origArgv;

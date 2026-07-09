@@ -1,5 +1,6 @@
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import type { CliProjectEntry } from "./config";
 
 // The whole collaborator graph is mocked — buildCliContext is pure orchestration

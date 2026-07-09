@@ -1,4 +1,5 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+
 import type { ActionHandle, Api, TopologyUpdate, UpdateStatus } from "../shared/api";
 import { IPC } from "../shared/api";
 import type { ActionEvent, ActionResult } from "../shared/domain";

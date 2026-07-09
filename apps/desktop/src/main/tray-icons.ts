@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import type { StatusTone } from "@pg-worktrees/core/promote-presentation";
 import { app, type NativeImage, nativeImage } from "electron";
 

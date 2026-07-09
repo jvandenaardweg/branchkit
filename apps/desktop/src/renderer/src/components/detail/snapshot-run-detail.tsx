@@ -3,6 +3,7 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import { type ActionKind, type ActionRequest, type SnapshotRebuildKind, type SnapshotRunState, snapshotRebuildKind } from "@shared/domain";
+
 import type { ActivityEntry } from "../../hooks/use-action-runner";
 import { ActivityLine } from "../activity-log";
 

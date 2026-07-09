@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { ProjectInput } from "../shared/domain";
 import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProject } from "./config-store";
 

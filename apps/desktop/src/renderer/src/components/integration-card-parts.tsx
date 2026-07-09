@@ -12,6 +12,7 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
+
 import { copyText } from "../lib/copy-text";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
 

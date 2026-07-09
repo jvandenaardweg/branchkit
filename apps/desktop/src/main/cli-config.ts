@@ -9,7 +9,9 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { app } from "electron";
+
 import type { InjectionSettings, MigrationSettings, NamingSettings, ProjectSummary, ProvisioningSettings } from "../shared/domain";
 import { getConfigStore } from "./store";
 

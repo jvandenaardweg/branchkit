@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
@@ -627,7 +628,7 @@ describe("restoreBackupDb", () => {
     // All TEMPLATE — restore never dump/restores, so the lazy pg-tool runner is never provisioned.
     expect(pg.dumps).toEqual([]);
     // The current base was preserved as a NEW timestamped backup carrying its old history…
-    const preserved = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n) && n !== BACKUP);
+    const preserved = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n) && n !== BACKUP);
     expect(preserved).toBeDefined();
     expect(pg.applied.get(preserved as string)).toEqual(["m1", "m2"]);
     // …while base and snapshot now carry the backup's history.
@@ -664,7 +665,7 @@ describe("restoreBackupDb", () => {
     await restoreBackupDb(ctx, BACKUP, "/main");
 
     // No preservation backup was created (only the restored one matches the pattern).
-    expect(Array.from(pg.dbs).filter((n) => /^app_dev_bak_\d{14}$/.test(n))).toEqual([BACKUP]);
+    expect([...pg.dbs].filter((n) => /^app_dev_bak_\d{14}$/.test(n))).toEqual([BACKUP]);
     expect(pg.applied.get("app_dev")).toEqual(["m1"]);
     expect(pg.applied.get("app_snap")).toEqual(["m1"]);
     expect(logText(events)).toMatch(/no preservation backup needed/);
@@ -810,7 +811,7 @@ describe("promoteWorktreeDb — success", () => {
 
     await promoteWorktreeDb(ctx, paths);
 
-    const backup = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n));
+    const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
     expect(backup).toBeDefined();
     // The only dump/restore is source -> base; backup + snapshot are TEMPLATE clones of base.
     expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_dev" }]);
@@ -853,7 +854,7 @@ describe("promoteWorktreeDb — success", () => {
 
     await promoteWorktreeDb(ctx, paths);
 
-    const backup = Array.from(pg.dbs).find((n) => /^app_dev_bak_\d{14}$/.test(n));
+    const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
     expect(backup).toBeDefined();
     // The TEMPLATE backup was taken BEFORE base was replaced, so it carries base's old history…
     expect(pg.applied.get(backup as string)).toEqual(["m1"]);

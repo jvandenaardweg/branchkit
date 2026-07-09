@@ -1,6 +1,7 @@
 import { notificationFor } from "@shared/action-outcome";
 import type { ActionEvent, ActionKind, ActionRequest, ActionResult } from "@shared/domain";
 import { useCallback, useRef, useState } from "react";
+
 import { useToast } from "../components/ui/toast";
 
 export interface ActivityEntry extends ActionEvent {
