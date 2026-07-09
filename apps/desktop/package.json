@@ -1,5 +1,6 @@
 {
   "name": "@pg-worktrees/desktop",
+  "productName": "pg-worktrees",
   "version": "0.1.0",
   "private": true,
   "description": "Standalone Electron desktop app for managing per-worktree Postgres databases across projects.",
