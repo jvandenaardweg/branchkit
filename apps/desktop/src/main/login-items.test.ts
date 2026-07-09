@@ -36,7 +36,10 @@ describe("getLoginItemState", () => {
   });
 
   it("is unsupported (dev) on the unpackaged dev binary (never queries the OS)", () => {
-    expect(getLoginItemState()).toEqual({ status: "unsupported", reason: "dev" });
+    // On a supported platform — linux would short-circuit to "platform" first.
+    withPlatform("darwin", () => {
+      expect(getLoginItemState()).toEqual({ status: "unsupported", reason: "dev" });
+    });
     expect(mockApp.getLoginItemSettings).not.toHaveBeenCalled();
   });
 
@@ -70,7 +73,9 @@ describe("setOpenAtLogin", () => {
   });
 
   it("is a no-op (unsupported dev) on the unpackaged dev binary", () => {
-    expect(setOpenAtLogin(true)).toEqual({ status: "unsupported", reason: "dev" });
+    withPlatform("darwin", () => {
+      expect(setOpenAtLogin(true)).toEqual({ status: "unsupported", reason: "dev" });
+    });
     expect(mockApp.setLoginItemSettings).not.toHaveBeenCalled();
   });
 
