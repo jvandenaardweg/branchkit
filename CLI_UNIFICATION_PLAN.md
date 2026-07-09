@@ -119,6 +119,38 @@ These four rules make the same binary serve all three audiences:
 - Errors: single `pg-worktrees: <message>` line, red on TTY, followed by an
   indented "try: …" hint when we have one.
 
+### Progress display (agreed 2026-07-09)
+
+Multi-step commands show a **live checklist** driven by structured events;
+dump/restore phases additionally show an **estimated percentage**.
+
+- **Structured step events in core.** `WorktreeOpEvent` (pg-ports.ts) grows
+  step lifecycle variants alongside the existing `start|log|error|exit`:
+  `{type: "step:start" | "step:done", step: <stable id>, data: <label>}`, and a
+  `{type: "progress", step, bytes, totalBytes}` variant for dump/restore.
+  `worktree-ops` emits them around each phase (promote: backup base → replace
+  base → refresh snapshot → stamp provenance; restore likewise; ensure/create:
+  sync snapshot → clone → inject env → shadow/migrations). Existing `log`
+  events keep flowing for detail lines, so current consumers (the app) are
+  unaffected until they opt in — and the app can later render the exact same
+  step narrative as the CLI.
+- **CLI rendering, TTY:** commands with a known step list render it upfront
+  (pending ○ / running ◆ + spinner / done ◇), advancing on step events; detail
+  `log` lines render dimmed under the active step. Single-phase long ops
+  (`refresh`, `backup`) render one spinner. Built on clack primitives (already
+  a dependency for prompts); `listr2` is the fallback if nested/concurrent
+  rendering outgrows clack.
+- **CLI rendering, non-TTY (agents, CI, hooks):** no spinners or cursor
+  control — each step event prints one plain stderr line
+  (`[2/4] replacing base with app_dev_foo…`), preserving today's
+  pipe-safe behavior. `--json` still emits a single final object on stdout.
+- **Byte-based percentage (included now):** `pg-tool-runner` owns the
+  `pg_dump | pg_restore` pipe, so it counts bytes flowing through and pairs
+  them with `pg_database_size()` of the source (queried up front; a fair
+  estimate given `--compress=0`). Emitted as throttled `progress` events →
+  rendered as `⠋ replacing base… 312 MB / ~1.1 GB (28%)` on TTY, and as
+  occasional plain lines (every ~10%) off TTY.
+
 ### Missing pg binaries (app-bundle-only decision)
 
 `refresh`, `backup`, `backup restore`, and `promote` need `pg_dump`/`pg_restore`
@@ -161,9 +193,14 @@ node-postgres + `CREATE DATABASE … TEMPLATE`).
    through the existing `buildCliContext`. Confirmation + `--yes` + guard
    messages. → verify: new tests against `FakePg`-backed context per the
    existing pattern (real core ops, fake process boundaries).
-3. **Polish** — colors, `list` table, spinners, `--json` everywhere, TTY/pipe
-   divergence. → verify: `--json` snapshots; `NO_COLOR`/pipe output snapshots.
-4. **Retirement** — delete Docker CLI + scripts, docs sweep. → verify:
+3. **Progress events** — structured `step:*`/`progress` events in core
+   (`pg-ports.ts`, `worktree-ops.ts`, `worktree-provision.ts`) and byte counting
+   in `pg-tool-runner.ts`. → verify: core unit tests assert the step sequence per
+   op; existing app event consumers unaffected (type-check + app tests green).
+4. **Polish** — colors, `list` table, checklist/spinner rendering, `--json`
+   everywhere, TTY/pipe divergence. → verify: `--json` snapshots;
+   `NO_COLOR`/pipe output snapshots including non-TTY step lines.
+5. **Retirement** — delete Docker CLI + scripts, docs sweep. → verify:
    `pnpm type-check && pnpm test` across workspaces; grep for `worktree:db:` returns
    only CHANGELOG/history.
 
