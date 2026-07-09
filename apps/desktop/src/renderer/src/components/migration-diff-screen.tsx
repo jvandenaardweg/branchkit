@@ -334,7 +334,7 @@ function buildBlock(statements: SqlStatement[]): { code: string; severities: Sql
 
 /** Line-number gutter tint by severity: neutral for info, amber for warn, red for destructive. */
 const GUTTER: Record<SqlSeverity, string> = {
-  destructive: "bg-red-soft text-red",
+  destructive: "bg-red-soft text-red-bright",
   warn: "bg-amber-soft text-amber",
   info: "bg-surface-3 text-muted-foreground",
 };

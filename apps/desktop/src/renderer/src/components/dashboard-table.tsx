@@ -23,11 +23,12 @@ function AheadBehind({ ahead, behind }: { ahead: number | null; behind: number |
   if (ahead === 0 && behind === 0) {
     return <span className="text-faint text-xs">in sync</span>;
   }
+  // Ahead/behind is routine drift, not status — stays muted so green/red keep meaning "healthy"/"blocked".
   return (
-    <span className="font-mono text-xs tabular-nums">
-      {ahead > 0 ? <span className="text-green">+{ahead}</span> : null}
+    <span className="font-mono text-muted-foreground text-xs tabular-nums">
+      {ahead > 0 ? `+${ahead}` : null}
       {ahead > 0 && behind > 0 ? <span className="text-faint"> / </span> : null}
-      {behind > 0 ? <span className="text-red">−{behind}</span> : null}
+      {behind > 0 ? `−${behind}` : null}
     </span>
   );
 }

@@ -58,8 +58,10 @@
   --amber-bright: oklch(0.845 0.148 79.66);
   --amber-soft: oklch(0.308 0.043 84.19);
   --red: oklch(0.637 0.21 28.54);
+  --red-bright: oklch(0.72 0.185 25); /* text on --red-soft; base red is <4.5:1 (AA) there */
   --red-soft: oklch(0.264 0.051 21.08);
   --purple: oklch(0.606 0.219 292.72);
+  --purple-bright: oklch(0.74 0.155 293); /* text on --purple-soft; base purple is <4.5:1 (AA) there */
   --purple-soft: oklch(0.28 0.056 292.78);
   /* Brand accent for the Claude mark (its logo orange). NOT amber — that tone
    * carries warning semantics; this is purely a brand tint. */
@@ -127,8 +129,10 @@
   --color-amber-bright: var(--amber-bright);
   --color-amber-soft: var(--amber-soft);
   --color-red: var(--red);
+  --color-red-bright: var(--red-bright);
   --color-red-soft: var(--red-soft);
   --color-purple: var(--purple);
+  --color-purple-bright: var(--purple-bright);
   --color-purple-soft: var(--purple-soft);
   --color-claude: var(--claude);
 
