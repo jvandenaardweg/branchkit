@@ -39,6 +39,8 @@ export function exitCodeForError(error: unknown): 1 | 2 {
 export interface CliIo {
   colorEnabled: boolean;
   isTTY: boolean;
+  /** Terminal width in columns, read live (resizes), or undefined when unknown. */
+  columns(): number | undefined;
   /** Raw stderr write (renderer needs \r redraws — no implicit newline). */
   writeErr(text: string): void;
   /** One stdout line (command output / JSON). */
@@ -49,6 +51,7 @@ export function defaultIo(): CliIo {
   const isTTY = Boolean(process.stderr.isTTY);
   return {
     colorEnabled: isTTY && !process.env.NO_COLOR,
+    columns: () => process.stderr.columns,
     isTTY,
     writeErr: (text) => process.stderr.write(text),
     writeOut: (line) => process.stdout.write(`${line}\n`),
@@ -105,8 +108,20 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
     if (active === null) {
       return;
     }
+    // Clamp to the terminal width: a soft-wrapped line can't be cleared by
+    // \r + erase-line, so every redraw would leave a stacked copy behind.
+    // The label truncates first — progress is the live part worth keeping.
+    const budget = (io.columns() ?? Number.POSITIVE_INFINITY) - 5; // "◆ " + " " + spinner + last cell
+    let label = active;
+    let prog = progress ? ` ${progress}` : "";
+    if (label.length + prog.length > budget) {
+      label = `${label.slice(0, Math.max(0, budget - prog.length - 1))}…`;
+      if (label.length + prog.length > budget) {
+        prog = ""; // pathologically narrow: the label ellipsis wins
+      }
+    }
     const spinner = c.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length]);
-    io.writeErr(`${CLEAR_LINE}${c.cyan("◆")} ${active} ${spinner}${progress ? c.dim(` ${progress}`) : ""}`);
+    io.writeErr(`${CLEAR_LINE}${c.cyan("◆")} ${label} ${spinner}${prog ? c.dim(prog) : ""}`);
   };
 
   const stopTimer = (): void => {

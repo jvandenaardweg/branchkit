@@ -96,13 +96,18 @@ export function collectPrint(): { print: Print; lines: string[] } {
 }
 
 /** A CliIo capturing stdout lines and raw stderr writes; TTY/color forced per test. */
-export function fakeIo(opts: { colorEnabled?: boolean; isTTY?: boolean } = {}): { io: CliIo; out: string[]; err: string[] } {
+export function fakeIo(opts: { colorEnabled?: boolean; columns?: number; isTTY?: boolean } = {}): {
+  io: CliIo;
+  out: string[];
+  err: string[];
+} {
   const out: string[] = [];
   const err: string[] = [];
   return {
     err,
     io: {
       colorEnabled: opts.colorEnabled ?? false,
+      columns: () => opts.columns,
       isTTY: opts.isTTY ?? false,
       writeErr: (text) => err.push(text),
       writeOut: (line) => out.push(line),

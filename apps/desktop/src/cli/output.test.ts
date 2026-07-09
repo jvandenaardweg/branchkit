@@ -138,6 +138,51 @@ describe("createEventRenderer (TTY)", () => {
     plainRenderer.finish(true);
     expect(plain.err.join("")).not.toContain("[38");
   });
+
+  const CLEAR = "\r[2K";
+
+  it("clamps the active line to the terminal width so redraws never wrap and stack", () => {
+    const { io, err } = fakeIo({ columns: 40, isTTY: true });
+    const renderer = createEventRenderer(io);
+    const label = "back up app_development -> app_development_bak_20260709084512 (pg_dump | pg_restore)";
+
+    renderer.onEvent({ type: "step:start", step: "backup-base", data: label });
+    renderer.onEvent({ type: "progress", step: "dump-restore", bytes: 12, totalBytes: 99, data: "12.3 MB / ~99.9 MB (12%)" });
+    renderer.finish(true);
+
+    const redraws = err.filter((chunk) => chunk.startsWith(CLEAR) && !chunk.endsWith("\n"));
+    expect(redraws.length).toBeGreaterThan(0);
+    for (const chunk of redraws) {
+      expect(chunk.slice(CLEAR.length).length).toBeLessThan(40);
+    }
+    // Progress (the live part) survives; the label gives way with an ellipsis.
+    const last = redraws[redraws.length - 1];
+    expect(last).toContain("12.3 MB / ~99.9 MB (12%)");
+    expect(last).toContain("…");
+  });
+
+  it("leaves the line untouched when the width is unknown or sufficient", () => {
+    const { io, err } = fakeIo({ isTTY: true }); // columns: undefined
+    const renderer = createEventRenderer(io);
+    renderer.onEvent({ type: "step:start", step: "s", data: "a".repeat(200) });
+    renderer.finish(true);
+    expect(err.join("")).toContain("a".repeat(200));
+    expect(err.join("")).not.toContain("…");
+  });
+
+  it("drops progress on a pathologically narrow terminal rather than wrapping", () => {
+    const { io, err } = fakeIo({ columns: 20, isTTY: true });
+    const renderer = createEventRenderer(io);
+    renderer.onEvent({ type: "step:start", step: "s", data: "a".repeat(30) });
+    renderer.onEvent({ type: "progress", step: "s", bytes: 1, totalBytes: 9, data: "123.4 MB / ~999.9 MB (12%)" });
+    renderer.finish(true);
+
+    const redraws = err.filter((chunk) => chunk.startsWith(CLEAR) && !chunk.endsWith("\n"));
+    for (const chunk of redraws) {
+      expect(chunk.slice(CLEAR.length).length).toBeLessThan(20);
+    }
+    expect(redraws[redraws.length - 1]).not.toContain("MB");
+  });
 });
 
 describe("createEventRenderer (piped)", () => {
