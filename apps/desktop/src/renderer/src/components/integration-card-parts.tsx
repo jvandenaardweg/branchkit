@@ -1,20 +1,23 @@
 /**
- * Presentation shared by the two integration surfaces: the Integrations tab's
- * preview-gated card (`project-integrations.tsx`) and the onboarding wizard's
- * one-click card (`setup-hooks-step.tsx`). Extracting these keeps the badge labels,
- * brand chips, merge-preview pane, and manual-setup guidance identical across both,
- * so they can never drift.
+ * Presentation shared by the two integration surfaces: the AI Harnesses section of
+ * project settings (`project-integrations.tsx`) and the onboarding wizard's agent step
+ * (`setup-hooks-step.tsx`). Both render the same `HookToolRow` — one compact row per
+ * tool whose action slot doubles as the status (green "Configured" check, or a
+ * one-click "Set up") with Preview/Remove in an ellipsis menu — so the two surfaces
+ * can never drift.
  */
 
-import type { Tone } from "@pg-worktrees/ui/components/badge";
+import { Badge, type Tone } from "@pg-worktrees/ui/components/badge";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@pg-worktrees/ui/components/dropdown-menu";
 import { Notice } from "@pg-worktrees/ui/components/notice";
-import type { IntegrationStatus, IntegrationsStatus } from "@shared/api";
+import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 
 import { copyText } from "../lib/copy-text";
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
+import { CheckIcon, EllipsisIcon, RefreshIcon } from "./icons";
 
 export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
   configured: { label: "configured", tone: "green" },
@@ -85,6 +88,134 @@ export function IntegrationPreviewPane({ after }: { after: string }) {
     <Card padding="none" variant="inset">
       <pre className="max-h-64 overflow-auto p-3 font-mono text-foreground text-xs">{after}</pre>
     </Card>
+  );
+}
+
+/**
+ * One tool's row in the integrations list card (wizard agent step + settings' AI
+ * Harnesses): chip, name, faint "detected" hint, then the status/action slot — green
+ * "Configured" check or a one-click Set up/Update — with Preview/Remove in an ellipsis
+ * menu. Apply/remove re-run main-side against the file as it exists at write time.
+ */
+export function HookToolRow({
+  disabled,
+  onApplied,
+  projectId,
+  status,
+}: {
+  disabled: boolean;
+  onApplied: (status: IntegrationsStatus) => void;
+  projectId: string;
+  status: IntegrationStatus;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<IntegrationPreview | null>(null);
+  const isManual = status.state === "manual";
+  const isConfigured = status.state === "configured";
+
+  const setUp = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onApplied(await window.api.integrations.apply(projectId, status.tool));
+      setPreview(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to write the file");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onApplied(await window.api.integrations.remove(projectId, status.tool));
+      setPreview(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to remove the hooks");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePreview = async () => {
+    if (preview) {
+      setPreview(null);
+      return;
+    }
+    setError(null);
+    try {
+      setPreview(await window.api.integrations.preview(projectId, status.tool));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to build the preview");
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center gap-3 p-3">
+        <BrandChip tool={status.tool} />
+        <span className="font-medium text-foreground text-sm">{status.label}</span>
+        {status.detected ? <span className="text-faint text-xs">detected</span> : null}
+        <div className="ml-auto flex items-center gap-2">
+          {isManual ? <Badge tone={STATE_BADGE.manual.tone}>{STATE_BADGE.manual.label}</Badge> : null}
+          {isConfigured ? (
+            <span className="flex items-center gap-1.5 text-green text-xs">
+              <CheckIcon className="size-3.5 shrink-0" />
+              Configured
+            </span>
+          ) : null}
+          {isManual ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button aria-label={`${status.label} actions`} disabled={busy} size="sm" square variant="ghost">
+                    <EllipsisIcon />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-auto min-w-32">
+                <DropdownMenuItem onClick={togglePreview}>{preview ? "Hide preview" : "Preview"}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!isConfigured && status.state !== "stale"} onClick={remove} variant="destructive">
+                  Remove
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {isConfigured || isManual ? null : (
+            <Button disabled={disabled || busy} onClick={setUp} size="sm">
+              {busy ? (
+                <>
+                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
+                  Setting up…
+                </>
+              ) : status.state === "stale" ? (
+                "Update"
+              ) : (
+                "Set up"
+              )}
+            </Button>
+          )}
+        </div>
+      </div>
+      {isManual ? (
+        <div className="px-3 pb-3">
+          <ManualSetupNotice tool={status.tool} />
+        </div>
+      ) : null}
+      {preview ? (
+        <div className="px-3 pb-3">
+          <IntegrationPreviewPane after={preview.after} />
+        </div>
+      ) : null}
+      {error ? (
+        <div className="px-3 pb-3">
+          <Notice tone="red">{error}</Notice>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
