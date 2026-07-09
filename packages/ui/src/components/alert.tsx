@@ -19,7 +19,7 @@ const alertVariants = cva(
         // App tones (Notice): soft background + toned border/text. Status colors only.
         amber: "border-amber/30 bg-amber-soft text-amber",
         green: "border-green/30 bg-green-soft text-green",
-        red: "border-red/30 bg-red-soft text-red",
+        red: "border-red/30 bg-red-soft text-red-bright",
       },
       size: {
         default: "rounded-lg px-2.5 py-2 text-sm",

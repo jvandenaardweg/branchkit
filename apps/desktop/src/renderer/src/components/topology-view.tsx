@@ -160,7 +160,7 @@ export function TopologyPanes({
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
       {graph && !graph.reachable ? (
-        <div className="shrink-0 border-border border-b bg-red-soft px-4 py-2.5 text-red text-sm">
+        <div className="shrink-0 border-border border-b bg-red-soft px-4 py-2.5 text-red-bright text-sm">
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
         </div>
       ) : null}
