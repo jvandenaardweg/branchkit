@@ -211,7 +211,7 @@ export class FakeShell {
     m = sql.match(/datname LIKE '([^']*)' ESCAPE/);
     if (m) {
       const prefix = unescapeLikePrefix(m[1]);
-      return Array.from(this.dbs)
+      return [...this.dbs]
         .filter((n) => n.startsWith(prefix))
         .sort()
         .join("\n");

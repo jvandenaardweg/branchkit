@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { notificationFor } from "./action-outcome";
 
 describe("notificationFor", () => {

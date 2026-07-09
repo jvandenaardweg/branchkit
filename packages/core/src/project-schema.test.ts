@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import {
   connectionStringSchema,
   DEFAULT_PROVISIONING,
@@ -52,7 +53,7 @@ describe("projectInputSchema", () => {
     });
 
     it("allows an absent connection", () => {
-      const { baseConnectionString, ...withoutConnection } = VALID;
+      const { baseConnectionString: _baseConnectionString, ...withoutConnection } = VALID;
       expect(projectInputSchema.safeParse(withoutConnection).success).toBe(true);
     });
 

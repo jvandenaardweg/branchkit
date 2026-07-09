@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import type { TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, ProvisioningSettings, TopologyGraph } from "../shared/domain";
 

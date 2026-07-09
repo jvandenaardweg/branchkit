@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { buildMigrationDiff, isSafeMigrationName, scanMigration, scanMigrationSql, splitSqlStatements, sumCounts } from "./migration-sql";
 
 describe("splitSqlStatements", () => {

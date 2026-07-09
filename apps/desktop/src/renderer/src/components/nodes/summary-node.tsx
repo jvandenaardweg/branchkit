@@ -1,4 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
+
 import { BranchIcon } from "../icons";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";

@@ -9,6 +9,7 @@ vi.mock("electron", () => ({
 }));
 
 import { app } from "electron";
+
 import { trayStatusIcon } from "./tray-icons";
 
 const appMock = app as unknown as { isPackaged: boolean; getAppPath: () => string };

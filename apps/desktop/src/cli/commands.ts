@@ -7,9 +7,11 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+
 import { devDbNameForBranch } from "@pg-worktrees/core/worktree-naming";
 import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, readDbMeta } from "@pg-worktrees/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+
 import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";

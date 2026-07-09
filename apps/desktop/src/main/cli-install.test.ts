@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // cli-install wires FS + electron to the pure cli-install-model. Mock electron with a
@@ -39,6 +40,7 @@ vi.mock("electron", () => ({
 }));
 
 import { app } from "electron";
+
 import { bundledCliPath, getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import { shimScript, shimTargetPath } from "./cli-install-model";
 

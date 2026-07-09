@@ -6,6 +6,7 @@ import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "
 import type { ProjectSummary } from "@shared/domain";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+
 import { ExternalLinkIcon, XIcon } from "./icons";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 import { ProvisioningExplainer } from "./provisioning-explainer";

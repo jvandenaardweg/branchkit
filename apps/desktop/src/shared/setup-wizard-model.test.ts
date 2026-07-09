@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { CliInstallStatus, IntegrationState, IntegrationStatus, IntegrationsStatus, IntegrationTool } from "./api";
 import { planWizardSteps } from "./setup-wizard-model";
 

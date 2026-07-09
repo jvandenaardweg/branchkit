@@ -319,7 +319,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
   // collation are the pane-only gates layered on top.
   const promoteAllowed = promoteSafety(migrations, dbExists).safe && reachable && dbExists && baseCollationMismatch === null;
   const count = blockingMigrationCount(migrations);
-  const plural = count === 1 ? "" : "s";
+  const s = count === 1 ? "" : "s";
 
   // 1 — Postgres unreachable: DB state is unknown, so no verdict can be trusted.
   if (!reachable) {
@@ -345,7 +345,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
   if (migrations.guarded && migrations.ahead.length > 0) {
     return {
       explanation: "Applied here but missing from the main checkout — merge into main first, then promote.",
-      headline: `${count} migration${plural} ahead of main`,
+      headline: `${count} migration${s} ahead of main`,
       migrations: migrations.ahead,
       promoteAllowed,
       tone: "red",
@@ -355,7 +355,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
   if (migrations.guarded && migrations.behind.length > 0) {
     return {
       explanation: "Main has migrations missing here — promoting would regress the schema. Merge or rebase from main first.",
-      headline: `${count} migration${plural} behind main`,
+      headline: `${count} migration${s} behind main`,
       migrations: migrations.behind,
       promoteAllowed,
       tone: "red",
@@ -365,7 +365,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
   if (migrations.pending.length > 0) {
     return {
       explanation: "On disk but not applied — apply migrations in this worktree before promoting.",
-      headline: `${count} pending migration${plural}`,
+      headline: `${count} pending migration${s}`,
       migrations: migrations.pending,
       promoteAllowed,
       tone: "amber",

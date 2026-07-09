@@ -1,5 +1,6 @@
 import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
 import { describe, expect, it } from "vitest";
+
 import type { BaseLikeNode, ProjectSummary, TopologyGraph, WorktreeNode } from "../shared/domain";
 import { buildTrayModel, relativeTime } from "./tray-model";
 

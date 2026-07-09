@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import type { WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

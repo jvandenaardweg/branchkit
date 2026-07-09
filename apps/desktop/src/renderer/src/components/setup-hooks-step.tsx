@@ -13,6 +13,7 @@ import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
+
 import { RefreshIcon } from "./icons";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
 

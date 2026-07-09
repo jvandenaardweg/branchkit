@@ -28,22 +28,23 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit",
-    "lint": "biome lint . --write",
-    "format": "biome check . --write",
+    "lint": "oxlint --fix -c ../../oxlint.config.mjs",
+    "format": "oxfmt -c ../../oxfmt.config.mjs .",
     "clean": "rm -rf .turbo node_modules dist"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.1",
+    "oxfmt": "^0.58.0",
+    "oxlint": "^1.73.0",
     "@testcontainers/postgresql": "^12.0.4",
-    "@types/node": "^26.0.1",
+    "@types/node": "^26.1.0",
     "@types/pg": "^8.20.0",
-    "@vitest/coverage-v8": "4.1.9",
+    "@vitest/coverage-v8": "4.1.10",
     "dotenv": "^17.4.2",
     "dotenv-cli": "^11.0.0",
     "pg": "^8.22.0",
     "testcontainers": "^12.0.4",
     "tsx": "^4.22.3",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.9"
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   }
 }

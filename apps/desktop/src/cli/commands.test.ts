@@ -1,9 +1,11 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import { FakePg } from "@pg-worktrees/core/testing/fake-pg";
 import { describe, expect, it, vi } from "vitest";
+
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
   type CommandDeps,

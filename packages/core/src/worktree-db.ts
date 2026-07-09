@@ -49,6 +49,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+
 import { assessMigrationStatus, listOnDiskMigrations, migrationsBehind } from "./worktree-migrations";
 import {
   BACKUP_INFIX,
@@ -308,9 +309,14 @@ function streamDumpRestore(connection: Connection, fromDb: string, toDb: string)
       }
     });
     restore.on("close", (code) => {
-      if (dumpFailed) return;
-      if (code === 0) resolve();
-      else reject(new Error(`pg_restore exited with code ${code}`));
+      if (dumpFailed) {
+        return;
+      }
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`pg_restore exited with code ${code}`));
+      }
     });
   });
 }

@@ -1,4 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
+
 import { DownloadIcon, LayersIcon, RefreshIcon } from "../icons";
 import { collationStatus, connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";

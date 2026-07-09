@@ -14,8 +14,8 @@
   },
   "scripts": {
     "type-check": "tsc --noEmit",
-    "lint": "biome lint . --write",
-    "format": "biome check . --write",
+    "lint": "oxlint --fix -c ../../oxlint.config.mjs",
+    "format": "oxfmt -c ../../oxfmt.config.mjs .",
     "clean": "rm -rf .turbo node_modules"
   },
   "dependencies": {
@@ -24,7 +24,7 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1.23.0",
     "next-themes": "^0.4.6",
-    "shadcn": "^3.8.4",
+    "shadcn": "^4.13.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
     "tw-animate-css": "^1.4.0"
@@ -34,12 +34,13 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.1",
+    "oxfmt": "^0.58.0",
+    "oxlint": "^1.73.0",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tailwindcss": "^4.3.1",
-    "typescript": "^6.0.3"
+    "typescript": "^7.0.2"
   }
 }

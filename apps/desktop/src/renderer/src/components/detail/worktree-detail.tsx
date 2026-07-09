@@ -11,6 +11,7 @@ import {
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { ActionKind, ActionRequest, CollationMismatch, MigrationDiffCounts, MigrationStatus, WorktreeNode } from "@shared/domain";
 import { useState } from "react";
+
 import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
@@ -183,11 +184,11 @@ export function WorktreeDetail({
     migrations.guarded &&
     (migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.pending.length > 0);
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
-  const recloneDescription =
-    `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.` +
-    (worktree.slugCollisionBranches.length > 0
+  const recloneDescription = `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.${
+    worktree.slugCollisionBranches.length > 0
       ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data is lost too.`
-      : "");
+      : ""
+  }`;
   // Re-clone drops the DB just like a bare drop, so the same unmerged-migration heads-up applies.
   const unmerged = unmergedMigrationsWarning(migrations);
 

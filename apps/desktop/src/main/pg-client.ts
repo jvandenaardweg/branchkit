@@ -4,6 +4,7 @@ import { detectPrismaMigrations } from "@pg-worktrees/core/migration-adapter";
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
+
 import type { MigrationType, TestConnectionResult } from "../shared/domain";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
