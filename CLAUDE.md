@@ -16,8 +16,8 @@ against bundled `pg_dump`/`pg_restore` (no Docker).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `packages/core` | **All** naming/migration/provisioning logic + both DB CLIs' operations | `packages/core/CLAUDE.md` |
-| `apps/desktop` | Electron app (main + preload + React 19 renderer) + standalone CLI | `apps/desktop/CLAUDE.md` |
+| `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
+| `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@pg-worktrees/ui`) | `.claude/rules/ui-conventions.md` |
 
 ## Commands
@@ -45,25 +45,16 @@ pnpm --filter=@pg-worktrees/core exec vitest run -t "assessMigrationStatus"   # 
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
 not via the turbo `build` task.
 
-Database CLI (root scripts load `.env` via dotenv; each targets a worktree by path;
-runs psql/pg_dump/pg_restore in an ephemeral `postgres:16` Docker container via
-`host.docker.internal`, so **Docker is required** but host psql is not):
-
-```bash
-pnpm worktree:db:list
-pnpm worktree:db:refresh                         # rebuild snapshot from base (pg_dump | pg_restore)
-pnpm worktree:db:create  -- --worktree <path>    # drop + re-clone from snapshot (destructive)
-pnpm worktree:db:ensure  -- --worktree <path>    # idempotent: clone only if missing, never drops data
-pnpm worktree:db:promote -- --worktree <path>    # replace base + snapshot with this branch's DB
-pnpm worktree:db:drop    -- --worktree <path>
-pnpm worktree:db:backup / drop-backup            # take / delete a safety copy of base
-pnpm worktree:db:restore-backup -- <name>        # restore a backup over base + snapshot
-pnpm worktree:db:orphans                         # list worktree DBs whose worktree is gone
-pnpm worktree:db:sweep   -- --yes                # drop all orphaned worktree DBs (protected ones skipped)
-```
-
-A **Docker-free standalone CLI** (`pg-worktrees ensure|removed|list|claude-create|claude-remove|hook`)
-lives in `apps/desktop/src/cli/` and ships inside the app — see `apps/desktop/CLAUDE.md`.
+The **unified, Docker-free CLI** lives in `apps/desktop/src/cli/` (commander-based),
+ships inside the app, and is the only CLI — the Docker-backed `worktree:db:*` scripts
+were retired at parity. Commands: `ensure | create | drop | promote | status | removed |
+list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
+claude-remove`. Every command takes `--json`; destructive ones confirm on a TTY and take
+`--yes`; dump/restore-based commands (refresh, backup, promote) need the app-bundled pg
+tools. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
+`pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <cmd>` — see
+`apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
+tests.
 
 ## The four database roles (all on one local Postgres server)
 

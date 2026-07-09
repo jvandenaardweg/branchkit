@@ -1,7 +1,7 @@
 /**
  * Single source of truth for per-worktree database naming.
  *
- * Both the CLI (worktree-db.ts) and the desktop app derive database names from
+ * Both the standalone CLI and the desktop app derive database names from
  * these constants and helpers. Keep all naming logic here so the app can never
  * predict a different name than the operations actually create.
  *

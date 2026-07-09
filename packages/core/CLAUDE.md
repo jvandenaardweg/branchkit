@@ -1,17 +1,16 @@
 # packages/core — framework-agnostic source of truth
 
 All naming, migration, and provisioning logic lives here and is imported by both the
-Docker CLI and the desktop app, so neither can predict a database name or
+standalone CLI and the desktop app, so neither can predict a database name or
 promote-safety verdict that differs from what the actual DB operations do.
 
 ## Modules (`src/`)
 
-- `worktree-db.ts` — the Docker/psql **CLI** that mutates databases (refresh / backup /
-  drop-backup / create / ensure / drop / promote / list). `tsx`-run, self-documenting header.
-- `worktree-ops.ts` — the **in-process** equivalent used by the app: same operations, but
-  SQL goes through an injected `PgConnector`, dump/restore through an injected
-  `PgToolRunner`, progress via `onEvent`. Both this and `worktree-db.ts` share the
-  naming/migration guards and refuse to touch base/snapshot.
+- `worktree-ops.ts` — the **in-process** DB operations used by the app and the CLI: SQL
+  goes through an injected `PgConnector`, dump/restore through an injected
+  `PgToolRunner`, progress via `onEvent` (log lines plus `step:start`/`step:done`/
+  `progress` events that renderers turn into checklists). Refuses to touch
+  base/snapshot and honors pins.
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — drift assessment (`assessMigrationStatus`, `migrationsBehind`,
@@ -32,7 +31,7 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `promote-presentation.ts` — pure `MigrationStatus → label/tone/verdict` functions
   (`promoteSafety`, `snapshotDriftStatus`, `migrationPillLabel`) so every UI renders the
   same promote-safety story. No React.
-- `testing/` — shared test fakes (`fake-pg.ts`, `fake-shell.ts`).
+- `testing/` — shared test fakes (`fake-pg.ts`).
 
 ## Rules
 

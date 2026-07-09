@@ -13,17 +13,6 @@
     "zod": "^4.4.3"
   },
   "scripts": {
-    "worktree:db:refresh": "dotenv -e ../../.env -- tsx src/worktree-db.ts refresh",
-    "worktree:db:backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts backup",
-    "worktree:db:drop-backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop-backup",
-    "worktree:db:restore-backup": "dotenv -e ../../.env -- tsx src/worktree-db.ts restore-backup",
-    "worktree:db:create": "dotenv -e ../../.env -- tsx src/worktree-db.ts create",
-    "worktree:db:ensure": "dotenv -e ../../.env -- tsx src/worktree-db.ts ensure",
-    "worktree:db:drop": "dotenv -e ../../.env -- tsx src/worktree-db.ts drop",
-    "worktree:db:promote": "dotenv -e ../../.env -- tsx src/worktree-db.ts promote",
-    "worktree:db:list": "dotenv -e ../../.env -- tsx src/worktree-db.ts list",
-    "worktree:db:orphans": "dotenv -e ../../.env -- tsx src/worktree-db.ts orphans",
-    "worktree:db:sweep": "dotenv -e ../../.env -- tsx src/worktree-db.ts sweep",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
@@ -38,11 +27,8 @@
     "@types/node": "^26.0.1",
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "4.1.9",
-    "dotenv": "^17.4.2",
-    "dotenv-cli": "^11.0.0",
     "pg": "^8.22.0",
     "testcontainers": "^12.0.4",
-    "tsx": "^4.22.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.9"
   }

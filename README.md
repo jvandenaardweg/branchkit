@@ -173,11 +173,18 @@ Docker-free, and shares the app's exact naming and safety logic:
 
 ```bash
 pg-worktrees ensure  --worktree <path>   # clone the branch DB if missing + write .env.local
-pg-worktrees removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
+pg-worktrees status                      # this branch's DB + migration drift (same verdict as the app)
 pg-worktrees list [--json]               # list branch databases with provenance
+pg-worktrees create | drop | promote     # re-clone / drop / promote this branch's DB (guarded, confirmed)
+pg-worktrees refresh                     # rebuild the snapshot from base
+pg-worktrees backup [list|drop|restore]  # manage timestamped backups of base
+pg-worktrees orphans | sweep             # find / drop clone DBs whose worktree is gone
+pg-worktrees removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
 pg-worktrees hook <claude|cursor|conductor>   # print the hook config for that tool
 ```
 
+Every command has `--help` and `--json`; destructive ones confirm on a TTY and take
+`--yes` for scripts. Long operations show a live checklist with byte-level progress.
 Connection resolves from `--url` → `$DATABASE_URL` → your primary checkout's `.env`.
 
 ---
@@ -213,8 +220,7 @@ The app can also poll for new/removed worktrees as a backstop. Everything automa
 
 ## Development
 
-Building from source, repo layout, and the dev-only Docker CLI live in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Building from source and the repo layout live in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

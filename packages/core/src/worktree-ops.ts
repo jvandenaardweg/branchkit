@@ -1,9 +1,9 @@
 /**
  * In-process, event-emitting per-worktree database operations.
  *
- * This is the desktop app's source of truth for DB mutations. It ports the
- * behavior of the Docker/psql CLI ({@link ./worktree-db}) but runs entirely
- * in-process: all SQL goes through an injected {@link PgConnector} (backed by the
+ * This is the source of truth for DB mutations, shared by the desktop app and
+ * the standalone CLI. Everything runs in-process (no Docker, no host psql):
+ * all SQL goes through an injected {@link PgConnector} (backed by the
  * `pg` client) and dump/restore goes through an injected {@link PgToolRunner}
  * (backed by bundled `pg_dump`/`pg_restore`). Progress is streamed via `onEvent`
  * instead of `console.log`, so the UI can show it live.

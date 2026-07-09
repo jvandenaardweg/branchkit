@@ -14,9 +14,8 @@ never disagree on a database name or a promote-safety verdict.
   - `worktree-naming.ts` — the naming contract (`BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
     `slugifyBranch`, `defaultNamingForBase`, slug-collision detection).
   - `worktree-migrations.ts` — migration drift assessment (`assessMigrationStatus`).
-  - `worktree-ops.ts` — the in-process DB operations the app runs (refresh / backup /
-    create / ensure / drop / promote / list).
-  - `worktree-db.ts` — the Docker/tsx CLI equivalent of those operations (dev path).
+  - `worktree-ops.ts` — the in-process DB operations the app and CLI run (refresh /
+    backup / create / ensure / drop / promote / list).
   - `worktree-provision.ts` — the single ensure-or-create + env-inject orchestrator.
   - `env-injection.ts` — writes `DATABASE_URL` (+ optional shadow) into a worktree's
     `.env.local`.
@@ -89,25 +88,18 @@ Releases are automated end-to-end (see `.github/workflows/`):
   never hand-edit versions or delete a published release's `.zip` / `.blockmap` /
   `latest-mac.yml` (the updater resolves "latest" from them).
 
-## The dev-only Docker CLI
+## The CLI in development
 
-Separate from the standalone `pg-worktrees` CLI the app installs onto your PATH, there's a
-tsx-run CLI in `packages/core/src/worktree-db.ts`, driven by root `pnpm worktree:db:*`
-scripts. It runs `psql` / `pg_dump` / `pg_restore` inside an ephemeral `postgres:16` Docker
-container reaching the host via `host.docker.internal`, so **Docker is required** for these
-(only). It is single-project and hardwired to the built-in default naming.
+The standalone `pg-worktrees` CLI (the one the app installs onto your PATH) lives in
+`apps/desktop/src/cli/` and is the only CLI — the old Docker-based `worktree:db:*` scripts
+were retired once it reached full command parity. Run it from source with:
 
 ```bash
-pnpm worktree:db:list
-pnpm worktree:db:refresh                        # rebuild snapshot from base
-pnpm worktree:db:create  -- --worktree <path>   # destructive: drop + re-clone from snapshot
-pnpm worktree:db:ensure  -- --worktree <path>   # idempotent: clone only if missing
-pnpm worktree:db:promote -- --worktree <path>   # guarded: back up base, then replace base + snapshot
-pnpm worktree:db:restore-backup -- <name>       # restore a backup over base + snapshot (reversible)
-pnpm worktree:db:drop    -- --worktree <path>
-pnpm worktree:db:orphans                        # list clone DBs whose worktree is gone
-pnpm worktree:db:sweep   -- --yes               # drop all orphaned clones (protected ones skipped)
+pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <command>
 ```
+
+Docker is now needed only by the testcontainers-backed integration tests (auto-skipped
+when unavailable).
 
 ## Architecture invariants
 

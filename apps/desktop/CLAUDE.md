@@ -52,10 +52,14 @@ which reaches main exclusively through the typed `window.api` bridge
 - `src/renderer/` — the React UI (components / hooks / lib). Promote-safety presentation
   comes from `@pg-worktrees/core/promote-presentation`; do **not** re-derive it. UI
   conventions live in `.claude/rules/ui-conventions.md`.
-- `src/cli/` — the Docker-free standalone CLI
-  (`ensure|removed|list|claude-create|claude-remove|hook`), bundled to
-  `resources/cli/pg-worktrees.cjs` by `build:cli`, shipped in the app, and installed
-  onto PATH via Settings → "Install command-line tool". It resolves the connection from
+- `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
+  list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove`),
+  commander-based (`program.ts` routes, `commands*.ts` implement, `output.ts` renders),
+  bundled to `resources/cli/pg-worktrees.cjs` by `build:cli` (which injects the version),
+  shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
+  Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
+  (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
+  codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. It resolves the connection from
   `--url` → `DATABASE_URL` → the primary checkout's `.env`, and non-secret project
   settings from `<userData>/cli-projects.json` (falling back to
   `defaultNamingForBase`-derived defaults), so CLI and app can never derive different
