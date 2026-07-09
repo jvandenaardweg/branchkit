@@ -10,6 +10,9 @@ const LINE_TONE: Record<ActivityEntry["type"], string> = {
   log: "text-muted-foreground",
   error: "text-red",
   exit: "text-faint",
+  "step:start": "text-foreground",
+  "step:done": "text-muted-foreground",
+  progress: "text-faint",
 };
 
 /** One action event as a log line — timestamp + the shared tone/exit formatting for every surface that renders an ActivityEntry. */

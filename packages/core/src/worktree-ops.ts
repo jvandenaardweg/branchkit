@@ -64,6 +64,18 @@ function warn(ctx: WorktreeOpsContext, message: string): void {
   ctx.onEvent({ type: "log", data: `warning: ${message}` });
 }
 
+/**
+ * Bracket a phase of a multi-step operation with step:start/step:done events so
+ * renderers can show a live checklist. A failing phase emits no step:done — the
+ * thrown error carries the failure story.
+ */
+async function step<T>(ctx: WorktreeOpsContext, id: string, label: string, fn: () => Promise<T>): Promise<T> {
+  ctx.onEvent({ type: "step:start", step: id, data: label });
+  const result = await fn();
+  ctx.onEvent({ type: "step:done", step: id, data: label });
+  return result;
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -226,10 +238,11 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
   }
-  log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)...`);
-  ctx.onSnapshotRebuildStart?.();
-  await cloneViaDump(ctx, baseDbName, snapshotDbName);
-  await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)`, async () => {
+    ctx.onSnapshotRebuildStart?.();
+    await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+  });
   log(ctx, `snapshot ready: ${snapshotDbName}`);
 }
 
@@ -241,8 +254,7 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
   const name = backupDbName(timestamp(), ctx.naming);
-  log(ctx, `backing up ${baseDbName} -> ${name}...`);
-  await cloneViaDump(ctx, baseDbName, name);
+  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name} (pg_dump | pg_restore)`, () => cloneViaDump(ctx, baseDbName, name));
   log(ctx, `backup ready: ${name}`);
   return name;
 }
@@ -382,8 +394,7 @@ async function replaceBaseAndSnapshot(
     if (preserved === source) {
       throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
     }
-    log(ctx, `preserving ${baseDbName} -> ${preserved} (TEMPLATE)...`);
-    await cloneViaTemplate(ctx, baseDbName, preserved);
+    await step(ctx, "preserve-base", `preserve ${baseDbName} -> ${preserved} (TEMPLATE)`, () => cloneViaTemplate(ctx, baseDbName, preserved));
     log(ctx, `backup ready: ${preserved}`);
     backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
@@ -391,18 +402,20 @@ async function replaceBaseAndSnapshot(
   }
 
   try {
-    log(ctx, `replacing ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : ""}...`);
-    if (opts.cloneBase === "template") {
-      await cloneViaTemplate(ctx, source, baseDbName);
-    } else {
-      await cloneViaDump(ctx, source, baseDbName);
-    }
-    await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
+    await step(ctx, "replace-base", `replace ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : " (pg_dump | pg_restore)"}`, async () => {
+      if (opts.cloneBase === "template") {
+        await cloneViaTemplate(ctx, source, baseDbName);
+      } else {
+        await cloneViaDump(ctx, source, baseDbName);
+      }
+      await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
+    });
 
-    log(ctx, `refreshing ${snapshotDbName} from ${baseDbName} (TEMPLATE)...`);
-    ctx.onSnapshotRebuildStart?.();
-    await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
-    await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+    await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (TEMPLATE)`, async () => {
+      ctx.onSnapshotRebuildStart?.();
+      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
+      await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+    });
   } catch (error) {
     if (backup) {
       ctx.onEvent({
@@ -509,9 +522,10 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promi
   await assertNotProtectedDb(ctx.connector, dbName);
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
-  log(ctx, `creating ${dbName} from ${snapshotDbName} (TEMPLATE)...`);
-  await cloneViaTemplate(ctx, snapshotDbName, dbName);
-  await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso() });
+  await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
+    await cloneViaTemplate(ctx, snapshotDbName, dbName);
+    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso() });
+  });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
 

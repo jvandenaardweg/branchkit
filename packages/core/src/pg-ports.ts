@@ -8,10 +8,22 @@
  * live Postgres.
  */
 
-/** Progress/log event emitted by a long-running DB operation. */
+/**
+ * Progress/log event emitted by a long-running DB operation.
+ *
+ * `step:start`/`step:done` bracket a named phase of a multi-step operation
+ * (`data` is the human label, `step` the stable id), so a renderer can show a
+ * live checklist. A failed phase emits no `step:done` — the operation's
+ * error/exit tells that story. `progress` reports bytes streamed through a
+ * dump/restore pipe against an estimated total (null when the source size is
+ * unknown); `data` carries a preformatted human summary.
+ */
 export interface WorktreeOpEvent {
+  bytes?: number;
   data: string;
-  type: "start" | "log" | "error" | "exit";
+  step?: string;
+  totalBytes?: number | null;
+  type: "start" | "log" | "error" | "exit" | "step:start" | "step:done" | "progress";
 }
 
 export type OnEvent = (event: WorktreeOpEvent) => void;

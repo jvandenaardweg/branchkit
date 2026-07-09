@@ -248,12 +248,13 @@ export interface ActionRequest {
   worktreePath?: string;
 }
 
-export type ActionEventType = "error" | "exit" | "log" | "start";
-
-export interface ActionEvent {
-  data: string;
-  type: ActionEventType;
-}
+/**
+ * Action progress events ARE core's operation events (type-only re-export, per
+ * this module's rule) — so new core event kinds (step:*, progress) reach every
+ * renderer surface without a re-declared union drifting out of sync.
+ */
+export type ActionEvent = import("@pg-worktrees/core/pg-ports").WorktreeOpEvent;
+export type ActionEventType = ActionEvent["type"];
 
 /**
  * The authoritative outcome of an action, resolved from the action:run IPC reply.
