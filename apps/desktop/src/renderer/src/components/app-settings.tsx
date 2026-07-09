@@ -4,6 +4,7 @@ import { Switch } from "@pg-worktrees/ui/components/switch";
 import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
+import { CliDemoTerminal } from "./cli-demo-terminal";
 import { DownloadIcon, RefreshIcon, SettingsIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
@@ -330,6 +331,7 @@ function CliToolSection() {
             {status?.error ? <span className="text-red">{status.error}</span> : null}
           </span>
         }
+        footer={<CliDemoTerminal />}
         label={<span className="font-mono">pg-worktrees</span>}
       />
     </SettingsSection>
