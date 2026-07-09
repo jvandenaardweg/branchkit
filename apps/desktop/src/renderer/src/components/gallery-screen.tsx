@@ -29,11 +29,13 @@ import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control"
 import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { Switch } from "@pg-worktrees/ui/components/switch";
 import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
+import type { IntegrationStatus } from "@shared/api";
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
 import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
+import { CliDemoTerminal } from "./cli-demo-terminal";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -50,6 +52,8 @@ import {
   ZoomOutIcon,
 } from "./icons";
 import { DiffLoading, MigrationRow } from "./migration-diff-screen";
+import { HookToolRow } from "./setup-hooks-step";
+import { SetupStepIcon } from "./setup-step-icon";
 import { type StatusTone, StatusToneIcon } from "./status-pill";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { FormCheckboxField, FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
@@ -82,6 +86,9 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <BadgesSection />
       <StatusIconsSection />
       <StepIndicatorSection />
+      <SetupStepIconSection />
+      <CliDemoTerminalSection />
+      <HookToolRowSection />
       <BrandIconsSection />
       <FormSection />
       <FormRhfSection />
@@ -304,6 +311,88 @@ function StepIndicatorSection() {
       <p className="text-faint text-xs">
         Done = green check, current = filled/text, upcoming = dark dot. The wizard drops the Agent step when a repo is already fully
         configured.
+      </p>
+    </Card>
+  );
+}
+
+function SetupStepIconSection() {
+  const steps = ["project", "cli", "hooks", "done"] as const;
+  return (
+    <Card>
+      <SectionTitle>SetupStepIcon</SectionTitle>
+      <div className="flex items-center gap-6">
+        {steps.map((step) => (
+          <div className="flex flex-col items-center gap-2" key={step}>
+            <SetupStepIcon step={step} />
+            <span className="font-mono text-faint text-xs">{step}</span>
+          </div>
+        ))}
+      </div>
+      <p className="text-faint text-xs">The circular header tile at the top of each wizard step — the glyph tracks the step's subject.</p>
+    </Card>
+  );
+}
+
+function CliDemoTerminalSection() {
+  return (
+    <Card>
+      <SectionTitle>CliDemoTerminal</SectionTitle>
+      {/* max-w-md mirrors the setup wizard card, the component's only real home. */}
+      <div className="max-w-md">
+        <CliDemoTerminal />
+      </div>
+      <p className="text-faint text-xs">
+        Looping type + checklist demo from the wizard's CLI step. The finished frame is rendered invisibly to reserve height (no layout
+        shift); prefers-reduced-motion shows the finished frame statically.
+      </p>
+    </Card>
+  );
+}
+
+const HOOK_ROW_FIXTURE: Omit<IntegrationStatus, "label" | "state" | "tool" | "detected"> = {
+  description: "",
+  docsUrl: "",
+  relativePath: "",
+};
+
+function HookToolRowSection() {
+  return (
+    <Card>
+      <SectionTitle>HookToolRow (wizard agent step)</SectionTitle>
+      <div className="max-w-md">
+        <Card padding="none">
+          <div className="divide-y divide-border">
+            <HookToolRow
+              disabled={false}
+              onApplied={() => {}}
+              projectId="gallery-fixture"
+              status={{ ...HOOK_ROW_FIXTURE, detected: true, label: "Claude Code", state: "configured", tool: "claude" }}
+            />
+            <HookToolRow
+              disabled={false}
+              onApplied={() => {}}
+              projectId="gallery-fixture"
+              status={{ ...HOOK_ROW_FIXTURE, detected: false, label: "Cursor", state: "not-configured", tool: "cursor" }}
+            />
+            <HookToolRow
+              disabled={false}
+              onApplied={() => {}}
+              projectId="gallery-fixture"
+              status={{ ...HOOK_ROW_FIXTURE, detected: true, label: "Claude Code", state: "stale", tool: "claude" }}
+            />
+            <HookToolRow
+              disabled={false}
+              onApplied={() => {}}
+              projectId="gallery-fixture"
+              status={{ ...HOOK_ROW_FIXTURE, detected: false, label: "Cursor", state: "manual", tool: "cursor" }}
+            />
+          </div>
+        </Card>
+      </div>
+      <p className="text-faint text-xs">
+        States top to bottom: configured + detected, not configured, stale, manual. "preview" reveals on row hover/focus. Set up / preview
+        hit real IPC — against this fixture project they surface the error notice, which is itself a state worth seeing.
       </p>
     </Card>
   );

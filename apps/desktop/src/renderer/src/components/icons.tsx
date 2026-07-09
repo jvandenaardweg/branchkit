@@ -30,6 +30,7 @@ export {
   Settings as SettingsIcon,
   Settings2 as Settings2Icon,
   Tag as TagIcon,
+  Terminal as TerminalIcon,
   TriangleAlert as WarningIcon,
   Unlink as UnlinkIcon,
   Upload as UploadIcon,
