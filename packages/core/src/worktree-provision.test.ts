@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { PrismaMigrationAdapter } from "./migration-adapter";
+import { PrismaMigrationAdapter } from "./adapters/prisma";
 import type { OnEvent, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 import type { NamingConfig } from "./worktree-naming";

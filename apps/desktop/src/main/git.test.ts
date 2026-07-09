@@ -14,10 +14,12 @@ import {
   getWorktreeGitInfo,
   githubOwner,
   listStaleWorktrees,
+  listTreeDirectories,
   listWorktrees,
   originRemoteUrl,
   parseGithubOwner,
   pruneWorktrees,
+  readTreeFile,
   toExternalGitUrl,
 } from "./git";
 
@@ -99,6 +101,17 @@ describe("originRemoteUrl / githubOwner", () => {
     expect(await githubOwner("/repo")).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1);
   });
+
+  it("treats blank stdout from a successful get-url as no remote", async () => {
+    mockGit((args) => {
+      if (args.includes("remote") && args.includes("get-url")) {
+        return "  \n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await originRemoteUrl("/repo")).toBeNull();
+  });
 });
 
 describe("defaultBranchRef", () => {
@@ -138,6 +151,163 @@ describe("defaultBranchRef", () => {
     });
 
     expect(await defaultBranchRef("/wt")).toBeNull();
+  });
+});
+
+describe("listTreeDirectories", () => {
+  it("appends a trailing slash to the tree path and reduces entries to their basename", async () => {
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("ls-tree")) {
+        return "prisma/migrations/20240101_init\nprisma/migrations/20240202_more\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const entries = await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
+
+    expect(entries).toEqual(["20240101_init", "20240202_more"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+  });
+
+  it("passes a tree path that already ends with a trailing slash through unchanged", async () => {
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("ls-tree")) {
+        return "";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations/")).toEqual([]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+  });
+
+  it("returns [] for a non-existent path (empty output, zero exit)", async () => {
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("ls-tree")) {
+        return "\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "no/such/dir")).toEqual([]);
+  });
+
+  it("caches entries per resolved commit SHA and re-fetches when the ref moves", async () => {
+    let sha = "abc123";
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return `${sha}\n`;
+      }
+      if (args.includes("ls-tree")) {
+        return `prisma/migrations/20240101_init_${sha}\n`;
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
+    // Second call resolved the SHA again but served ls-tree from the cache.
+    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(1);
+
+    sha = "def456";
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_def456"]);
+    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(2);
+  });
+
+  it("logs and returns [] on a genuine git failure (bad ref)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGit(() => {
+      throw new Error("fatal: bad revision 'nope'");
+    });
+
+    expect(await listTreeDirectories("/repo", "nope", "prisma/migrations")).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("git ls-tree failed for nope:prisma/migrations:"),
+      "fatal: bad revision 'nope'"
+    );
+
+    errorSpy.mockRestore();
+  });
+
+  it("logs the raw thrown value when the failure isn't an Error instance", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    execFileMock.mockImplementation((_cmd: string, _args: string[], callback: (err: unknown) => void) => {
+      callback("not-an-error-instance");
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("git ls-tree failed for"), "not-an-error-instance");
+
+    errorSpy.mockRestore();
+  });
+});
+
+describe("readTreeFile", () => {
+  it("returns the file content at the given ref", async () => {
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("show")) {
+        return '{"entries":[]}';
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "show", "HEAD:drizzle/meta/_journal.json"]);
+  });
+
+  it("caches content per resolved commit SHA, including a missing-path null", async () => {
+    let showCalls = 0;
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("show")) {
+        showCalls += 1;
+        if (String(args.at(-1)).includes("missing.json")) {
+          throw new Error("fatal: path 'missing.json' does not exist in 'HEAD'");
+        }
+        return '{"entries":[]}';
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
+    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
+    expect(showCalls).toBe(2);
+  });
+
+  it("returns null without logging when the path is missing on the ref", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGit(() => {
+      throw new Error("fatal: path 'drizzle/meta/_journal.json' does not exist in 'HEAD'");
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBeNull();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    errorSpy.mockRestore();
+  });
+
+  it("returns null for a bad ref", async () => {
+    mockGit(() => {
+      throw new Error("fatal: bad revision 'nope'");
+    });
+
+    expect(await readTreeFile("/repo", "nope", "drizzle/meta/_journal.json")).toBeNull();
   });
 });
 
@@ -219,6 +389,23 @@ describe("getWorktreeGitInfo", () => {
 
     const statusCall = gitCalls().find((args) => args.includes("status"));
     expect(statusCall).toEqual(["-C", "/wt", "--no-optional-locks", "status", "--porcelain"]);
+  });
+
+  it("serves dirty count and last commit from the short TTL cache; rev-list stays fresh", async () => {
+    mockGit(worktreeHandler(new Set(["main"])));
+
+    const first = await getWorktreeGitInfo("/wt", null);
+    const second = await getWorktreeGitInfo("/wt", null);
+    expect(second).toEqual(first);
+    // The expensive status scan and the show ran once; only rev-list repeats.
+    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(1);
+    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(1);
+    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBeGreaterThan(1);
+
+    clearGitCaches();
+    await getWorktreeGitInfo("/wt", null);
+    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(2);
+    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(2);
   });
 
   it("caches the winning ahead/behind candidate but re-runs its rev-list every call", async () => {

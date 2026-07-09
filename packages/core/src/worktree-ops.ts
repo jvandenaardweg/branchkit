@@ -11,7 +11,7 @@
  * The invariant naming + migration-assessment logic is imported from the shared
  * modules — this module only owns orchestration.
  */
-import type { MigrationAdapter } from "./migration-adapter";
+import type { MigrationAdapter } from "./adapters/adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {
@@ -313,7 +313,7 @@ export async function backupBehindMain(
     return null;
   }
   try {
-    const applied = await migrations.listAppliedMigrations(connector, backupName);
+    const applied = await migrations.listAppliedMigrations(connector, backupName, [mainWorktreePath]);
     if (applied === null) {
       return null;
     }
@@ -439,8 +439,8 @@ async function replaceBaseAndSnapshot(
   }
 }
 
-async function listApplied(ctx: WorktreeOpsContext, dbName: string): Promise<string[] | null> {
-  return ctx.migrations.listAppliedMigrations(ctx.connector, dbName);
+async function listApplied(ctx: WorktreeOpsContext, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null> {
+  return ctx.migrations.listAppliedMigrations(ctx.connector, dbName, journalDirs);
 }
 
 /**
@@ -454,7 +454,7 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
     return;
   }
 
-  const applied = await listApplied(ctx, source);
+  const applied = await listApplied(ctx, source, [worktreePath, mainWorktreePath]);
   if (applied === null) {
     throw new Error(`could not read applied migrations from "${source}" — apply migrations in this worktree first`);
   }
@@ -502,6 +502,9 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     return;
   }
   try {
+    // No journalDirs: this is a hash-vs-hash comparison via migrationsBehind, which is
+    // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
+    // carries no repo path to resolve a journal from.
     const [baseApplied, snapshotApplied] = await Promise.all([listApplied(ctx, baseDbName), listApplied(ctx, snapshotDbName)]);
     if (baseApplied === null || snapshotApplied === null) {
       warn(ctx, "could not compare base/snapshot migrations — using snapshot as-is (refresh if needed)");

@@ -14,8 +14,10 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { memoizeListDirEntries, readDirEntries } from "@pg-worktrees/core/adapters/adapter";
+import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
+import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
-import { findPrismaMigrationsPath } from "@pg-worktrees/core/migration-adapter";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 
 import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
@@ -116,17 +118,30 @@ export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: stri
 }
 
 /** App-free defaults when no cli-projects.json entry covers this repo. */
-export function fallbackEntry(repoDir: string, connectionString: string): CliProjectEntry {
+export async function fallbackEntry(repoDir: string, connectionString: string): Promise<CliProjectEntry> {
   const baseDbName = dbNameFromConnectionString(connectionString);
   if (!baseDbName) {
     throw new Error("connection string has no database name");
   }
-  const migrationsPath = findPrismaMigrationsPath(repoDir);
+  // One memoized lister across both adapter walks, so each directory is readdir'd once.
+  const memo = memoizeListDirEntries(readDirEntries);
+  const [prismaMigrationsPath, drizzleMigrationsPath] = await Promise.all([
+    findPrismaMigrationsPath(repoDir, memo),
+    findDrizzleMigrationsPath(repoDir, memo),
+  ]);
+  let migration: CliProjectEntry["migration"];
+  if (prismaMigrationsPath) {
+    migration = { type: "prisma", migrationsPath: prismaMigrationsPath };
+  } else if (drizzleMigrationsPath) {
+    migration = { type: "drizzle", migrationsPath: drizzleMigrationsPath };
+  } else {
+    migration = { type: "none" };
+  }
   return {
     repoDir,
     naming: defaultNamingForBase(baseDbName),
     injection: DEFAULT_INJECTION,
-    migration: migrationsPath ? { type: "prisma", migrationsPath } : { type: "none" },
+    migration,
     provisioning: DEFAULT_PROVISIONING,
   };
 }

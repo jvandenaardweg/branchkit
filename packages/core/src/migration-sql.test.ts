@@ -33,6 +33,11 @@ describe("splitSqlStatements", () => {
     expect(splitSqlStatements("-- a comment\nSELECT 1; -- trailing\n; -- only a comment\n")).toEqual(["SELECT 1"]);
   });
 
+  it("strips drizzle's `--> statement-breakpoint` separator like any other line comment", () => {
+    const sql = "CREATE TABLE a (id int);\n--> statement-breakpoint\nCREATE TABLE b (id int);";
+    expect(splitSqlStatements(sql)).toEqual(["CREATE TABLE a (id int)", "CREATE TABLE b (id int)"]);
+  });
+
   it("strips nested block comments without fusing tokens", () => {
     expect(splitSqlStatements("SELECT/* a /* nested */ b */1; /* whole */")).toEqual(["SELECT 1"]);
   });
