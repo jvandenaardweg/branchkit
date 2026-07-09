@@ -11,6 +11,7 @@ const electronMock = vi.hoisted(() => {
   const trayInstances: FakeTrayLike[] = [];
   const nativeThemeHandlers: Record<string, () => void> = {};
   const nativeTheme = { shouldUseDarkColors: false, on: vi.fn((event: string, cb: () => void) => (nativeThemeHandlers[event] = cb)) };
+  const trayState = { throwOnConstruct: false };
   class FakeTray {
     handlers: Record<string, () => void> = {};
     setToolTip = vi.fn();
@@ -20,11 +21,15 @@ const electronMock = vi.hoisted(() => {
     on = vi.fn((event: string, cb: () => void) => (this.handlers[event] = cb));
     image: unknown;
     constructor(image: unknown) {
+      if (trayState.throwOnConstruct) {
+        throw new Error("no status area");
+      }
       this.image = image;
       trayInstances.push(this as unknown as FakeTrayLike);
     }
   }
   return {
+    trayState,
     trayInstances,
     nativeThemeHandlers,
     Tray: FakeTray,
@@ -216,6 +221,7 @@ const showMainWindow = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  electronMock.trayState.throwOnConstruct = false;
   electronMock.trayInstances.length = 0;
   topoMock.state.subscribeCb = null;
   topoMock.state.latest = null;
@@ -240,8 +246,17 @@ describe("initTray", () => {
     expect(findItem("Open pg-worktrees")).toBeDefined();
     expect(findByPrefix("Updated ")).toBeDefined();
     expect(flatten(lastTemplate()).some((i) => i.role === "quit")).toBe(true);
-    // Muted icon, no attention title.
-    expect(currentTray().setTitle).toHaveBeenLastCalledWith("", { fontType: "monospacedDigit" });
+    // Muted icon, no attention count in the tooltip (setTitle is mac-only).
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
+  });
+
+  it("degrades to window-only (no crash, no subscriptions) when Tray creation throws", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    electronMock.trayState.throwOnConstruct = true;
+    expect(() => initTray({ showMainWindow })).not.toThrow();
+    expect(electronMock.trayInstances).toHaveLength(0);
+    expect(topoMock.subscribe).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
   });
 });
 
@@ -279,8 +294,14 @@ describe("rendering from a topology update", () => {
     expect(findItem("Sweep orphaned databases…")).toBeDefined();
     // switcher present (>1 project).
     expect(findItem("Project")).toBeDefined();
-    // one red worktree → attention count title "1".
-    expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
+    // one red worktree → attention count in the tooltip on every platform…
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 1 needs attention");
+    // …and mirrored into the title on mac only (setTitle is a mac-only API).
+    if (process.platform === "darwin") {
+      expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
+    } else {
+      expect(currentTray().setTitle).not.toHaveBeenCalled();
+    }
     // red overall tone → icon rebuilt.
     expect(currentTray().setImage).toHaveBeenCalled();
   });

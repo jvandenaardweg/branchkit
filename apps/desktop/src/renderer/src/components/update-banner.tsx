@@ -2,6 +2,7 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import type { UpdateStatus } from "@shared/api";
 import { useEffect, useState } from "react";
 
+import { isMac } from "../lib/platform";
 import { updateBannerModel } from "../lib/update-banner-model";
 import { ChangelogDialog } from "./changelog-dialog";
 import { CircleCheckIcon, DownloadIcon, WarningIcon } from "./icons";
@@ -74,8 +75,8 @@ export function UpdateBanner() {
 
   return (
     <>
-      {/* Sits at the very top of the window (hiddenInset titlebar), so clear the macOS traffic lights on the left. */}
-      <div className={`flex items-center gap-3 border-b py-2 pr-4 pl-20 text-sm ${TONE_STRIP[model.tone]}`}>
+      {/* Sits at the very top of the window; on mac (hiddenInset titlebar) clear the traffic lights on the left. */}
+      <div className={`flex items-center gap-3 border-b py-2 pr-4 ${isMac ? "pl-20" : "pl-4"} text-sm ${TONE_STRIP[model.tone]}`}>
         <Icon aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate font-medium">{model.headline}</span>
         {model.releaseNotes ? (

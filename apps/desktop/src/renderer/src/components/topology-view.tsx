@@ -332,6 +332,7 @@ const Header = memo(function Header({
 }) {
   const crumb = selectionCrumb(selectedId, graph);
   return (
+    // app-drag extends the frameless mac title bar; inert on framed (Linux) windows.
     <div className="app-drag flex h-10 shrink-0 items-center justify-between border-border border-b px-4">
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
         <ProjectAvatar className="size-4" project={project} />
