@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { pgArchDir } from "../main/pg-tool-runner";
+import { pgPlatformArchDir } from "../main/pg-tool-runner";
 import { pgRootDirForCli } from "./pg-root";
 
 afterEach(() => {
@@ -17,18 +17,18 @@ describe("pgRootDirForCli", () => {
     expect(pgRootDirForCli("/anything/cli/pg-worktrees.cjs")).toBe("/custom/pg");
   });
 
-  it("resolves the packaged layout: pg/<arch> as a sibling of the cli directory", async () => {
+  it("resolves the packaged layout: pg/<platform>-<arch> as a sibling of the cli directory", async () => {
     const resources = await mkdtemp(join(tmpdir(), "pgwt-pg-root-"));
     await mkdir(join(resources, "cli"));
-    await mkdir(join(resources, "pg", pgArchDir()), { recursive: true });
+    await mkdir(join(resources, "pg", pgPlatformArchDir()), { recursive: true });
     await writeFile(join(resources, "cli", "pg-worktrees.cjs"), "");
 
-    expect(pgRootDirForCli(join(resources, "cli", "pg-worktrees.cjs"))).toBe(join(resources, "pg", pgArchDir()));
+    expect(pgRootDirForCli(join(resources, "cli", "pg-worktrees.cjs"))).toBe(join(resources, "pg", pgPlatformArchDir()));
   });
 
-  it("falls back to the dev checkout's resources/pg/<arch> when no sibling exists", () => {
+  it("falls back to the dev checkout's resources/pg/<platform>-<arch> when no sibling exists", () => {
     const selfPath = "/repo/apps/desktop/src/cli/index.ts";
-    expect(pgRootDirForCli(selfPath)).toBe(resolve("/repo/apps/desktop/resources/pg", pgArchDir()));
+    expect(pgRootDirForCli(selfPath)).toBe(resolve("/repo/apps/desktop/resources/pg", pgPlatformArchDir()));
   });
 
   it("defaults the self path to process.argv[1] when none is passed", () => {

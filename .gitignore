@@ -11,7 +11,10 @@ next-env.d.ts
 .DS_Store
 .claude/worktrees/
 .claude/skills/ui-ux-pro-max/scripts/__pycache__/
-# Build artifact of apps/desktop/scripts/build-cli.mjs (the vendored pg binaries stay tracked).
+# Build artifact of apps/desktop/scripts/build-cli.mjs.
 apps/desktop/resources/cli/
+# Vendored pg bundles (CI vendors at release time; local dev runs `pnpm vendor:pg` once).
+apps/desktop/resources/pg/*
+!apps/desktop/resources/pg/README.md
 # Vitest coverage reports.
 coverage/

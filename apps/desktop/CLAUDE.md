@@ -21,9 +21,10 @@ which reaches main exclusively through the typed `window.api` bridge
   `notifications.ts` on completion); `actions.ts` maps an `ActionRequest` — incl.
   `ensure` — onto core's `worktree-ops`/`worktree-provision` and streams events.
 - **Postgres tools**: `pg-tool-runner.ts` (electron-free `pg_dump | pg_restore` runner
-  over bundled binaries under `resources/pg/<arch>/<major>/`, vendored by
-  `scripts/vendor-pg-binaries.mjs`); `pg-tools.ts` (thin electron path resolution);
-  `pg-major.ts` (probed server version → binary major). No Docker required.
+  over bundled binaries under `resources/pg/<platform>-<arch>/<major>/`, vendored by
+  `scripts/vendor-pg-binaries.mjs` — in CI at release time, once locally for dev);
+  `pg-tools.ts` (thin electron path resolution); `pg-major.ts` (probed server
+  version → binary major). No Docker required.
 - **Config**: `config-store.ts` (+ `config-store-electron.ts` wiring, `store.ts`
   process-wide singleton) validating via core's `project-schema`; `repo-inspect.ts`
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.

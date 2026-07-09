@@ -2,14 +2,15 @@
  * Locate the bundled pg tool root for the CLI process.
  *
  * Packaged layout: the esbuild bundle lives at `<Resources>/cli/pg-worktrees.cjs`
- * and the binaries at `<Resources>/pg/<arch>/<major>/bin` — a sibling of the cli
- * directory. Dev (tsx from apps/desktop) falls back to `resources/pg/<arch>`.
- * `PG_WORKTREES_PG_DIR` overrides both (tests, unusual installs).
+ * and the binaries at `<Resources>/pg/<platform>-<arch>/<major>/bin` — a sibling of
+ * the cli directory. Dev (tsx from apps/desktop) falls back to
+ * `resources/pg/<platform>-<arch>`. `PG_WORKTREES_PG_DIR` overrides both (tests,
+ * unusual installs).
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { pgArchDir } from "../main/pg-tool-runner";
+import { pgPlatformArchDir } from "../main/pg-tool-runner";
 
 export function pgRootDirForCli(selfPath: string = process.argv[1] ?? ""): string {
   const override = process.env.PG_WORKTREES_PG_DIR;
@@ -17,10 +18,10 @@ export function pgRootDirForCli(selfPath: string = process.argv[1] ?? ""): strin
     return override;
   }
   const selfDir = dirname(resolve(selfPath));
-  const packaged = resolve(selfDir, "..", "pg", pgArchDir());
+  const packaged = resolve(selfDir, "..", "pg", pgPlatformArchDir());
   if (existsSync(packaged)) {
     return packaged;
   }
-  // Dev: src/cli/index.ts → apps/desktop/resources/pg/<arch>.
-  return resolve(selfDir, "..", "..", "resources", "pg", pgArchDir());
+  // Dev: src/cli/index.ts → apps/desktop/resources/pg/<platform>-<arch>.
+  return resolve(selfDir, "..", "..", "resources", "pg", pgPlatformArchDir());
 }

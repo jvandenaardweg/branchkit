@@ -1,20 +1,28 @@
 # Bundled Postgres client binaries
 
-`pg_dump` / `pg_restore` (+ their non-system dylibs, relocated to `@loader_path`) used by
+`pg_dump` / `pg_restore` (+ their non-system shared libraries, made relocatable) used by
 the `refresh` / `backup` / `promote` actions. One bundle per Postgres major; at runtime the
 app queries the server's version and picks the matching bundle (smallest bundled major >=
 the server's — pg_dump refuses newer servers, and pg_restore >= 17 emits
 `SET transaction_timeout`, which servers < 17 reject). Layout:
 
 ```
-resources/pg/
-  arm64/<major>/{bin,lib}/   # Apple Silicon — vendored on an arm64 host
-  x64/<major>/{bin,lib}/     # Intel — vendored on an x64 host / CI runner
+resources/pg/<platform>-<arch>/<major>/{bin,lib}/   # platform ∈ {darwin,linux}, arch ∈ {arm64,x64}
+  e.g. resources/pg/darwin-arm64/18/bin/pg_dump
+       resources/pg/linux-x64/16/lib/libpq.so.5
 ```
+
+The same keyed path is used in the repo, in dev, and packaged
+(`<Resources>/pg/<platform>-<arch>/…`); each shipped artifact carries only its own
+`<platform>-<arch>` subtree. Each bundle contains a `manifest.json`
+(`{major, version, platform, arch, source, vendoredAt}`) for CI guards/debugging.
 
 Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 
-Generate per-arch, per-major (on a host of that arch, with the source PostgreSQL installed):
+**Bundles are vendored in CI at release time (`.github/workflows/release-build.yml`) and
+are NOT committed** — uniform provenance and automatic openssl/krb5 CVE pickup on every
+release. Local dev needs a one-time vendor per bundled major (on a host of the target
+platform+arch, with the source PostgreSQL installed):
 
 ```bash
 pnpm --filter=@pg-worktrees/desktop vendor:pg                                          # from PATH
@@ -22,7 +30,15 @@ pnpm --filter=@pg-worktrees/desktop vendor:pg -- --from /opt/homebrew/opt/postgr
 ```
 
 The script (`scripts/vendor-pg-binaries.mjs`) copies the source `pg_dump`/`pg_restore`
-(output dir keyed by their major), pulls in every non-system dylib they transitively link,
-rewrites all install names to `@loader_path`, ad-hoc re-signs each file, and verifies
-`pg_dump --version` runs from the vendored location. The Homebrew source can be uninstalled
-afterwards. PostgreSQL's license permits redistribution.
+(output dir keyed by their major) plus every non-system shared library they transitively
+link, then makes the bundle relocatable and verifies `pg_dump --version` runs from the
+vendored location:
+
+- **darwin**: deps via `otool -L`, install names rewritten to `@loader_path`, each file
+  ad-hoc re-signed (requires the Xcode command line tools).
+- **linux**: deps via `ldd`, rpaths set to `$ORIGIN` with `patchelf` (must be installed);
+  glibc/loader/gcc-runtime libs are never bundled, and the verify step asserts every
+  bundled dep resolves from the bundle's `lib/` rather than the build host.
+
+The source PostgreSQL install can be removed afterwards. PostgreSQL's license permits
+redistribution.

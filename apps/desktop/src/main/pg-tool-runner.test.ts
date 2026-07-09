@@ -11,7 +11,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 
-import { availablePgMajorsAt, createPgToolRunnerAt, formatBytes, formatProgress, pgArchDir, pgBinDirAt } from "./pg-tool-runner";
+import {
+  availablePgMajorsAt,
+  createPgToolRunnerAt,
+  formatBytes,
+  formatProgress,
+  loaderEnv,
+  pgBinDirAt,
+  pgPlatformArchDir,
+} from "./pg-tool-runner";
+
+/** The loader-path env var the runner sets on THIS host (suite runs on mac + linux CI). */
+const LOADER_KEY = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
 
 /** Fake stream: EventEmitter plus a `.pipe` that just returns its destination. */
 class FakeStream extends EventEmitter {
@@ -56,19 +67,39 @@ beforeEach(() => {
   spawnMock.mockReset();
 });
 
-describe("pgArchDir", () => {
-  it("maps arm64 to arm64 and every other arch to x64", () => {
-    const original = process.arch;
-    try {
-      Object.defineProperty(process, "arch", { value: "arm64", configurable: true });
-      expect(pgArchDir()).toBe("arm64");
-      Object.defineProperty(process, "arch", { value: "x64", configurable: true });
-      expect(pgArchDir()).toBe("x64");
-      Object.defineProperty(process, "arch", { value: "ia32", configurable: true });
-      expect(pgArchDir()).toBe("x64");
-    } finally {
-      Object.defineProperty(process, "arch", { value: original, configurable: true });
-    }
+describe("pgPlatformArchDir", () => {
+  it("keys the supported platform × arch matrix", () => {
+    expect(pgPlatformArchDir("darwin", "arm64")).toBe("darwin-arm64");
+    expect(pgPlatformArchDir("darwin", "x64")).toBe("darwin-x64");
+    expect(pgPlatformArchDir("linux", "arm64")).toBe("linux-arm64");
+    expect(pgPlatformArchDir("linux", "x64")).toBe("linux-x64");
+  });
+
+  it("falls back to linux for unknown platforms and x64 for unknown arches", () => {
+    expect(pgPlatformArchDir("freebsd", "ia32")).toBe("linux-x64");
+  });
+
+  it("defaults to the current process's platform and arch", () => {
+    expect(pgPlatformArchDir()).toBe(pgPlatformArchDir(process.platform, process.arch));
+  });
+});
+
+describe("loaderEnv", () => {
+  it("sets DYLD_LIBRARY_PATH on darwin", () => {
+    expect(loaderEnv("/bundle/lib", "darwin", {})).toEqual({ DYLD_LIBRARY_PATH: "/bundle/lib" });
+  });
+
+  it("sets LD_LIBRARY_PATH on linux", () => {
+    expect(loaderEnv("/bundle/lib", "linux", {})).toEqual({ LD_LIBRARY_PATH: "/bundle/lib" });
+  });
+
+  it("preserves an existing LD_LIBRARY_PATH after the bundle dir on linux", () => {
+    expect(loaderEnv("/bundle/lib", "linux", { LD_LIBRARY_PATH: "/host/lib" })).toEqual({ LD_LIBRARY_PATH: "/bundle/lib:/host/lib" });
+  });
+
+  it("is empty for a null lib dir", () => {
+    expect(loaderEnv(null, "darwin", {})).toEqual({});
+    expect(loaderEnv(null, "linux", { LD_LIBRARY_PATH: "/host/lib" })).toEqual({});
   });
 });
 
@@ -107,7 +138,7 @@ describe("createPgToolRunnerAt", () => {
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
-  it("resolves on dump+restore exit 0, wiring host/port/user/password and DYLD from a full URL", async () => {
+  it("resolves on dump+restore exit 0, wiring host/port/user/password and the loader path from a full URL", async () => {
     const root = makeRoot();
     bundleMajor(root, 16, { lib: true });
     const { dump, restore } = spawnPair();
@@ -131,14 +162,17 @@ describe("createPgToolRunnerAt", () => {
     expect(dumpArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "-Fc", "--compress=0", "src_db"]);
     expect(restoreArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "--no-owner", "--no-privileges", "-d", "dst_db"]);
     expect(dumpOpts.env.PGPASSWORD).toBe("p@ss");
-    expect(dumpOpts.env.DYLD_LIBRARY_PATH).toBe(join(root, "16", "lib"));
+    // Platform-derived so the suite passes on mac and linux CI alike.
+    const libDir = join(root, "16", "lib");
+    const expectedLoader = process.platform === "darwin" ? libDir : [libDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+    expect(dumpOpts.env[LOADER_KEY]).toBe(expectedLoader);
 
     expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16 for server v16" });
     expect(events).toContainEqual({ type: "log", data: "pg_dump: reading schemas" });
     expect(events).toContainEqual({ type: "log", data: "pg_restore: creating TABLE" });
   });
 
-  it("falls back to localhost/5432/postgres and omits DYLD when the URL and lib dir are bare", async () => {
+  it("falls back to localhost/5432/postgres and adds no loader path when the URL and lib dir are bare", async () => {
     const root = makeRoot();
     bundleMajor(root, 16); // no lib dir
     const { dump, restore } = spawnPair();
@@ -152,7 +186,8 @@ describe("createPgToolRunnerAt", () => {
 
     const [, dumpArgs, dumpOpts] = spawnMock.mock.calls[0];
     expect(dumpArgs).toEqual(["-h", "localhost", "-p", "5432", "-U", "postgres", "-Fc", "--compress=0", "a"]);
-    expect(dumpOpts.env.DYLD_LIBRARY_PATH).toBeUndefined();
+    // No lib dir → the loader var passes through from process.env untouched.
+    expect(dumpOpts.env[LOADER_KEY]).toBe(process.env[LOADER_KEY]);
     expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16" });
   });
 
