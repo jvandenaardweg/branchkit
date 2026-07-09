@@ -79,11 +79,14 @@ function fromSummary(initial: ProjectSummary): ProjectInput {
     repoDir: initial.repoDir,
     baseConnectionString: "",
     naming: initial.naming,
-    migration: {
-      type: initial.migration.type,
-      migrateStrategy: initial.migration.migrateStrategy ?? "migrate-deploy",
-      migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations",
-    },
+    migration:
+      initial.migration.type === "prisma"
+        ? {
+            type: "prisma",
+            migrateStrategy: initial.migration.migrateStrategy ?? "migrate-deploy",
+            migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations",
+          }
+        : { type: initial.migration.type },
     injection: {
       mode: initial.injection.mode,
       targetFile: initial.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
@@ -252,11 +255,10 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         repoDir: values.repoDir,
         baseConnectionString: values.baseConnectionString || undefined,
         naming: values.naming,
-        migration: {
-          type: values.migration.type,
-          migrateStrategy: values.migration.type === "prisma" ? values.migration.migrateStrategy : undefined,
-          migrationsPath: values.migration.type === "prisma" ? values.migration.migrationsPath : undefined,
-        },
+        migration:
+          values.migration.type === "prisma"
+            ? { type: "prisma", migrateStrategy: values.migration.migrateStrategy, migrationsPath: values.migration.migrationsPath }
+            : { type: values.migration.type },
         injection: normalizeInjection(values.injection),
         provisioning: values.provisioning,
       };
