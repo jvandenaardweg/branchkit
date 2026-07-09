@@ -50,7 +50,7 @@ export function SetupProjectStep({
   existingProjectId: string | null;
   title: string;
 }) {
-  const { watch, setValue, handleSubmit, setError, clearErrors, formState, control } = useForm<SetupProjectValues>({
+  const { watch, setValue, handleSubmit, setError, clearErrors, trigger, formState, control } = useForm<SetupProjectValues>({
     resolver: zodResolver(setupProjectSchema),
     defaultValues: { name: "", repo: null, connection: "" },
     mode: "onTouched",
@@ -211,6 +211,9 @@ export function SetupProjectStep({
     }
     if (result.ok) {
       clearErrors("root");
+      // setError forced isValid to false and clearErrors doesn't recompute it — re-validate
+      // so Continue re-enables without requiring a field edit.
+      await trigger();
     } else {
       setError("root", { type: "connection", message: result.error ?? "connection failed" });
     }
