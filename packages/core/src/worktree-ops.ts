@@ -254,7 +254,7 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
   const name = backupDbName(timestamp(), ctx.naming);
-  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name} (pg_dump | pg_restore)`, () => cloneViaDump(ctx, baseDbName, name));
+  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, () => cloneViaDump(ctx, baseDbName, name));
   log(ctx, `backup ready: ${name}`);
   return name;
 }
