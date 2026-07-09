@@ -229,7 +229,9 @@ export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = D
   const dbExists = (await listWorktreeDbs(cli.ctx.connector, cli.entry.naming)).includes(dbName);
   const meta = dbExists ? await readDbMeta(cli.ctx.connector, dbName) : {};
   const guarded = cli.ctx.migrations.guardsPromote;
-  const applied = dbExists ? await cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName) : null;
+  const applied = dbExists
+    ? await cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot])
+    : null;
   const [mainOnDisk, worktreeOnDisk] = await Promise.all([
     cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
     cli.ctx.migrations.listOnDiskMigrations(worktree),

@@ -44,6 +44,8 @@ class FakeAdapter implements MigrationAdapter {
   readonly migrationsRelativePath = null;
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
+  /** journalDirs received per db name in the last listAppliedMigrations call — for propagation assertions. */
+  readonly journalDirsByDb: Record<string, readonly string[] | undefined> = {};
   constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
     this.onDisk = onDisk;
     this.appliedByDb = appliedByDb;
@@ -51,13 +53,17 @@ class FakeAdapter implements MigrationAdapter {
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
+  listMigrationsOnRef(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
   migrationsDir(dir: string): string {
     return dir;
   }
   readMigrationSql(): Promise<string | null> {
     return Promise.resolve(null);
   }
-  listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+  listAppliedMigrations(_c: PgConnector, db: string, journalDirs?: readonly string[]): Promise<string[] | null> {
+    this.journalDirsByDb[db] = journalDirs;
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }
 }
@@ -820,6 +826,8 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.sqlLog.some((s) => s.includes(`CREATE DATABASE "${backup}" TEMPLATE "app_dev"`))).toBe(true);
     expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap" TEMPLATE "app_dev"'))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+    // assertPromoteSafe passes [worktreePath, mainWorktreePath] as journalDirs for the source.
+    expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/wt", "/main"]);
   });
 
   it("stamps lastPromotedAt on the source, preserving its existing provenance", async () => {
@@ -903,6 +911,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve([]),
+      listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),
       listAppliedMigrations: () => Promise.reject(new Error("connection reset")),

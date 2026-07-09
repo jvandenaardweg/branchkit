@@ -22,4 +22,9 @@ describe("NoneAdapter", () => {
     expect(adapter.migrateCommand).toBeNull();
     expect(adapter.migrationsRelativePath).toBeNull();
   });
+
+  it("lists no migrations on a ref", async () => {
+    const adapter = new NoneAdapter();
+    expect(await adapter.listMigrationsOnRef()).toEqual([]);
+  });
 });

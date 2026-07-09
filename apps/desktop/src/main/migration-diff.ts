@@ -44,7 +44,7 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   const [mainOnDisk, worktreeOnDisk, applied] = await Promise.all([
     mainDir ? deps.adapter.listOnDiskMigrations(mainDir) : Promise.resolve<string[]>([]),
     deps.adapter.listOnDiskMigrations(target.path),
-    deps.adapter.listAppliedMigrations(deps.connector, dbName),
+    deps.adapter.listAppliedMigrations(deps.connector, dbName, [target.path, ...(mainDir ? [mainDir] : [])]),
   ]);
 
   // `applied === null` (DB missing/unreachable, or no adapter) reads as dbExists=false,

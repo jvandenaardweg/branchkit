@@ -9,6 +9,12 @@ import { join } from "node:path";
 
 import type { PgConnector } from "../pg-ports";
 
+/** Git-tree access an adapter uses to list migrations committed on a ref without checking it out. */
+export interface RefTreeReader {
+  listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
+}
+
 export interface MigrationAdapter {
   /**
    * Whether this adapter enforces the promote guard + snapshot drift checks.
@@ -24,11 +30,21 @@ export interface MigrationAdapter {
    * {@link listOnDiskMigrations} and {@link readMigrationSql}, because
    * {@link ./worktree-migrations.assessMigrationStatus} correlates them by exact string.
    * Prisma stores migration *names*, so this is a direct query; a hash-based tracker
-   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) would instead
-   * need a `worktreeDir` hint here to map hashes back to names via its on-disk journal —
-   * deliberately not added until such an adapter lands.
+   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) instead needs
+   * `journalDirs` — worktree roots whose on-disk migration journals may be needed to map
+   * hash-tracked applied rows back to migration names (earlier dirs win; rows no journal
+   * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
+   *
+   * Invariant: callers comparing two databases' applied lists (e.g. via
+   * {@link ./worktree-migrations.migrationsBehind}) must pass the SAME journalDirs to
+   * both calls so both lists live in one namespace.
    */
-  listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null>;
+  listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
+  /**
+   * Migration names committed on `ref` — same namespace as {@link listOnDiskMigrations}.
+   * `[]` when the ref/path is unreadable or the adapter tracks nothing.
+   */
+  listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
   /** Migration folder names committed on disk in a worktree (sorted). */
   listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */

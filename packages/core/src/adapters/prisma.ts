@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { isSafeMigrationName } from "../migration-sql";
 import type { PgConnector } from "../pg-ports";
 import type { PrismaMigrateStrategy } from "../project-schema";
-import { type DirEntry, findRepoDir, isMissingRelationError, type ListDirEntries, type MigrationAdapter, readDirEntries } from "./adapter";
+import {
+  type DirEntry,
+  findRepoDir,
+  isMissingRelationError,
+  type ListDirEntries,
+  type MigrationAdapter,
+  readDirEntries,
+  type RefTreeReader,
+} from "./adapter";
 
 export type { ListDirEntries };
 
@@ -95,6 +103,11 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
 
   listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
     return listOnDiskMigrations(worktreeDir, this.migrationsPath);
+  }
+
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsPath);
+    return names.filter((n) => PRISMA_MIGRATION_DIR_PATTERN.test(n)).sort();
   }
 
   migrationsDir(worktreeDir: string): string {

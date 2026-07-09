@@ -225,6 +225,21 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
   }
 }
 
+/**
+ * Read a file's content at a specific git ref, without requiring that ref to be checked
+ * out. Used by hash-based migration adapters to read a committed migration journal.
+ * A missing path on the ref is an expected case (not every ref has every file), so —
+ * unlike {@link listTreeDirectories} — this returns null on ANY error without logging.
+ */
+export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
+    return stdout;
+  } catch {
+    return null;
+  }
+}
+
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
   const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);
