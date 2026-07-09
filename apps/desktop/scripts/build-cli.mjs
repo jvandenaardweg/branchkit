@@ -14,6 +14,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
+import pkg from "../package.json" with { type: "json" };
+
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const outfile = join(root, "resources", "cli", "pg-worktrees.cjs");
 mkdirSync(dirname(outfile), { recursive: true });
@@ -29,6 +31,7 @@ await build({
   // src/main module fails the smoke run below instead of silently bundling
   // electron's export (a path string outside Electron).
   external: ["electron", "pg-native"],
+  define: { __PGWT_VERSION__: JSON.stringify(pkg.version) },
   sourcemap: false,
   logLevel: "info",
 });

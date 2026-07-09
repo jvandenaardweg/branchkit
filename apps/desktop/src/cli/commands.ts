@@ -1,19 +1,24 @@
 /**
- * CLI command implementations. Destructive surface is deliberately tiny: `ensure`
- * and `removed` (plus their Claude Code stdin wrappers) — create/drop/promote stay
- * in the app.
+ * CLI command implementations over the same core operations the app runs. The
+ * worktree-facing commands live here; server-wide lifecycle commands (refresh,
+ * backups, orphans) live in ./commands-server.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import type { OnEvent } from "@pg-worktrees/core/pg-ports";
+import { assessMigrationStatus } from "@pg-worktrees/core/worktree-migrations";
 import { devDbNameForBranch } from "@pg-worktrees/core/worktree-naming";
-import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, readDbMeta } from "@pg-worktrees/core/worktree-ops";
+import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@pg-worktrees/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
 import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
+import { availablePgMajorsAt } from "../main/pg-tool-runner";
 import { buildCliContext, type CliContext } from "./context";
+import { confirmDestructive, RefusedError } from "./output";
+import { pgRootDirForCli } from "./pg-root";
 
 const execFileAsync = promisify(execFile);
 
@@ -25,19 +30,52 @@ export type Print = (line: string) => void;
  * prove behavior (pins respected, provenance honored) rather than argument mapping.
  */
 export interface CommandDeps {
-  buildCliContext(startDir: string, urlFlag?: string): Promise<CliContext>;
+  buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent): Promise<CliContext>;
+  /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
+  confirm(prompt: string, yes: boolean): Promise<boolean>;
   getBranchForPath(worktreePath: string): Promise<string>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
   pathExists(path: string): boolean;
+  /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
+  pgToolsAvailable(): boolean;
+  /** Entire stdin as a string (the Claude Code hook payloads arrive there). */
+  readStdin(): Promise<string>;
+}
+
+/** Concatenate a stream to a string (stdin for the hook commands; injectable in tests). */
+export async function readStream(stream: AsyncIterable<string | Buffer>): Promise<string> {
+  let data = "";
+  for await (const chunk of stream) {
+    data += chunk;
+  }
+  return data;
 }
 
 export const DEFAULT_DEPS: CommandDeps = {
   buildCliContext,
+  confirm: confirmDestructive,
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
   pathExists: existsSync,
+  pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
+  readStdin: () => readStream(process.stdin),
 };
+
+/**
+ * Fail a dump/restore-based command (refresh, backup, promote) up front — before
+ * anything is dropped or cloned — when the bundled pg tools are absent. Template
+ * clone commands (ensure/create/drop/sweep/backup restore) never need them.
+ */
+export function assertPgToolsAvailable(deps: CommandDeps, command: string): void {
+  if (!deps.pgToolsAvailable()) {
+    throw new RefusedError(
+      `${command} needs the app's bundled Postgres tools, which weren't found\n` +
+        `  try: install the pg-worktrees app and re-run "Install command-line tool" in Settings\n` +
+        "       (or set PG_WORKTREES_PG_DIR to a directory containing pg_dump/pg_restore)"
+    );
+  }
+}
 
 function note(message: string): void {
   process.stderr.write(`${message}\n`);
@@ -46,26 +84,78 @@ function note(message: string): void {
 async function branchOrThrow(deps: CommandDeps, worktreePath: string): Promise<string> {
   const branch = await deps.getBranchForPath(worktreePath);
   if (branch === "HEAD") {
-    throw new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
+    throw new Error(
+      `worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name. Pass a branch name explicitly.`
+    );
   }
   return branch;
 }
 
+/** Args shared by every worktree-targeted command. */
+export interface WorktreeCommandArgs {
+  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
+  branch?: string;
+  json: boolean;
+  onEvent?: OnEvent;
+  url?: string;
+  /** Defaults to the current directory, so `cd <worktree> && pg-worktrees <cmd>` works. */
+  worktree?: string;
+}
+
+/** Resolve the target worktree, its cli context, and its database name. */
+async function worktreeTarget(
+  args: WorktreeCommandArgs,
+  deps: CommandDeps
+): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
+  const worktree = resolve(args.worktree ?? process.cwd());
+  const cli = await deps.buildCliContext(worktree, args.url, args.onEvent);
+  const branch = args.branch ?? (await branchOrThrow(deps, worktree));
+  return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
+}
+
 export interface EnsureArgs {
   json: boolean;
+  onEvent?: OnEvent;
   url?: string;
   worktree: string;
 }
 
 /** Idempotent provisioning of the worktree's database (+ env, + optional shadow). */
 export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<ProvisionOutcome> {
+  return provision({ ...args, worktree: args.worktree }, deps, print, false);
+}
+
+/**
+ * Destructive re-provision: drop + re-clone from the snapshot (the app's explicit
+ * Create / Re-clone action). Pin + reserved-name guards live in core.
+ */
+export async function runCreate(
+  args: WorktreeCommandArgs & { yes: boolean },
+  deps: CommandDeps = DEFAULT_DEPS,
+  print: Print = console.log
+): Promise<void> {
+  const { cli, dbName, worktree } = await worktreeTarget(args, deps);
+  if (!(await deps.confirm(`This DROPS "${dbName}" and re-clones it from ${cli.entry.naming.snapshotDbName}, destroying its data.`, args.yes))) {
+    print("aborted.");
+    return;
+  }
+  await provision({ ...args, worktree }, deps, print, true, { cli, dbName });
+}
+
+/** Shared ensure/create body: provision through core's single orchestrator, then report. */
+async function provision(
+  args: EnsureArgs,
+  deps: CommandDeps,
+  print: Print,
+  destructive: boolean,
+  target?: { cli: CliContext; dbName: string }
+): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
-  const cli = await deps.buildCliContext(worktree, args.url);
-  const branch = await branchOrThrow(deps, worktree);
-  const dbName = devDbNameForBranch(branch, cli.entry.naming);
+  const cli = target?.cli ?? (await deps.buildCliContext(worktree, args.url, args.onEvent));
+  const dbName = target?.dbName ?? devDbNameForBranch(await branchOrThrow(deps, worktree), cli.entry.naming);
   const outcome = await provisionWorktreeDb(cli.ctx, dbName, {
     connectionStringForDb: cli.connectionStringForDb,
-    destructive: false,
+    destructive,
     injection: cli.entry.injection,
     shadowDb: cli.entry.provisioning.shadowDb,
     worktreePath: worktree,
@@ -84,14 +174,102 @@ export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DE
   return outcome;
 }
 
+/** Drop a worktree's database (and its provenance-confirmed shadow). Pin-guarded in core. */
+export async function runDrop(
+  args: WorktreeCommandArgs & { yes: boolean },
+  deps: CommandDeps = DEFAULT_DEPS,
+  print: Print = console.log
+): Promise<void> {
+  const { cli, dbName } = await worktreeTarget(args, deps);
+  if (!(await deps.confirm(`This DROPS database "${dbName}" (and its shadow, if one was provisioned).`, args.yes))) {
+    print("aborted.");
+    return;
+  }
+  await dropWorktreeDb(cli.ctx, dbName);
+  print(args.json ? JSON.stringify({ dropped: dbName }) : `dropped ${dbName} (if it existed)`);
+}
+
+/**
+ * Promote this branch's database into base (+ snapshot). Dump/restore based, so
+ * it needs the bundled pg tools; migration safety is guarded in core against the
+ * PRIMARY worktree's on-disk migrations.
+ */
+export async function runPromote(
+  args: WorktreeCommandArgs & { yes: boolean },
+  deps: CommandDeps = DEFAULT_DEPS,
+  print: Print = console.log
+): Promise<void> {
+  assertPgToolsAvailable(deps, "promote");
+  const { cli, dbName, worktree } = await worktreeTarget(args, deps);
+  const { baseDbName, snapshotDbName } = cli.entry.naming;
+  if (!(await deps.confirm(`This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).`, args.yes))) {
+    print("aborted.");
+    return;
+  }
+  await promoteWorktreeDb(cli.ctx, { mainWorktreePath: cli.mainWorktreeRoot, source: dbName, worktreePath: worktree });
+  print(args.json ? JSON.stringify({ promoted: dbName }) : `promoted ${dbName} into ${baseDbName}`);
+}
+
+/**
+ * One worktree's database + migration story: existence, provenance, and the same
+ * promote-safety verdict the app renders (assessMigrationStatus against the
+ * primary worktree — never re-derived).
+ */
+export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
+  const { branch, cli, dbName, worktree } = await worktreeTarget(args, deps);
+  const dbExists = (await listWorktreeDbs(cli.ctx.connector, cli.entry.naming)).includes(dbName);
+  const meta = dbExists ? await readDbMeta(cli.ctx.connector, dbName) : {};
+  const guarded = cli.ctx.migrations.guardsPromote;
+  const applied = dbExists ? await cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName) : null;
+  const [mainOnDisk, worktreeOnDisk] = await Promise.all([
+    cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
+    cli.ctx.migrations.listOnDiskMigrations(worktree),
+  ]);
+  const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, worktreeOnDisk });
+
+  if (args.json) {
+    print(JSON.stringify({ branch, dbName, exists: dbExists, guarded, meta, migrations: assessment }));
+    return;
+  }
+  print(`branch:    ${branch}`);
+  print(`database:  ${dbName}${dbExists ? "" : "  (does not exist — run `pg-worktrees ensure`)"}`);
+  if (meta.clonedAt) {
+    print(`cloned:    ${meta.clonedAt} (from ${meta.clonedFrom})`);
+  }
+  if (meta.protectedAt) {
+    print("protected: yes (pinned — destructive commands refuse it)");
+  }
+  if (meta.lastPromotedAt) {
+    print(`promoted:  ${meta.lastPromotedAt}`);
+  }
+  if (!guarded) {
+    print("migrations: unverified (no migration adapter configured)");
+    return;
+  }
+  print(`migrations: ${assessment.state}${assessment.promotable ? " — safe to promote" : ""}`);
+  for (const [label, names] of [
+    ["ahead (applied here, missing on main)", assessment.ahead],
+    ["behind (on main, missing here)", assessment.behind],
+    ["pending (on disk, not applied)", assessment.pending],
+  ] as const) {
+    if (names.length > 0) {
+      print(`  ${label}:`);
+      for (const name of names) {
+        print(`    ${name}`);
+      }
+    }
+  }
+}
+
 export interface RemovedArgs {
+  onEvent?: OnEvent;
   repo?: string;
   url?: string;
   worktree: string;
 }
 
 /** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
-async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
+export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
   const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
   const records: Array<{ branch: string | null; path: string }> = [];
   for (const rawLine of stdout.split("\n")) {
@@ -123,7 +301,7 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
     return;
   }
 
-  const cli = await deps.buildCliContext(startDir, args.url);
+  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent);
   const records = await worktreeRecords(deps, startDir);
   const branch = worktreeExists ? await branchOrThrow(deps, worktree) : (records.find((r) => r.path === worktree)?.branch ?? null);
   if (!branch) {
@@ -160,6 +338,7 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
 
 export interface ListArgs {
   json: boolean;
+  onEvent?: OnEvent;
   repo?: string;
   url?: string;
   worktree?: string;
@@ -167,7 +346,7 @@ export interface ListArgs {
 
 export async function runList(args: ListArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const startDir = resolve(args.repo ?? args.worktree ?? process.cwd());
-  const cli = await deps.buildCliContext(startDir, args.url);
+  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent);
   const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
   const rows = await Promise.all(
     names.map(async (name) => {
