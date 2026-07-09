@@ -3,9 +3,10 @@
  *
  * The which-notification decision (`notificationFor`) lives in shared/action-outcome
  * so the renderer's in-window toasts surface the same copy. Notifications only
- * actually appear in a code-signed build — unsigned dev builds emit a `failed` event
- * instead — so every call is guarded by `Notification.isSupported()` and is
- * otherwise a no-op.
+ * actually appear when the app binary is code-signed: packaged builds always are, and
+ * `pnpm dev` re-signs the dev Electron via scripts/sign-dev-electron.mjs. Without a
+ * signature (no keychain identity) macOS rejects `.show()` with a `failed` event —
+ * `isSupported()` still reports true — so notifications silently never appear.
  */
 import { Notification } from "electron";
 
