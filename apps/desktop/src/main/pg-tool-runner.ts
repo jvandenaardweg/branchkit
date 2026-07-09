@@ -18,15 +18,19 @@ type PgTool = "pg_dump" | "pg_restore";
 
 /** `resources/pg/<platform>-<arch>` — the per-platform bundle subdirectory name. */
 export function pgPlatformArchDir(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
-  const p = platform === "darwin" ? "darwin" : "linux";
+  if (platform !== "darwin" && platform !== "linux") {
+    // Mirror the vendor script's guard: a silent linux fallback would surface as a
+    // misleading "pg binaries are missing for linux-x64" on e.g. win32.
+    throw new Error(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`);
+  }
   const a = arch === "arm64" ? "arm64" : "x64";
-  return `${p}-${a}`;
+  return `${platform}-${a}`;
 }
 
 /**
  * Dynamic-loader fallback env for the bundled libs (the binaries also carry
- * `@loader_path` / `$ORIGIN` rpaths, so this is belt-and-suspenders). On linux
- * an existing LD_LIBRARY_PATH is preserved after the bundle dir.
+ * `@loader_path` / `$ORIGIN` rpaths, so this is belt-and-suspenders). An existing
+ * loader path in the caller's env is preserved after the bundle dir.
  */
 export function loaderEnv(
   libDir: string | null,
@@ -36,10 +40,8 @@ export function loaderEnv(
   if (!libDir) {
     return {};
   }
-  if (platform === "darwin") {
-    return { DYLD_LIBRARY_PATH: libDir };
-  }
-  return { LD_LIBRARY_PATH: [libDir, base.LD_LIBRARY_PATH].filter(Boolean).join(":") };
+  const key = platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+  return { [key]: [libDir, base[key]].filter(Boolean).join(":") };
 }
 
 /** Bundled pg tool majors present on disk (`<pgRootDir>/<major>`), ascending. */

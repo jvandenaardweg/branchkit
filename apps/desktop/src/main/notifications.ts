@@ -15,16 +15,34 @@ import type { NotificationSpec } from "../shared/action-outcome";
 
 export { type NotificationSpec, notificationFor } from "../shared/action-outcome";
 
+let warnedUnsupported = false;
+
+/**
+ * The no-op branch must not be silent: "unsupported" is a realistic state on Linux
+ * (no notification daemon), and an unexplained missing notification already cost one
+ * investigation on macOS (see the header). Logged once — outages re-notify per poll.
+ */
+function supported(): boolean {
+  if (Notification.isSupported()) {
+    return true;
+  }
+  if (!warnedUnsupported) {
+    warnedUnsupported = true;
+    console.warn("native notifications are not supported on this system — skipping them");
+  }
+  return false;
+}
+
 /** Fire a native notification (no-op for null specs and unsigned dev builds). */
 export function showNotification(spec: NotificationSpec | null): void {
-  if (!spec || !Notification.isSupported()) {
+  if (!spec || !supported()) {
     return;
   }
   new Notification(spec).show();
 }
 
 export function notifyDbDown(projectName: string): void {
-  if (!Notification.isSupported()) {
+  if (!supported()) {
     return;
   }
   new Notification({ title: "Postgres unreachable", body: `${projectName}: is the database running?` }).show();

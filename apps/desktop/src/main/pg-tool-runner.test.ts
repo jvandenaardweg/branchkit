@@ -75,8 +75,10 @@ describe("pgPlatformArchDir", () => {
     expect(pgPlatformArchDir("linux", "x64")).toBe("linux-x64");
   });
 
-  it("falls back to linux for unknown platforms and x64 for unknown arches", () => {
-    expect(pgPlatformArchDir("freebsd", "ia32")).toBe("linux-x64");
+  it("throws on unsupported platforms and falls back to x64 for unknown arches", () => {
+    expect(() => pgPlatformArchDir("freebsd", "x64")).toThrow(/unsupported platform freebsd/);
+    expect(() => pgPlatformArchDir("win32", "x64")).toThrow(/unsupported platform win32/);
+    expect(pgPlatformArchDir("linux", "ia32")).toBe("linux-x64");
   });
 
   it("defaults to the current process's platform and arch", () => {
@@ -93,8 +95,11 @@ describe("loaderEnv", () => {
     expect(loaderEnv("/bundle/lib", "linux", {})).toEqual({ LD_LIBRARY_PATH: "/bundle/lib" });
   });
 
-  it("preserves an existing LD_LIBRARY_PATH after the bundle dir on linux", () => {
+  it("preserves an existing loader path after the bundle dir on both platforms", () => {
     expect(loaderEnv("/bundle/lib", "linux", { LD_LIBRARY_PATH: "/host/lib" })).toEqual({ LD_LIBRARY_PATH: "/bundle/lib:/host/lib" });
+    expect(loaderEnv("/bundle/lib", "darwin", { DYLD_LIBRARY_PATH: "/host/lib" })).toEqual({ DYLD_LIBRARY_PATH: "/bundle/lib:/host/lib" });
+    // The other platform's variable is not consulted.
+    expect(loaderEnv("/bundle/lib", "darwin", { LD_LIBRARY_PATH: "/host/lib" })).toEqual({ DYLD_LIBRARY_PATH: "/bundle/lib" });
   });
 
   it("is empty for a null lib dir", () => {
