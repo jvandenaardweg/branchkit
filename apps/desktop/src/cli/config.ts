@@ -23,12 +23,30 @@ import { DEFAULT_PROVISIONING } from "../shared/domain";
 
 export type { CliProjectEntry };
 
-export function cliProjectsPath(): string {
-  return process.env.PG_WORKTREES_CONFIG ?? join(homedir(), "Library", "Application Support", "pg-worktrees", "cli-projects.json");
+/**
+ * Candidate export locations, most authoritative first: the explicit override,
+ * the packaged app's userData (productName `pg-worktrees`), then the dev app's
+ * userData (an unpackaged Electron derives it from the package name).
+ */
+function cliProjectsCandidates(): string[] {
+  const override = process.env.PG_WORKTREES_CONFIG;
+  if (override) {
+    return [override];
+  }
+  const appSupport = join(homedir(), "Library", "Application Support");
+  return [join(appSupport, "pg-worktrees", "cli-projects.json"), join(appSupport, "@pg-worktrees", "desktop", "cli-projects.json")];
+}
+
+/** The first export file that exists (packaged app wins over the dev app), or null when none does. */
+export function cliProjectsPath(): string | null {
+  return cliProjectsCandidates().find((path) => existsSync(path)) ?? null;
 }
 
 /** Entries from the app's export; tolerant of a missing or unparseable file ([]). */
-export function readCliProjects(path: string = cliProjectsPath()): CliProjectEntry[] {
+export function readCliProjects(path: string | null = cliProjectsPath()): CliProjectEntry[] {
+  if (path === null) {
+    return [];
+  }
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CliProjectsFile;
     return Array.isArray(parsed.projects) ? parsed.projects : [];
