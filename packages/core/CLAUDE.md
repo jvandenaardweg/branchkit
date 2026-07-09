@@ -13,8 +13,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   base/snapshot and honors pins.
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
-- `worktree-migrations.ts` — drift assessment (`assessMigrationStatus`, `migrationsBehind`,
-  `listOnDiskMigrations`) that decides promote-safety.
+- `worktree-migrations.ts` — pure drift assessment (`assessMigrationStatus`,
+  `migrationsBehind`, `basePendingMigrations`) that decides promote-safety.
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
   classifier + per-worktree diff assembly from an assessment.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
@@ -26,8 +26,12 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `injection-settings.ts` — the injection settings contract, split from the injector.
 - `project-schema.ts` — zod project-input schema shared by the renderer form and the
   main process's `ConfigStore.validate`. The only module that imports zod.
-- `migration-adapter.ts` / `pg-ports.ts` — the `MigrationAdapter` (Prisma/none) and the
-  `PgConnector`/`PgToolRunner` port interfaces the app injects into `worktree-ops`.
+- `adapters/` — the `MigrationAdapter` port (`adapter.ts`, with the shared repo-scan BFS
+  and `RefTreeReader`) and one module per adapter (`prisma.ts`, `drizzle.ts`, `none.ts`);
+  each adapter owns its detection probe, dir/tag pattern, migrate commands, and
+  applied-migration naming (Drizzle maps hash rows back to journal tags via `journalDirs`).
+  `pg-ports.ts` — the `PgConnector`/`PgToolRunner` port interfaces the app injects into
+  `worktree-ops`.
 - `promote-presentation.ts` — pure `MigrationStatus → label/tone/verdict` functions
   (`promoteSafety`, `snapshotDriftStatus`, `migrationPillLabel`) so every UI renders the
   same promote-safety story. No React.
