@@ -1,21 +1,24 @@
 /**
- * Step 3 of the onboarding wizard: connect the agent(s). One card per tool (in the
- * plan's detected-first order) offering a single-click "Set up" that writes the hook
- * config and flips the card green. Unlike the Integrations tab's preview-gated card,
- * this one applies directly (with a quiet "preview" reveal), because the wizard is the
- * fast path. When the CLI shim is missing the cards are disabled behind a CliBanner
- * whose install re-enables them.
+ * Step 3 of the onboarding wizard: connect the agent(s). One compact row per tool (in
+ * the plan's detected-first order) inside a single list card — the action slot doubles
+ * as the status (green "Configured" check, or a one-click "Set up" that writes the hook
+ * config). Tool descriptions live in the Integrations tab, not here. Unlike that tab's
+ * preview-gated card, Set up applies directly, because the wizard is the fast path;
+ * Preview and Remove live in each row's ellipsis overflow menu. When the CLI shim is missing the rows are disabled behind
+ * a CliBanner whose install re-enables them.
  */
 
 import { Badge } from "@pg-worktrees/ui/components/badge";
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@pg-worktrees/ui/components/dropdown-menu";
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 
-import { RefreshIcon } from "./icons";
+import { CheckIcon, EllipsisIcon, RefreshIcon } from "./icons";
 import { BrandChip, CliBanner, IntegrationPreviewPane, ManualSetupNotice, STATE_BADGE } from "./integration-card-parts";
+import { SetupStepIcon } from "./setup-step-icon";
 
 export function SetupHooksStep({
   integrations,
@@ -37,26 +40,33 @@ export function SetupHooksStep({
   const cliMissing = integrations.cli.state !== "installed";
 
   return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-semibold text-base text-foreground">Connect your agent</h2>
+    <div>
+      <SetupStepIcon step="hooks" />
+      <div className="mt-4 text-center">
+        <h2 className="font-semibold text-foreground text-xl">Connect your agent</h2>
         <p className="mt-1 text-muted-foreground text-sm">
           When your agent creates a worktree, the hook clones it a database branch and writes its env file — zero clicks.
         </p>
       </div>
+      <div className="mt-8 flex flex-col gap-3">
+        {cliMissing ? <CliBanner onInstalled={onCliInstalled} status={integrations} /> : null}
 
-      {cliMissing ? <CliBanner onInstalled={onCliInstalled} status={integrations} /> : null}
+        <Card padding="none">
+          <div className="divide-y divide-border">
+            {tools.map((tool) => (
+              <HookToolRow disabled={cliMissing} key={tool.tool} onApplied={onApplied} projectId={projectId} status={tool} />
+            ))}
+          </div>
+        </Card>
 
-      {tools.map((tool) => (
-        <HookToolCard disabled={cliMissing} key={tool.tool} onApplied={onApplied} projectId={projectId} status={tool} />
-      ))}
-
-      <p className="text-faint text-xs">You can revisit this anytime in the project's Integrations tab.</p>
+        <p className="text-faint text-xs">You can revisit this anytime in the project's Integrations tab.</p>
+      </div>
     </div>
   );
 }
 
-function HookToolCard({
+/** Exported for the dev gallery; only the wizard composes it for real. */
+export function HookToolRow({
   disabled,
   onApplied,
   projectId,
@@ -70,7 +80,6 @@ function HookToolCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<IntegrationPreview | null>(null);
-  const badge = STATE_BADGE[status.state];
   const isManual = status.state === "manual";
   const isConfigured = status.state === "configured";
 
@@ -82,6 +91,19 @@ function HookToolCard({
       setPreview(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to write the file");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onApplied(await window.api.integrations.remove(projectId, status.tool));
+      setPreview(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to remove the hooks");
     } finally {
       setBusy(false);
     }
@@ -101,27 +123,37 @@ function HookToolCard({
   };
 
   return (
-    <Card>
-      <div className="flex items-start gap-3">
+    <div>
+      <div className="flex items-center gap-3 p-3">
         <BrandChip tool={status.tool} />
-        <div className="flex flex-1 flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-foreground text-sm">{status.label}</span>
-            <Badge tone={badge.tone}>{badge.label}</Badge>
-            {status.detected ? <Badge tone="purple">detected</Badge> : null}
-          </div>
-          <span className="text-muted-foreground text-xs">{status.description}</span>
-        </div>
-      </div>
-
-      {isManual ? (
-        <ManualSetupNotice tool={status.tool} />
-      ) : (
-        <div className="flex items-center justify-end gap-3">
-          <button className="text-faint text-xs underline hover:text-foreground" onClick={togglePreview} type="button">
-            {preview ? "hide preview" : "preview"}
-          </button>
-          {isConfigured ? null : (
+        <span className="font-medium text-foreground text-sm">{status.label}</span>
+        {status.detected ? <span className="text-faint text-xs">detected</span> : null}
+        <div className="ml-auto flex items-center gap-2">
+          {isManual ? <Badge tone={STATE_BADGE.manual.tone}>{STATE_BADGE.manual.label}</Badge> : null}
+          {isConfigured ? (
+            <span className="flex items-center gap-1.5 text-green text-xs">
+              <CheckIcon className="size-3.5 shrink-0" />
+              Configured
+            </span>
+          ) : null}
+          {isManual ? null : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button aria-label={`${status.label} actions`} disabled={busy} size="sm" square variant="ghost">
+                    <EllipsisIcon />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-auto min-w-32">
+                <DropdownMenuItem onClick={togglePreview}>{preview ? "Hide preview" : "Preview"}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!isConfigured && status.state !== "stale"} onClick={remove} variant="destructive">
+                  Remove
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {isConfigured || isManual ? null : (
             <Button disabled={disabled || busy} onClick={setUp} size="sm">
               {busy ? (
                 <>
@@ -136,10 +168,22 @@ function HookToolCard({
             </Button>
           )}
         </div>
-      )}
-
-      {preview ? <IntegrationPreviewPane after={preview.after} /> : null}
-      {error ? <Notice tone="red">{error}</Notice> : null}
-    </Card>
+      </div>
+      {isManual ? (
+        <div className="px-3 pb-3">
+          <ManualSetupNotice tool={status.tool} />
+        </div>
+      ) : null}
+      {preview ? (
+        <div className="px-3 pb-3">
+          <IntegrationPreviewPane after={preview.after} />
+        </div>
+      ) : null}
+      {error ? (
+        <div className="px-3 pb-3">
+          <Notice tone="red">{error}</Notice>
+        </div>
+      ) : null}
+    </div>
   );
 }

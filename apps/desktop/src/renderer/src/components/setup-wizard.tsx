@@ -3,10 +3,11 @@
  * that first creates the project (name / repo / connection — everything else derived via
  * core's defaultNamingForBase), then offers the two things that make the tool zero-click:
  * the machine-global CLI shim and the per-project agent hooks (Claude Code / Cursor). The
- * step list is computed ONCE after create — from the new project's integration status — and
- * auto-slims (a fresh machine sees all steps; an already-wired one goes straight to a recap).
- * Every enrichment step is skippable and stays reachable later via Settings / the
- * Integrations tab. Serves both first-run (/setup, zero projects) and the sidebar's "Add
+ * step list is computed ONCE after create — from the new project's integration status. Every
+ * step always appears; the cli/hooks steps adapt to what's already set up rather than drop.
+ * The hooks step is skippable and both enrichments stay reachable later via Settings /
+ * the Integrations tab; the CLI step only offers Install & continue (or plain Continue
+ * once the shim is present). Serves both first-run (/setup, zero projects) and the sidebar's "Add
  * project" (/add, which passes onCancel + a title).
  *
  * Continue kicks the first snapshot build and lets it run in the BACKGROUND (fire-and-forget
@@ -21,15 +22,16 @@
 import { Button } from "@pg-worktrees/ui/components/button";
 import { Card } from "@pg-worktrees/ui/components/card";
 import { Notice } from "@pg-worktrees/ui/components/notice";
-import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
 
+import { CliDemoTerminal } from "./cli-demo-terminal";
 import { FlickeringGrid } from "./flickering-grid";
-import { CheckIcon, ChevronLeftIcon, MinusIcon } from "./icons";
+import { BotIcon, CheckIcon, ChevronLeftIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";
 import { SetupProjectStep } from "./setup-project-step";
+import { SetupStepIcon } from "./setup-step-icon";
 import { StepIndicator } from "./ui/step-indicator";
 
 /** Set once the project is created; the wizard then walks created.plan.steps by index. */
@@ -192,14 +194,7 @@ export function SetupWizard({
                     tools={orderedTools}
                   />
                 ) : null}
-                {step === "done" ? (
-                  <DoneStep
-                    integrations={created.integrations}
-                    onOpen={() => onDone(created.projectId)}
-                    plan={created.plan}
-                    projectName={created.projectName}
-                  />
-                ) : null}
+                {step === "done" ? <DoneStep onOpen={() => onDone(created.projectId)} projectName={created.projectName} /> : null}
 
                 {step === "done" ? null : (
                   <div className="flex flex-col gap-4">
@@ -209,7 +204,7 @@ export function SetupWizard({
                         <ChevronLeftIcon />
                       </Button>
                       <div className="ml-auto flex gap-2">
-                        {cliActionable || step === "hooks" ? (
+                        {step === "hooks" ? (
                           <Button disabled={cliBusy} onClick={advance} variant="outline">
                             Skip for now
                           </Button>
@@ -240,20 +235,6 @@ export function SetupWizard({
 
 /** The CLI step's body — always shown, adapting to the shim's state. */
 function CliStep({ cli }: { cli: CliInstallStatus }) {
-  if (cli.state === "installed") {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-2">
-          <CheckIcon className="size-4 shrink-0 text-green" />
-          <h2 className="font-semibold text-base text-foreground">Command-line tool ready</h2>
-        </div>
-        <p className="text-muted-foreground text-sm">
-          The <span className="font-mono">pg-worktrees</span> shim is already installed at <span className="font-mono">{cli.target}</span> —
-          no action needed. Agents and worktree hooks use it to provision database branches.
-        </p>
-      </div>
-    );
-  }
   if (cli.state === "unavailable") {
     return (
       <div className="flex flex-col gap-3">
@@ -265,89 +246,56 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
       </div>
     );
   }
-  // not-installed | stale — offer the install/update.
+  // installed | stale | not-installed — same pitch for all three; only the closing line differs.
   return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-semibold text-base text-foreground">
+    <div>
+      <SetupStepIcon step="cli" />
+      <div className="mt-4 text-center">
+        <h2 className="font-semibold text-foreground text-xl">
           {cli.state === "stale" ? "Update the command-line tool" : "Install the command-line tool"}
         </h2>
-        <p className="mt-1 text-muted-foreground text-sm">Agents and worktree hooks provision database branches through a small CLI:</p>
+        <p className="mt-1 text-muted-foreground text-sm">
+          You'll use this app to see and manage your database branches. Your tools can't click buttons — they use the CLI:
+        </p>
       </div>
-      <Card padding="none" variant="inset">
-        <pre className="overflow-auto p-3 font-mono text-foreground text-xs">
-          {`$ pg-worktrees ensure --worktree <path>
-  → clones a database branch
-  → writes the worktree's env file`}
-        </pre>
-      </Card>
-      <p className="text-muted-foreground text-xs">
-        Installs to <span className="font-mono">{cli.target || "~/.local/bin/pg-worktrees"}</span>. No Docker required. Uninstall anytime
-        from Settings.
-      </p>
+      <div className="mt-8 flex flex-col gap-3">
+        <CliDemoTerminal />
+        <p className="flex items-center justify-center gap-1.5 text-muted-foreground text-xs">
+          <BotIcon className="size-4 shrink-0" />
+          Run automatically by coding agents and worktree hooks.
+        </p>
+        {cli.state === "installed" ? (
+          <div className="flex items-center justify-center gap-2 text-green text-sm">
+            <CheckIcon className="size-4 shrink-0" />
+            <span>Already installed — no action needed.</span>
+          </div>
+        ) : (
+          <p className="text-muted-foreground text-xs">
+            Installs to <span className="font-mono">{cli.target || "~/.local/bin/pg-worktrees"}</span>. No Docker required. Uninstall
+            anytime from Settings.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
 
-type RecapTone = "ok" | "skipped";
-
-function RecapRow({ tone, label }: { tone: RecapTone; label: string }) {
+function DoneStep({ projectName, onOpen }: { projectName: string; onOpen: () => void }) {
   return (
-    <div className="flex items-center gap-2.5 text-sm">
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        {tone === "ok" ? <CheckIcon className="size-4 text-green" /> : <MinusIcon aria-hidden className="size-4 text-faint" />}
-      </span>
-      <span className={cn(tone === "ok" ? "text-foreground" : "text-muted-foreground")}>{label}</span>
-    </div>
-  );
-}
-
-function DoneStep({
-  integrations,
-  plan,
-  projectName,
-  onOpen,
-}: {
-  integrations: IntegrationsStatus;
-  plan: WizardPlan;
-  projectName: string;
-  onOpen: () => void;
-}) {
-  const cliTone: RecapTone = integrations.cli.state === "installed" ? "ok" : "skipped";
-  const cliLabel =
-    integrations.cli.state === "installed"
-      ? "Command-line tool installed"
-      : integrations.cli.state === "unavailable"
-        ? "Command-line tool — unavailable in this build"
-        : "Command-line tool — skipped";
-
-  return (
-    <div className="flex flex-col gap-6">
-      <h2 className="text-center font-semibold text-foreground text-lg">{projectName} is ready</h2>
-      <div className="mx-auto flex flex-col gap-2">
-        <RecapRow label={cliLabel} tone={cliTone} />
-        {plan.tools.map((toolName) => {
-          const tool = integrations.tools.find((t) => t.tool === toolName);
-          if (!tool) {
-            return null;
-          }
-          const tone: RecapTone = tool.state === "configured" ? "ok" : "skipped";
-          const label =
-            tool.state === "configured"
-              ? `${tool.label} hooked up`
-              : tool.state === "manual"
-                ? `${tool.label} — manual setup needed`
-                : `${tool.label} — skipped`;
-          return <RecapRow key={tool.tool} label={label} tone={tone} />;
-        })}
+    <div>
+      <SetupStepIcon step="done" />
+      <div className="mt-4 text-center">
+        <h2 className="font-semibold text-foreground text-xl">Project is ready</h2>
+        <p className="mt-1 text-muted-foreground text-sm">
+          Create a worktree in {projectName} from your agent or with <span className="font-mono">git worktree add</span> — its database
+          branch appears here, already cloned and wired into its env file.
+        </p>
       </div>
-      <p className="text-center text-muted-foreground text-sm">
-        Try it: create a worktree from your agent or <span className="font-mono">git worktree add</span>. Its database branch appears here,
-        already cloned and wired into its env file.
-      </p>
-      <Button className="mx-auto" onClick={onOpen}>
-        Open project
-      </Button>
+      <div className="mt-8 flex">
+        <Button className="mx-auto" onClick={onOpen}>
+          Open project
+        </Button>
+      </div>
     </div>
   );
 }

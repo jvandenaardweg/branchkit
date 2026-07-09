@@ -31,7 +31,8 @@ import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
-import { CircleCheckIcon, LayersIcon, RefreshIcon, XIcon } from "./icons";
+import { CircleCheckIcon, RefreshIcon, XIcon } from "./icons";
+import { SetupStepIcon } from "./setup-step-icon";
 
 export function SetupProjectStep({
   onCreated,
@@ -199,9 +200,7 @@ export function SetupProjectStep({
 
   return (
     <form onSubmit={handleSubmit(create)}>
-      <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-surface-2 text-green">
-        <LayersIcon className="size-7" />
-      </div>
+      <SetupStepIcon step="project" />
       <div className="mt-4 text-center">
         <h1 className="font-semibold text-foreground text-xl">{title}</h1>
         <p className="mt-1 text-muted-foreground text-sm">Branch your database the way you branch code.</p>

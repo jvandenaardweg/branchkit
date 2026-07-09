@@ -44,24 +44,14 @@ describe("planWizardSteps", () => {
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
-  it("everything configured → project, cli (already set up), done — only hooks is dropped", () => {
+  it("everything configured → all steps still shown (cli confirms, hooks shows Configured + remove)", () => {
     const plan = planWizardSteps(status("installed", [CLAUDE_OK, CURSOR_OK]));
-    expect(plan.steps).toEqual(["project", "cli", "done"]);
-  });
-
-  it("a manual tool keeps the hooks step even when CLI is installed", () => {
-    const plan = planWizardSteps(status("installed", [CLAUDE_OK, tool("cursor", "manual")]));
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
-  it("unavailable CLI still shows the CLI step (its content explains the dev build)", () => {
-    const plan = planWizardSteps(status("unavailable", [CLAUDE_UNSET, CURSOR_UNSET]));
-    expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
-  });
-
-  it("unavailable CLI keeps hooks even when every tool is configured (only 'installed' drops hooks)", () => {
-    const plan = planWizardSteps(status("unavailable", [CLAUDE_OK, CURSOR_OK]));
-    expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
+  it("manual tools and an unavailable CLI keep the full shape too (steps adapt, never drop)", () => {
+    expect(planWizardSteps(status("installed", [CLAUDE_OK, tool("cursor", "manual")])).steps).toEqual(["project", "cli", "hooks", "done"]);
+    expect(planWizardSteps(status("unavailable", [CLAUDE_OK, CURSOR_OK])).steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
   it("orders detected tools first, stably", () => {
