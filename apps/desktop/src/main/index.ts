@@ -55,7 +55,8 @@ function createWindow(): BrowserWindow {
     minWidth: 940,
     minHeight: 620,
     show: false,
-    backgroundColor: "#09090b",
+    backgroundColor: "#0c0c0c", // --background oklch(0.155 0 0), so the pre-paint flash matches the theme
+
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
