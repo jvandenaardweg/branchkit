@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
   connectionStringForDb: vi.fn(),
   createConnector: vi.fn(),
+  databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
   runnerDumpRestore: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("../main/migration-factory", () => ({ buildMigrationAdapter: mocks.build
 vi.mock("../main/pg-client", () => ({
   connectionStringForDb: mocks.connectionStringForDb,
   createConnector: mocks.createConnector,
+  databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
 vi.mock("../main/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
@@ -156,7 +158,16 @@ describe("lazy tool runner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith({ connector: true });
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, undefined, 16);
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, undefined, 16, {
+      sourceSizeBytes: expect.any(Function),
+    });
+    // The progress size probe delegates to pg-client's databaseSizeBytes over this context's connector.
+    mocks.databaseSizeBytes.mockResolvedValue(42);
+    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][4] as {
+      sourceSizeBytes: (db: string) => Promise<number | null>;
+    };
+    await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
+    expect(mocks.databaseSizeBytes).toHaveBeenCalledWith({ connector: true }, "app_dev");
     expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(1);
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
 

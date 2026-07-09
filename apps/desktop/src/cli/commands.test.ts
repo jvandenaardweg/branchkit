@@ -1,95 +1,25 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
-import { FakePg } from "@pg-worktrees/core/testing/fake-pg";
+import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { describe, expect, it, vi } from "vitest";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
-  type CommandDeps,
   DEFAULT_DEPS,
   hookSnippet,
   runClaudeCreate,
   runClaudeRemove,
+  runCreate,
+  runDrop,
   runEnsure,
   runList,
+  readStream,
+  runPromote,
   runRemoved,
+  runStatus,
   worktreeDirFor,
 } from "./commands";
-import type { CliProjectEntry } from "./config";
-import type { CliContext } from "./context";
-
-type Call = [string, ...unknown[]];
-
-function entry(overrides: Partial<CliProjectEntry> = {}): CliProjectEntry {
-  return {
-    repoDir: "/repo",
-    naming: { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_wt_", backupInfix: "_bak_" },
-    injection: { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
-    migration: { type: "none" },
-    provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
-    ...overrides,
-  };
-}
-
-interface FakeOptions {
-  branch?: string;
-  entry?: CliProjectEntry;
-  gitResults?: Record<string, string | Error>;
-  paths?: string[];
-}
-
-/**
- * Only the process boundaries are faked (context/git/fs); the core ops run for
- * real against a FakePg, so these tests prove behavior, not argument mapping.
- */
-function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: FakePg; calls: Call[] } {
-  const calls: Call[] = [];
-  const pg = new FakePg();
-  const cliEntry = options.entry ?? entry();
-  const context: CliContext = {
-    connectionString: "postgres://u@h/app_dev",
-    connectionStringForDb: (db) => `postgres://u@h/${db}`,
-    entry: cliEntry,
-    mainWorktreeRoot: cliEntry.repoDir,
-    ctx: { connector: pg, tools: pg, naming: cliEntry.naming, migrations: new NoneAdapter(), onEvent: () => {} },
-  };
-  const deps: CommandDeps = {
-    buildCliContext: (startDir, url) => {
-      calls.push(["context", startDir, url]);
-      return Promise.resolve(context);
-    },
-    getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
-    git: (args) => {
-      const key = args.join(" ");
-      calls.push(["git", key]);
-      const result = Object.entries(options.gitResults ?? {}).find(([prefix]) => key.includes(prefix))?.[1];
-      if (result instanceof Error) {
-        return Promise.reject(result);
-      }
-      return Promise.resolve(result ?? "");
-    },
-    pathExists: (path) => (options.paths ?? []).includes(path),
-  };
-  return { deps, pg, calls };
-}
-
-/** Seed base + snapshot so ensure can TEMPLATE-clone without a dump/restore. */
-function seedServer(pg: FakePg): void {
-  pg.dbs.add("app_dev");
-  pg.dbs.add("app_snap");
-}
-
-/** A worktree DB with cloned-by-us provenance. */
-function seedWorktreeDb(pg: FakePg, name = "app_wt_feature_foo"): void {
-  pg.dbs.add(name);
-  pg.comments.set(name, { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
-}
-
-function collectPrint(): { print: (line: string) => void; lines: string[] } {
-  const lines: string[] = [];
-  return { print: (line) => lines.push(line), lines };
-}
+import { collectPrint, entry, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
 async function tmpWorktree(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-cli-cmd-"));
@@ -424,5 +354,280 @@ describe("hookSnippet", () => {
   it("claude/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
     expect(hookSnippet("claude")).toContain(mergeClaude(null).trimEnd());
     expect(hookSnippet("cursor")).toContain(mergeCursor(null).trimEnd());
+  });
+});
+
+describe("runCreate", () => {
+  it("confirms, then drops and re-clones from the snapshot (destroying branch-local data)", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    pg.applied.set("app_wt_feature_foo", ["local_only_data"]);
+    const wt = await tmpWorktree();
+    const { print, lines } = collectPrint();
+
+    await runCreate({ json: false, worktree: wt, yes: false }, deps, print);
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining('DROPS "app_wt_feature_foo"'), false]);
+    expect(pg.applied.get("app_wt_feature_foo")).toEqual([]); // re-cloned from empty snapshot
+    expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({ clonedFrom: "app_snap" });
+    expect(lines[0]).toBe("database: app_wt_feature_foo");
+  });
+
+  it("aborts without touching the database when the confirmation is declined", async () => {
+    const { deps, pg } = fakeDeps({ confirmAnswer: false });
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    pg.applied.set("app_wt_feature_foo", ["precious"]);
+    const { print, lines } = collectPrint();
+
+    await runCreate({ json: false, worktree: "/wt", yes: false }, deps, print);
+
+    expect(lines).toEqual(["aborted."]);
+    expect(pg.applied.get("app_wt_feature_foo")).toEqual(["precious"]);
+  });
+
+  it("uses the branch positional override instead of the checked-out branch", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
+
+    await runCreate({ branch: "other/branch", json: false, worktree: wt, yes: true }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_other_branch")).toBe(true);
+  });
+
+  it("refuses a pinned database (core guard) even with --yes", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+
+    await expect(runCreate({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+  });
+});
+
+describe("runDrop", () => {
+  it("confirms, drops the database and its provenance-confirmed shadow", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedWorktreeDb(pg);
+    pg.dbs.add("app_wt_feature_foo_shadow");
+    pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
+    const { print, lines } = collectPrint();
+
+    await runDrop({ json: false, worktree: "/wt", yes: false }, deps, print);
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining('DROPS database "app_wt_feature_foo"'), false]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(pg.dbs.has("app_wt_feature_foo_shadow")).toBe(false);
+    expect(lines).toEqual(["dropped app_wt_feature_foo (if it existed)"]);
+  });
+
+  it("aborts on decline and emits JSON with --json", async () => {
+    const declined = fakeDeps({ confirmAnswer: false });
+    seedWorktreeDb(declined.pg);
+    const aborted = collectPrint();
+    await runDrop({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
+    expect(aborted.lines).toEqual(["aborted."]);
+    expect(declined.pg.dbs.has("app_wt_feature_foo")).toBe(true);
+
+    const accepted = fakeDeps();
+    seedWorktreeDb(accepted.pg);
+    const json = collectPrint();
+    await runDrop({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
+    expect(JSON.parse(json.lines[0])).toEqual({ dropped: "app_wt_feature_foo" });
+  });
+
+  it("refuses a pinned database (core guard)", async () => {
+    const { deps, pg } = fakeDeps();
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    await expect(runDrop({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
+  });
+});
+
+describe("runPromote", () => {
+  it("refuses up front (exit-2 refusal) when the bundled pg tools are absent", async () => {
+    const { deps, calls } = fakeDeps({ pgTools: false });
+    await expect(runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/bundled Postgres tools/);
+    expect(calls).toEqual([]); // fails before any context/confirm work
+  });
+
+  it("confirms, then promotes via dump/restore with base preserved as a backup", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedServer(pg);
+    seedWorktreeDb(pg);
+    pg.applied.set("app_dev", []);
+    pg.applied.set("app_wt_feature_foo", ["m1"]);
+    const { print, lines } = collectPrint();
+
+    await runPromote({ json: false, worktree: "/wt", yes: false }, deps, print);
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining("OVERWRITES app_dev and app_snap"), false]);
+    // Source's history reached base via dump/restore; the source survives.
+    expect(pg.dumps).toContainEqual({ from: "app_wt_feature_foo", to: "app_dev" });
+    expect(pg.applied.get("app_dev")).toEqual(["m1"]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    // Base was preserved as a timestamped backup first.
+    expect(Array.from(pg.dbs).some((name) => /^app_dev_bak_\d{14}$/.test(name))).toBe(true);
+    expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
+  });
+
+  it("aborts on decline; emits JSON on success with --json", async () => {
+    const declined = fakeDeps({ confirmAnswer: false });
+    seedServer(declined.pg);
+    seedWorktreeDb(declined.pg);
+    const aborted = collectPrint();
+    await runPromote({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
+    expect(aborted.lines).toEqual(["aborted."]);
+    expect(declined.pg.dumps).toEqual([]);
+
+    const accepted = fakeDeps();
+    seedServer(accepted.pg);
+    seedWorktreeDb(accepted.pg);
+    const json = collectPrint();
+    await runPromote({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
+    expect(JSON.parse(json.lines[0])).toEqual({ promoted: "app_wt_feature_foo" });
+  });
+});
+
+/** Minimal guarded adapter: applied comes from FakePg-style maps, on-disk from a record. */
+function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
+  return {
+    guardsPromote: true,
+    migrateCommand: null,
+    migrationsRelativePath: null,
+    listAppliedMigrations: (_c: PgConnector, db: string) => Promise.resolve(db in appliedByDb ? appliedByDb[db] : null),
+    listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
+    migrationsDir: () => null,
+    readMigrationSql: () => Promise.resolve(null),
+  };
+}
+
+describe("runStatus", () => {
+  it("reports the same behind/promotable verdict the app derives, with the offending migrations listed", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1", "m2"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter });
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: false, worktree: "/wt" }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("branch:    feature/foo");
+    expect(text).toContain("database:  app_wt_feature_foo");
+    expect(text).toContain("cloned:    2026-01-01T00:00:00.000Z (from app_snap)");
+    expect(text).toContain("migrations: behind");
+    expect(text).toContain("behind (on main, missing here):");
+    expect(text).toContain("    m2");
+  });
+
+  it("emits the full assessment as JSON with --json", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter });
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: true, worktree: "/wt" }, deps, print);
+
+    expect(JSON.parse(lines[0])).toMatchObject({
+      branch: "feature/foo",
+      dbName: "app_wt_feature_foo",
+      exists: true,
+      guarded: true,
+      migrations: { promotable: true, state: "in_sync" },
+    });
+  });
+
+  it("marks a safe-to-promote worktree and surfaces pin + promote provenance", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter });
+    seedWorktreeDb(pg);
+    pg.comments.set("app_wt_feature_foo", {
+      clonedAt: "x",
+      lastPromotedAt: "2026-02-01T00:00:00.000Z",
+      protectedAt: "2026-01-05T00:00:00.000Z",
+    });
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: false, worktree: "/wt" }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("migrations: in_sync — safe to promote");
+    expect(text).toContain("protected: yes");
+    expect(text).toContain("promoted:  2026-02-01T00:00:00.000Z");
+  });
+
+  it("points at ensure when the database does not exist, and reports unverified without an adapter", async () => {
+    const { deps } = fakeDeps(); // NoneAdapter, empty server
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: false, worktree: "/wt" }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("does not exist — run `pg-worktrees ensure`");
+    expect(text).toContain("migrations: unverified (no migration adapter configured)");
+  });
+});
+
+describe("DEFAULT_DEPS process boundaries", () => {
+  it("pgToolsAvailable probes the bundled root and confirm honors --yes without prompting", async () => {
+    expect(typeof DEFAULT_DEPS.pgToolsAvailable()).toBe("boolean");
+    await expect(DEFAULT_DEPS.confirm("prompt", true)).resolves.toBe(true);
+  });
+
+  it("readStdin concatenates a stream (via readStream)", async () => {
+    async function* chunks() {
+      yield "hello ";
+      yield Buffer.from("world");
+    }
+    await expect(readStream(chunks())).resolves.toBe("hello world");
+  });
+});
+
+describe("non-Error failure paths in the hook wrappers", () => {
+  const payload = JSON.stringify({ worktree_request: { isolation_name: "fix-bug", base_path: "/repo" } });
+
+  it("claude-create relays a non-Error provisioning failure as a warning and still delivers the worktree", async () => {
+    const { deps } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no ref") } });
+    deps.buildCliContext = () => Promise.reject("weird string failure");
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { print, lines } = collectPrint();
+    try {
+      await runClaudeCreate(payload, deps, print);
+      expect(lines).toEqual([worktreeDirFor("/repo", "fix-bug")]);
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining("weird string failure"));
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  it("claude-remove swallows a non-Error failure as a warning", async () => {
+    const { deps } = fakeDeps({ paths: ["/wt"] });
+    deps.buildCliContext = () => Promise.reject("boom string");
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      await expect(runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps)).resolves.toBeUndefined();
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining("boom string"));
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+});
+
+describe("worktree default resolution", () => {
+  it("defaults the target worktree to the current directory", async () => {
+    const { deps, calls } = fakeDeps();
+    await runStatus({ json: true }, deps, () => {});
+    expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
+  });
+});
+
+describe("fake deps defaults", () => {
+  it("yield empty stdin and no existing paths when unconfigured", async () => {
+    const { deps } = fakeDeps();
+    await expect(deps.readStdin()).resolves.toBe("");
+    expect(deps.pathExists("/nope")).toBe(false);
   });
 });
