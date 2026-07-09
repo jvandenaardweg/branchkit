@@ -49,6 +49,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+
 import { assessMigrationStatus, listOnDiskMigrations, migrationsBehind } from "./worktree-migrations";
 import {
   BACKUP_INFIX,

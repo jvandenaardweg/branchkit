@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+
 import { defineConfig } from "vitest/config";
 
 // Main-process + CLI unit tests only (topology assembly, config store, action

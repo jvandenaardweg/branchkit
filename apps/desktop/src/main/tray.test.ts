@@ -1,6 +1,7 @@
 import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
 import type { MenuItemConstructorOptions } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
 

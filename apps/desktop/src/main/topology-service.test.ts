@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import type { TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { createTopologyService, type TopologyServicePorts } from "./topology-service";

@@ -2,6 +2,7 @@
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
 // Type-only + relative (not the @shared alias) so this stays resolvable in the standalone
 // CLI's esbuild bundle, which configures no path aliases; erased at build, no runtime pull.
 import type { StaleWorktree } from "../shared/domain";

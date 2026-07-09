@@ -1,5 +1,6 @@
 import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/migration-adapter";
 import { describe, expect, it } from "vitest";
+
 import { inspectRepoDir, type PathExists, type ReadTextFile } from "./repo-inspect";
 
 function fakeExists(paths: string[]): PathExists {

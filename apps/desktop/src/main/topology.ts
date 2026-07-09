@@ -17,6 +17,7 @@ import {
   parseBackupTimestamp,
 } from "@pg-worktrees/core/worktree-naming";
 import { parseDbMeta } from "@pg-worktrees/core/worktree-ops";
+
 import type {
   BackupNode,
   BaseLikeNode,
@@ -104,8 +105,8 @@ async function migrationDiffCountsFor(
     return null;
   }
   const tasks = [...migrations.ahead, ...migrations.pending].map((name) =>
-      cachedMigrationScan(worktreeMigrationsDir, name, () => adapter.readMigrationSql(worktreeDir, name))
-    );
+    cachedMigrationScan(worktreeMigrationsDir, name, () => adapter.readMigrationSql(worktreeDir, name))
+  );
   const mainMigrationsDir = mainDir === null ? null : adapter.migrationsDir(mainDir);
   if (mainMigrationsDir !== null && mainDir !== null) {
     for (const name of migrations.behind) {

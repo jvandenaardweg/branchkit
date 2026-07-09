@@ -8,6 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+
 import { pgArchDir } from "../main/pg-tool-runner";
 
 export function pgRootDirForCli(selfPath: string = process.argv[1] ?? ""): string {

@@ -1,5 +1,6 @@
 import { createRootRoute, Navigate, Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+
 import { UpdateBanner } from "../components/update-banner";
 import { ProjectsProvider } from "../hooks/projects-context";
 

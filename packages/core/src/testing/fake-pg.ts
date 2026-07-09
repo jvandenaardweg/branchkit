@@ -54,9 +54,7 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     if (text.startsWith("SELECT datname FROM pg_database WHERE datname LIKE $1")) {
       const prefix = unescapeLikePrefix(String(values?.[0]));
-      const names = [...this.dbs]
-        .filter((n) => n.startsWith(prefix))
-        .sort();
+      const names = [...this.dbs].filter((n) => n.startsWith(prefix)).sort();
       return { rows: names.map((datname) => ({ datname })) };
     }
 

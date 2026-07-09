@@ -13,9 +13,11 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { findPrismaMigrationsPath } from "@pg-worktrees/core/migration-adapter";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+
 import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
 import { DEFAULT_PROVISIONING } from "../shared/domain";
 

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+
 import { SetupWizard } from "../components/setup-wizard";
 import { useOpenProjectNavigation } from "../hooks/projects-context";
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { shouldStartHidden, toLoginItemState } from "./login-item-model";
 
 function input(overrides: Partial<Parameters<typeof shouldStartHidden>[0]> = {}) {

@@ -10,6 +10,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 
 // The settings contract lives in the dependency-free injection-settings module
@@ -34,7 +35,7 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   const original = existsSync(filePath) ? readFileSync(filePath, "utf8") : "";
   // Drop a single trailing newline so appending doesn't leave a blank line; it's
   // re-added on write. Existing lines keep their content (incl. CRLF).
-  const hadTrailingCrlf = original.endsWith('\r\n');
+  const hadTrailingCrlf = original.endsWith("\r\n");
   const body = original.replace(/\r?\n$/, "");
   const lines = body.length ? body.split("\n") : [];
   // The trailing newline stripped above took the final line's \r with it; restore

@@ -1,6 +1,7 @@
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
+
 import { PROJECT_SECTIONS, ProjectForm, type ProjectSection } from "../../../../components/project-form";
 import { useProjectFromParams, useProjectsContext } from "../../../../hooks/projects-context";
 

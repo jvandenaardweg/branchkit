@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import type { ProjectSummary } from "../shared/domain";
 
 // The mock closures read from a hoisted, per-test-mutable holder so a single set of

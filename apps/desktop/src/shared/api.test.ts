@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { IPC } from "./api";
 
 describe("IPC", () => {

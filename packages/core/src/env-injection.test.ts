@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 
 async function tmp(): Promise<string> {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { cachedMigrationScan, clearMigrationScanCache } from "./migration-scan-cache";
 
 const SQL = 'CREATE TABLE "x" ("id" int);';
