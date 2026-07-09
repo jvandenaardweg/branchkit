@@ -10,7 +10,9 @@
  * Field validity (Continue enabled) comes from the renderer-local setupProjectSchema via a
  * react-hook-form resolver, which reuses the same core helpers the preview does. Runtime
  * outcomes that aren't schema rules — the async connection probe and the add/update result —
- * stay imperative: a failing Test blocks Continue, and submit failures go to the form's root error.
+ * stay imperative: a failing Test blocks Continue, and submit failures go to the form's root
+ * error — connection failures there carry a "Check again" retry, since nothing else re-probes
+ * when the database comes back.
  *
  * Talks to `window.api` directly (not the projects context) because it owns the whole
  * test-then-create/update flow and only hands the id/name onward.
@@ -98,17 +100,20 @@ export function SetupProjectStep({
   const [connectionCheck, setConnectionCheck] = useState<TestConnectionResult | null>(null);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const testSeq = useRef(0);
-  const runTest = useCallback(async () => {
+  const runTest = useCallback(async (): Promise<TestConnectionResult | null> => {
     if (!dbNameFromConnectionString(connection)) {
-      return;
+      return null;
     }
     const seq = ++testSeq.current;
     setCheckingConnection(true);
     const result = await window.api.projects.testConnection(connection);
-    if (seq === testSeq.current) {
-      setConnectionCheck(result);
-      setCheckingConnection(false);
+    if (seq !== testSeq.current) {
+      // The connection string changed while probing — a newer run owns the state now.
+      return null;
     }
+    setConnectionCheck(result);
+    setCheckingConnection(false);
+    return result;
   }, [connection]);
 
   // A changed string invalidates any prior/in-flight result, then — once it parses — auto-runs the
@@ -158,7 +163,9 @@ export function SetupProjectStep({
     clearErrors("root");
     const test = await window.api.projects.testConnection(values.connection);
     if (!test.ok) {
-      setError("root", { message: test.error ?? "connection failed" });
+      // Typed "connection" so the error notice offers Check again — nothing else re-runs
+      // this probe when the database comes back (the auto-test only fires on string changes).
+      setError("root", { type: "connection", message: test.error ?? "connection failed" });
       return;
     }
     const trimmedName = values.name.trim();
@@ -195,8 +202,22 @@ export function SetupProjectStep({
     }
   };
 
+  // Check again on the connection root error: re-probe and clear (or refresh) the error,
+  // so restarting the database doesn't leave a stale failure on screen.
+  const retryConnection = async () => {
+    const result = await runTest();
+    if (!result) {
+      return;
+    }
+    if (result.ok) {
+      clearErrors("root");
+    } else {
+      setError("root", { type: "connection", message: result.error ?? "connection failed" });
+    }
+  };
+
   const canContinue = formState.isValid && !formState.isSubmitting && !duplicateProject;
-  const rootError = formState.errors.root?.message;
+  const rootError = formState.errors.root;
 
   return (
     <form onSubmit={handleSubmit(create)}>
@@ -308,7 +329,19 @@ export function SetupProjectStep({
             </div>
           </dl>
         </Card>
-        {rootError ? <Notice tone="red">{rootError}</Notice> : null}
+        {rootError?.message ? (
+          <Notice className="flex items-center justify-between gap-3" tone="red">
+            <span>{rootError.message}</span>
+            {rootError.type === "connection" ? (
+              <Button disabled={checkingConnection} onClick={retryConnection} size="sm" type="button" variant="outline">
+                {checkingConnection ? (
+                  <RefreshIcon aria-hidden className="animate-spin motion-reduce:animate-none" data-icon="inline-start" />
+                ) : null}
+                Check again
+              </Button>
+            ) : null}
+          </Notice>
+        ) : null}
         <div className="flex gap-2">
           {onCancel ? (
             <Button className="flex-1" disabled={formState.isSubmitting} onClick={onCancel} type="button" variant="outline">
