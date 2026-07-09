@@ -208,3 +208,25 @@ Later / explicitly deferred: npm distribution, cross-platform
 `cliProjectsPath()` (currently macOS-only — worth fixing opportunistically when
 touching `config.ts`, but not a goal of this effort), `protect`/`purge`
 commands, host-PATH/Docker pg-binary fallbacks.
+
+## As built (2026-07-09)
+
+Implemented on this branch with a few deliberate deltas from the plan above:
+
+- **No @clack/prompts.** The confirmation prompt (readline y/N) and the progress
+  renderer are hand-rolled in `src/cli/output.ts` — clack's TTY internals resisted
+  the 95% unit-coverage bar, and the needed surface was ~100 lines. commander +
+  picocolors landed as planned.
+- **The checklist reveals itself** (done steps settle as ✓ lines, the active step
+  animates on the last line) instead of pre-rendering pending ○ entries — no
+  cursor-up redraws, robust in any terminal, and no per-command step manifest to
+  keep in sync. Piped output prints `==> label` step lines (unnumbered — steps
+  stream from core, so totals aren't known up front) with decimated progress.
+- **`backup restore` needs no pg tools** — it is TEMPLATE-clone only; the gate
+  applies to `refresh`, `backup`, and `promote` exactly.
+- **Structured events shipped as planned**: `step:start`/`step:done`/`progress`
+  in core (`pg-ports.ts`), byte counting in `pg-tool-runner.ts` (progress against
+  `pg_database_size`), and the app's `ActionEvent` is now a type-only re-export of
+  the core event, so the app can adopt the same checklist rendering later.
+- **Docker CLI retired** (`worktree-db.ts`, `fake-shell.ts`, all `worktree:db:*`
+  scripts, and their dotenv/tsx dev-deps) once the unified CLI reached parity.

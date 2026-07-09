@@ -928,7 +928,7 @@ describe("promoteWorktreeDb best-effort stamp", () => {
 });
 
 describe("step events", () => {
-  function steps(events: WorktreeOpEvent[]): Array<[string, string]> {
+  function steps(events: WorktreeOpEvent[]): [string, string][] {
     return events.filter((e) => e.type === "step:start" || e.type === "step:done").map((e) => [e.type, e.step as string]);
   }
 
