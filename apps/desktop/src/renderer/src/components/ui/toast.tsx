@@ -17,13 +17,18 @@ interface ToastSpec {
  */
 const TOAST_DURATIONS: Partial<Record<ToastType, number>> = { error: 12_000, warning: 8000 };
 
+// Module-level so useToast() is referentially stable: the dispatcher is a dep of
+// use-action-runner's `run` useCallback, which feeds the topology context value and
+// memo'd components — a per-render closure here silently defeats that whole chain.
+const dispatchToast = ({ description, title, type = "success" }: ToastSpec): void => {
+  toast[type](title, { description, duration: TOAST_DURATIONS[type] });
+};
+
 /**
  * Transient top-center notifications for finished actions, rendered by the Sonner
  * `<Toaster>` mounted in main.tsx. This shim keeps the app's historical `useToast()(spec)`
  * API while Sonner owns stacking/swipe/hover-pause behavior and the per-type icon.
  */
 export function useToast(): (spec: ToastSpec) => void {
-  return ({ description, title, type = "success" }) => {
-    toast[type](title, { description, duration: TOAST_DURATIONS[type] });
-  };
+  return dispatchToast;
 }
