@@ -40,6 +40,7 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
   const ports: TopologyServicePorts = {
     getProject: (id) => project(id),
     getInitialActiveProjectId: () => null,
+    getPollIntervalMs: () => 8000,
     buildGraph: () => buildImpl(),
     getSnapshotState: () => null,
     broadcast: (u) => state.broadcasts.push(u),
@@ -314,6 +315,30 @@ describe("topology-service", () => {
     await flush();
     expect(builds).toBe(2);
     expect(h.state.pending?.ms).toBe(30_000);
+  });
+
+  it("honours the configured poll interval, flooring the background/unreachable cadences at 30s", async () => {
+    let intervalMs = 5000;
+    const h = makeService({ getInitialActiveProjectId: () => "p1", getPollIntervalMs: () => intervalMs });
+    const seq = [graph(true), graph(true), graph(true), graph(false)];
+    h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
+
+    h.svc.start();
+    await flush();
+    expect(h.state.pending?.ms).toBe(5000); // configured foreground cadence
+
+    h.svc.setForeground(false);
+    expect(h.state.pending?.ms).toBe(30_000); // background floored at 30s, not 5s
+    h.svc.setForeground(true);
+    await flush();
+    expect(h.state.pending?.ms).toBe(5000);
+
+    intervalMs = 60_000; // setting changed while a tick is pending — the next re-arm picks it up
+    await h.tick();
+    expect(h.state.pending?.ms).toBe(60_000);
+
+    await h.tick(); // unreachable build → the backoff is never faster than the configured cadence
+    expect(h.state.pending?.ms).toBe(60_000);
   });
 
   it("records foreground/suspended before start() without polling; start() then honours them", async () => {

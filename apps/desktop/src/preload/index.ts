@@ -63,6 +63,10 @@ const api: Api = {
   prune: (projectId) => ipcRenderer.invoke(IPC.gitPrune, projectId),
   staleWorktrees: (projectId) => ipcRenderer.invoke(IPC.gitStaleWorktrees, projectId),
   setDbProtected: (projectId, dbName, value) => ipcRenderer.invoke(IPC.dbSetProtected, projectId, dbName, value),
+  settings: {
+    getRefreshInterval: () => ipcRenderer.invoke(IPC.settingsGetRefreshInterval),
+    setRefreshInterval: (ms) => ipcRenderer.invoke(IPC.settingsSetRefreshInterval, ms),
+  },
   update: {
     check: () => ipcRenderer.invoke(IPC.updateCheck),
     download: () => ipcRenderer.invoke(IPC.updateDownload),
