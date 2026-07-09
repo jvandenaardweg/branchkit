@@ -48,6 +48,10 @@ const defaultBranchRefCache = new Map<string, CacheEntry<string | null>>();
 const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
 /** `worktreePath\0baseRef` -> the candidate ref that last won. Only the NAME is cached; its rev-list still runs every tick. */
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
+/** `repoDir\0sha\0treePath` -> ls-tree basenames. SHA-keyed, so entries are immutable; the TTL only bounds memory. */
+const treeDirectoriesCache = new Map<string, CacheEntry<string[]>>();
+/** `repoDir\0sha\0filePath` -> file content at that SHA (null = missing on the ref, cached too — immutable per SHA). */
+const treeFileCache = new Map<string, CacheEntry<string | null>>();
 
 function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): CacheEntry<T> | undefined {
   const entry = map.get(key);
@@ -62,6 +66,8 @@ export function clearGitCaches(): void {
   defaultBranchRefCache.clear();
   aheadBehindWinnerCache.clear();
   originRemoteUrlCache.clear();
+  treeDirectoriesCache.clear();
+  treeFileCache.clear();
 }
 
 /** The repo's `origin` remote URL, if configured; cached (it rarely changes). */
@@ -200,9 +206,25 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 }
 
 /**
+ * Resolved commit SHA of `ref`, or null when it doesn't resolve. Deliberately uncached:
+ * this IS the change detector for the ref-tree caches below — one cheap rev-parse per
+ * poll tick replaces an ls-tree/show whose output only changes when the ref moves.
+ */
+async function resolveRefSha(repoDir: string, ref: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--verify", `${ref}^{commit}`]);
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * List directory entry basenames inside `treePath` on a specific git ref, without
  * requiring that ref to be checked out. Used to read migration directories from the
- * default branch regardless of what the working tree has checked out.
+ * default branch regardless of what the working tree has checked out. Cached per
+ * resolved commit SHA (a tree at a SHA is immutable); when the ref doesn't resolve,
+ * the call falls through uncached to the historical failure handling.
  *
  * `git ls-tree --name-only` emits full repo-relative paths (e.g.
  * `prisma/migrations/2024…_init`), so entries are reduced to their basename to match
@@ -211,14 +233,26 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
  * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
 export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
+  const sha = await resolveRefSha(repoDir, ref);
+  const key = sha === null ? null : `${repoDir}\0${sha}\0${treePath}`;
+  if (key !== null) {
+    const cached = cacheGet(treeDirectoriesCache, key);
+    if (cached) {
+      return cached.value;
+    }
+  }
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
     const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, path]);
-    return stdout
+    const entries = stdout
       .trim()
       .split("\n")
       .filter(Boolean)
       .map((entry) => entry.split("/").pop() ?? entry);
+    if (key !== null) {
+      treeDirectoriesCache.set(key, { at: Date.now(), value: entries });
+    }
+    return entries;
   } catch (error) {
     console.error(`git ls-tree failed for ${ref}:${treePath}:`, error instanceof Error ? error.message : error);
     return [];
@@ -230,14 +264,30 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
  * out. Used by hash-based migration adapters to read a committed migration journal.
  * A missing path on the ref is an expected case (not every ref has every file), so —
  * unlike {@link listTreeDirectories} — this returns null on ANY error without logging.
+ * Cached per resolved commit SHA like {@link listTreeDirectories} (missing-path nulls
+ * included — a path absent at a SHA stays absent); an unresolvable ref falls through
+ * uncached.
  */
 export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
+  const sha = await resolveRefSha(repoDir, ref);
+  const key = sha === null ? null : `${repoDir}\0${sha}\0${filePath}`;
+  if (key !== null) {
+    const cached = cacheGet(treeFileCache, key);
+    if (cached) {
+      return cached.value;
+    }
+  }
+  let value: string | null;
   try {
     const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
-    return stdout;
+    value = stdout;
   } catch {
-    return null;
+    value = null;
   }
+  if (key !== null) {
+    treeFileCache.set(key, { at: Date.now(), value });
+  }
+  return value;
 }
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {

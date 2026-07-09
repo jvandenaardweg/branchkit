@@ -157,6 +157,9 @@ describe("defaultBranchRef", () => {
 describe("listTreeDirectories", () => {
   it("appends a trailing slash to the tree path and reduces entries to their basename", async () => {
     mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
       if (args.includes("ls-tree")) {
         return "prisma/migrations/20240101_init\nprisma/migrations/20240202_more\n";
       }
@@ -166,11 +169,14 @@ describe("listTreeDirectories", () => {
     const entries = await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
 
     expect(entries).toEqual(["20240101_init", "20240202_more"]);
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
   });
 
   it("passes a tree path that already ends with a trailing slash through unchanged", async () => {
     mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
       if (args.includes("ls-tree")) {
         return "";
       }
@@ -178,11 +184,14 @@ describe("listTreeDirectories", () => {
     });
 
     expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations/")).toEqual([]);
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
   });
 
   it("returns [] for a non-existent path (empty output, zero exit)", async () => {
     mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
       if (args.includes("ls-tree")) {
         return "\n";
       }
@@ -190,6 +199,28 @@ describe("listTreeDirectories", () => {
     });
 
     expect(await listTreeDirectories("/repo", "HEAD", "no/such/dir")).toEqual([]);
+  });
+
+  it("caches entries per resolved commit SHA and re-fetches when the ref moves", async () => {
+    let sha = "abc123";
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return `${sha}\n`;
+      }
+      if (args.includes("ls-tree")) {
+        return `prisma/migrations/20240101_init_${sha}\n`;
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
+    // Second call resolved the SHA again but served ls-tree from the cache.
+    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(1);
+
+    sha = "def456";
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_def456"]);
+    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(2);
   });
 
   it("logs and returns [] on a genuine git failure (bad ref)", async () => {
@@ -223,6 +254,9 @@ describe("listTreeDirectories", () => {
 describe("readTreeFile", () => {
   it("returns the file content at the given ref", async () => {
     mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
       if (args.includes("show")) {
         return '{"entries":[]}';
       }
@@ -230,7 +264,30 @@ describe("readTreeFile", () => {
     });
 
     expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "show", "HEAD:drizzle/meta/_journal.json"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "show", "HEAD:drizzle/meta/_journal.json"]);
+  });
+
+  it("caches content per resolved commit SHA, including a missing-path null", async () => {
+    let showCalls = 0;
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return "abc123\n";
+      }
+      if (args.includes("show")) {
+        showCalls += 1;
+        if (String(args.at(-1)).includes("missing.json")) {
+          throw new Error("fatal: path 'missing.json' does not exist in 'HEAD'");
+        }
+        return '{"entries":[]}';
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
+    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
+    expect(showCalls).toBe(2);
   });
 
   it("returns null without logging when the path is missing on the ref", async () => {
