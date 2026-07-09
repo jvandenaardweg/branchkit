@@ -278,7 +278,7 @@ export function TopologyPanes({
           <div className="absolute inset-x-0 -inset-y-2" />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col">
           <ActivityLog busy={busy !== null} events={events} onClear={clear} />
           {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
         </div>
