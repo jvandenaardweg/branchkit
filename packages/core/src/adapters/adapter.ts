@@ -66,9 +66,17 @@ export interface MigrationAdapter {
   readMigrationSql(worktreeDir: string, name: string): Promise<string | null>;
 }
 
-/** Postgres "relation does not exist" — e.g. the `_prisma_migrations` table is absent. */
+/**
+ * Postgres "relation does not exist" (42P01) — e.g. the `_prisma_migrations` table is
+ * absent — or "invalid schema name" (3F000) — e.g. querying `"drizzle"."__drizzle_migrations"`
+ * when the `drizzle` schema itself doesn't exist yet.
+ */
 export function isMissingRelationError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "42P01");
+  if (!(error && typeof error === "object" && "code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: string }).code;
+  return code === "42P01" || code === "3F000";
 }
 
 /** Directory entry as seen by {@link findRepoDir}; injectable so tests never touch the real fs. */
