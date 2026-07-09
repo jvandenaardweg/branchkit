@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { app, BrowserWindow, powerMonitor, session, shell } from "electron";
+
 import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
 import { startAutoProvisionService } from "./auto-provision-service";
 import { syncCliProjectsFile } from "./cli-config";

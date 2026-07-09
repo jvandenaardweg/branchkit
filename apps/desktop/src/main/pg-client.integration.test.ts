@@ -10,9 +10,11 @@
  * Docker-less CI stays green); the fast fake-`pg` suites remain the coverage floor.
  */
 import { execFileSync } from "node:child_process";
+
 import { backupDbPrefix, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { createConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
 
 function hasDocker(): boolean {

@@ -1,8 +1,10 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import { describe, expect, it, vi } from "vitest";
+
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import {
   DEFAULT_DEPS,
@@ -470,7 +472,7 @@ describe("runPromote", () => {
     expect(pg.applied.get("app_dev")).toEqual(["m1"]);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     // Base was preserved as a timestamped backup first.
-    expect(Array.from(pg.dbs).some((name) => /^app_dev_bak_\d{14}$/.test(name))).toBe(true);
+    expect([...pg.dbs].some((name) => /^app_dev_bak_\d{14}$/.test(name))).toBe(true);
     expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
   });
 
@@ -591,6 +593,7 @@ describe("non-Error failure paths in the hook wrappers", () => {
 
   it("claude-create relays a non-Error provisioning failure as a warning and still delivers the worktree", async () => {
     const { deps } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no ref") } });
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("weird string failure");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { print, lines } = collectPrint();
@@ -605,6 +608,7 @@ describe("non-Error failure paths in the hook wrappers", () => {
 
   it("claude-remove swallows a non-Error failure as a warning", async () => {
     const { deps } = fakeDeps({ paths: ["/wt"] });
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("boom string");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {

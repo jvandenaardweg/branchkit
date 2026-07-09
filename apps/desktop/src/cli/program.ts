@@ -7,6 +7,7 @@
  * (missing --yes off a TTY, absent pg tools, core "refusing to …" guards).
  */
 import { Command, CommanderError } from "commander";
+
 import {
   type CommandDeps,
   DEFAULT_DEPS,
@@ -54,7 +55,9 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
 
   program
     .name("pg-worktrees")
-    .description("Database branches for git worktrees — every branch gets its own Postgres database, cloned instantly from a snapshot of your dev data. Docker-free, app-bundled.")
+    .description(
+      "Database branches for git worktrees — every branch gets its own Postgres database, cloned instantly from a snapshot of your dev data. Docker-free, app-bundled."
+    )
     .version(VERSION, "-V, --version", "print the CLI version")
     .exitOverride()
     .showSuggestionAfterError(true)

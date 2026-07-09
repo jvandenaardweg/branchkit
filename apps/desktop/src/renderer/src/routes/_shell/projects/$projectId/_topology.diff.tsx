@@ -1,4 +1,5 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
+
 import { DiffLoading, MigrationDiffScreen } from "../../../../components/migration-diff-screen";
 import { useTopologyView } from "../../../../components/topology-view-context";
 

@@ -7,7 +7,7 @@ export function usePersistedNumber(
   { min, max }: { min: number; max: number }
 ): [number, (value: number) => void] {
   const [value, setValue] = useState(() => {
-    const stored = Number.parseFloat(localStorage.getItem(key) ?? "");
+    const stored = Number(localStorage.getItem(key) ?? "");
     return Number.isFinite(stored) ? Math.min(max, Math.max(min, stored)) : fallback;
   });
 

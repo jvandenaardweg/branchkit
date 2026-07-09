@@ -25,6 +25,7 @@ import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
+
 import { FlickeringGrid } from "./flickering-grid";
 import { CheckIcon, ChevronLeftIcon, MinusIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";

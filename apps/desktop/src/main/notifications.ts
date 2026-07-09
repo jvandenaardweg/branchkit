@@ -8,6 +8,7 @@
  * otherwise a no-op.
  */
 import { Notification } from "electron";
+
 import type { NotificationSpec } from "../shared/action-outcome";
 
 export { type NotificationSpec, notificationFor } from "../shared/action-outcome";

@@ -3,6 +3,7 @@ import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { beforeEach, describe, expect, it } from "vitest";
+
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 import { clearMigrationScanCache } from "./migration-scan-cache";
 import type { CatalogDb } from "./pg-client";
@@ -529,6 +530,7 @@ describe("buildTopology edge branches", () => {
         adapter: new FakeAdapter({}, {}),
         databases: [],
         worktrees: WORKTREES,
+        // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
         listDatabases: () => Promise.reject("kaboom"),
       })
     );

@@ -2,6 +2,7 @@ import { type MigrationAdapter, NoneAdapter } from "@pg-worktrees/core/migration
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { describe, expect, it } from "vitest";
+
 import type { WorktreeInfo } from "./git";
 import { type MigrationDiffDeps, worktreeMigrationDiff } from "./migration-diff";
 

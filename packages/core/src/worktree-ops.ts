@@ -394,7 +394,9 @@ async function replaceBaseAndSnapshot(
     if (preserved === source) {
       throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
     }
-    await step(ctx, "preserve-base", `preserve ${baseDbName} -> ${preserved} (TEMPLATE)`, () => cloneViaTemplate(ctx, baseDbName, preserved));
+    await step(ctx, "preserve-base", `preserve ${baseDbName} -> ${preserved} (TEMPLATE)`, () =>
+      cloneViaTemplate(ctx, baseDbName, preserved)
+    );
     log(ctx, `backup ready: ${preserved}`);
     backup = preserved; // assign only after success so the failure path never names a backup that doesn't exist
   } else {
@@ -402,14 +404,19 @@ async function replaceBaseAndSnapshot(
   }
 
   try {
-    await step(ctx, "replace-base", `replace ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : " (pg_dump | pg_restore)"}`, async () => {
-      if (opts.cloneBase === "template") {
-        await cloneViaTemplate(ctx, source, baseDbName);
-      } else {
-        await cloneViaDump(ctx, source, baseDbName);
+    await step(
+      ctx,
+      "replace-base",
+      `replace ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : " (pg_dump | pg_restore)"}`,
+      async () => {
+        if (opts.cloneBase === "template") {
+          await cloneViaTemplate(ctx, source, baseDbName);
+        } else {
+          await cloneViaDump(ctx, source, baseDbName);
+        }
+        await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
       }
-      await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
-    });
+    );
 
     await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (TEMPLATE)`, async () => {
       ctx.onSnapshotRebuildStart?.();

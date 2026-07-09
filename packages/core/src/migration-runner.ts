@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+
 import type { OnEvent } from "./pg-ports";
 
 const MIGRATE_COMMAND_TIMEOUT_MS = 5 * 60_000;

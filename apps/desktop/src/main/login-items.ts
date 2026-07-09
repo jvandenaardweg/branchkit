@@ -4,6 +4,7 @@
  * through `app.setLoginItemSettings()`. Pure logic lives in login-item-model.ts.
  */
 import { app } from "electron";
+
 import type { LoginItemState } from "../shared/api";
 import { toLoginItemState, UNSUPPORTED_LOGIN_ITEM } from "./login-item-model";
 

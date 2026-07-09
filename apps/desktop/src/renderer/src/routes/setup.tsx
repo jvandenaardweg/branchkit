@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
+
 import { SetupWizard } from "../components/setup-wizard";
 import { useOpenProjectNavigation } from "../hooks/projects-context";
 

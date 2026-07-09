@@ -6,6 +6,7 @@
  * behind a native confirm dialog (Promote = simple Yes/No).
  */
 import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
+
 import { IPC, type TopologyUpdate, type UpdateStatus } from "../shared/api";
 import type { ActionKind, ActionRequest, ProjectSummary } from "../shared/domain";
 import { updatePresentation } from "../shared/update-presentation";

@@ -3,6 +3,7 @@ import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "@shared/domain";
 import { memo, useMemo, useState } from "react";
+
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
 import { ArrowDownIcon, ArrowUpIcon, LockIcon } from "./icons";

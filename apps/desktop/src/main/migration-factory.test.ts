@@ -1,5 +1,6 @@
 import { NoneAdapter, PrismaMigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { describe, expect, it } from "vitest";
+
 import { buildMigrationAdapter } from "./migration-factory";
 
 describe("buildMigrationAdapter", () => {

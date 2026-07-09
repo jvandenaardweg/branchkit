@@ -43,8 +43,8 @@ Checks:
 
 ```bash
 pnpm type-check    # tsc --noEmit across workspaces
-pnpm lint          # biome lint --write (via ultracite)
-pnpm format        # biome check --write
+pnpm lint          # oxlint --fix (ultracite presets)
+pnpm format        # oxfmt
 pnpm test          # vitest (packages/core and apps/desktop)
 ```
 

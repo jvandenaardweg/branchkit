@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import type { ProjectInput } from "../shared/domain";
 
 // Hoisted spies + fake-store registry so the vi.mock factories (also hoisted) can

@@ -8,6 +8,7 @@
  * by re-parsing the file.
  */
 import { join } from "node:path";
+
 import type { CliInstallStatus } from "../shared/api";
 
 /** `~/.local/bin` — user-writable, no sudo; hooks embed this absolute path so PATH is optional. */

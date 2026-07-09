@@ -19,13 +19,14 @@
     "desktop": "pnpm --filter=@pg-worktrees/desktop dev"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.1",
     "@commitlint/cli": "^21.2.0",
     "@commitlint/config-conventional": "^21.2.0",
     "lefthook": "^2.1.9",
-    "turbo": "^2.10.2",
-    "typescript": "^6.0.3",
-    "ultracite": "7.8.3"
+    "oxfmt": "^0.58.0",
+    "oxlint": "^1.73.0",
+    "turbo": "^2.10.4",
+    "typescript": "^7.0.2",
+    "ultracite": "7.9.3"
   },
   "packageManager": "pnpm@11.6.0",
   "engines": {

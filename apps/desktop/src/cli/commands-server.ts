@@ -5,6 +5,7 @@
  * derives a name or bypasses a guard the app wouldn't.
  */
 import { resolve } from "node:path";
+
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { findOrphanDbNames, parseBackupTimestamp } from "@pg-worktrees/core/worktree-naming";
 import {
@@ -17,6 +18,7 @@ import {
   restoreBackupDb,
   sweepOrphanDbs,
 } from "@pg-worktrees/core/worktree-ops";
+
 import { assertPgToolsAvailable, type CommandDeps, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands";
 import type { CliContext } from "./context";
 
@@ -104,7 +106,9 @@ export async function runBackupRestore(
 async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; orphans: string[] }> {
   const { cli, startDir } = await projectContext(args, deps);
   const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
-  const branches = (await worktreeRecords(deps, startDir)).map((record) => record.branch).filter((branch): branch is string => branch !== null);
+  const branches = (await worktreeRecords(deps, startDir))
+    .map((record) => record.branch)
+    .filter((branch): branch is string => branch !== null);
   return { cli, orphans: findOrphanDbNames(names, branches, cli.entry.naming) };
 }
 
@@ -148,8 +152,6 @@ export async function runSweep(
   }
   const result = await sweepOrphanDbs(cli.ctx, orphans);
   print(
-    args.json
-      ? JSON.stringify(result)
-      : `swept ${result.dropped.length} orphaned database(s), skipped ${result.skipped.length} protected`
+    args.json ? JSON.stringify(result) : `swept ${result.dropped.length} orphaned database(s), skipped ${result.skipped.length} protected`
   );
 }

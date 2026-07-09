@@ -14,6 +14,7 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
+
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
 import { FitViewIcon, RefreshIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
@@ -317,7 +318,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     return { nodes: flowNodes, edges: flowEdges };
     // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
-  }, [graph, selectedId, showAll, now, baseName, reducedMotion]);
+  }, [graph, selectedId, showAll, now, baseName, snapshotName, reducedMotion]);
 
   useEffect(() => {
     if (nodes.length === 0) {
@@ -374,7 +375,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       return;
     }
     const nodeEl = (document.activeElement as HTMLElement | null)?.closest(".react-flow__node") as HTMLElement | null;
-    const id = nodeEl?.getAttribute("data-id");
+    const id = nodeEl?.dataset.id;
     const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
     if (!node || node.type === "summary") {
       return;

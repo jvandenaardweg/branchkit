@@ -1,5 +1,6 @@
 import { createFileRoute, Navigate, Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
+
 import { TopologyView } from "../../../../components/topology-view";
 import { useProjectFromParams } from "../../../../hooks/projects-context";
 

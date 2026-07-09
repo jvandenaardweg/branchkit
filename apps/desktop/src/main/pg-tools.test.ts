@@ -16,6 +16,7 @@ const runner = vi.hoisted(() => ({
 vi.mock("./pg-tool-runner", () => runner);
 
 import { app } from "electron";
+
 import { availablePgMajors, createPgToolRunner, pgBinDir } from "./pg-tools";
 
 const appMock = app as unknown as { isPackaged: boolean; getAppPath: () => string };
