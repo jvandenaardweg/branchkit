@@ -16,7 +16,13 @@ import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-ins
 import type { ConfigStore } from "./config-store";
 import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, originRemoteUrl, pruneWorktrees, toExternalGitUrl } from "./git";
 import { getProjectAvatar } from "./github-avatar";
-import { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } from "./integrations";
+import {
+  applyIntegration,
+  assertIntegrationTool,
+  getIntegrationsStatus,
+  previewIntegration,
+  removeIntegrationConfig,
+} from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { worktreeMigrationDiff } from "./migration-diff";
 import { buildMigrationAdapter } from "./migration-factory";
@@ -243,5 +249,8 @@ export function registerIpc(): void {
   );
   handle(IPC.integrationsApply, (_event, projectId: string, tool: unknown) =>
     applyIntegration(requireRepoDir(store, projectId), assertIntegrationTool(tool))
+  );
+  handle(IPC.integrationsRemove, (_event, projectId: string, tool: unknown) =>
+    removeIntegrationConfig(requireRepoDir(store, projectId), assertIntegrationTool(tool))
   );
 }

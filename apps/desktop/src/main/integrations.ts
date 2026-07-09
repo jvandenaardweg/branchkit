@@ -11,7 +11,7 @@ import { dirname, resolve, sep } from "node:path";
 
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "../shared/api";
 import { getCliInstallStatus } from "./cli-install";
-import { detectIntegration, mergeIntegration } from "./integration-config";
+import { detectIntegration, mergeIntegration, removeIntegration } from "./integration-config";
 import { INTEGRATION_TOOLS, type IntegrationTool, templateFor } from "./integration-templates";
 
 function configPathFor(repoDir: string, tool: IntegrationTool): string {
@@ -76,6 +76,17 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
   const after = mergeIntegration(tool, readIfExists(filePath));
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, after);
+  return getIntegrationsStatus(repoDir);
+}
+
+/** Strip our hook entries from the tool's config file (reverse of apply). */
+export function removeIntegrationConfig(repoDir: string, tool: IntegrationTool): IntegrationsStatus {
+  const filePath = configPathFor(repoDir, tool);
+  const existing = readIfExists(filePath);
+  // No file → nothing of ours to remove; don't create one just to write "{}".
+  if (existing !== null) {
+    writeFileSync(filePath, removeIntegration(tool, existing));
+  }
   return getIntegrationsStatus(repoDir);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detectClaude, detectCursor, mergeClaude, mergeCursor } from "./integration-config";
+import { detectClaude, detectCursor, mergeClaude, mergeCursor, removeClaude, removeCursor } from "./integration-config";
 import { CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND, PORTABLE_SHIM } from "./integration-templates";
 
 /** A config written by an older build that baked the user's absolute shim path. */
@@ -152,5 +152,65 @@ describe("cursor — merge", () => {
   it("refuses the script-path form and invalid JSON", () => {
     expect(() => mergeCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }))).toThrow(/script-path form/);
     expect(() => mergeCursor("{ nope")).toThrow(/not valid JSON/);
+  });
+});
+
+describe("claude — remove", () => {
+  it("undoes a merge exactly, leaving foreign keys and hooks intact", () => {
+    const foreign = {
+      permissions: { allow: ["Bash"] },
+      hooks: { PostToolUse: [{ hooks: [{ type: "command", command: "eslint --fix" }] }] },
+    };
+    const merged = mergeClaude(JSON.stringify(foreign));
+    expect(JSON.parse(removeClaude(merged))).toEqual(foreign);
+    expect(detectClaude(removeClaude(merged))).toBe("not-configured");
+  });
+
+  it("removes stale (old shim path) commands too", () => {
+    const removed = JSON.parse(removeClaude(STALE_CLAUDE));
+    expect(removed.hooks).toBeUndefined();
+  });
+
+  it("keeps foreign commands that share our matcher entry", () => {
+    const content = JSON.stringify({
+      hooks: {
+        WorktreeCreate: [
+          {
+            hooks: [
+              { type: "command", command: CLAUDE_CREATE_COMMAND },
+              { type: "command", command: "echo hi" },
+            ],
+          },
+        ],
+        WorktreeRemove: [{ hooks: [{ type: "command", command: CLAUDE_REMOVE_COMMAND }] }],
+      },
+    });
+    const removed = JSON.parse(removeClaude(content));
+    expect(removed.hooks.WorktreeCreate).toEqual([{ hooks: [{ type: "command", command: "echo hi" }] }]);
+    expect(removed.hooks.WorktreeRemove).toBeUndefined();
+  });
+
+  it("is a no-op on content without our commands, and rejects invalid JSON", () => {
+    const untouched = JSON.stringify({ hooks: { WorktreeCreate: "nope" } }, null, 2);
+    expect(removeClaude(untouched)).toBe(`${untouched}\n`);
+    expect(removeClaude(null)).toBe("{}\n");
+    expect(() => removeClaude("{ nope")).toThrow(/not valid JSON/);
+  });
+});
+
+describe("cursor — remove", () => {
+  it("undoes a merge exactly, keeping foreign commands and dropping emptied keys", () => {
+    const existing = JSON.stringify({ "setup-worktree": ["npm ci"] });
+    const removed = JSON.parse(removeCursor(mergeCursor(existing)));
+    expect(removed).toEqual({ "setup-worktree": ["npm ci"] });
+    expect(JSON.parse(removeCursor(mergeCursor(null)))).toEqual({});
+  });
+
+  it("removes stale commands wherever they live and leaves the script-path form alone", () => {
+    const stale = JSON.stringify({ "setup-worktree-unix": ['"/Users/old/.local/bin/pg-worktrees" ensure'] });
+    expect(JSON.parse(removeCursor(stale))).toEqual({});
+    const script = JSON.stringify({ "setup-worktree": "./setup.sh" }, null, 2);
+    expect(removeCursor(script)).toBe(`${script}\n`);
+    expect(() => removeCursor("{ nope")).toThrow(/not valid JSON/);
   });
 });
