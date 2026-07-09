@@ -57,8 +57,8 @@ banner when a new version is available, and (with automatic updates on, the defa
 installs it the next time you quit. No re-downloading.
 
 You'll also need a **local PostgreSQL server (13+)** with a role that can `CREATE DATABASE`,
-and a repo to develop in — Prisma projects get full migration guarding; any other repo works
-with guarding off.
+and a repo to develop in — Prisma and Drizzle projects get full migration guarding; any other
+repo works with guarding off.
 
 ---
 
@@ -72,7 +72,8 @@ On first launch, fill in three fields:
   encrypted in your OS keychain.
 
 Everything else is derived and previewed live: the snapshot/branch/backup names,
-Prisma-vs-none guarding (auto-detected), and the `.env.local` wiring. Hit **Create** and watch
+the migration adapter (Prisma, Drizzle, or none — auto-detected), and the `.env.local`
+wiring. Hit **Create** and watch
 your first snapshot build in the topology graph. From there you can:
 
 - **Branch a database** for any worktree, from the graph or the menu-bar tray.
@@ -135,7 +136,8 @@ flowchart LR
 ## Your migrations stay the source of truth
 
 pg-worktrees **never diffs schemas or writes DDL** — all schema movement is a wholesale
-`pg_dump | pg_restore` or a template copy, and it never runs `prisma migrate` for you.
+`pg_dump | pg_restore` or a template copy, and it never runs `prisma migrate` or
+`drizzle-kit migrate` for you.
 
 Instead, merge-back is gated by your migration history. Before a promote, the branch's applied
 migrations are compared to your **primary checkout's** on-disk migrations, and promote is
@@ -210,8 +212,10 @@ The app can also poll for new/removed worktrees as a backstop. Everything automa
 
 - **Local development only** — not for production; trusts your machine.
 - **macOS only.**
-- **Prisma or nothing** — migration guarding supports Prisma or a `none` mode; no other ORM
-  adapter yet.
+- **Prisma or Drizzle** — migration guarding supports Prisma and Drizzle (`drizzle-kit`)
+  adapters, or a `none` mode; no other ORM adapter yet. Your Prisma datasource /
+  `drizzle.config.ts` must read the connection from env (e.g. `process.env.DATABASE_URL`) —
+  a hardcoded URL bypasses the per-worktree connection the tool injects.
 - **PostgreSQL 13+** (collation repair needs 15+); clones need an idle, connection-free
   template.
 - **One active project** is live-polled at a time.

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `pg-worktrees` is a **database branching tool for local Postgres** — not a worktree
 manager. Every git worktree/branch gets its own database, instantly cloned from an idle
 snapshot of a base database, so parallel branches never stomp each other's schema or
-Prisma migration history. Git worktrees/branches are only how databases are named and
+migration history (Prisma or Drizzle). Git worktrees/branches are only how databases are named and
 discovered — the tool never creates or removes worktrees. It ships as a standalone,
 multi-project **Electron app** (`apps/desktop`) that runs all DB operations in-process
 against bundled `pg_dump`/`pg_restore` (no Docker).
