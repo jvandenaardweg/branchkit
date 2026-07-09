@@ -1,6 +1,7 @@
 import { Button } from "@pg-worktrees/ui/components/button";
+import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { Switch } from "@pg-worktrees/ui/components/switch";
-import type { CliInstallStatus, LoginItemState } from "@shared/api";
+import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { DownloadIcon, RefreshIcon, SettingsIcon } from "./icons";
@@ -23,6 +24,11 @@ const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; d
 ];
 
 const NAV: SettingsNavItem[] = SECTIONS.map(({ value, label, icon }) => ({ value, label, icon }));
+
+const REFRESH_OPTIONS = REFRESH_INTERVAL_OPTIONS_MS.map((ms) => ({
+  value: String(ms),
+  label: ms >= 60_000 ? "1 minute" : `${ms / 1000} seconds`,
+}));
 
 /** Settings sections, in nav order. The route validates `?section=` against these. */
 export const APP_SECTIONS = ["general", "cli"] as const;
@@ -50,6 +56,8 @@ function GeneralSection() {
   const [error, setError] = useState<string | null>(null);
   const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null);
   const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
+  const [refreshInterval, setRefreshInterval] = useState<number | null>(null);
+  const [refreshIntervalBusy, setRefreshIntervalBusy] = useState(false);
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -117,6 +125,38 @@ function GeneralSection() {
     };
   }, []);
 
+  // Read the refresh interval on mount and re-read on focus (same source-of-truth pattern).
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await window.api.settings.getRefreshInterval();
+        if (!cancelled) {
+          setRefreshInterval(next);
+        }
+      } catch (err) {
+        console.error("settings.getRefreshInterval failed:", err);
+      }
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+
+  const changeRefreshInterval = async (value: string) => {
+    setRefreshIntervalBusy(true);
+    try {
+      setRefreshInterval(await window.api.settings.setRefreshInterval(Number(value)));
+    } catch (err) {
+      console.error("settings.setRefreshInterval failed:", err);
+    } finally {
+      setRefreshIntervalBusy(false);
+    }
+  };
+
   const toggleAutoUpdate = async (enabled: boolean) => {
     setAutoUpdateBusy(true);
     try {
@@ -167,6 +207,19 @@ function GeneralSection() {
         }
         description="Download updates in the background and install them when the app restarts."
         label="Automatic updates"
+      />
+      <SettingRow
+        control={
+          <Select
+            className="w-36"
+            disabled={refreshInterval === null || refreshIntervalBusy}
+            onValueChange={changeRefreshInterval}
+            options={REFRESH_OPTIONS}
+            value={String(refreshInterval ?? DEFAULT_REFRESH_INTERVAL_MS)}
+          />
+        }
+        description="How often the window and menu bar re-read git and Postgres. Polling slows automatically while no window is visible."
+        label="Refresh interval"
       />
     </SettingsSection>
   );

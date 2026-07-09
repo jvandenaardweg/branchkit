@@ -128,6 +128,8 @@ const store = {
   get: vi.fn(),
   getLastActiveProjectId: vi.fn(),
   setLastActiveProjectId: vi.fn(),
+  getRefreshIntervalMs: vi.fn(),
+  setRefreshIntervalMs: vi.fn(),
 };
 
 /** A senderFrame whose url is trusted (isAppRendererUrl mocked to true by default). */
@@ -487,6 +489,20 @@ describe("dbSetProtected", () => {
       "app_dev_wt_foo",
       true
     );
+    expect(h.refreshNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("app settings channels", () => {
+  it("settingsGetRefreshInterval reads the store", () => {
+    store.getRefreshIntervalMs.mockReturnValue(15_000);
+    expect(call(IPC.settingsGetRefreshInterval)).toBe(15_000);
+  });
+
+  it("settingsSetRefreshInterval persists, re-arms the poll, and returns the applied value", () => {
+    store.getRefreshIntervalMs.mockReturnValue(30_000);
+    expect(call(IPC.settingsSetRefreshInterval, 30_000)).toBe(30_000);
+    expect(store.setRefreshIntervalMs).toHaveBeenCalledWith(30_000);
     expect(h.refreshNow).toHaveBeenCalledTimes(1);
   });
 });

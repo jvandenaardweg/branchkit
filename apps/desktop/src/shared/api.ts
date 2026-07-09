@@ -75,6 +75,10 @@ export const IPC = {
   updateSetAuto: "update:setAutoUpdate",
   /** main -> renderer broadcast for updater status. */
   updateStatus: "update:status",
+  /** Renderer -> main: read the app-wide topology refresh interval (ms). */
+  settingsGetRefreshInterval: "settings:getRefreshInterval",
+  /** Renderer -> main: write the refresh interval; returns the applied (normalized) value. */
+  settingsSetRefreshInterval: "settings:setRefreshInterval",
   loginItemGet: "login-item:get",
   loginItemSet: "login-item:set",
   cliStatus: "cli:status",
@@ -85,6 +89,16 @@ export const IPC = {
   integrationsApply: "integrations:apply",
   integrationsRemove: "integrations:remove",
 } as const;
+
+/** Selectable foreground poll cadences for the topology refresh (Settings → General). */
+export const REFRESH_INTERVAL_OPTIONS_MS = [5000, 8000, 15_000, 30_000, 60_000] as const;
+export type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS_MS)[number];
+export const DEFAULT_REFRESH_INTERVAL_MS: RefreshIntervalMs = 8000;
+
+/** Coerce a persisted/IPC value onto an allowed option; anything else falls back to the default. */
+export function normalizeRefreshIntervalMs(value: unknown): RefreshIntervalMs {
+  return REFRESH_INTERVAL_OPTIONS_MS.includes(value as RefreshIntervalMs) ? (value as RefreshIntervalMs) : DEFAULT_REFRESH_INTERVAL_MS;
+}
 
 /** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
 export interface TopologyUpdate {
@@ -268,6 +282,12 @@ export interface Api {
   runAction(projectId: string, request: ActionRequest, onEvent: (event: ActionEvent) => void): ActionHandle;
   /** Pin (or unpin) a worktree database; a fresh topology is pushed afterwards. */
   setDbProtected(projectId: string, dbName: string, value: boolean): Promise<void>;
+  settings: {
+    /** The app-wide topology refresh interval in ms (the foreground poll cadence). */
+    getRefreshInterval(): Promise<number>;
+    /** Persist the refresh interval and re-arm the poll; returns the applied (normalized) value. */
+    setRefreshInterval(ms: number): Promise<number>;
+  };
   /** The worktrees a `prune` would remove right now — the stale-prune dialog's preview. */
   staleWorktrees(projectId: string): Promise<StaleWorktree[]>;
   topology: {

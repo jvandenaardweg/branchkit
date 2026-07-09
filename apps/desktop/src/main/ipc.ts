@@ -231,6 +231,15 @@ export function registerIpc(): void {
     topologyService.refreshNow();
   });
 
+  // --- app settings ---
+  handle(IPC.settingsGetRefreshInterval, () => store.getRefreshIntervalMs());
+  handle(IPC.settingsSetRefreshInterval, (_event, ms: number) => {
+    store.setRefreshIntervalMs(ms);
+    // Apply live: poll now and re-arm at the new cadence instead of waiting out the old tick.
+    topologyService.refreshNow();
+    return store.getRefreshIntervalMs();
+  });
+
   // --- launch at login ---
   handle(IPC.loginItemGet, () => getLoginItemState());
   handle(IPC.loginItemSet, (_event, openAtLogin: boolean) => setOpenAtLogin(openAtLogin === true));

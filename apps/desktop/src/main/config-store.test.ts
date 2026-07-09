@@ -6,6 +6,7 @@ import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProje
 function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
   let data: StoredProject[] = [];
   let lastActiveProjectId: string | null = null;
+  let refreshIntervalMs = 8000;
   return {
     get data() {
       return data;
@@ -17,6 +18,10 @@ function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
     readLastActiveProjectId: () => lastActiveProjectId,
     writeLastActiveProjectId: (id) => {
       lastActiveProjectId = id;
+    },
+    readRefreshIntervalMs: () => refreshIntervalMs,
+    writeRefreshIntervalMs: (ms) => {
+      refreshIntervalMs = ms;
     },
   };
 }
@@ -175,6 +180,24 @@ describe("ConfigStore", () => {
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
     expect(store.getLastActiveProjectId()).toBeNull();
     expect(() => store.setLastActiveProjectId("x")).not.toThrow();
+  });
+
+  it("round-trips the refresh interval, normalizing unknown values to the default", () => {
+    const { store } = makeStore();
+    expect(store.getRefreshIntervalMs()).toBe(8000);
+
+    store.setRefreshIntervalMs(30_000);
+    expect(store.getRefreshIntervalMs()).toBe(30_000);
+
+    store.setRefreshIntervalMs(1234); // not an allowed option → falls back to the default
+    expect(store.getRefreshIntervalMs()).toBe(8000);
+  });
+
+  it("defaults the refresh interval when persistence doesn't support it", () => {
+    const persistence: ProjectsPersistence = { read: () => [], write: () => {} };
+    const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+    expect(store.getRefreshIntervalMs()).toBe(8000);
+    expect(() => store.setRefreshIntervalMs(30_000)).not.toThrow();
   });
 
   it("round-trips provisioning settings", () => {
