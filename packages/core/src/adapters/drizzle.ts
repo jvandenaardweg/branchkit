@@ -10,6 +10,7 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
+  type MaybePromise,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
@@ -146,11 +147,15 @@ function sqlFileHash(sqlPath: string): Promise<string | null> {
  * A Drizzle migrations dir carries a `meta/_journal.json` manifest alongside the
  * numbered `.sql` files it indexes.
  */
-function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: (rel: string) => DirEntry[]): boolean {
+async function isDrizzleMigrationsDir(
+  _name: string,
+  entries: DirEntry[],
+  listChild: (rel: string) => MaybePromise<DirEntry[]>
+): Promise<boolean> {
   if (!entries.some((entry) => entry.isDirectory && entry.name === "meta")) {
     return false;
   }
-  return listChild("meta").some((entry) => !entry.isDirectory && entry.name === "_journal.json");
+  return (await listChild("meta")).some((entry) => !entry.isDirectory && entry.name === "_journal.json");
 }
 
 /**
@@ -160,7 +165,7 @@ function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: (
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none.
  */
-export function findDrizzleMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): string | null {
+export function findDrizzleMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
   return findRepoDir(repoDir, list, isDrizzleMigrationsDir);
 }
 

@@ -133,7 +133,7 @@ describe("findPrismaMigrationsPath", () => {
     const migrationsDir = join(root, "packages/database/prisma/schema/migrations");
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
-    expect(findPrismaMigrationsPath(root)).toBe("packages/database/prisma/schema/migrations");
+    expect(await findPrismaMigrationsPath(root)).toBe("packages/database/prisma/schema/migrations");
   });
 
   it("prefers the shallowest match", async () => {
@@ -142,13 +142,13 @@ describe("findPrismaMigrationsPath", () => {
       await mkdir(join(root, dir), { recursive: true });
       await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
     }
-    expect(findPrismaMigrationsPath(root)).toBe("prisma/migrations");
+    expect(await findPrismaMigrationsPath(root)).toBe("prisma/migrations");
   });
 
   it("accepts a migrations dir with timestamped entries but no lock file", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "prisma/migrations/20260101000000_init"), { recursive: true });
-    expect(findPrismaMigrationsPath(root)).toBe("prisma/migrations");
+    expect(await findPrismaMigrationsPath(root)).toBe("prisma/migrations");
   });
 
   it("ignores node_modules and hidden directories", async () => {
@@ -157,13 +157,13 @@ describe("findPrismaMigrationsPath", () => {
       await mkdir(join(root, dir), { recursive: true });
       await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
     }
-    expect(findPrismaMigrationsPath(root)).toBeNull();
+    expect(await findPrismaMigrationsPath(root)).toBeNull();
   });
 
   it("returns null when the repo has no migrations dir", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "src/lib"), { recursive: true });
-    expect(findPrismaMigrationsPath(root)).toBeNull();
+    expect(await findPrismaMigrationsPath(root)).toBeNull();
   });
 });
 
@@ -207,19 +207,19 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
 });
 
 describe("findPrismaMigrationsPath traversal limits", () => {
-  it("returns null (never throws) when the repo directory cannot be read", () => {
-    expect(findPrismaMigrationsPath("/nonexistent/pgwt/xyz-does-not-exist-42")).toBeNull();
+  it("returns null (never throws) when the repo directory cannot be read", async () => {
+    expect(await findPrismaMigrationsPath("/nonexistent/pgwt/xyz-does-not-exist-42")).toBeNull();
   });
 
-  it("stops at the max directory budget without a match", () => {
+  it("stops at the max directory budget without a match", async () => {
     // A fan-out that never matches drives visited past SEARCH_MAX_DIRS.
     const wide: ListDirEntries = () => Array.from({ length: 8 }, (_, i) => ({ isDirectory: true, name: `d${i}` }));
-    expect(findPrismaMigrationsPath("/root", wide)).toBeNull();
+    expect(await findPrismaMigrationsPath("/root", wide)).toBeNull();
   });
 
-  it("stops descending at the max depth", () => {
+  it("stops descending at the max depth", async () => {
     // A never-ending single-child chain reaches SEARCH_MAX_DEPTH and stops descending.
     const chain: ListDirEntries = () => [{ isDirectory: true, name: "sub" }];
-    expect(findPrismaMigrationsPath("/root", chain)).toBeNull();
+    expect(await findPrismaMigrationsPath("/root", chain)).toBeNull();
   });
 });

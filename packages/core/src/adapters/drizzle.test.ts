@@ -375,19 +375,19 @@ describe("findDrizzleMigrationsPath", () => {
   it("finds a nested migrations dir by its meta/_journal.json", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await writeJournal(root, "packages/db/drizzle", []);
-    expect(findDrizzleMigrationsPath(root)).toBe("packages/db/drizzle");
+    expect(await findDrizzleMigrationsPath(root)).toBe("packages/db/drizzle");
   });
 
   it("returns null when the repo has no migrations dir", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "src/lib"), { recursive: true });
-    expect(findDrizzleMigrationsPath(root)).toBeNull();
+    expect(await findDrizzleMigrationsPath(root)).toBeNull();
   });
 
   it("does not match a meta dir without _journal.json", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
-    expect(findDrizzleMigrationsPath(root)).toBeNull();
+    expect(await findDrizzleMigrationsPath(root)).toBeNull();
   });
 });
 
