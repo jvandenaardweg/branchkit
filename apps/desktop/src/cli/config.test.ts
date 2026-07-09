@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CliProjectEntry } from "./config";
-import { cliProjectsPath, fallbackEntry, readCliProjects, readEnvLine, resolveConnectionString, resolveProjectEntry } from "./config";
+import {
+  appDataRoot,
+  cliProjectsPath,
+  fallbackEntry,
+  readCliProjects,
+  readEnvLine,
+  resolveConnectionString,
+  resolveProjectEntry,
+} from "./config";
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "pgwt-cli-config-"));
@@ -25,16 +33,30 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+describe("appDataRoot", () => {
+  it("is ~/Library/Application Support on darwin (XDG ignored)", () => {
+    expect(appDataRoot("darwin", { XDG_CONFIG_HOME: "/xdg" }, "/home/u")).toBe("/home/u/Library/Application Support");
+  });
+
+  it("honors XDG_CONFIG_HOME on linux and defaults to ~/.config without it", () => {
+    expect(appDataRoot("linux", { XDG_CONFIG_HOME: "/xdg" }, "/home/u")).toBe("/xdg");
+    expect(appDataRoot("linux", {}, "/home/u")).toBe("/home/u/.config");
+    expect(appDataRoot("linux", { XDG_CONFIG_HOME: "" }, "/home/u")).toBe("/home/u/.config");
+  });
+});
+
 describe("cliProjectsPath", () => {
   // os.homedir() reads $HOME per call on POSIX, so a stubbed HOME redirects the
-  // Application Support candidates into a temp dir.
+  // appData candidates into a temp dir. Platform-derived (mac dev hosts + linux CI):
+  // XDG_CONFIG_HOME is cleared so linux resolves under the stubbed HOME too.
   async function fakeHome(): Promise<{ packaged: string; dev: string }> {
     const home = await tmp();
     vi.stubEnv("HOME", home);
-    const appSupport = join(home, "Library", "Application Support");
+    vi.stubEnv("XDG_CONFIG_HOME", "");
+    const appData = process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
     return {
-      packaged: join(appSupport, "pg-worktrees", "cli-projects.json"),
-      dev: join(appSupport, "@pg-worktrees", "desktop", "cli-projects.json"),
+      packaged: join(appData, "pg-worktrees", "cli-projects.json"),
+      dev: join(appData, "@pg-worktrees", "desktop", "cli-projects.json"),
     };
   }
 
