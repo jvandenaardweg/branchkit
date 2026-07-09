@@ -174,6 +174,21 @@ export async function serverMajorVersion(connector: PgConnector): Promise<number
 }
 
 /**
+ * Size of a database in bytes (pg_database_size), or null when it cannot be
+ * determined — this feeds progress estimates only, so it must never throw.
+ */
+export async function databaseSizeBytes(connector: PgConnector, dbName: string): Promise<number | null> {
+  try {
+    return await connector.withClient("postgres", async (client) => {
+      const { rows } = await client.query<{ size: string }>("SELECT pg_database_size($1) AS size;", [dbName]);
+      return rows[0] ? Number(rows[0].size) : null;
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Escape LIKE wildcards (backslash first — it's the escape char) so a prefix matches
  * literally. Same escaping as the precedent in worktree-ops.ts listWorktreeDbs.
  */

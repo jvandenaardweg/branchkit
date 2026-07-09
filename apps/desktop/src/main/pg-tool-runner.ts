@@ -54,6 +54,48 @@ function streamStderr(onEvent: OnEvent, chunk: Buffer): void {
   }
 }
 
+/** Human-readable byte count (1 decimal, binary-ish 1000 steps to match pg_size_pretty's ballpark). */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1000) {
+    return `${bytes} B`;
+  }
+  const units = ["kB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = "";
+  for (const next of units) {
+    value /= 1000;
+    unit = next;
+    if (value < 1000) {
+      break;
+    }
+  }
+  return `${value.toFixed(1)} ${unit}`;
+}
+
+/**
+ * One preformatted progress line: bytes streamed so far vs the estimated source
+ * size (pg_database_size — an estimate: an uncompressed dump excludes indexes but
+ * repeats row data, so the percentage is capped rather than trusted past 99%).
+ */
+export function formatProgress(bytes: number, totalBytes: number | null): string {
+  if (!totalBytes || totalBytes <= 0) {
+    return `${formatBytes(bytes)} copied`;
+  }
+  const percent = Math.min(99, Math.round((bytes / totalBytes) * 100));
+  return `${formatBytes(bytes)} / ~${formatBytes(totalBytes)} (${percent}%)`;
+}
+
+export interface PgToolRunnerOptions {
+  /** Emit at most one progress event per this many ms (default 500). */
+  progressIntervalMs?: number;
+  /**
+   * Estimated size in bytes of a source database (pg_database_size), queried once
+   * per dumpRestore for progress totals. Absent or failing = progress still flows,
+   * with an unknown total.
+   */
+  sourceSizeBytes?: (dbName: string) => Promise<number | null>;
+}
+
 /**
  * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
  * using the bundled binaries under `pgRootDir`. The tools major is matched to
@@ -63,7 +105,8 @@ export function createPgToolRunnerAt(
   pgRootDir: string,
   connectionString: string,
   signal?: AbortSignal,
-  serverMajor: number | null = null
+  serverMajor: number | null = null,
+  options: PgToolRunnerOptions = {}
 ): PgToolRunner {
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
@@ -81,9 +124,20 @@ export function createPgToolRunnerAt(
     DYLD_LIBRARY_PATH: existsSync(libDir) ? libDir : undefined,
   };
 
+  const progressIntervalMs = options.progressIntervalMs ?? 500;
+
   return {
     dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
       onEvent({ type: "log", data: `using bundled pg tools v${major}${serverMajor === null ? "" : ` for server v${serverMajor}`}` });
+      // Resolved lazily off the hot path; a failed size probe must never fail the copy.
+      let totalBytes: number | null = null;
+      const sizeProbe = options.sourceSizeBytes?.(fromDb).then(
+        (size) => {
+          totalBytes = size;
+        },
+        () => {}
+      );
+      void sizeProbe;
       return new Promise<void>((resolve, reject) => {
         // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
         const dumpArgs = ["-h", host, "-p", port, "-U", user, "-Fc", "--compress=0", fromDb];
@@ -126,6 +180,20 @@ export function createPgToolRunnerAt(
         restore.stdin.on("error", fail);
         dump.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
         restore.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
+
+        // Byte-based progress: this process owns the dump→restore pipe, so bytes
+        // through it against the source's pg_database_size give a fair estimate.
+        // Throttled so a fast local copy doesn't flood the event stream.
+        let bytes = 0;
+        let lastEmit = 0;
+        dump.stdout.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+          const now = Date.now();
+          if (now - lastEmit >= progressIntervalMs) {
+            lastEmit = now;
+            onEvent({ type: "progress", step: "dump-restore", bytes, totalBytes, data: formatProgress(bytes, totalBytes) });
+          }
+        });
         dump.stdout.pipe(restore.stdin);
 
         // A failed dump must not read as success if pg_restore happens to exit 0 on
