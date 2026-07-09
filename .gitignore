@@ -13,8 +13,11 @@ next-env.d.ts
 .claude/skills/ui-ux-pro-max/scripts/__pycache__/
 # Build artifact of apps/desktop/scripts/build-cli.mjs.
 apps/desktop/resources/cli/
-# Vendored pg bundles (CI vendors at release time; local dev runs `pnpm vendor:pg` once).
+# Vendored pg bundles. darwin-arm64 is committed as a DEV SEED so clones and fresh git
+# worktrees can run refresh/backup/promote out of the box; releases never ship it — every
+# CI build re-vendors all platforms from scratch (the vendor script rm's the output dir).
 apps/desktop/resources/pg/*
 !apps/desktop/resources/pg/README.md
+!apps/desktop/resources/pg/darwin-arm64/
 # Vitest coverage reports.
 coverage/

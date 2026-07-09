@@ -19,10 +19,14 @@ The same keyed path is used in the repo, in dev, and packaged
 
 Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 
-**Bundles are vendored in CI at release time (`.github/workflows/release-build.yml`) and
-are NOT committed** — uniform provenance and automatic openssl/krb5 CVE pickup on every
-release. Local dev needs a one-time vendor per bundled major (on a host of the target
-platform+arch, with the source PostgreSQL installed):
+**Every shipped bundle is vendored in CI at release time
+(`.github/workflows/release-build.yml`)** — uniform provenance and automatic
+openssl/krb5 CVE pickup on every release. The `darwin-arm64` tree is additionally
+**committed as a dev seed** so clones and fresh git worktrees can run
+refresh/backup/promote without setup; it never ships (the vendor script rm's and
+rewrites the output dir, and every release/CI job re-vendors before packaging). Dev on
+any other platform+arch needs a one-time vendor per bundled major (on a matching host,
+with the source PostgreSQL installed):
 
 ```bash
 pnpm --filter=@pg-worktrees/desktop vendor:pg                                          # from PATH

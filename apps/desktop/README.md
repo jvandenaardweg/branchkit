@@ -59,10 +59,12 @@ On first run the app shows an empty state. **Add project** captures:
 `refresh` / `backup` / `promote` shell out to `pg_dump | pg_restore`, bundled per
 platform+arch under `resources/pg/<platform>-<arch>/<major>/{bin,lib}` (self-contained,
 relocated to `@loader_path` on macOS / `$ORIGIN` rpaths on Linux) and copied into the
-packaged app's resources via per-platform electron-builder `extraResources`. Bundles are
-vendored in CI at release time and not committed (see `resources/pg/README.md`).
+packaged app's resources via per-platform electron-builder `extraResources`. Every
+shipped bundle is re-vendored in CI at release time; the `darwin-arm64` tree is also
+committed as a dev seed, so on Apple Silicon a fresh clone works out of the box (see
+`resources/pg/README.md`).
 
-For local dev, populate them **once**, on a host of the target platform+arch, from a host
+For local dev on any other platform+arch, populate the bundles **once** from a host
 PostgreSQL install:
 
 ```bash
