@@ -126,6 +126,18 @@ describe("createConfigStore", () => {
     expect(store.getAutoUpdateEnabled()).toBe(true);
   });
 
+  it("round-trips refreshIntervalMs through the store (default 8000, invalid values normalized)", () => {
+    const store = createConfigStore();
+    expect(store.getRefreshIntervalMs()).toBe(8000);
+
+    store.setRefreshIntervalMs(60_000);
+    expect(store.getRefreshIntervalMs()).toBe(60_000);
+    expect(mocks.stores[0].get("refreshIntervalMs")).toBe(60_000);
+
+    store.setRefreshIntervalMs(1234);
+    expect(store.getRefreshIntervalMs()).toBe(8000);
+  });
+
   it("refuses to store a secret when safeStorage encryption is unavailable", () => {
     mocks.isEncryptionAvailable.mockReturnValue(false);
     const store = createConfigStore();

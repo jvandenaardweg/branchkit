@@ -88,6 +88,7 @@ vi.mock("./store", () => ({
   getConfigStore: () => ({
     get: (id: string) => H.state.projectsById[id] ?? null,
     getLastActiveProjectId: () => H.state.initialId,
+    getRefreshIntervalMs: () => 8000,
   }),
 }));
 vi.mock("./topology", () => ({ buildTopology: H.buildTopology }));

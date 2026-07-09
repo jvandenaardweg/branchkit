@@ -21,11 +21,12 @@ import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import { buildTopology, type TopologyDeps } from "./topology";
 
-const POLL_MS = 8000;
-/** Slower cadence while Postgres is unreachable, so a down server doesn't churn git + pg. */
+/** Read timeout for topology catalog queries — fixed, independent of the configurable poll cadence. */
+const QUERY_TIMEOUT_MS = 8000;
+/** Floor for the cadence while Postgres is unreachable, so a down server doesn't churn git + pg. */
 const UNREACHABLE_MS = 30_000;
-/** Slower cadence while no window is visible, so a closed/hidden menu-bar app doesn't churn
- * git + pg every 8s. Same value as UNREACHABLE_MS today but kept distinct for intent. */
+/** Floor for the cadence while no window is visible, so a closed/hidden menu-bar app doesn't churn
+ * git + pg every few seconds. Same value as UNREACHABLE_MS today but kept distinct for intent. */
 const BACKGROUND_MS = 30_000;
 
 /** Side-effecting collaborators, injected so the scheduling logic can be tested in isolation. */
@@ -34,6 +35,8 @@ export interface TopologyServicePorts {
   broadcast(update: TopologyUpdate): void;
   buildGraph(project: ProjectConfig): Promise<TopologyGraph>;
   getInitialActiveProjectId(): string | null;
+  /** The configured foreground poll cadence in ms (Settings → General), re-read on every re-arm. */
+  getPollIntervalMs(): number;
   getProject(id: string): ProjectConfig | null;
   /** Live snapshot-rebuild state to merge into every built graph (the run registry in prod). */
   getSnapshotState(projectId: string): SnapshotRunState | null;
@@ -48,7 +51,7 @@ export interface TopologyService {
   getLatest(): TopologyUpdate | null;
   refreshNow(): void;
   setActiveProject(id: string | null): void;
-  /** A window is visible → poll fast (8s); no window visible → poll at background cadence (30s). */
+  /** A window is visible → poll at the configured cadence; no window visible → background cadence. */
   setForeground(value: boolean): void;
   /** Machine suspended → stop polling entirely; resumed → poll immediately and re-arm. */
   setSuspended(value: boolean): void;
@@ -185,7 +188,9 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (!activeProjectId || suspended) {
       return;
     }
-    const delay = lastPollReachable ? (foreground ? POLL_MS : BACKGROUND_MS) : UNREACHABLE_MS;
+    // Background/unreachable are floors, so a cadence slower than the floor stays user-chosen.
+    const pollMs = ports.getPollIntervalMs();
+    const delay = lastPollReachable ? (foreground ? pollMs : Math.max(pollMs, BACKGROUND_MS)) : Math.max(pollMs, UNREACHABLE_MS);
     cancelTimer = ports.schedule(() => {
       void runCycle();
     }, delay);
@@ -227,8 +232,8 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   }
 
   /**
-   * Window visibility gate. Becoming visible polls immediately and re-arms fast (8s);
-   * becoming hidden re-arms the pending tick at the background cadence (30s). Guarded so
+   * Window visibility gate. Becoming visible polls immediately and re-arms at the configured
+   * cadence; becoming hidden re-arms the pending tick at the background cadence. Guarded so
    * repeated show/hide events don't spam polls, and inert until start() / while suspended.
    */
   function setForeground(value: boolean): void {
@@ -327,7 +332,7 @@ let cachedConnector: { connectionString: string; connector: DisposableConnector 
 function connectorFor(connectionString: string): DisposableConnector {
   if (cachedConnector?.connectionString !== connectionString) {
     void cachedConnector?.connector.end().catch(() => {});
-    cachedConnector = { connectionString, connector: createPollingConnector(connectionString, { queryTimeoutMs: POLL_MS }) };
+    cachedConnector = { connectionString, connector: createPollingConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
   }
   return cachedConnector.connector;
 }
@@ -354,6 +359,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
 const defaultService = createTopologyService({
   getProject: (id) => getConfigStore().get(id),
   getInitialActiveProjectId: () => getConfigStore().getLastActiveProjectId(),
+  getPollIntervalMs: () => getConfigStore().getRefreshIntervalMs(),
   buildGraph: (project) => buildTopology(topologyDepsFor(project)),
   getSnapshotState: (projectId) => snapshotRuns.get(projectId),
   broadcast: (update) => {
