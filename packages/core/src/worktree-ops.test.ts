@@ -926,3 +926,89 @@ describe("promoteWorktreeDb best-effort stamp", () => {
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_src" });
   });
 });
+
+describe("step events", () => {
+  function steps(events: WorktreeOpEvent[]): Array<[string, string]> {
+    return events.filter((e) => e.type === "step:start" || e.type === "step:done").map((e) => [e.type, e.step as string]);
+  }
+
+  it("promote emits preserve-base, replace-base, refresh-snapshot as bracketed steps in order", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_dev_wt_src");
+    pg.applied.set("app_dev", ["m1"]);
+    pg.applied.set("app_dev_wt_src", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+
+    await promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" });
+
+    expect(steps(events)).toEqual([
+      ["step:start", "preserve-base"],
+      ["step:done", "preserve-base"],
+      ["step:start", "replace-base"],
+      ["step:done", "replace-base"],
+      ["step:start", "refresh-snapshot"],
+      ["step:done", "refresh-snapshot"],
+    ]);
+    // Step labels carry the human phase description.
+    const start = events.find((e) => e.type === "step:start" && e.step === "replace-base");
+    expect(start?.data).toContain("replace app_dev with app_dev_wt_src");
+  });
+
+  it("skips preserve-base when base does not exist (restore path)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_bak_20260101000000");
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await restoreBackupDb(ctx, "app_dev_bak_20260101000000", "/main");
+
+    expect(steps(events)).toEqual([
+      ["step:start", "replace-base"],
+      ["step:done", "replace-base"],
+      ["step:start", "refresh-snapshot"],
+      ["step:done", "refresh-snapshot"],
+    ]);
+  });
+
+  it("refreshSnapshot and backupBase emit their single step; a failing phase emits no step:done", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+    await refreshSnapshot(ctx);
+    await backupBase(ctx);
+    expect(steps(events)).toEqual([
+      ["step:start", "refresh-snapshot"],
+      ["step:done", "refresh-snapshot"],
+      ["step:start", "backup-base"],
+      ["step:done", "backup-base"],
+    ]);
+
+    // Failing phase: dump/restore blows up inside the step.
+    const failing = new FakePg();
+    failing.dbs.add("app_dev");
+    const { ctx: failCtx, events: failEvents } = makeCtx(failing, new PrismaMigrationAdapter());
+    failing.dumpRestore = () => Promise.reject(new Error("pg_dump exited with code 1"));
+    await expect(refreshSnapshot(failCtx)).rejects.toThrow(/pg_dump/);
+    expect(steps(failEvents)).toEqual([["step:start", "refresh-snapshot"]]);
+  });
+
+  it("ensure/create emit a clone-db step when cloning from the snapshot", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_feature");
+
+    expect(steps(events)).toEqual([
+      ["step:start", "clone-db"],
+      ["step:done", "clone-db"],
+    ]);
+
+    // Already-exists path clones nothing and therefore emits no steps.
+    const { ctx: againCtx, events: againEvents } = makeCtx(pg, new NoneAdapter());
+    await ensureWorktreeDb(againCtx, "app_dev_wt_feature");
+    expect(steps(againEvents)).toEqual([]);
+  });
+});
