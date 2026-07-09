@@ -16,6 +16,7 @@ export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin({ exclude: [CORE, "electron-store"] })],
     build: {
+      minify: "esbuild",
       rollupOptions: {
         input: { index: resolve(import.meta.dirname, "src/main/index.ts") },
       },
@@ -24,6 +25,7 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin({ exclude: [CORE] })],
     build: {
+      minify: "esbuild",
       rollupOptions: {
         input: { index: resolve(import.meta.dirname, "src/preload/index.ts") },
       },
@@ -53,6 +55,7 @@ export default defineConfig({
       tailwindcss(),
     ],
     build: {
+      minify: "esbuild",
       rollupOptions: {
         input: { index: resolve(import.meta.dirname, "src/renderer/index.html") },
       },

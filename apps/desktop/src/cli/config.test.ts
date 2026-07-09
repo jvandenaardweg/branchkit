@@ -137,7 +137,7 @@ describe("fallbackEntry", () => {
     const migrationsDir = join(dir, "packages", "db", "prisma", "migrations");
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
-    const fallback = fallbackEntry(dir, "postgres://u@h/myapp_development");
+    const fallback = await fallbackEntry(dir, "postgres://u@h/myapp_development");
     expect(fallback.naming.baseDbName).toBe("myapp_development");
     expect(fallback.naming.snapshotDbName).toBe("myapp_snapshot");
     expect(fallback.migration).toEqual({ type: "prisma", migrationsPath: "packages/db/prisma/migrations" });
@@ -147,7 +147,7 @@ describe("fallbackEntry", () => {
 
   it("uses the none adapter when no prisma/migrations dir exists", async () => {
     const dir = await tmp();
-    expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "none" });
+    expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({ type: "none" });
   });
 
   it("uses the drizzle adapter when no prisma dir exists but a drizzle one does", async () => {
@@ -155,7 +155,7 @@ describe("fallbackEntry", () => {
     const migrationsDir = join(dir, "drizzle");
     await mkdir(join(migrationsDir, "meta"), { recursive: true });
     await writeFile(join(migrationsDir, "meta", "_journal.json"), "{}");
-    expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "drizzle", migrationsPath: "drizzle" });
+    expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({ type: "drizzle", migrationsPath: "drizzle" });
   });
 
   it("prefers prisma over drizzle when both migrations dirs exist", async () => {
@@ -164,10 +164,13 @@ describe("fallbackEntry", () => {
     await writeFile(join(dir, "prisma", "migrations", "migration_lock.toml"), "provider = postgres");
     await mkdir(join(dir, "drizzle", "meta"), { recursive: true });
     await writeFile(join(dir, "drizzle", "meta", "_journal.json"), "{}");
-    expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "prisma", migrationsPath: "prisma/migrations" });
+    expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({
+      type: "prisma",
+      migrationsPath: "prisma/migrations",
+    });
   });
 
-  it("throws when the connection string carries no database name", () => {
-    expect(() => fallbackEntry("/repo", "postgres://u@h/")).toThrow(/no database name/);
+  it("throws when the connection string carries no database name", async () => {
+    await expect(fallbackEntry("/repo", "postgres://u@h/")).rejects.toThrow(/no database name/);
   });
 });

@@ -14,6 +14,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { memoizeListDirEntries, readDirEntries } from "@pg-worktrees/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
@@ -101,13 +102,17 @@ export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: stri
 }
 
 /** App-free defaults when no cli-projects.json entry covers this repo. */
-export function fallbackEntry(repoDir: string, connectionString: string): CliProjectEntry {
+export async function fallbackEntry(repoDir: string, connectionString: string): Promise<CliProjectEntry> {
   const baseDbName = dbNameFromConnectionString(connectionString);
   if (!baseDbName) {
     throw new Error("connection string has no database name");
   }
-  const prismaMigrationsPath = findPrismaMigrationsPath(repoDir);
-  const drizzleMigrationsPath = findDrizzleMigrationsPath(repoDir);
+  // One memoized lister across both adapter walks, so each directory is readdir'd once.
+  const memo = memoizeListDirEntries(readDirEntries);
+  const [prismaMigrationsPath, drizzleMigrationsPath] = await Promise.all([
+    findPrismaMigrationsPath(repoDir, memo),
+    findDrizzleMigrationsPath(repoDir, memo),
+  ]);
   let migration: CliProjectEntry["migration"];
   if (prismaMigrationsPath) {
     migration = { type: "prisma", migrationsPath: prismaMigrationsPath };
