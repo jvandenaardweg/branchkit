@@ -496,11 +496,17 @@ describe("runPromote", () => {
 
 /** Minimal guarded adapter: applied comes from FakePg-style maps, on-disk from a record. */
 function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
+  const journalDirsByDb: Record<string, readonly string[] | undefined> = {};
   return {
     guardsPromote: true,
     migrateCommand: null,
     migrationsRelativePath: null,
-    listAppliedMigrations: (_c: PgConnector, db: string) => Promise.resolve(db in appliedByDb ? appliedByDb[db] : null),
+    journalDirsByDb,
+    listAppliedMigrations: (_c: PgConnector, db: string, journalDirs?: readonly string[]) => {
+      journalDirsByDb[db] = journalDirs;
+      return Promise.resolve(db in appliedByDb ? appliedByDb[db] : null);
+    },
+    listMigrationsOnRef: () => Promise.resolve([]),
     listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
     migrationsDir: () => null,
     readMigrationSql: () => Promise.resolve(null),
@@ -523,6 +529,8 @@ describe("runStatus", () => {
     expect(text).toContain("migrations: behind");
     expect(text).toContain("behind (on main, missing here):");
     expect(text).toContain("    m2");
+    // journalDirs propagation: [worktree, cli.mainWorktreeRoot].
+    expect(adapter.journalDirsByDb.app_wt_feature_foo).toEqual(["/wt", "/repo"]);
   });
 
   it("emits the full assessment as JSON with --json", async () => {

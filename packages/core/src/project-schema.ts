@@ -87,29 +87,41 @@ export const connectionStringSchema = z
 // Migration
 // ---------------------------------------------------------------------------
 
-const migrationTypeSchema = z.enum(["prisma", "none"]);
-/** Migration adapter kind. Inferred from the schema so app + core never diverge. */
-export type MigrationType = z.infer<typeof migrationTypeSchema>;
-
 const prismaMigrateStrategySchema = z.enum(["migrate-deploy", "migrate-dev", "db-push"]);
 /** Prisma-specific migration execution strategy. */
 export type PrismaMigrateStrategy = z.infer<typeof prismaMigrateStrategySchema>;
 
-export const migrationSchema = z
-  .object({
+const drizzleMigrateStrategySchema = z.enum(["migrate", "push"]);
+/** Drizzle-specific migration execution strategy. */
+export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema>;
+
+// A present-but-blank migrationsPath is a mistake; an absent one is fine (the adapter
+// falls back to the conventional default). Attaching the refine to the field (rather
+// than a superRefine on the object) keeps the issue path at ["migrationsPath"].
+const migrationsPathSchema = z
+  .string()
+  .optional()
+  .refine((value) => value === undefined || value.trim().length > 0, "migrationsPath cannot be blank");
+
+export const migrationSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("prisma"),
     migrateStrategy: prismaMigrateStrategySchema.optional(),
-    migrationsPath: z.string().optional(),
-    type: migrationTypeSchema,
-  })
-  .superRefine((migration, ctx) => {
-    // A present-but-blank migrationsPath is a mistake; an absent one is fine (the
-    // adapter falls back to the conventional default).
-    if (migration.type === "prisma" && migration.migrationsPath !== undefined && !migration.migrationsPath.trim()) {
-      ctx.addIssue({ code: "custom", message: "migrationsPath cannot be blank", path: ["migrationsPath"] });
-    }
-  });
+    migrationsPath: migrationsPathSchema,
+  }),
+  z.object({
+    type: z.literal("drizzle"),
+    migrateStrategy: drizzleMigrateStrategySchema.optional(),
+    migrationsPath: migrationsPathSchema,
+  }),
+  z.object({
+    type: z.literal("none"),
+  }),
+]);
 /** Migration settings. Structurally identical to the old domain `MigrationSettings`. */
 export type MigrationSettings = z.infer<typeof migrationSchema>;
+/** Migration adapter kind. Inferred from the schema so app + core never diverge. */
+export type MigrationType = MigrationSettings["type"];
 
 // ---------------------------------------------------------------------------
 // Connection injection

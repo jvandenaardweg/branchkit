@@ -1,0 +1,160 @@
+/**
+ * The `MigrationAdapter` port lets the tool understand a project's migration
+ * history (on-disk migration folders + applied migrations in a DB) without
+ * hard-coding a single ORM, plus the shared directory-scan helpers adapters use to
+ * implement it.
+ */
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { PgConnector } from "../pg-ports";
+
+/** Git-tree access an adapter uses to list migrations committed on a ref without checking it out. */
+export interface RefTreeReader {
+  listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
+  readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
+}
+
+export interface MigrationAdapter {
+  /**
+   * Whether this adapter enforces the promote guard + snapshot drift checks.
+   * `false` for {@link NoneAdapter}, which disables both.
+   */
+  readonly guardsPromote: boolean;
+  /**
+   * Migration names applied in `dbName`.
+   *  - `string[]` (possibly empty) when the history table exists.
+   *  - `null` when the state is unknowable (DB unreachable, or no adapter).
+   *
+   * The names returned here must live in the same name space as
+   * {@link listOnDiskMigrations} and {@link readMigrationSql}, because
+   * {@link ./worktree-migrations.assessMigrationStatus} correlates them by exact string.
+   * Prisma stores migration *names*, so this is a direct query; a hash-based tracker
+   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) instead needs
+   * `journalDirs` — worktree roots whose on-disk migration journals may be needed to map
+   * hash-tracked applied rows back to migration names (earlier dirs win; rows no journal
+   * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
+   *
+   * Invariant: callers comparing two databases' applied lists (e.g. via
+   * {@link ./worktree-migrations.migrationsBehind}) must pass the SAME journalDirs to
+   * both calls so both lists live in one namespace.
+   */
+  listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
+  /**
+   * Migration names committed on `ref` — same namespace as {@link listOnDiskMigrations}.
+   * `[]` when the ref/path is unreadable or the adapter tracks nothing.
+   */
+  listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
+  /** Migration folder names committed on disk in a worktree (sorted). */
+  listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
+  /** The shell command to apply pending migrations, or `null` when unavailable. */
+  readonly migrateCommand: string | null;
+  /**
+   * Absolute path of this worktree's migrations directory — the stable identity a scan
+   * cache keys on (migration folders are immutable once written). `null` means this
+   * adapter cannot supply SQL for inspection (the documented convention for
+   * {@link NoneAdapter} and any future adapter whose migrations are not `.sql` files);
+   * SQL inspection is then disabled while migration listing keeps working.
+   */
+  migrationsDir(worktreeDir: string): string | null;
+  /** The migrations directory relative to a worktree root (e.g. `"prisma/migrations"`), or `null`. */
+  readonly migrationsRelativePath: string | null;
+  /**
+   * The raw SQL text of migration `name` under `worktreeDir`, or `null` when it cannot
+   * be read (missing file, or a name that fails the adapter's safety/naming checks).
+   */
+  readMigrationSql(worktreeDir: string, name: string): Promise<string | null>;
+}
+
+/**
+ * Postgres "relation does not exist" (42P01) — e.g. the `_prisma_migrations` table is
+ * absent — or "invalid schema name" (3F000) — e.g. querying `"drizzle"."__drizzle_migrations"`
+ * when the `drizzle` schema itself doesn't exist yet.
+ */
+export function isMissingRelationError(error: unknown): boolean {
+  if (!(error && typeof error === "object" && "code" in error)) {
+    return false;
+  }
+  const code = (error as { code?: string }).code;
+  return code === "42P01" || code === "3F000";
+}
+
+/** Directory entry as seen by {@link findRepoDir}; injectable so tests never touch the real fs. */
+export interface DirEntry {
+  isDirectory: boolean;
+  name: string;
+}
+/**
+ * `MaybePromise` so injected sync fakes keep working unchanged next to the real async
+ * lister — and so a missed `await` on a consumer is a compile error (array methods
+ * don't exist on the union), not a runtime surprise.
+ */
+export type MaybePromise<T> = T | Promise<T>;
+export type ListDirEntries = (path: string) => MaybePromise<DirEntry[]>;
+
+export async function readDirEntries(path: string): Promise<DirEntry[]> {
+  try {
+    return (await readdir(path, { withFileTypes: true })).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Wrap a lister so each path is listed at most once, sharing in-flight promises —
+ * several concurrent repo walks (env probe + one per adapter) then cost one readdir
+ * per directory between them. Scoped to a single inspection; never long-lived.
+ */
+export function memoizeListDirEntries(list: ListDirEntries): (path: string) => Promise<DirEntry[]> {
+  const results = new Map<string, Promise<DirEntry[]>>();
+  return (path: string) => {
+    let result = results.get(path);
+    if (!result) {
+      result = Promise.resolve(list(path));
+      results.set(path, result);
+    }
+    return result;
+  };
+}
+
+const SEARCH_SKIP_DIRS = new Set(["node_modules"]);
+const SEARCH_MAX_DEPTH = 6;
+const SEARCH_MAX_DIRS = 2000;
+
+/**
+ * Search a repo for a directory matching `isMatch` (e.g. a Prisma migrations dir) so
+ * project creation can record the real path instead of guessing the default.
+ * Breadth-first with hidden dirs and node_modules skipped, so the shallowest match
+ * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
+ * or null when the repo has none. `listChild` passed to `isMatch` lists entries of a
+ * path relative to the directory under consideration, for matchers that need to
+ * inspect subdirectories.
+ */
+export async function findRepoDir(
+  repoDir: string,
+  list: ListDirEntries,
+  isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => MaybePromise<DirEntry[]>) => MaybePromise<boolean>
+): Promise<string | null> {
+  const queue: Array<{ depth: number; name: string; rel: string }> = [{ depth: 0, name: "", rel: "" }];
+  let visited = 0;
+  while (queue.length > 0) {
+    const dir = queue.shift();
+    visited += 1;
+    if (!dir || visited > SEARCH_MAX_DIRS) {
+      break;
+    }
+    const entries = await list(dir.rel ? join(repoDir, dir.rel) : repoDir);
+    if (dir.rel && (await isMatch(dir.name, entries, (rel) => list(join(repoDir, dir.rel, rel))))) {
+      return dir.rel;
+    }
+    if (dir.depth >= SEARCH_MAX_DEPTH) {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
+        queue.push({ depth: dir.depth + 1, name: entry.name, rel: dir.rel ? `${dir.rel}/${entry.name}` : entry.name });
+      }
+    }
+  }
+  return null;
+}

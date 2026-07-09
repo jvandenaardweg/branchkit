@@ -350,6 +350,7 @@ function routeTestConnectionQuery(opts: {
   rolsuper?: boolean;
   dbExists?: boolean;
   prisma?: "present" | "missing" | "error";
+  drizzle?: "present" | "missing" | "error";
 }) {
   return async (text: string) => {
     if (text.startsWith("SHOW server_version_num")) {
@@ -369,6 +370,15 @@ function routeTestConnectionQuery(opts: {
         throw withCode('relation "_prisma_migrations" does not exist', "42P01");
       }
       if (opts.prisma === "error") {
+        throw withCode("permission denied", "42501");
+      }
+      return { rows: [{ one: 1 }] };
+    }
+    if (text.includes("__drizzle_migrations")) {
+      if (opts.drizzle === "missing" || opts.drizzle === undefined) {
+        throw withCode('relation "drizzle.__drizzle_migrations" does not exist', "42P01");
+      }
+      if (opts.drizzle === "error") {
         throw withCode("permission denied", "42501");
       }
       return { rows: [{ one: 1 }] };
@@ -402,6 +412,19 @@ describe("testConnection", () => {
 
   it("swallows migration-detection errors and leaves detectedMigration undefined", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "error" }));
+    const result = await testConnection(CONN);
+    expect(result.ok).toBe(true);
+    expect(result.detectedMigration).toBeUndefined();
+  });
+
+  it("reports detected Drizzle migrations when only the drizzle table is present", async () => {
+    pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "missing", drizzle: "present" }));
+    const result = await testConnection(CONN);
+    expect(result).toMatchObject({ ok: true, detectedMigration: "drizzle" });
+  });
+
+  it("swallows drizzle-detection errors and leaves detectedMigration undefined", async () => {
+    pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "missing", drizzle: "error" }));
     const result = await testConnection(CONN);
     expect(result.ok).toBe(true);
     expect(result.detectedMigration).toBeUndefined();

@@ -37,6 +37,14 @@ function repoArgs(repoDir: string): string[] {
 
 const GIT_CACHE_TTL_MS = 5 * 60_000;
 
+/**
+ * Deliberately much shorter than {@link GIT_CACHE_TTL_MS}: dirty state and the last
+ * commit are user-visible and change with normal work, so up to ~30s of lag is the
+ * accepted tradeoff for not running a working-tree-sized `git status` scan (plus a
+ * `git show`) per worktree on every 8s poll tick.
+ */
+const WORKTREE_INFO_TTL_MS = 30_000;
+
 interface CacheEntry<T> {
   at: number;
   value: T;
@@ -48,10 +56,18 @@ const defaultBranchRefCache = new Map<string, CacheEntry<string | null>>();
 const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
 /** `worktreePath\0baseRef` -> the candidate ref that last won. Only the NAME is cached; its rev-list still runs every tick. */
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
+/** `repoDir\0sha\0treePath` -> ls-tree basenames. SHA-keyed, so entries are immutable; the TTL only bounds memory. */
+const treeDirectoriesCache = new Map<string, CacheEntry<string[]>>();
+/** `repoDir\0sha\0filePath` -> file content at that SHA (null = missing on the ref, cached too — immutable per SHA). */
+const treeFileCache = new Map<string, CacheEntry<string | null>>();
+/** Per worktreePath uncommitted-change count, on the short {@link WORKTREE_INFO_TTL_MS}. */
+const dirtyCountCache = new Map<string, CacheEntry<number>>();
+/** Per worktreePath HEAD commit info, on the short {@link WORKTREE_INFO_TTL_MS}. */
+const lastCommitCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">>>();
 
-function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string): CacheEntry<T> | undefined {
+function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number = GIT_CACHE_TTL_MS): CacheEntry<T> | undefined {
   const entry = map.get(key);
-  if (entry && Date.now() - entry.at < GIT_CACHE_TTL_MS) {
+  if (entry && Date.now() - entry.at < ttlMs) {
     return entry;
   }
   map.delete(key);
@@ -62,6 +78,10 @@ export function clearGitCaches(): void {
   defaultBranchRefCache.clear();
   aheadBehindWinnerCache.clear();
   originRemoteUrlCache.clear();
+  treeDirectoriesCache.clear();
+  treeFileCache.clear();
+  dirtyCountCache.clear();
+  lastCommitCache.clear();
 }
 
 /** The repo's `origin` remote URL, if configured; cached (it rarely changes). */
@@ -166,16 +186,23 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
 }
 
 async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
+  const cached = cacheGet(lastCommitCache, worktreePath, WORKTREE_INFO_TTL_MS);
+  if (cached) {
+    return cached.value;
+  }
+  let value: Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">;
   try {
     const { stdout } = await execFileAsync("git", ["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
     const [timestamp, subject] = stdout.trim().split("\0");
-    return {
+    value = {
       lastCommitAt: timestamp ? Number(timestamp) : null,
       lastCommitSubject: subject || null,
     };
   } catch {
-    return { lastCommitAt: null, lastCommitSubject: null };
+    value = { lastCommitAt: null, lastCommitSubject: null };
   }
+  lastCommitCache.set(worktreePath, { at: Date.now(), value });
+  return value;
 }
 
 /**
@@ -200,9 +227,25 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 }
 
 /**
+ * Resolved commit SHA of `ref`, or null when it doesn't resolve. Deliberately uncached:
+ * this IS the change detector for the ref-tree caches below — one cheap rev-parse per
+ * poll tick replaces an ls-tree/show whose output only changes when the ref moves.
+ */
+async function resolveRefSha(repoDir: string, ref: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--verify", `${ref}^{commit}`]);
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * List directory entry basenames inside `treePath` on a specific git ref, without
  * requiring that ref to be checked out. Used to read migration directories from the
- * default branch regardless of what the working tree has checked out.
+ * default branch regardless of what the working tree has checked out. Cached per
+ * resolved commit SHA (a tree at a SHA is immutable); when the ref doesn't resolve,
+ * the call falls through uncached to the historical failure handling.
  *
  * `git ls-tree --name-only` emits full repo-relative paths (e.g.
  * `prisma/migrations/2024…_init`), so entries are reduced to their basename to match
@@ -211,18 +254,61 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
  * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
 export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
+  const sha = await resolveRefSha(repoDir, ref);
+  const key = sha === null ? null : `${repoDir}\0${sha}\0${treePath}`;
+  if (key !== null) {
+    const cached = cacheGet(treeDirectoriesCache, key);
+    if (cached) {
+      return cached.value;
+    }
+  }
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
     const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, path]);
-    return stdout
+    const entries = stdout
       .trim()
       .split("\n")
       .filter(Boolean)
       .map((entry) => entry.split("/").pop() ?? entry);
+    if (key !== null) {
+      treeDirectoriesCache.set(key, { at: Date.now(), value: entries });
+    }
+    return entries;
   } catch (error) {
     console.error(`git ls-tree failed for ${ref}:${treePath}:`, error instanceof Error ? error.message : error);
     return [];
   }
+}
+
+/**
+ * Read a file's content at a specific git ref, without requiring that ref to be checked
+ * out. Used by hash-based migration adapters to read a committed migration journal.
+ * A missing path on the ref is an expected case (not every ref has every file), so —
+ * unlike {@link listTreeDirectories} — this returns null on ANY error without logging.
+ * Cached per resolved commit SHA like {@link listTreeDirectories} (missing-path nulls
+ * included — a path absent at a SHA stays absent); an unresolvable ref falls through
+ * uncached.
+ */
+export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
+  const sha = await resolveRefSha(repoDir, ref);
+  const key = sha === null ? null : `${repoDir}\0${sha}\0${filePath}`;
+  if (key !== null) {
+    const cached = cacheGet(treeFileCache, key);
+    if (cached) {
+      return cached.value;
+    }
+  }
+  let value: string | null;
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
+    value = stdout;
+  } catch {
+    value = null;
+  }
+  if (key !== null) {
+    treeFileCache.set(key, { at: Date.now(), value });
+  }
+  return value;
 }
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
@@ -260,14 +346,21 @@ async function aheadBehind(worktreePath: string, baseRef: string | null): Promis
 }
 
 async function dirtyCount(worktreePath: string): Promise<number> {
+  const cached = cacheGet(dirtyCountCache, worktreePath, WORKTREE_INFO_TTL_MS);
+  if (cached) {
+    return cached.value;
+  }
+  let value: number;
   try {
     // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
     // the user's own git commands). Git-level flag, so it must precede the subcommand.
     const { stdout } = await execFileAsync("git", ["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
-    return stdout.split("\n").filter((line) => line.trim()).length;
+    value = stdout.split("\n").filter((line) => line.trim()).length;
   } catch {
-    return 0;
+    value = 0;
   }
+  dirtyCountCache.set(worktreePath, { at: Date.now(), value });
+  return value;
 }
 
 /**

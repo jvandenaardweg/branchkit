@@ -14,6 +14,7 @@
 // react-hook-form resolver and the main process. Re-exported here (types + the one
 // value) so every layer keeps a single import surface, like the naming/injection types.
 import type {
+  DrizzleMigrateStrategy,
   MigrationSettings,
   MigrationType,
   PrismaMigrateStrategy,
@@ -22,7 +23,7 @@ import type {
 } from "@pg-worktrees/core/project-schema";
 
 export { DEFAULT_PROVISIONING } from "@pg-worktrees/core/project-schema";
-export type { MigrationSettings, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
+export type { DrizzleMigrateStrategy, MigrationSettings, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
 
 // Injection types are owned by @pg-worktrees/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
@@ -57,6 +58,8 @@ export interface RepoDirPick {
   defaultName: string;
   /** Sole locally-hosted postgres:// URL found across the repo's curated env files, if unambiguous; prefills the connection input. */
   detectedConnection?: string;
+  /** Repo-relative path of the Drizzle migrations dir found by searching the repo; null → default adapter "none". */
+  drizzleMigrationsPath: string | null;
   isGitRepo: boolean;
   path: string;
   /** Repo-relative path of the Prisma migrations dir found by searching the repo; null → default adapter "none". */

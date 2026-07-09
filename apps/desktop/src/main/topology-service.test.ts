@@ -365,4 +365,33 @@ describe("topology-service", () => {
     expect(builds).toBe(1);
     expect(h.state.pending?.ms).toBe(30_000);
   });
+
+  it("does not kick a cycle when setActiveProject is called before start()", async () => {
+    let builds = 0;
+    const h = makeService({
+      buildGraph: () => {
+        builds += 1;
+        return Promise.resolve(graph(true));
+      },
+    });
+
+    h.svc.setActiveProject("p1"); // repoints the id, but started is still false
+    await flush();
+    expect(builds).toBe(0);
+    expect(h.state.pending).toBeNull();
+    expect(h.svc.getActiveProjectId()).toBe("p1");
+  });
+
+  it("logs the raw thrown value when a poll fails with something other than an Error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
+    h.setBuild(() => Promise.reject("boom-string"));
+
+    h.svc.start();
+    await flush();
+
+    expect(errorSpy).toHaveBeenCalledWith("topology poll failed:", "boom-string");
+    errorSpy.mockRestore();
+  });
 });

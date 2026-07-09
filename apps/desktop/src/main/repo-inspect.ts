@@ -1,17 +1,22 @@
 /**
  * Pure inspection of a user-picked repository directory (first-run setup).
- * The fs probes are injected so tests never touch the real filesystem.
+ * The fs probes are injected so tests never touch the real filesystem, and the
+ * walks are async so a large repo pick never freezes the main process (IPC,
+ * tray, menus) behind thousands of synchronous fs calls.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { type DirEntry, findPrismaMigrationsPath, type ListDirEntries } from "@pg-worktrees/core/migration-adapter";
+import { type ListDirEntries, type MaybePromise, memoizeListDirEntries, readDirEntries } from "@pg-worktrees/core/adapters/adapter";
+import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
+import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 
 import type { RepoDirPick } from "../shared/domain";
 
 export type PathExists = (path: string) => boolean;
 /** Read a file's text, or null when it is missing/unreadable. */
-export type ReadTextFile = (path: string) => string | null;
+export type ReadTextFile = (path: string) => MaybePromise<string | null>;
 
 /** Env-file basenames scanned in every visited directory; all matches are merged (no precedence). */
 const ENV_CANDIDATE_FILES = [".env", ".env.local", ".env.development", ".env.development.local"];
@@ -21,24 +26,16 @@ const ENV_SKIP_DIRS = new Set(["node_modules"]);
 const ENV_SEARCH_MAX_DEPTH = 4;
 const ENV_SEARCH_MAX_DIRS = 2000;
 
-function realReadText(path: string): string | null {
+async function realReadText(path: string): Promise<string | null> {
   try {
-    return readFileSync(path, "utf8");
+    return await readFile(path, "utf8");
   } catch {
     return null;
   }
 }
 
-function realListDir(path: string): DirEntry[] {
-  try {
-    return readdirSync(path, { withFileTypes: true }).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
-  } catch {
-    return [];
-  }
-}
-
 /** Contents of every candidate env file found in the repo root and its (bounded) subtree. */
-function collectEnvContents(repoDir: string, listDir: ListDirEntries, readText: ReadTextFile): string[] {
+async function collectEnvContents(repoDir: string, listDir: ListDirEntries, readText: ReadTextFile): Promise<string[]> {
   const contents: string[] = [];
   const queue: Array<{ depth: number; rel: string }> = [{ depth: 0, rel: "" }];
   let visited = 0;
@@ -48,8 +45,9 @@ function collectEnvContents(repoDir: string, listDir: ListDirEntries, readText: 
       break;
     }
     const abs = dir.rel ? join(repoDir, dir.rel) : repoDir;
-    for (const name of ENV_CANDIDATE_FILES) {
-      const content = readText(join(abs, name));
+    // Per-dir candidates are probed concurrently; non-nulls are kept in candidate order.
+    const candidates = await Promise.all(ENV_CANDIDATE_FILES.map((name) => readText(join(abs, name))));
+    for (const content of candidates) {
       if (content !== null) {
         contents.push(content);
       }
@@ -57,7 +55,7 @@ function collectEnvContents(repoDir: string, listDir: ListDirEntries, readText: 
     if (dir.depth >= ENV_SEARCH_MAX_DEPTH) {
       continue;
     }
-    for (const entry of listDir(abs)) {
+    for (const entry of await listDir(abs)) {
       if (entry.isDirectory && !entry.name.startsWith(".") && !ENV_SKIP_DIRS.has(entry.name)) {
         queue.push({ depth: dir.depth + 1, rel: dir.rel ? `${dir.rel}/${entry.name}` : entry.name });
       }
@@ -103,19 +101,27 @@ export function detectConnectionString(contents: string[]): string | undefined {
   return found.size === 1 ? [...found][0] : undefined;
 }
 
-export function inspectRepoDir(
+export async function inspectRepoDir(
   dir: string,
   exists: PathExists = existsSync,
   list?: ListDirEntries,
   readText: ReadTextFile = realReadText
-): RepoDirPick {
-  const envContents = collectEnvContents(dir, list ?? realListDir, readText);
+): Promise<RepoDirPick> {
+  // One memoized lister across the three concurrent walks (env probe + one per
+  // adapter), so each directory is readdir'd at most once for the whole inspection.
+  const memo = memoizeListDirEntries(list ?? readDirEntries);
+  const [envContents, prismaMigrationsPath, drizzleMigrationsPath] = await Promise.all([
+    collectEnvContents(dir, memo, readText),
+    findPrismaMigrationsPath(dir, memo),
+    findDrizzleMigrationsPath(dir, memo),
+  ]);
   return {
     path: dir,
     defaultName: basename(dir),
     // `.git` is a directory in a normal checkout and a file in a linked worktree — both count.
     isGitRepo: exists(join(dir, ".git")),
-    prismaMigrationsPath: findPrismaMigrationsPath(dir, list),
+    prismaMigrationsPath,
+    drizzleMigrationsPath,
     detectedConnection: detectConnectionString(envContents),
   };
 }
