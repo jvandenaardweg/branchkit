@@ -3,6 +3,9 @@ import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 /** Sentinel values for a DB's applied-migrations state in {@link FakePg}. */
 export type AppliedState = string[] | "missing" | "error";
 
+/** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
+export type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
+
 /** Reverse of worktree-ops' escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {
   return pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
@@ -18,6 +21,7 @@ export class FakePg implements PgConnector, PgToolRunner {
   dbs = new Set<string>();
   comments = new Map<string, Record<string, string>>();
   applied = new Map<string, AppliedState>();
+  drizzleApplied = new Map<string, DrizzleAppliedState>();
   /** Databases for which a COMMENT statement should fail (to exercise catch paths). */
   failCommentDbs = new Set<string>();
   sqlLog: string[] = [];
@@ -74,6 +78,19 @@ export class FakePg implements PgConnector, PgToolRunner {
       };
     }
 
+    if (text.includes("__drizzle_migrations")) {
+      const state = this.drizzleApplied.get(database);
+      if (state === undefined || state === "missing") {
+        const err = new Error('relation "drizzle.__drizzle_migrations" does not exist') as Error & { code: string };
+        err.code = "42P01";
+        throw err;
+      }
+      if (state === "error") {
+        throw new Error("connection lost");
+      }
+      return { rows: state };
+    }
+
     if (text.includes("_prisma_migrations")) {
       const state = this.applied.get(database);
       if (state === undefined || state === "missing") {
@@ -100,6 +117,8 @@ export class FakePg implements PgConnector, PgToolRunner {
       this.dbs.add(db);
       const snapApplied = this.applied.get(snap);
       this.applied.set(db, Array.isArray(snapApplied) ? [...snapApplied] : []);
+      const snapDrizzleApplied = this.drizzleApplied.get(snap);
+      this.drizzleApplied.set(db, Array.isArray(snapDrizzleApplied) ? [...snapDrizzleApplied] : []);
       return { rows: [] };
     }
 
@@ -108,6 +127,7 @@ export class FakePg implements PgConnector, PgToolRunner {
       if (name) {
         this.dbs.add(name);
         this.applied.set(name, []);
+        this.drizzleApplied.set(name, []);
       }
       return { rows: [] };
     }
@@ -117,6 +137,7 @@ export class FakePg implements PgConnector, PgToolRunner {
       if (name) {
         this.dbs.delete(name);
         this.applied.delete(name);
+        this.drizzleApplied.delete(name);
         this.comments.delete(name);
       }
       return { rows: [] };
@@ -159,6 +180,8 @@ export class FakePg implements PgConnector, PgToolRunner {
     this.dumps.push({ from, to });
     const src = this.applied.get(from);
     this.applied.set(to, Array.isArray(src) ? [...src] : []);
+    const drizzleSrc = this.drizzleApplied.get(from);
+    this.drizzleApplied.set(to, Array.isArray(drizzleSrc) ? [...drizzleSrc] : []);
     this.dbs.add(to);
     return Promise.resolve();
   }

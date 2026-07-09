@@ -405,7 +405,8 @@ final CTA.
 
 ## Notes for later
 
-- **Not yet true — do not claim until built:** masked/anonymized snapshots, cross-ORM (Drizzle/Rails/
+- **Now true (claimable):** Drizzle support — Prisma and Drizzle migration guarding both ship.
+- **Not yet true — do not claim until built:** masked/anonymized snapshots, cross-ORM (Rails/
   Django) support, ephemeral per-test DB mode, PG18 copy-on-write clones ("near-zero-copy"/CoW
   language), an MCP server. Keep these out of launch copy until they ship.
 - **"Free" needs a decision.** Current copy uses "free" to mean *no per-branch/cloud metering*
