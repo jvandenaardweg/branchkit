@@ -11,10 +11,13 @@
  *    ad-hoc re-signed. Requires the Xcode command line tools (otool /
  *    install_name_tool / codesign).
  *  - linux: deps via `ldd`, rpaths set to $ORIGIN with `patchelf` (must be
- *    installed), glibc/loader/gcc-runtime libs never bundled. The verify step also
- *    asserts every bundled dep resolves from the bundle's lib/, not the build host.
+ *    installed), glibc/loader/gcc-runtime libs never bundled.
+ * On both platforms the verify step asserts every bundled dep resolves from the
+ * bundle's lib/, not the build host (the `--version` run alone can't catch a
+ * host-linked binary — the build host still has the source install).
  *
- * Bundles are vendored in CI at release time and NOT committed; local dev needs a
+ * Bundles are re-vendored in CI at release time; only darwin-arm64 is committed, as a
+ * dev seed (see ../resources/pg/README.md). Dev on any other platform+arch needs a
  * one-time `pnpm vendor:pg` per bundled major.
  *
  * Usage (once per platform+arch, per bundled major):
@@ -105,6 +108,28 @@ function machoRelocate({ sources, binDir, libDir, bundledBases }) {
   }
   for (const { tool } of sources) {
     rewrite(join(binDir, tool), "@loader_path/../lib/");
+  }
+}
+
+/**
+ * Assert every non-system ref of every bundled file points at the bundle's lib/ via
+ * @loader_path. The `--version` verify run can't catch a ref that escaped rewriting:
+ * on the build host it still resolves against the source install (e.g. homebrew) and
+ * only dyld-fails on user machines.
+ */
+function machoVerifyResolution({ sources, binDir, libDir, bundledBases }) {
+  const checks = [
+    ...sources.map(({ tool }) => ({ file: join(binDir, tool), libPrefix: "@loader_path/../lib/" })),
+    ...[...bundledBases].map((base) => ({ file: join(libDir, base), libPrefix: "@loader_path/" })),
+  ];
+  for (const { file, libPrefix } of checks) {
+    for (const ref of machoDepRefs(file)) {
+      const base = basename(ref);
+      const inBundle = ref === `${libPrefix}${base}` && bundledBases.has(base) && existsSync(join(libDir, base));
+      if (!machoIsSystem(ref) && !inBundle) {
+        throw new Error(`${basename(file)}: ${ref} resolves outside the bundle — install-name rewrite failed`);
+      }
+    }
   }
 }
 
@@ -200,6 +225,11 @@ function elfVerifyResolution({ sources, binDir, libDir, bundledBases }) {
 function main() {
   const fromIdx = process.argv.indexOf("--from");
   const fromDir = fromIdx === -1 ? null : process.argv[fromIdx + 1];
+  if (fromIdx !== -1 && !fromDir) {
+    // A silent fall-through to PATH here would vendor whatever major PATH holds
+    // (e.g. when a `$(brew --prefix ...)` substitution comes up empty in CI).
+    throw new Error("--from requires a directory argument");
+  }
 
   const sources = TOOLS.map((tool) => {
     const found = fromDir ? join(fromDir, tool) : which(tool);
@@ -253,15 +283,18 @@ function main() {
           continue;
         }
         const base = basename(ref);
+        if (bundledBases.has(base)) {
+          // Already collected (covers a copied dylib's own id line re-listing itself).
+          continue;
+        }
         const real = machoResolveRef(ref, ownerDir, [...searchDirs]);
         if (!real) {
-          // A dylib's own id line or an already-relocated ref; skip if unresolved.
-          continue;
+          // Mirror ldd's `=> not found` hard error: an unresolvable ref means the
+          // source install is broken, and skipping it would ship a bundle that only
+          // loads where the missing dylib happens to exist.
+          throw new Error(`${basename(file)}: ${ref} could not be resolved from the source install`);
         }
         searchDirs.add(dirname(real));
-        if (bundledBases.has(base)) {
-          continue;
-        }
         bundledBases.add(base);
         const dest = join(LIB_DIR, base);
         copyFileSync(real, dest);
@@ -281,7 +314,9 @@ function main() {
     sh(join(BIN_DIR, tool), ["--version"]);
   }
   const version = sh(join(BIN_DIR, "pg_dump"), ["--version"]).trim();
-  if (process.platform === "linux") {
+  if (process.platform === "darwin") {
+    machoVerifyResolution(ctx);
+  } else {
     elfVerifyResolution(ctx);
   }
 
