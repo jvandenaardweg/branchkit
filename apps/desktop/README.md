@@ -47,7 +47,7 @@ On first run the app shows an empty state. **Add project** captures:
 
 ## Constraints
 
-- **macOS only** (arm64 + x64), Postgres-only.
+- **macOS (arm64 + x64) and Linux (x64, AppImage)**, Postgres-only.
 - **One Postgres server per project.** Base, snapshot, all worktree clones and backups
   must live on the same server — `CREATE DATABASE … TEMPLATE` cannot cross servers.
 - **Minimum server version: PostgreSQL 13** (`DROP DATABASE … WITH (FORCE)`). The bundled
@@ -56,19 +56,21 @@ On first run the app shows an empty state. **Add project** captures:
 
 ## Bundled pg binaries
 
-`refresh` / `backup` / `promote` shell out to `pg_dump | pg_restore`, bundled per-arch under
-`resources/pg/<arch>/{bin,lib}` (self-contained, relocated to `@loader_path`) and copied into
-the packaged app's `Contents/Resources/pg` via electron-builder `extraResources`.
+`refresh` / `backup` / `promote` shell out to `pg_dump | pg_restore`, bundled per
+platform+arch under `resources/pg/<platform>-<arch>/<major>/{bin,lib}` (self-contained,
+relocated to `@loader_path` on macOS / `$ORIGIN` rpaths on Linux) and copied into the
+packaged app's resources via per-platform electron-builder `extraResources`. Bundles are
+vendored in CI at release time and not committed (see `resources/pg/README.md`).
 
-Populate them **once per architecture**, on a host of that arch, from a Homebrew PostgreSQL:
+For local dev, populate them **once**, on a host of the target platform+arch, from a host
+PostgreSQL install:
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop vendor:pg   # writes resources/pg/<current-arch>
+pnpm --filter=@pg-worktrees/desktop vendor:pg   # writes resources/pg/<platform>-<arch>
 ```
 
-Run it on Apple Silicon for `arm64` and on an Intel Mac / CI runner for `x64`. If a binary
-is missing for the running arch, `refresh`/`backup`/`promote` fail with a clear message
-(the pg-client-only actions — create/drop/list/topology — still work).
+If a binary is missing for the running platform, `refresh`/`backup`/`promote` fail with a
+clear message (the pg-client-only actions — create/drop/list/topology — still work).
 
 ## Build & distribute
 
