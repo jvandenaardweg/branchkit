@@ -130,6 +130,44 @@ export function mergeClaude(content: string | null): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
+/**
+ * Post-removal content: strips every command of ours (marker match, so stale
+ * paths go too) and prunes the now-empty entries/arrays/`hooks` key it leaves
+ * behind; everything foreign stays verbatim. Throws only for unparseable JSON.
+ */
+export function removeClaude(content: string | null): string {
+  const settings = content === null || content.trim() === "" ? {} : parseObject(content);
+  if (!settings) {
+    throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
+  }
+  const hooks = settings.hooks as Json | undefined;
+  if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
+    for (const event of CLAUDE_EVENTS) {
+      const entries = hooks[event];
+      if (!Array.isArray(entries)) {
+        continue;
+      }
+      const kept = entries.filter((entry: ClaudeMatcherEntry) => {
+        if (!Array.isArray(entry?.hooks)) {
+          return true;
+        }
+        const remaining = entry.hooks.filter(
+          (item: ClaudeHookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
+        );
+        entry.hooks = remaining;
+        return remaining.length > 0;
+      });
+      // Emptied keys are set to undefined instead of deleted (lint: no-dynamic-delete);
+      // JSON.stringify below omits them, which is all this string-in/string-out code needs.
+      hooks[event] = kept.length > 0 ? kept : undefined;
+    }
+    if (Object.values(hooks).every((value) => value === undefined)) {
+      settings.hooks = undefined;
+    }
+  }
+  return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
 // ---------------------------------------------------------------------------
 // Cursor — .cursor/worktrees.json
 // ---------------------------------------------------------------------------
@@ -186,6 +224,29 @@ export function mergeCursor(content: string | null): string {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
+/**
+ * Post-removal content: strips our commands (marker match) from the setup
+ * arrays, dropping arrays that become empty. A script-path `setup-worktree`
+ * can't contain our command, so it passes through untouched. Throws only for
+ * unparseable JSON.
+ */
+export function removeCursor(content: string | null): string {
+  const config = content === null || content.trim() === "" ? {} : parseObject(content);
+  if (!config) {
+    throw new Error(".cursor/worktrees.json is not valid JSON — fix it by hand, then retry");
+  }
+  for (const key of CURSOR_KEYS) {
+    const value = config[key];
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    const kept = value.filter((item) => !(typeof item === "string" && item.includes(COMMAND_MARKER)));
+    // undefined instead of delete (lint: no-dynamic-delete) — JSON.stringify omits it.
+    config[key] = kept.length > 0 ? kept : undefined;
+  }
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
 // ---------------------------------------------------------------------------
 // Generic dispatch
 // ---------------------------------------------------------------------------
@@ -196,4 +257,8 @@ export function detectIntegration(tool: IntegrationTool, content: string | null)
 
 export function mergeIntegration(tool: IntegrationTool, content: string | null): string {
   return tool === "claude" ? mergeClaude(content) : mergeCursor(content);
+}
+
+export function removeIntegration(tool: IntegrationTool, content: string | null): string {
+  return tool === "claude" ? removeClaude(content) : removeCursor(content);
 }

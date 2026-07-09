@@ -83,6 +83,7 @@ export const IPC = {
   integrationsStatus: "integrations:status",
   integrationsPreview: "integrations:preview",
   integrationsApply: "integrations:apply",
+  integrationsRemove: "integrations:remove",
 } as const;
 
 /** Payload pushed on `topology:update` — the graph plus the project it belongs to. */
@@ -208,6 +209,8 @@ export interface Api {
     /** Merge our hooks into the tool's config file in the project's repo; returns fresh statuses. */
     apply(projectId: string, tool: IntegrationTool): Promise<IntegrationsStatus>;
     preview(projectId: string, tool: IntegrationTool): Promise<IntegrationPreview>;
+    /** Strip our hooks from the tool's config file (reverse of apply); returns fresh statuses. */
+    remove(projectId: string, tool: IntegrationTool): Promise<IntegrationsStatus>;
     status(projectId: string): Promise<IntegrationsStatus>;
   };
   loginItem: {

@@ -89,6 +89,7 @@ const api: Api = {
     status: (projectId) => ipcRenderer.invoke(IPC.integrationsStatus, projectId),
     preview: (projectId, tool) => ipcRenderer.invoke(IPC.integrationsPreview, projectId, tool),
     apply: (projectId, tool) => ipcRenderer.invoke(IPC.integrationsApply, projectId, tool),
+    remove: (projectId, tool) => ipcRenderer.invoke(IPC.integrationsRemove, projectId, tool),
   },
 };
 
