@@ -76,6 +76,16 @@ jobs:
           node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@16)/bin"
           node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@18)/bin"
 
+      # Homebrew bottles inherit the runner OS's deployment target — surface the
+      # resulting macOS floor of the shipped tools so a jump is visible in the logs.
+      - name: Report bundle deployment targets
+        working-directory: apps/desktop
+        run: |
+          for f in resources/pg/darwin-*/*/bin/pg_dump; do
+            echo "$f:"
+            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E "platform|minos" || true
+          done
+
       # Tarred: artifact zips drop the execute bits the bundled binaries need.
       - name: Pack bundle artifact
         working-directory: apps/desktop
@@ -193,6 +203,15 @@ jobs:
               test -x "resources/pg/$dir/$major/bin/pg_dump" || {
                 echo "::error::missing pg bundle: $dir/$major"; exit 1; }
             done
+          done
+
+      # Same floor report as the x64 vendor job, here covering both mac arches.
+      - name: Report bundle deployment targets
+        working-directory: apps/desktop
+        run: |
+          for f in resources/pg/darwin-*/*/bin/pg_dump; do
+            echo "$f:"
+            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E "platform|minos" || true
           done
 
       # Build core/ui (the desktop dependency graph) before packaging.
