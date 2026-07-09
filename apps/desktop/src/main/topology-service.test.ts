@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { createTopologyService, type TopologyServicePorts } from "./topology-service";
+
+// Every port is injected below, so neither electron nor the config store is ever
+// exercised — mock them so the suite runs without an installed Electron binary
+// (./store pulls in electron-store, whose CJS require("electron") bypasses the mock).
+vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock("./store", () => ({ getConfigStore: () => ({}) }));
 
 // Returns a FRESH object each call (never a shared constant) so the change-detection
 // tests exercise the deep compare — reference equality can't mask a broken graphsEqual.
