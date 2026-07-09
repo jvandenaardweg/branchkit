@@ -51,8 +51,8 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "./icons";
+import { HookToolRow } from "./integration-card-parts";
 import { DiffLoading, MigrationRow } from "./migration-diff-screen";
-import { HookToolRow } from "./setup-hooks-step";
 import { SetupStepIcon } from "./setup-step-icon";
 import { type StatusTone, StatusToneIcon } from "./status-pill";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -359,7 +359,7 @@ const HOOK_ROW_FIXTURE: Omit<IntegrationStatus, "label" | "state" | "tool" | "de
 function HookToolRowSection() {
   return (
     <Card>
-      <SectionTitle>HookToolRow (wizard agent step)</SectionTitle>
+      <SectionTitle>HookToolRow (wizard agent step + settings' AI Harnesses)</SectionTitle>
       <div className="max-w-md">
         <Card padding="none">
           <div className="divide-y divide-border">
