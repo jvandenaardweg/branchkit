@@ -215,7 +215,6 @@ export function SetupProjectStep({
                 : undefined
           }
           label="Project directory"
-          required
         >
           <InputGroup>
             <InputGroupInput placeholder="Choose your repo folder" readOnly value={repo?.path ?? ""} />
@@ -224,7 +223,7 @@ export function SetupProjectStep({
             </InputGroupAddon>
           </InputGroup>
         </Field>
-        <Field label="Project name" required>
+        <Field label="Project name">
           <Input
             onBlur={nameControl.onBlur}
             onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })}
@@ -245,7 +244,6 @@ export function SetupProjectStep({
             ) : undefined
           }
           label="Connection string"
-          required
         >
           <InputGroup>
             <InputGroupInput
