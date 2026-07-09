@@ -120,6 +120,8 @@ export function SettingsSection({ title, description, children }: { title?: Reac
 interface SettingRowProps {
   control: ReactNode;
   description?: ReactNode;
+  /** Optional full-width content under the label/control block but still inside the row (e.g. an illustration of the setting). */
+  footer?: ReactNode;
   /** Optional — omit when the `control` already renders its own label (e.g. a Form* adapter). */
   label?: ReactNode;
   /** `stacked` puts the control full-width under the label (text inputs); `inline` right-aligns it (toggles/selects/buttons). */
@@ -127,7 +129,7 @@ interface SettingRowProps {
 }
 
 /** One settings row: label + description on the left, control beside or below it, closed by a hairline divider. */
-export function SettingRow({ label, description, control, layout = "inline" }: SettingRowProps) {
+export function SettingRow({ label, description, control, footer, layout = "inline" }: SettingRowProps) {
   const uid = useId();
   const controlId = `${uid}-control`;
   const descriptionId = `${uid}-description`;
@@ -162,6 +164,7 @@ export function SettingRow({ label, description, control, layout = "inline" }: S
             <div className="w-full">{control}</div>
           </div>
         )}
+        {footer ? <div className="mt-4">{footer}</div> : null}
       </FieldControlProvider>
     </div>
   );
