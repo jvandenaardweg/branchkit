@@ -72,7 +72,7 @@ export async function buildCliContext(startDir: string, urlFlag?: string, onEven
       `note: ${mainWorktreeRoot} is not in the app's exported settings (${exportPath}) — using defaults derived from the connection string\n`
     );
   }
-  const entry = exported ?? fallbackEntry(mainWorktreeRoot, connectionString);
+  const entry = exported ?? (await fallbackEntry(mainWorktreeRoot, connectionString));
   const connector = createConnector(connectionString);
   return {
     connectionString,
