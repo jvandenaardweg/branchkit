@@ -7,8 +7,11 @@ export function usePersistedNumber(
   { min, max }: { min: number; max: number }
 ): [number, (value: number) => void] {
   const [value, setValue] = useState(() => {
-    const stored = Number(localStorage.getItem(key) ?? "");
-    return Number.isFinite(stored) ? Math.min(max, Math.max(min, stored)) : fallback;
+    const stored = localStorage.getItem(key);
+    // Missing key must yield the fallback: Number(null ?? "") is 0, which is finite
+    // and would clamp every first launch to `min` instead of the default.
+    const parsed = stored === null || stored.trim() === "" ? Number.NaN : Number(stored);
+    return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
   });
 
   const update = useCallback(
