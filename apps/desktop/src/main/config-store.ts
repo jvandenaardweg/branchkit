@@ -1,6 +1,7 @@
 import { projectInputSchema } from "@pg-worktrees/core/project-schema";
 import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
 
+import { normalizeRefreshIntervalMs } from "../shared/api";
 import {
   DEFAULT_PROVISIONING,
   type NamingSettings,
@@ -38,9 +39,12 @@ export interface ProjectsPersistence {
   readAutoUpdateEnabled?(): boolean;
   /** The last project the user viewed; drives the tray + the single topology poll. */
   readLastActiveProjectId?(): string | null;
+  /** The app-wide topology refresh interval in ms (foreground poll cadence). */
+  readRefreshIntervalMs?(): number;
   write(projects: StoredProject[]): void;
   writeAutoUpdateEnabled?(enabled: boolean): void;
   writeLastActiveProjectId?(id: string | null): void;
+  writeRefreshIntervalMs?(ms: number): void;
 }
 
 /** Generates ids; injectable so tests are deterministic. */
@@ -167,6 +171,15 @@ export class ConfigStore {
 
   setAutoUpdateEnabled(enabled: boolean): void {
     this.persistence.writeAutoUpdateEnabled?.(enabled);
+  }
+
+  /** App-wide topology refresh cadence in ms; normalized to an allowed option (default 8s). */
+  getRefreshIntervalMs(): number {
+    return normalizeRefreshIntervalMs(this.persistence.readRefreshIntervalMs?.());
+  }
+
+  setRefreshIntervalMs(ms: number): void {
+    this.persistence.writeRefreshIntervalMs?.(normalizeRefreshIntervalMs(ms));
   }
 
   /**

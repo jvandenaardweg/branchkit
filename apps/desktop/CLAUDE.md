@@ -9,8 +9,9 @@ which reaches main exclusively through the typed `window.api` bridge
 ## src/main
 
 - **Topology**: `topology.ts` assembles the graph from `git.ts` + `pg-client.ts`;
-  `topology-service.ts` owns the **single** active-project poll (8s, backing off to 30s
-  when Postgres is unreachable) and pushes to both the renderer (IPC `topology:update`)
+  `topology-service.ts` owns the **single** active-project poll (configurable via
+  Settings → General, default 8s, backing off to a 30s floor when Postgres is
+  unreachable) and pushes to both the renderer (IPC `topology:update`)
   and the tray so they never diverge; `snapshot-run-state.ts` merges the in-flight/failed
   snapshot-rebuild state into every graph; `migration-scan-cache.ts` caches immutable
   migration SQL scans across poll ticks; `migration-diff.ts` builds the on-demand full
