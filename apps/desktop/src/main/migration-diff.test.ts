@@ -13,6 +13,8 @@ class FakeAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand = null;
   readonly migrationsRelativePath = null;
+  /** journalDirs received per db name in the last listAppliedMigrations call — for propagation assertions. */
+  readonly journalDirsByDb: Record<string, readonly string[] | undefined> = {};
   private readonly onDisk: Record<string, string[]>;
   private readonly appliedByDb: Record<string, string[] | null>;
   private readonly sqlByKey: Record<string, string>;
@@ -24,13 +26,17 @@ class FakeAdapter implements MigrationAdapter {
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
+  listMigrationsOnRef(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
   migrationsDir(dir: string): string {
     return dir;
   }
   readMigrationSql(dir: string, name: string): Promise<string | null> {
     return Promise.resolve(this.sqlByKey[`${dir}\0${name}`] ?? null);
   }
-  listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+  listAppliedMigrations(_c: PgConnector, db: string, journalDirs?: readonly string[]): Promise<string[] | null> {
+    this.journalDirsByDb[db] = journalDirs;
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }
 }
@@ -74,6 +80,8 @@ describe("worktreeMigrationDiff", () => {
       ["m0", "behind", 0],
     ]);
     expect(diff.counts).toEqual({ destructive: 1, total: 2, warn: 0 });
+    // journalDirs propagation: [target.path, ...(mainDir ? [mainDir] : [])].
+    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo/wt-feature", "/repo"]);
   });
 
   it("returns an empty diff for a detached-HEAD worktree", async () => {

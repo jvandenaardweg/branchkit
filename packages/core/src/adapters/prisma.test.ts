@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PgConnector, SqlClient } from "../pg-ports";
 import { FakePg } from "../testing/fake-pg";
+import type { MigrationAdapter, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
 
 /** Connector whose single database returns a fixed query result (or throws). */
@@ -41,6 +42,39 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
     const adapter = new PrismaMigrationAdapter();
     const connector = fakeConnector(() => Promise.reject(new Error("connection refused")));
     expect(await adapter.listAppliedMigrations(connector, "db")).toBeNull();
+  });
+
+  it("ignores a passed journalDirs (Prisma tracks names, not hashes)", async () => {
+    const adapter: MigrationAdapter = new PrismaMigrationAdapter();
+    const connector = fakeConnector(() => Promise.resolve({ rows: [{ migration_name: "m1" }] }));
+    const withoutHint = await adapter.listAppliedMigrations(connector, "db");
+    const withHint = await adapter.listAppliedMigrations(connector, "db", ["/some/worktree"]);
+    expect(withHint).toEqual(withoutHint);
+  });
+});
+
+describe("PrismaMigrationAdapter.listMigrationsOnRef", () => {
+  it("filters non-matching names and sorts, without reading any file", async () => {
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    let readTreeFileCalled = false;
+    const reader: RefTreeReader = {
+      listTreeDirectories: (repoDir, ref, treePath) => {
+        expect(repoDir).toBe("/repo");
+        expect(ref).toBe("origin/main");
+        expect(treePath).toBe("prisma/migrations");
+        return Promise.resolve(["20260301000000_c", "not_a_migration", "20260101000000_a", "20260201000000_b"]);
+      },
+      readTreeFile: () => {
+        readTreeFileCalled = true;
+        return Promise.resolve(null);
+      },
+    };
+    expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual([
+      "20260101000000_a",
+      "20260201000000_b",
+      "20260301000000_c",
+    ]);
+    expect(readTreeFileCalled).toBe(false);
   });
 });
 

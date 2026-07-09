@@ -1,5 +1,5 @@
 import type { PgConnector } from "../pg-ports";
-import type { MigrationAdapter } from "./adapter";
+import type { MigrationAdapter, RefTreeReader } from "./adapter";
 
 /** For projects with no migration framework: disables drift + promote guard. */
 export class NoneAdapter implements MigrationAdapter {
@@ -8,6 +8,10 @@ export class NoneAdapter implements MigrationAdapter {
   readonly migrationsRelativePath = null;
 
   listOnDiskMigrations(_worktreeDir?: string): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  listMigrationsOnRef(_reader?: RefTreeReader, _repoDir?: string, _ref?: string): Promise<string[]> {
     return Promise.resolve([]);
   }
 
