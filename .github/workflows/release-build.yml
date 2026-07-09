@@ -66,6 +66,17 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # Same guard as the build jobs: all three legs must build the exact tagged tree.
+      - name: Assert package version matches tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version v$version != tag $TAG"
+            exit 1
+          fi
+
       - name: Install PostgreSQL 16 + 18 clients
         run: brew install postgresql@16 postgresql@18
 
@@ -179,6 +190,14 @@ jobs:
 
       - name: Install PostgreSQL 16 + 18 clients
         run: brew install postgresql@16 postgresql@18
+
+      # The checkout carries the committed darwin-arm64 dev seed. The vendor script only
+      # rm's the per-major dir it writes, so drop the whole darwin tree first — a
+      # committed major that CI no longer vendors must fail the bundle assert below,
+      # not silently ship stale.
+      - name: Remove the committed pg seed
+        working-directory: apps/desktop
+        run: rm -rf resources/pg/darwin-*
 
       - name: Vendor darwin-arm64 bundles (majors 16 + 18)
         working-directory: apps/desktop
