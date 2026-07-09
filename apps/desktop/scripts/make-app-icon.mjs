@@ -2,7 +2,7 @@
  * Generates the macOS app icon as RGBA PNGs — no image deps.
  *
  * The icon is the app's "stack" glyph (the sidebar LayersIcon) stroked in the theme's
- * primary green (#1fb86b) on a flat dark squircle (#09090b, the app background) — the
+ * primary green (#1fb86b) on a flat dark squircle (#0a0a0a, Tailwind neutral-950) — the
  * sidebar mark, promoted to an app icon. The squircle follows Apple's icon grid: an
  * 824/1024 rounded-rect body centered on a transparent 1024 canvas.
  *
@@ -104,7 +104,7 @@ function distToRoundRect(px, py, c, half, r) {
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-const BG = [9, 9, 11]; // --color-bg #09090b
+const BG = [10, 10, 10]; // Tailwind neutral-950 #0a0a0a
 const GLYPH = [31, 184, 107]; // --color-green #1fb86b
 
 // Apple icon grid, as fractions of the canvas: 824/1024 body, ~185/1024 corner radius.
@@ -168,7 +168,7 @@ function svgIcon(cornerRadius) {
   const scale = Number((glyphBox / 24).toFixed(4));
   const rx = cornerRadius ? ` rx="${Number(cornerRadius.toFixed(4))}"` : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024"${rx} fill="#09090b"/>
+  <rect width="1024" height="1024"${rx} fill="#0a0a0a"/>
   <g transform="translate(${origin} ${origin}) scale(${scale})" fill="none" stroke="#1fb86b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 2 2 7l10 5 10-5-10-5Z"/>
     <path d="m2 17 10 5 10-5"/>
