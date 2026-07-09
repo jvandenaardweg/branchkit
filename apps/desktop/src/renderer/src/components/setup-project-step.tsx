@@ -167,13 +167,15 @@ export function SetupProjectStep({
       repoDir: values.repo.path,
       baseConnectionString: values.connection,
       naming,
-      // Either signal picks Prisma: the fresh probe of the base DB (not the possibly stale
-      // debounced one) or a migrations dir found in the repo — whose real location wins over
-      // the conventional default.
+      // Prisma signals win first (the fresh probe of the base DB — not the possibly stale
+      // debounced one — or a migrations dir found in the repo, whose real location wins over
+      // the conventional default), then Drizzle signals, else no adapter.
       migration:
         test.detectedMigration === "prisma" || values.repo.prismaMigrationsPath
           ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? "prisma/migrations" }
-          : { type: "none" },
+          : test.detectedMigration === "drizzle" || values.repo.drizzleMigrationsPath
+            ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? "drizzle" }
+            : { type: "none" },
       injection: DEFAULT_INJECTION,
       provisioning: DEFAULT_PROVISIONING,
     };
@@ -301,9 +303,13 @@ export function SetupProjectStep({
                   ? `Prisma · ${repo.prismaMigrationsPath}`
                   : connectionCheck?.detectedMigration === "prisma"
                     ? "Prisma"
-                    : connectionCheck?.detectedMigration === "none"
-                      ? "none detected"
-                      : "—"}
+                    : repo?.drizzleMigrationsPath
+                      ? `Drizzle · ${repo.drizzleMigrationsPath}`
+                      : connectionCheck?.detectedMigration === "drizzle"
+                        ? "Drizzle"
+                        : connectionCheck?.detectedMigration === "none"
+                          ? "none detected"
+                          : "—"}
               </dd>
             </div>
           </dl>

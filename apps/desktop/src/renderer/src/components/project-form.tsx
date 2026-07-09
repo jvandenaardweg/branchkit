@@ -7,6 +7,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Notice } from "@pg-worktrees/ui/components/notice";
 import { Select } from "@pg-worktrees/ui/components/select-simple";
 import type {
+  DrizzleMigrateStrategy,
   InjectionFormat,
   InjectionMode,
   InjectionPreview,
@@ -17,6 +18,7 @@ import type {
 } from "@shared/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
@@ -41,6 +43,7 @@ interface ProjectFormProps {
 
 const MIGRATION_OPTIONS: ReadonlyArray<{ label: string; value: MigrationType }> = [
   { label: "Prisma", value: "prisma" },
+  { label: "Drizzle", value: "drizzle" },
   { label: "None", value: "none" },
 ];
 
@@ -49,6 +52,39 @@ const MIGRATE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: PrismaMigr
   { label: "prisma migrate dev", value: "migrate-dev" },
   { label: "prisma db push", value: "db-push" },
 ];
+
+const DRIZZLE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: DrizzleMigrateStrategy }> = [
+  { label: "drizzle-kit migrate", value: "migrate" },
+  { label: "drizzle-kit push", value: "push" },
+];
+
+/** Per-adapter defaults for the flat migrate-strategy/path fields — used both to prefill an
+ * existing "none" project (so switching the Adapter select shows sensible values) and to
+ * reset those fields when the user switches adapter. */
+const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: "prisma/migrations" } as const;
+const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: "drizzle" } as const;
+
+/**
+ * `migration` as a flat, non-discriminated shape for the form. RHF's `Path<T>` degrades on
+ * union field paths (`migration.migrateStrategy` isn't statically known to exist unless the
+ * discriminant narrows first), so the form works on this flat shape and {@link ProjectForm}'s
+ * submit handler builds the real {@link ProjectInput} union variant from it.
+ */
+const migrationFormValuesSchema = z
+  .object({
+    migrateStrategy: z.string(),
+    migrationsPath: z.string(),
+    type: z.enum(["prisma", "drizzle", "none"]),
+  })
+  .superRefine((migration, ctx) => {
+    if (migration.type !== "none" && !migration.migrationsPath.trim()) {
+      ctx.addIssue({ code: "custom", message: "migrationsPath cannot be blank", path: ["migrationsPath"] });
+    }
+  });
+
+/** {@link projectInputSchema} with its migration field replaced by the flat form shape above. */
+const projectFormSchema = projectInputSchema.extend({ migration: migrationFormValuesSchema });
+type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
 const INJECTION_OPTIONS: ReadonlyArray<{ label: string; value: InjectionMode }> = [
   { label: "Write to file", value: "file" },
@@ -71,22 +107,31 @@ const TARGET_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
   { label: "Custom…", value: TARGET_CUSTOM },
 ];
 
-/** ProjectInput-shaped defaults from the edited project. The connection stays blank so a
- * blank submit keeps the stored secret (the schema treats blank as "unchanged"). */
-function fromSummary(initial: ProjectSummary): ProjectInput {
+/** ProjectFormValues-shaped defaults from the edited project. The connection stays blank so a
+ * blank submit keeps the stored secret (the schema treats blank as "unchanged"). A stored
+ * "none" project is prefilled with Prisma's defaults so switching the Adapter select away
+ * from "none" shows sensible values (restores pre-union behavior). */
+function fromSummary(initial: ProjectSummary): ProjectFormValues {
+  const migration: ProjectFormValues["migration"] =
+    initial.migration.type === "prisma"
+      ? {
+          type: "prisma",
+          migrateStrategy: initial.migration.migrateStrategy ?? PRISMA_MIGRATION_DEFAULTS.migrateStrategy,
+          migrationsPath: initial.migration.migrationsPath ?? PRISMA_MIGRATION_DEFAULTS.migrationsPath,
+        }
+      : initial.migration.type === "drizzle"
+        ? {
+            type: "drizzle",
+            migrateStrategy: initial.migration.migrateStrategy ?? DRIZZLE_MIGRATION_DEFAULTS.migrateStrategy,
+            migrationsPath: initial.migration.migrationsPath ?? DRIZZLE_MIGRATION_DEFAULTS.migrationsPath,
+          }
+        : { type: "none", ...PRISMA_MIGRATION_DEFAULTS };
   return {
     name: initial.name,
     repoDir: initial.repoDir,
     baseConnectionString: "",
     naming: initial.naming,
-    migration:
-      initial.migration.type === "prisma"
-        ? {
-            type: "prisma",
-            migrateStrategy: initial.migration.migrateStrategy ?? "migrate-deploy",
-            migrationsPath: initial.migration.migrationsPath ?? "prisma/migrations",
-          }
-        : { type: initial.migration.type },
+    migration,
     injection: {
       mode: initial.injection.mode,
       targetFile: initial.injection.targetFile ?? DEFAULT_INJECTION.targetFile ?? "",
@@ -151,8 +196,8 @@ function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPrevie
 }
 
 export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
-  const { control, handleSubmit, watch, setValue, setError, formState } = useForm<ProjectInput>({
-    resolver: zodResolver(projectInputSchema),
+  const { control, handleSubmit, watch, setValue, setError, formState } = useForm<ProjectFormValues>({
+    resolver: zodResolver(projectFormSchema),
     defaultValues: fromSummary(initial),
     mode: "onTouched",
   });
@@ -207,6 +252,23 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
   }, [initial.id]);
 
   const migrationType = watch("migration.type");
+  // Reset the flat migrate-strategy/path fields to the new adapter's defaults whenever the
+  // user actually switches adapter (not on the initial mount, where they already hold
+  // fromSummary's values).
+  const previousMigrationType = useRef(migrationType);
+  useEffect(() => {
+    if (previousMigrationType.current === migrationType) {
+      return;
+    }
+    previousMigrationType.current = migrationType;
+    if (migrationType === "prisma") {
+      setValue("migration.migrateStrategy", PRISMA_MIGRATION_DEFAULTS.migrateStrategy);
+      setValue("migration.migrationsPath", PRISMA_MIGRATION_DEFAULTS.migrationsPath);
+    } else if (migrationType === "drizzle") {
+      setValue("migration.migrateStrategy", DRIZZLE_MIGRATION_DEFAULTS.migrateStrategy);
+      setValue("migration.migrationsPath", DRIZZLE_MIGRATION_DEFAULTS.migrationsPath);
+    }
+  }, [migrationType, setValue]);
   const injectionMode = watch("injection.mode");
   const injectionKey = watch("injection.key");
   const injectionAutoDetect = watch("injection.autoDetect");
@@ -257,8 +319,18 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         naming: values.naming,
         migration:
           values.migration.type === "prisma"
-            ? { type: "prisma", migrateStrategy: values.migration.migrateStrategy, migrationsPath: values.migration.migrationsPath }
-            : { type: values.migration.type },
+            ? {
+                type: "prisma",
+                migrateStrategy: values.migration.migrateStrategy as PrismaMigrateStrategy,
+                migrationsPath: values.migration.migrationsPath,
+              }
+            : values.migration.type === "drizzle"
+              ? {
+                  type: "drizzle",
+                  migrateStrategy: values.migration.migrateStrategy as DrizzleMigrateStrategy,
+                  migrationsPath: values.migration.migrationsPath,
+                }
+              : { type: "none" },
         injection: normalizeInjection(values.injection),
         provisioning: values.provisioning,
       };
@@ -546,14 +618,14 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
               description="'none' disables drift + the promote guard (promote allowed with a warning)."
               label="Adapter"
             />
-            {migrationType === "prisma" ? (
+            {migrationType === "none" ? null : (
               <>
                 <SettingRow
                   control={
                     <FormSelect
                       control={control}
                       name="migration.migrateStrategy"
-                      options={MIGRATE_STRATEGY_OPTIONS}
+                      options={migrationType === "drizzle" ? DRIZZLE_STRATEGY_OPTIONS : MIGRATE_STRATEGY_OPTIONS}
                       selectClassName="w-[190px]"
                     />
                   }
@@ -567,7 +639,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                   layout="stacked"
                 />
               </>
-            ) : null}
+            )}
           </SettingsSection>
         ) : null}
 
@@ -634,8 +706,8 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
             />
             <SettingRow
               control={<FormSwitch control={control} name="provisioning.shadowDb" />}
-              description={`Provisions <name>_shadow and writes SHADOW_${injectionKey || "DATABASE_URL"}, so parallel Prisma migrations never fight over one shadow DB. Requires shadowDatabaseUrl = env("SHADOW_DATABASE_URL") in schema.prisma.`}
-              label="Also create a shadow database"
+              description={`Provisions <name>_shadow and writes SHADOW_${injectionKey || "DATABASE_URL"}, so parallel Prisma migrations never fight over one shadow DB. Requires shadowDatabaseUrl = env("SHADOW_DATABASE_URL") in schema.prisma. No effect for other adapters.`}
+              label="Also create a shadow database (Prisma)"
             />
             <SettingRow
               control={<FormSwitch control={control} name="provisioning.notifyOnSuccess" />}
