@@ -2,6 +2,7 @@ import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import type { ProjectSummary } from "@shared/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
+
 import { useProjects } from "./use-projects";
 
 type ProjectsContextValue = ReturnType<typeof useProjects>;

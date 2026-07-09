@@ -2,6 +2,7 @@ import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ReactNode } from "react";
 import { useState } from "react";
+
 import { copyText } from "../../lib/copy-text";
 import { reveal } from "../../lib/reveal";
 import { CheckIcon, CopyIcon } from "../icons";

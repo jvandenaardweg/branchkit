@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { detectClaude, detectCursor, mergeClaude, mergeCursor } from "./integration-config";
 import { CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND, PORTABLE_SHIM } from "./integration-templates";
 

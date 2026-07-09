@@ -10,6 +10,7 @@
  * git / pg ports, so callers keep importing `* as topologyService`.
  */
 import { BrowserWindow } from "electron";
+
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listTreeDirectories, listWorktrees } from "./git";

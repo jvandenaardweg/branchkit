@@ -2,6 +2,7 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@shared/domain";
 import type { ReactNode, Ref } from "react";
 import { memo } from "react";
+
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
 import { OrphansDetail } from "./detail/orphans-detail";

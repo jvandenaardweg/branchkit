@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { describeInstallState, isDirOnPath, parseShimCliPath, shimScript, shimTargetPath } from "./cli-install-model";
 
 const BUNDLE = "/Applications/pg-worktrees.app/Contents/Resources/cli/pg-worktrees.cjs";

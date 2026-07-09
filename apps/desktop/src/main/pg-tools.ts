@@ -4,8 +4,10 @@
  * pg-tool-runner module (shared with the standalone CLI).
  */
 import { join } from "node:path";
+
 import type { PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import { app } from "electron";
+
 import { availablePgMajorsAt, createPgToolRunnerAt, pgArchDir, pgBinDirAt } from "./pg-tool-runner";
 
 /** Root of the bundled pg tool bundles for the current arch (packaged vs dev). */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { createSnapshotRunRegistry } from "./snapshot-run-state";
 
 describe("snapshot-run-state", () => {

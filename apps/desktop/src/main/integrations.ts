@@ -8,6 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
+
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "../shared/api";
 import { getCliInstallStatus } from "./cli-install";
 import { detectIntegration, mergeIntegration } from "./integration-config";

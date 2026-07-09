@@ -10,9 +10,11 @@
  * Docker-less CI stays green); the fast FakePg suites remain the coverage floor.
  */
 import { execFileSync } from "node:child_process";
+
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
 import { NoneAdapter } from "./migration-adapter";
 import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";

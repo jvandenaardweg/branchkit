@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from "electron";
 import type { AppUpdater } from "electron-updater";
+
 import { IPC, type UpdateStatus } from "../shared/api";
 import * as actionService from "./action-service";
 import { handle } from "./ipc";

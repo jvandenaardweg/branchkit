@@ -17,6 +17,7 @@ import type {
 } from "@shared/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
 import { ProjectIntegrationsSection } from "./project-integrations";

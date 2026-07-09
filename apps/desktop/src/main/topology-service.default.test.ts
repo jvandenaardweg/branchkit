@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { IPC } from "../shared/api";
 import type { ProjectConfig, TopologyGraph } from "../shared/domain";
 

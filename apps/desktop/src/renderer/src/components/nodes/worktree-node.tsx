@@ -1,4 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
+
 import { BranchIcon, LockIcon, UploadIcon } from "../icons";
 import { connectionsActiveLabel, PromoteCount, promoteSafety, WorktreeStatusDot } from "../status-pill";
 import type { FlowNode } from "./node-data";

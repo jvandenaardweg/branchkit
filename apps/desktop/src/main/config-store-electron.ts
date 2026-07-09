@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+
 import { safeStorage } from "electron";
 import Store from "electron-store";
+
 import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProject } from "./config-store";
 
 interface Schema {

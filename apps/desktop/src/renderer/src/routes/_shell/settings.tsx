@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+
 import { APP_SECTIONS, type AppSection, AppSettings } from "../../components/app-settings";
 
 // Exported so the generated route tree can name this route's search type (TS4023 otherwise).

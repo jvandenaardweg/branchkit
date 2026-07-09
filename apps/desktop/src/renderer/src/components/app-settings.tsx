@@ -2,6 +2,7 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import { Switch } from "@pg-worktrees/ui/components/switch";
 import type { CliInstallStatus, LoginItemState } from "@shared/api";
 import { type ReactNode, useEffect, useId, useState } from "react";
+
 import { DownloadIcon, RefreshIcon, SettingsIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";

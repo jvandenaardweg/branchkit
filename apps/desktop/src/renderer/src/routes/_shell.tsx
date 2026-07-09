@@ -1,6 +1,7 @@
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+
 import { ProjectSidebar } from "../components/project-sidebar";
 import { useProjectsContext } from "../hooks/projects-context";
 import { usePersistedNumber } from "../hooks/use-persisted-number";

@@ -19,6 +19,7 @@ import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationStatus } from "@shared/domain";
 import type { ComponentType, ReactNode, SVGProps } from "react";
+
 import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
 export type { PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };

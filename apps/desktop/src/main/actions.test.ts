@@ -1,12 +1,14 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { injectConnection } from "@pg-worktrees/core/env-injection";
 import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
 import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { describe, expect, it } from "vitest";
+
 import type { InjectionSettings, ProvisioningSettings } from "../shared/domain";
 import { type RunActionDeps, runAction, type WorktreeOps } from "./actions";
 

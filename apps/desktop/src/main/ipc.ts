@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+
 import { detectInjectionTarget } from "@pg-worktrees/core/env-injection";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
+
 import { IPC } from "../shared/api";
 import type { ActionRequest, InjectionPreview, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";

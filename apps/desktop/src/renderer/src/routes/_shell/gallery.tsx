@@ -1,4 +1,5 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+
 import { GalleryScreen } from "../../components/gallery-screen";
 
 export const Route = createFileRoute("/_shell/gallery")({
