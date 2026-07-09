@@ -220,7 +220,7 @@ describe("ConfigStore", () => {
 
   it("accepts a project with no migrations (type: none)", () => {
     const { store } = makeStore();
-    const summary = store.add({ ...INPUT, migration: { type: "none", migrationsPath: "   " } });
+    const summary = store.add({ ...INPUT, migration: { type: "none" } });
     expect(summary.migration.type).toBe("none");
   });
 
