@@ -159,6 +159,18 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     const adapter = new DrizzleMigrationAdapter();
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
   });
+
+  it("drops journal tags that fail the shared traversal defense", async () => {
+    // Parsed tags become file paths (`<tag>.sql` in the applied-mapping hash fallback),
+    // so a crafted journal must not be able to point a read outside the migrations dir.
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [
+      { idx: 0, tag: "0000_ok", when: 1 },
+      { idx: 1, tag: "../../../etc/passwd", when: 2 },
+    ]);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_ok"]);
+  });
 });
 
 describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {

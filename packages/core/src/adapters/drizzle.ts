@@ -44,7 +44,10 @@ interface DrizzleJournalEntry {
  * `idx`. Tolerant by design (a hand-edited or partially-written journal must never
  * crash a status check): unparseable JSON, a missing/non-array `entries`, or an entry
  * missing a string `tag` or numeric `when`/`idx` all fall out silently — malformed
- * entries are dropped, and total failure returns `[]`.
+ * entries are dropped, and total failure returns `[]`. Tags failing
+ * {@link isSafeMigrationName} are dropped too: parsed tags are joined into file paths
+ * (the applied-mapping hash fallback reads `<tag>.sql`), so a crafted journal must not
+ * be able to point a read outside the migrations dir.
  */
 function parseDrizzleJournal(text: string): DrizzleJournalEntry[] {
   let data: unknown;
@@ -63,7 +66,8 @@ function parseDrizzleJournal(text: string): DrizzleJournalEntry[] {
         typeof entry === "object" &&
         typeof (entry as Record<string, unknown>).tag === "string" &&
         typeof (entry as Record<string, unknown>).when === "number" &&
-        typeof (entry as Record<string, unknown>).idx === "number"
+        typeof (entry as Record<string, unknown>).idx === "number" &&
+        isSafeMigrationName((entry as { tag: string }).tag)
     )
     .sort((a, b) => a.idx - b.idx)
     .map((entry) => ({ tag: entry.tag, when: entry.when }));
