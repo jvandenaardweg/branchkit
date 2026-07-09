@@ -29,6 +29,10 @@ export function FlickeringGrid({
 }: FlickeringGridProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Cell opacities survive effect re-runs (paused toggles, resizes): squares are anchored
+  // top-left, so carrying them over keeps the drawn pattern in place — regenerating them
+  // re-rolls every pixel at once, which reads as the whole backdrop shifting.
+  const gridRef = useRef<{ cols: number; rows: number; squares: Float32Array } | null>(null);
   const [isInView, setIsInView] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
 
@@ -57,10 +61,14 @@ export function FlickeringGrid({
       const cols = Math.ceil(canvasWidth / (squareSize + gridGap));
       const rows = Math.ceil(canvasHeight / (squareSize + gridGap));
 
+      const prev = gridRef.current;
       const squares = new Float32Array(cols * rows);
-      for (let i = 0; i < squares.length; i++) {
-        squares[i] = Math.random() * maxOpacity;
+      for (let i = 0; i < cols; i++) {
+        for (let j = 0; j < rows; j++) {
+          squares[i * rows + j] = prev && i < prev.cols && j < prev.rows ? prev.squares[i * prev.rows + j] : Math.random() * maxOpacity;
+        }
       }
+      gridRef.current = { cols, rows, squares };
 
       return { cols, rows, squares, dpr };
     },
