@@ -108,6 +108,52 @@ describe("projectInputSchema", () => {
     it("rejects an unknown migration type", () => {
       expect(projectInputSchema.safeParse({ ...VALID, migration: { type: "flyway" } }).success).toBe(false);
     });
+
+    it("accepts drizzle with no migrationsPath set", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, migration: { type: "drizzle" } }).success).toBe(true);
+    });
+
+    it("accepts a drizzle migrate strategy", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, migration: { type: "drizzle", migrateStrategy: "migrate" } }).success).toBe(true);
+    });
+
+    it("accepts a drizzle push strategy with a migrationsPath", () => {
+      expect(
+        projectInputSchema.safeParse({ ...VALID, migration: { type: "drizzle", migrateStrategy: "push", migrationsPath: "drizzle" } })
+          .success
+      ).toBe(true);
+    });
+
+    it("rejects a prisma-only strategy on a drizzle migration", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, migration: { type: "drizzle", migrateStrategy: "migrate-deploy" } }).success).toBe(
+        false
+      );
+    });
+
+    it("rejects a drizzle-only strategy on a prisma migration", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, migration: { type: "prisma", migrateStrategy: "push" } }).success).toBe(false);
+    });
+
+    it("rejects a drizzle migrationsPath that is present but blank", () => {
+      expect(firstError({ ...VALID, migration: { type: "drizzle", migrationsPath: "   " } })).toMatch(/migrationsPath cannot be blank/);
+    });
+
+    it("accepts a legacy-shaped prisma payload with a strategy and path", () => {
+      expect(
+        projectInputSchema.safeParse({
+          ...VALID,
+          migration: { type: "prisma", migrateStrategy: "migrate-deploy", migrationsPath: "prisma/migrations" },
+        }).success
+      ).toBe(true);
+    });
+
+    it("strips stray legacy keys from a none migration", () => {
+      const result = projectInputSchema.safeParse({ ...VALID, migration: { type: "none", migrateStrategy: "migrate-deploy" } });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.migration).toEqual({ type: "none" });
+      }
+    });
   });
 
   describe("injection", () => {
@@ -194,6 +240,19 @@ describe("standalone schemas", () => {
   it("migrationSchema and injectionSchema round-trip valid values", () => {
     expect(migrationSchema.safeParse({ type: "none" }).success).toBe(true);
     expect(injectionSchema.safeParse({ mode: "display" }).success).toBe(true);
+  });
+
+  it("migrationSchema reports a blank migrationsPath at the migrationsPath path, for prisma and drizzle alike", () => {
+    const prismaResult = migrationSchema.safeParse({ type: "prisma", migrationsPath: "  " });
+    const drizzleResult = migrationSchema.safeParse({ type: "drizzle", migrationsPath: "  " });
+    expect(prismaResult.success).toBe(false);
+    expect(drizzleResult.success).toBe(false);
+    if (!prismaResult.success) {
+      expect(prismaResult.error.issues[0].path).toEqual(["migrationsPath"]);
+    }
+    if (!drizzleResult.success) {
+      expect(drizzleResult.error.issues[0].path).toEqual(["migrationsPath"]);
+    }
   });
 
   it("provisioningSchema requires all four booleans", () => {

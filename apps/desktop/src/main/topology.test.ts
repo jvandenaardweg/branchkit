@@ -1,5 +1,6 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
-import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { MigrationAdapter, RefTreeReader } from "@pg-worktrees/core/adapters/adapter";
+import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
+import { PRISMA_MIGRATION_DIR_PATTERN } from "@pg-worktrees/core/adapters/prisma";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -26,6 +27,8 @@ class FakeAdapter implements MigrationAdapter {
   readonly migrationsRelativePath = "prisma/migrations";
   /** Every db name whose applied history was queried — the poll must never touch backups. */
   readonly appliedQueries: string[] = [];
+  /** journalDirs received per db name in the last listAppliedMigrations call — for propagation assertions. */
+  readonly journalDirsByDb: Record<string, readonly string[] | undefined> = {};
   /** How many times a migration's SQL was actually read — used to assert the scan cache. */
   readCount = 0;
   private readonly onDisk: Record<string, string[]>;
@@ -46,6 +49,10 @@ class FakeAdapter implements MigrationAdapter {
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath);
+    return names.filter((n) => PRISMA_MIGRATION_DIR_PATTERN.test(n)).sort();
+  }
   migrationsDir(dir: string): string {
     return dir;
   }
@@ -53,8 +60,9 @@ class FakeAdapter implements MigrationAdapter {
     this.readCount += 1;
     return Promise.resolve(this.sqlByKey[`${dir}\0${name}`] ?? null);
   }
-  listAppliedMigrations(_c: PgConnector, db: string): Promise<string[] | null> {
+  listAppliedMigrations(_c: PgConnector, db: string, journalDirs?: readonly string[]): Promise<string[] | null> {
     this.appliedQueries.push(db);
+    this.journalDirsByDb[db] = journalDirs;
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }
 }
@@ -85,6 +93,7 @@ function deps(
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     listTreeDirectories: () => Promise.resolve([]),
+    readTreeFile: () => Promise.resolve(null),
     ...rest,
   };
 }
@@ -152,6 +161,10 @@ describe("buildTopology", () => {
     expect(node.migrations.guarded).toBe(true);
     expect(node.ahead).toBe(1);
     expect(node.dirtyCount).toBe(2);
+    // journalDirs propagation: base/snapshot get [main.path], the worktree gets [wt.path, main.path].
+    expect(adapter.journalDirsByDb.app_dev).toEqual(["/repo"]);
+    expect(adapter.journalDirsByDb.app_snap).toEqual(["/repo"]);
+    expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo/wt-feature", "/repo"]);
   });
 
   it("reports a worktree ahead of main as not promotable", async () => {
@@ -332,7 +345,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
-    // Migration names must match MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
+    // Migration names must match PRISMA_MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
     // migrateCommand set so canMigrate is true. baseRef "origin/main" → default branch "main" → /repo worktree.
     const adapter = Object.assign(
       new FakeAdapter({ "/repo": [] }, { app_dev: ["20260101000000_init"], app_snap: ["20260101000000_init"] }),
@@ -447,6 +460,7 @@ describe("buildTopology migrationDiffCounts", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve(["m1"]),
+      listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: () => null,
       readMigrationSql: () => Promise.resolve(null),
       listAppliedMigrations: (_c, db) => Promise.resolve(db === "app_dev_wt_feature" ? ["m1"] : null),

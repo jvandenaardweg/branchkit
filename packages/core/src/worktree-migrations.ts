@@ -1,13 +1,3 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
-
-/** Path to Prisma migrations, relative to a worktree root. */
-export const MIGRATIONS_RELATIVE_PATH = "packages/database/prisma/schema/migrations";
-
-// Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
-// optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
-export const MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
-
 export type MigrationState = "ahead" | "behind" | "in_sync" | "pending" | "unknown";
 
 export interface MigrationAssessment {
@@ -39,26 +29,6 @@ export function basePendingMigrations(applied: string[] | null, defaultBranchOnD
 export function migrationsBehind(baseApplied: string[], snapshotApplied: string[]): string[] {
   const snapshot = new Set(snapshotApplied);
   return baseApplied.filter((name) => !snapshot.has(name));
-}
-
-/**
- * Migration folders committed in a worktree (each is one Prisma migration).
- * `migrationsRelativePath` overrides the default location so the desktop app can
- * point at any repo's migrations dir (`prisma/migrations`, etc.).
- */
-export async function listOnDiskMigrations(
-  worktreePath: string,
-  migrationsRelativePath: string = MIGRATIONS_RELATIVE_PATH
-): Promise<string[]> {
-  try {
-    const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory() && MIGRATION_DIR_PATTERN.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    return [];
-  }
 }
 
 /**

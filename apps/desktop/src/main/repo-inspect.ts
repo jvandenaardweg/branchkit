@@ -5,7 +5,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { type DirEntry, findPrismaMigrationsPath, type ListDirEntries } from "@pg-worktrees/core/migration-adapter";
+import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/adapters/adapter";
+import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
+import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 
 import type { RepoDirPick } from "../shared/domain";
 
@@ -116,6 +118,7 @@ export function inspectRepoDir(
     // `.git` is a directory in a normal checkout and a file in a linked worktree — both count.
     isGitRepo: exists(join(dir, ".git")),
     prismaMigrationsPath: findPrismaMigrationsPath(dir, list),
+    drizzleMigrationsPath: findDrizzleMigrationsPath(dir, list),
     detectedConnection: detectConnectionString(envContents),
   };
 }
