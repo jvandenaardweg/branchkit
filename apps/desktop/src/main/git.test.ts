@@ -391,6 +391,23 @@ describe("getWorktreeGitInfo", () => {
     expect(statusCall).toEqual(["-C", "/wt", "--no-optional-locks", "status", "--porcelain"]);
   });
 
+  it("serves dirty count and last commit from the short TTL cache; rev-list stays fresh", async () => {
+    mockGit(worktreeHandler(new Set(["main"])));
+
+    const first = await getWorktreeGitInfo("/wt", null);
+    const second = await getWorktreeGitInfo("/wt", null);
+    expect(second).toEqual(first);
+    // The expensive status scan and the show ran once; only rev-list repeats.
+    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(1);
+    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(1);
+    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBeGreaterThan(1);
+
+    clearGitCaches();
+    await getWorktreeGitInfo("/wt", null);
+    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(2);
+    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(2);
+  });
+
   it("caches the winning ahead/behind candidate but re-runs its rev-list every call", async () => {
     const working = new Set(["master"]);
     mockGit(worktreeHandler(working));
