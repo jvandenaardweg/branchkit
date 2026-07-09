@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { NoneAdapter } from "./adapters/none";
@@ -242,6 +242,24 @@ describe("dropWorktreeDb", () => {
     expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
     expect(pg.dbs.has("app_dev_wt_x_shadow")).toBe(true);
     expect(logText(events)).toMatch(/keeping app_dev_wt_x_shadow — protected/);
+  });
+
+  it("skips the shadow-provenance lookup when the name IS already its own would-be shadow name", async () => {
+    // A max-length identifier ending in "_shadow" for which shadowDbNameFor(dbName) === dbName
+    // (truncation lands exactly back on the same string) — dropWorktreeDb must not treat itself
+    // as its own shadow and must skip the (pointless) shadow-provenance read.
+    const dbName = `${"a".repeat(56)}_shadow`;
+    expect(dbName).toHaveLength(63);
+    const pg = new FakePg();
+    pg.dbs.add(dbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await dropWorktreeDb(ctx, dbName);
+
+    expect(pg.dbs.has(dbName)).toBe(false);
+    // Exactly one provenance read (assertNotProtectedDb's check on dbName itself) —
+    // the shadow-provenance lookup was skipped because shadowName === dbName.
+    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT shobj_description")).length).toBe(1);
   });
 });
 
@@ -616,6 +634,24 @@ describe("dropBackupDb", () => {
 
     expect(pg.dbs.has(name)).toBe(false);
   });
+
+  it("refuses a backup-shaped name that IS the base or snapshot database (naming overlap)", async () => {
+    // A misconfigured snapshot name that happens to look like a backup of base —
+    // isBackupDbName passes, but the reserved-name check must still refuse it.
+    const overlapNaming: NamingConfig = {
+      baseDbName: "app_dev",
+      snapshotDbName: "app_dev_bak_20260101000000",
+      devDbPrefix: "app_dev_wt_",
+      backupInfix: "_bak_",
+    };
+    const pg = new FakePg();
+    pg.dbs.add(overlapNaming.snapshotDbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = overlapNaming;
+
+    await expect(dropBackupDb(ctx, overlapNaming.snapshotDbName)).rejects.toThrow(/refusing to drop protected database/);
+    expect(pg.dbs.has(overlapNaming.snapshotDbName)).toBe(true);
+  });
 });
 
 describe("restoreBackupDb", () => {
@@ -654,6 +690,38 @@ describe("restoreBackupDb", () => {
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     await expect(restoreBackupDb(ctx, "app_dev_wt_x", "/main")).rejects.toThrow(/not a backup database/);
     await expect(restoreBackupDb(ctx, "app_dev", "/main")).rejects.toThrow(/not a backup database/);
+  });
+
+  it("refuses a backup-shaped name that IS the base or snapshot database (naming overlap)", async () => {
+    const overlapNaming: NamingConfig = {
+      baseDbName: "app_dev",
+      snapshotDbName: "app_dev_bak_20260101000000",
+      devDbPrefix: "app_dev_wt_",
+      backupInfix: "_bak_",
+    };
+    const pg = new FakePg();
+    pg.dbs.add(overlapNaming.snapshotDbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = overlapNaming;
+
+    await expect(restoreBackupDb(ctx, overlapNaming.snapshotDbName, "/main")).rejects.toThrow(/refusing to restore protected database/);
+  });
+
+  it("refuses when the preservation backup would share the current timestamp with the source being restored", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      const pg = new FakePg();
+      pg.dbs.add("app_dev");
+      pg.dbs.add(BACKUP); // BACKUP === "app_dev_bak_20260101000000", matching the frozen timestamp
+      const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+      await expect(restoreBackupDb(ctx, BACKUP, "/main")).rejects.toThrow(/shares the current timestamp with the preservation backup/);
+      // Base must survive the refusal untouched.
+      expect(pg.dbs.has("app_dev")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("throws when the backup does not exist", async () => {
@@ -733,6 +801,20 @@ describe("backupBehindMain", () => {
     const unknownHistory = new FakeAdapter({ "/main": ["m1"] }, { [BACKUP]: null });
     expect(await backupBehindMain(unknownHistory, new FakePg(), BACKUP, "/main")).toBeNull();
   });
+
+  it("returns null (best-effort) when listing migrations throws", async () => {
+    const throwing: MigrationAdapter = {
+      guardsPromote: true,
+      migrateCommand: null,
+      migrationsRelativePath: null,
+      listOnDiskMigrations: () => Promise.reject(new Error("disk read failed")),
+      listMigrationsOnRef: () => Promise.resolve([]),
+      migrationsDir: (d) => d,
+      readMigrationSql: () => Promise.resolve(null),
+      listAppliedMigrations: () => Promise.resolve(["m1"]),
+    };
+    expect(await backupBehindMain(throwing, new FakePg(), BACKUP, "/main")).toBeNull();
+  });
 });
 
 describe("promoteWorktreeDb — guard", () => {
@@ -801,6 +883,16 @@ describe("promoteWorktreeDb — guard", () => {
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new FakeAdapter({}, {}));
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/nothing to promote/);
+  });
+
+  it("throws when the source's applied migrations cannot be read", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    // No entry for app_dev_wt_x in appliedByDb -> listAppliedMigrations resolves null.
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, {});
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/could not read applied migrations from "app_dev_wt_x"/);
   });
 });
 
@@ -921,6 +1013,20 @@ describe("syncSnapshotBeforeClone edge cases", () => {
     expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
     expect(pg.dbs.has("app_dev_wt_t")).toBe(true);
   });
+
+  it("skips the base/snapshot compare entirely when base does not exist yet", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_snap");
+    pg.applied.set("app_snap", ["m1"]);
+    const adapter = new FakeAdapter({}, { app_snap: ["m1"] });
+    const { ctx } = makeCtx(pg, adapter);
+
+    await createWorktreeDb(ctx, "app_dev_wt_y");
+
+    expect(pg.dbs.has("app_dev_wt_y")).toBe(true);
+    // No refresh/compare was attempted — base doesn't exist to compare against.
+    expect(pg.dumps).toEqual([]);
+  });
 });
 
 describe("promoteWorktreeDb best-effort stamp", () => {
@@ -936,6 +1042,29 @@ describe("promoteWorktreeDb best-effort stamp", () => {
     await promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" });
     expect(logText(events)).toMatch(/could not stamp lastPromotedAt/);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_src" });
+  });
+});
+
+describe("replaceBaseAndSnapshot failure path", () => {
+  it("emits an error event naming the preservation backup when replace-base fails after preserving", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_dev_wt_src");
+    pg.applied.set("app_dev", ["m1"]);
+    pg.applied.set("app_dev_wt_src", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+    // preserve-base (TEMPLATE) succeeds; replace-base (dump/restore, for promote) then fails.
+    pg.dumpRestore = () => Promise.reject(new Error("pg_dump exited with code 1"));
+
+    await expect(promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" })).rejects.toThrow(
+      /pg_dump/
+    );
+
+    const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
+    expect(backup).toBeDefined();
+    const errorEvent = events.find((e) => e.type === "error");
+    expect(errorEvent?.data).toMatch(new RegExp(`promote failed after preserving app_dev as "${backup}"`));
   });
 });
 

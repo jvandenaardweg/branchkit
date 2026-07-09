@@ -14,10 +14,12 @@ import {
   getWorktreeGitInfo,
   githubOwner,
   listStaleWorktrees,
+  listTreeDirectories,
   listWorktrees,
   originRemoteUrl,
   parseGithubOwner,
   pruneWorktrees,
+  readTreeFile,
   toExternalGitUrl,
 } from "./git";
 
@@ -99,6 +101,17 @@ describe("originRemoteUrl / githubOwner", () => {
     expect(await githubOwner("/repo")).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1);
   });
+
+  it("treats blank stdout from a successful get-url as no remote", async () => {
+    mockGit((args) => {
+      if (args.includes("remote") && args.includes("get-url")) {
+        return "  \n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await originRemoteUrl("/repo")).toBeNull();
+  });
 });
 
 describe("defaultBranchRef", () => {
@@ -138,6 +151,106 @@ describe("defaultBranchRef", () => {
     });
 
     expect(await defaultBranchRef("/wt")).toBeNull();
+  });
+});
+
+describe("listTreeDirectories", () => {
+  it("appends a trailing slash to the tree path and reduces entries to their basename", async () => {
+    mockGit((args) => {
+      if (args.includes("ls-tree")) {
+        return "prisma/migrations/20240101_init\nprisma/migrations/20240202_more\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    const entries = await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
+
+    expect(entries).toEqual(["20240101_init", "20240202_more"]);
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+  });
+
+  it("passes a tree path that already ends with a trailing slash through unchanged", async () => {
+    mockGit((args) => {
+      if (args.includes("ls-tree")) {
+        return "";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations/")).toEqual([]);
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+  });
+
+  it("returns [] for a non-existent path (empty output, zero exit)", async () => {
+    mockGit((args) => {
+      if (args.includes("ls-tree")) {
+        return "\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "no/such/dir")).toEqual([]);
+  });
+
+  it("logs and returns [] on a genuine git failure (bad ref)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGit(() => {
+      throw new Error("fatal: bad revision 'nope'");
+    });
+
+    expect(await listTreeDirectories("/repo", "nope", "prisma/migrations")).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("git ls-tree failed for nope:prisma/migrations:"),
+      "fatal: bad revision 'nope'"
+    );
+
+    errorSpy.mockRestore();
+  });
+
+  it("logs the raw thrown value when the failure isn't an Error instance", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    execFileMock.mockImplementation((_cmd: string, _args: string[], callback: (err: unknown) => void) => {
+      callback("not-an-error-instance");
+    });
+
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("git ls-tree failed for"), "not-an-error-instance");
+
+    errorSpy.mockRestore();
+  });
+});
+
+describe("readTreeFile", () => {
+  it("returns the file content at the given ref", async () => {
+    mockGit((args) => {
+      if (args.includes("show")) {
+        return '{"entries":[]}';
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "show", "HEAD:drizzle/meta/_journal.json"]);
+  });
+
+  it("returns null without logging when the path is missing on the ref", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGit(() => {
+      throw new Error("fatal: path 'drizzle/meta/_journal.json' does not exist in 'HEAD'");
+    });
+
+    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBeNull();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    errorSpy.mockRestore();
+  });
+
+  it("returns null for a bad ref", async () => {
+    mockGit(() => {
+      throw new Error("fatal: bad revision 'nope'");
+    });
+
+    expect(await readTreeFile("/repo", "nope", "drizzle/meta/_journal.json")).toBeNull();
   });
 });
 
