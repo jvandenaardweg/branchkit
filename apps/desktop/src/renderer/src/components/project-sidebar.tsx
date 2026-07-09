@@ -1,6 +1,7 @@
 import { Button } from "@pg-worktrees/ui/components/button";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary } from "@shared/domain";
+
 import { useProjectAvatar } from "../hooks/use-project-avatar";
 import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 

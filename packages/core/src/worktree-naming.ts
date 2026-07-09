@@ -250,5 +250,5 @@ export function findSlugCollisions(branches: string[], cfg: NamingConfig = DEFAU
     group.push(branch);
     byDb.set(dbName, group);
   }
-  return new Map(Array.from(byDb.entries()).filter(([, group]) => group.length > 1));
+  return new Map([...byDb.entries()].filter(([, group]) => group.length > 1));
 }

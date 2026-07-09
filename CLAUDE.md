@@ -30,8 +30,8 @@ cp .env.example .env      # point DATABASE_URL at your local Postgres
 pnpm desktop              # start the Electron app (electron-vite dev)
 
 pnpm type-check           # tsc --noEmit across workspaces
-pnpm lint                 # biome lint --write across workspaces
-pnpm format               # biome check --write across workspaces
+pnpm lint                 # oxlint --fix across workspaces
+pnpm format               # oxfmt across workspaces
 pnpm test                 # turbo run test (vitest; packages/core and apps/desktop)
 ```
 
@@ -87,8 +87,9 @@ template to have zero active connections and the dev server is always connected 
   the local renderer); the renderer reaches them exclusively through the `window.api` bridge.
   Keep IPC sinks that touch the shell/FS constrained (`openExternal` is http(s)-only,
   reveal opens directories only).
-- Tooling: **Biome** (via `ultracite`) for lint/format — 2-space indent, line width 140,
-  double quotes, semicolons. **Vitest** for tests.
+- Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
+  overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
+  140, double quotes, semicolons. **Vitest** for tests.
 
 ## Commit conventions
 

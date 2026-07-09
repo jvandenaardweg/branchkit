@@ -1,5 +1,6 @@
 import type { ActionKind, ActionRequest, ActionResult, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { createContext, useContext } from "react";
+
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import type { SelectionId } from "./topology-canvas";
 

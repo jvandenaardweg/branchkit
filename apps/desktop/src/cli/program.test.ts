@@ -1,7 +1,9 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { runCli } from "./program";
 import { type FakeOptions, fakeDeps, fakeIo, seedServer, seedWorktreeDb } from "./testing";
 
@@ -222,6 +224,7 @@ describe("hook-facing commands through the program", () => {
 
   it("stringifies non-Error throws in the crash report", async () => {
     const { deps } = fakeDeps();
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("string boom");
     const { io, err } = fakeIo();
     expect(await runCli(["list", "--repo", "/repo"], deps, io)).toBe(1);

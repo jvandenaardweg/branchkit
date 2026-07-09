@@ -11,6 +11,7 @@
 import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import { isSafeMigrationName } from "./migration-sql";
 import type { PgConnector } from "./pg-ports";
 import type { PrismaMigrateStrategy } from "./project-schema";

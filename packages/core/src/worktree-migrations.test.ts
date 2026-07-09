@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { assessMigrationStatus, basePendingMigrations, migrationsBehind } from "./worktree-migrations";
 
 describe("basePendingMigrations", () => {

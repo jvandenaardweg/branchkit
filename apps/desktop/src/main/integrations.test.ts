@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
+
 import { PORTABLE_SHIM } from "./integration-templates";
 
 // integrations.ts reaches electron through cli-install (bundled CLI path lookup);

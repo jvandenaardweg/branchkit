@@ -1,6 +1,7 @@
 import type { PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   connectionStringForDb,
   createConnector,
@@ -170,8 +171,6 @@ describe("escapeLikePattern", () => {
 });
 
 describe("isConnectionDropped", () => {
-  const withCode = (message: string, code: string) => Object.assign(new Error(message), { code });
-
   it("classifies admin-terminate / reset / broken-pipe / terminated-unexpectedly as dropped", () => {
     expect(isConnectionDropped(withCode("terminating connection due to administrator command", "57P01"))).toBe(true);
     expect(isConnectionDropped(withCode("read ECONNRESET", "ECONNRESET"))).toBe(true);

@@ -8,6 +8,7 @@
  * --json consumers parse it).
  */
 import { createInterface } from "node:readline/promises";
+
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { createColors } from "picocolors";
 
@@ -15,7 +16,9 @@ import { createColors } from "picocolors";
  * A refusal that is the caller's to fix (missing --yes off a TTY, absent pg
  * tools) — exit 2, distinct from an operation that ran and failed (exit 1).
  */
-export class RefusedError extends Error {}
+export class RefusedError extends Error {
+  override name = "RefusedError";
+}
 
 /**
  * Exit-code contract: 0 success, 1 operation failed, 2 usage/guard refusal.
@@ -74,7 +77,7 @@ export async function confirmDestructive(prompt: string, yes: boolean): Promise<
 }
 
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const CLEAR_LINE = "\r\x1b[2K";
+const CLEAR_LINE = "\r\u001B[2K";
 
 export interface EventRenderer {
   /** Mark the run finished: stop the spinner and settle a dangling active step. */
@@ -182,7 +185,6 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
       default: {
         // start/log/exit: dim detail lines beneath the checklist.
         printLine(c.dim(event.data));
-        return;
       }
     }
   };

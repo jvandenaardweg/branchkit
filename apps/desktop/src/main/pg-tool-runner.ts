@@ -9,7 +9,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+
 import type { OnEvent, PgToolRunner } from "@pg-worktrees/core/pg-ports";
+
 import { pickPgMajor } from "./pg-major";
 
 type PgTool = "pg_dump" | "pg_restore";

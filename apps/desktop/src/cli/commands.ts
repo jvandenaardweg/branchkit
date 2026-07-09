@@ -7,11 +7,13 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
 import { assessMigrationStatus } from "@pg-worktrees/core/worktree-migrations";
 import { devDbNameForBranch } from "@pg-worktrees/core/worktree-naming";
 import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@pg-worktrees/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+
 import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
@@ -135,7 +137,9 @@ export async function runCreate(
   print: Print = console.log
 ): Promise<void> {
   const { cli, dbName, worktree } = await worktreeTarget(args, deps);
-  if (!(await deps.confirm(`This DROPS "${dbName}" and re-clones it from ${cli.entry.naming.snapshotDbName}, destroying its data.`, args.yes))) {
+  if (
+    !(await deps.confirm(`This DROPS "${dbName}" and re-clones it from ${cli.entry.naming.snapshotDbName}, destroying its data.`, args.yes))
+  ) {
     print("aborted.");
     return;
   }
@@ -202,7 +206,12 @@ export async function runPromote(
   assertPgToolsAvailable(deps, "promote");
   const { cli, dbName, worktree } = await worktreeTarget(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
-  if (!(await deps.confirm(`This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).`, args.yes))) {
+  if (
+    !(await deps.confirm(
+      `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).`,
+      args.yes
+    ))
+  ) {
     print("aborted.");
     return;
   }

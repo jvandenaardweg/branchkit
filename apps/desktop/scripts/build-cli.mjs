@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { build } from "esbuild";
 
 import pkg from "../package.json" with { type: "json" };

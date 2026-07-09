@@ -1,6 +1,7 @@
 import { Button } from "@pg-worktrees/ui/components/button";
 import type { UpdateStatus } from "@shared/api";
 import { useEffect, useState } from "react";
+
 import { updateBannerModel } from "../lib/update-banner-model";
 import { ChangelogDialog } from "./changelog-dialog";
 import { CircleCheckIcon, DownloadIcon, WarningIcon } from "./icons";

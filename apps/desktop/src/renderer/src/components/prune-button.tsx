@@ -11,6 +11,7 @@ import { Notice } from "@pg-worktrees/ui/components/notice";
 import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
 import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
+
 import { RefreshIcon } from "./icons";
 import { useToast } from "./ui/toast";
 

@@ -7,6 +7,7 @@ import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { useEffect, useState } from "react";
+
 import { copyText } from "../lib/copy-text";
 import { CopyIcon, RefreshIcon } from "./icons";
 import { StatusToneIcon } from "./status-pill";

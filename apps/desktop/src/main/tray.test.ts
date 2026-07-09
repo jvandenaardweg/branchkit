@@ -1,6 +1,7 @@
 import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
 import type { MenuItemConstructorOptions } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
 
@@ -478,7 +479,7 @@ describe("project switcher", () => {
       { isDestroyed: () => true, webContents: { send: deadSend } },
     ]);
     const switcher = findItem("Project");
-    const p2 = (switcher?.submenu as MenuItemConstructorOptions[]).find((i) => i.label === "Project p2");
+    const p2 = (switcher?.submenu as MenuItemConstructorOptions[] | undefined)?.find((i) => i.label === "Project p2");
     p2?.click?.(undefined as never, undefined as never, undefined as never);
 
     expect(storeMock.setLastActiveProjectId).toHaveBeenCalledWith("p2");
