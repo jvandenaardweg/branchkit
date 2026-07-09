@@ -1,4 +1,4 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
 import { runMigrateCommand } from "@pg-worktrees/core/migration-runner";
 import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";

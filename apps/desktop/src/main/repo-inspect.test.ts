@@ -1,4 +1,4 @@
-import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/migration-adapter";
+import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/adapters/adapter";
 import { describe, expect, it } from "vitest";
 
 import { inspectRepoDir, type PathExists, type ReadTextFile } from "./repo-inspect";

@@ -1,6 +1,6 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
-import { detectPrismaMigrations } from "@pg-worktrees/core/migration-adapter";
+import { detectPrismaMigrations } from "@pg-worktrees/core/adapters/prisma";
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
