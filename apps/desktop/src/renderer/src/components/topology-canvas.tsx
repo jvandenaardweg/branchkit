@@ -318,7 +318,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     return { nodes: flowNodes, edges: flowEdges };
     // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
-  }, [graph, selectedId, showAll, now, baseName, reducedMotion]);
+  }, [graph, selectedId, showAll, now, baseName, snapshotName, reducedMotion]);
 
   useEffect(() => {
     if (nodes.length === 0) {

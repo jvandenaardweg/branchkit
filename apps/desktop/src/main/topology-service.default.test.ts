@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { IPC } from "../shared/api";
 import type { ProjectConfig, TopologyGraph } from "../shared/domain";
+import type { TopologyDeps } from "./topology";
 
 // Exercises the DEFAULT module instance (connectorFor cache, topologyDepsFor arrows, the
 // real ports wired into defaultService, and the module-level export delegates). All the
@@ -34,7 +35,7 @@ const H = vi.hoisted(() => {
   const createPollingConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
   const notifyDbDown = vi.fn();
-  const buildTopology = vi.fn(async (deps: any) => {
+  const buildTopology = vi.fn(async (deps: TopologyDeps) => {
     // Invoke every deps arrow so topologyDepsFor's closures are covered.
     await deps.listDatabases();
     await deps.listWorktrees();

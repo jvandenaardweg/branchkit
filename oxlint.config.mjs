@@ -11,7 +11,6 @@ export default defineConfig({
   rules: {
     // ── eslint ─────────────────────────────────────────────────────────
     complexity: "off",
-    curly: "off",
     "class-methods-use-this": "off",
     "func-style": "off",
     "max-classes-per-file": "off",
@@ -35,9 +34,8 @@ export default defineConfig({
     // ── typescript ─────────────────────────────────────────────────────
     "typescript/array-type": "off",
     "typescript/method-signature-style": "off",
-    // vitest's `importOriginal<typeof import("…")>()` requires import() type annotations.
-    "typescript/consistent-type-imports": "off",
-    "typescript/no-explicit-any": "off",
+    // disallowTypeAnnotations off: vitest's `importOriginal<typeof import("…")>()` needs them.
+    "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
     // ── import ─────────────────────────────────────────────────────────
     "import/consistent-type-specifier-style": "off",
     "import/first": "off",
@@ -45,7 +43,6 @@ export default defineConfig({
     "unicorn/catch-error-name": "off",
     "unicorn/consistent-existence-index-check": "off",
     "unicorn/consistent-function-scoping": "off",
-    "unicorn/filename-case": "off",
     "unicorn/import-style": "off",
     "unicorn/no-array-for-each": "off",
     "unicorn/no-array-reduce": "off",
@@ -79,10 +76,8 @@ export default defineConfig({
     "react/jsx-handler-names": "off",
     "react/no-set-state": "off",
     "react/no-unescaped-entities": "off",
-    "react/no-unstable-nested-components": "off",
     "react/react-compiler": "off",
     "react/state-in-constructor": "off",
-    "react-hooks/exhaustive-deps": "off",
     "jsx-a11y/anchor-has-content": "off",
     "jsx-a11y/click-events-have-key-events": "off",
     "jsx-a11y/control-has-associated-label": "off",
