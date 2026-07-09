@@ -14,6 +14,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
@@ -104,12 +105,21 @@ export function fallbackEntry(repoDir: string, connectionString: string): CliPro
   if (!baseDbName) {
     throw new Error("connection string has no database name");
   }
-  const migrationsPath = findPrismaMigrationsPath(repoDir);
+  const prismaMigrationsPath = findPrismaMigrationsPath(repoDir);
+  const drizzleMigrationsPath = findDrizzleMigrationsPath(repoDir);
+  let migration: CliProjectEntry["migration"];
+  if (prismaMigrationsPath) {
+    migration = { type: "prisma", migrationsPath: prismaMigrationsPath };
+  } else if (drizzleMigrationsPath) {
+    migration = { type: "drizzle", migrationsPath: drizzleMigrationsPath };
+  } else {
+    migration = { type: "none" };
+  }
   return {
     repoDir,
     naming: defaultNamingForBase(baseDbName),
     injection: DEFAULT_INJECTION,
-    migration: migrationsPath ? { type: "prisma", migrationsPath } : { type: "none" },
+    migration,
     provisioning: DEFAULT_PROVISIONING,
   };
 }

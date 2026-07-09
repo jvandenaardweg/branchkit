@@ -1,5 +1,6 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
+import { detectDrizzleMigrations } from "@pg-worktrees/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@pg-worktrees/core/adapters/prisma";
 import type { OnEvent, PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
@@ -291,7 +292,13 @@ export async function testConnection(connectionString: string, availableToolMajo
       let detectedMigration: MigrationType | undefined;
       if (!error && dbName) {
         try {
-          detectedMigration = (await detectPrismaMigrations(connector, dbName)) ? "prisma" : "none";
+          if (await detectPrismaMigrations(connector, dbName)) {
+            detectedMigration = "prisma";
+          } else if (await detectDrizzleMigrations(connector, dbName)) {
+            detectedMigration = "drizzle";
+          } else {
+            detectedMigration = "none";
+          }
         } catch {
           // leave undefined — the UI shows "—" and falls back to the repo-side signal
         }

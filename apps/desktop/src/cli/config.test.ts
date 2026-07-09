@@ -139,6 +139,23 @@ describe("fallbackEntry", () => {
     expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "none" });
   });
 
+  it("uses the drizzle adapter when no prisma dir exists but a drizzle one does", async () => {
+    const dir = await tmp();
+    const migrationsDir = join(dir, "drizzle");
+    await mkdir(join(migrationsDir, "meta"), { recursive: true });
+    await writeFile(join(migrationsDir, "meta", "_journal.json"), "{}");
+    expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "drizzle", migrationsPath: "drizzle" });
+  });
+
+  it("prefers prisma over drizzle when both migrations dirs exist", async () => {
+    const dir = await tmp();
+    await mkdir(join(dir, "prisma", "migrations"), { recursive: true });
+    await writeFile(join(dir, "prisma", "migrations", "migration_lock.toml"), "provider = postgres");
+    await mkdir(join(dir, "drizzle", "meta"), { recursive: true });
+    await writeFile(join(dir, "drizzle", "meta", "_journal.json"), "{}");
+    expect(fallbackEntry(dir, "postgres://u@h/myapp_dev").migration).toEqual({ type: "prisma", migrationsPath: "prisma/migrations" });
+  });
+
   it("throws when the connection string carries no database name", () => {
     expect(() => fallbackEntry("/repo", "postgres://u@h/")).toThrow(/no database name/);
   });

@@ -36,6 +36,7 @@ describe("inspectRepoDir", () => {
       defaultName: "repo",
       isGitRepo: true,
       prismaMigrationsPath: "packages/database/prisma/migrations",
+      drizzleMigrationsPath: null,
     });
   });
 
@@ -54,6 +55,23 @@ describe("inspectRepoDir", () => {
 
   it("prefills the default name from the directory basename", () => {
     expect(inspectRepoDir("/Users/x/Projects/my-app", fakeExists([]), fakeList({}), fakeReadText({})).defaultName).toBe("my-app");
+  });
+
+  it("finds the drizzle migrations path via meta/_journal.json", () => {
+    const exists = fakeExists(["/repo/.git"]);
+    const list = fakeList({
+      "/repo": [dir("drizzle")],
+      "/repo/drizzle": [dir("meta"), file("0000_init.sql")],
+      "/repo/drizzle/meta": [file("_journal.json")],
+    });
+    const pick = inspectRepoDir("/repo", exists, list, fakeReadText({}));
+    expect(pick.drizzleMigrationsPath).toBe("drizzle");
+    expect(pick.prismaMigrationsPath).toBeNull();
+  });
+
+  it("reports null drizzleMigrationsPath when none exists", () => {
+    const pick = inspectRepoDir("/repo", fakeExists(["/repo/.git"]), fakeList({}), fakeReadText({}));
+    expect(pick.drizzleMigrationsPath).toBeNull();
   });
 });
 
