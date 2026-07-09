@@ -1,15 +1,25 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { PgConnector, SqlClient } from "../pg-ports";
 import { FakePg } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { RefTreeReader } from "./adapter";
-import { detectDrizzleMigrations, DRIZZLE_COMMANDS, DrizzleMigrationAdapter, findDrizzleMigrationsPath } from "./drizzle";
+import {
+  clearDrizzleAdapterCaches,
+  detectDrizzleMigrations,
+  DRIZZLE_COMMANDS,
+  DrizzleMigrationAdapter,
+  findDrizzleMigrationsPath,
+} from "./drizzle";
+
+beforeEach(() => {
+  clearDrizzleAdapterCaches();
+});
 
 /** Connector whose single database returns a fixed query result (or throws). */
 function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
@@ -170,6 +180,134 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     ]);
     const adapter = new DrizzleMigrationAdapter();
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_ok"]);
+  });
+});
+
+describe("drizzle adapter module caches", () => {
+  // Same-stat rewrites (same byte length + mtime forced back to this epoch) are how the
+  // tests observe "served from cache without a re-read".
+  const EPOCH = new Date(1_700_000_000_000);
+  const LATER = new Date(1_700_000_001_000);
+
+  function journalPath(root: string): string {
+    return join(root, "drizzle", "meta", "_journal.json");
+  }
+
+  it("serves a cached journal parse when the file's stat is unchanged", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+  });
+
+  it("re-parses the journal when its mtime changes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
+    await utimes(journalPath(root), LATER, LATER);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_bbb"]);
+  });
+
+  it("clearDrizzleAdapterCaches forces a re-read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    clearDrizzleAdapterCaches();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_bbb"]);
+  });
+
+  it("listOnDiskMigrations and listAppliedMigrations share the journal cache", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [{ created_at: "1", hash: "irrelevant" }]);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_aaa"]);
+
+    // listAppliedMigrations primed the cache for the same absolute journal path, so a
+    // same-stat rewrite is invisible to listOnDiskMigrations too.
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+  });
+
+  it("does not negative-cache a missing journal", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
+
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+  });
+
+  it("returns [] when the journal path stats fine but can't be read as a file (a directory)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await mkdir(journalPath(root), { recursive: true });
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
+  });
+
+  it("caches the fallback .sql hash and invalidates it when the file is rewritten", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 100 }]);
+    const contentA = "CREATE TABLE a (id int);";
+    const contentB = "CREATE TABLE b (id int);"; // same length as contentA
+    await writeSql(root, "drizzle", "0000_init", contentA);
+    const sqlPath = join(root, "drizzle", "0000_init.sql");
+    await utimes(sqlPath, EPOCH, EPOCH);
+
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    // created_at misses the journal, so every call takes the hash fallback.
+    fake.drizzleApplied.set("db", [{ created_at: "999", hash: sha256(contentA) }]);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
+
+    // Same-stat rewrite: the cached hash of contentA still answers.
+    await writeSql(root, "drizzle", "0000_init", contentB);
+    await utimes(sqlPath, EPOCH, EPOCH);
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
+
+    // Bumped mtime: the hash is recomputed from contentB, so the contentA row no
+    // longer maps (raw hash, fails closed) and a contentB row does.
+    await utimes(sqlPath, LATER, LATER);
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual([sha256(contentA)]);
+    fake.drizzleApplied.set("db", [{ created_at: "999", hash: sha256(contentB) }]);
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
+  });
+
+  it("fallback skips a journal entry whose .sql is missing but resolves the rest", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [
+      { idx: 0, tag: "0000_missing", when: 100 },
+      { idx: 1, tag: "0001_present", when: 200 },
+    ]);
+    await writeSql(root, "drizzle", "0001_present", "CREATE TABLE b (id int);");
+
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [
+      { created_at: "998", hash: sha256("gone") },
+      { created_at: "999", hash: sha256("CREATE TABLE b (id int);") },
+    ]);
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual([sha256("gone"), "0001_present"]);
   });
 });
 
