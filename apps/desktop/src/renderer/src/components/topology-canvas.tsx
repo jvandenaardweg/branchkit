@@ -374,7 +374,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       return;
     }
     const nodeEl = (document.activeElement as HTMLElement | null)?.closest(".react-flow__node") as HTMLElement | null;
-    const id = nodeEl?.getAttribute("data-id");
+    const id = nodeEl?.dataset.id;
     const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
     if (!node || node.type === "summary") {
       return;

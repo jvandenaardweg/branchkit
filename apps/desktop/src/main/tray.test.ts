@@ -478,7 +478,7 @@ describe("project switcher", () => {
       { isDestroyed: () => true, webContents: { send: deadSend } },
     ]);
     const switcher = findItem("Project");
-    const p2 = (switcher?.submenu as MenuItemConstructorOptions[]).find((i) => i.label === "Project p2");
+    const p2 = (switcher?.submenu as MenuItemConstructorOptions[] | undefined)?.find((i) => i.label === "Project p2");
     p2?.click?.(undefined as never, undefined as never, undefined as never);
 
     expect(storeMock.setLastActiveProjectId).toHaveBeenCalledWith("p2");

@@ -103,11 +103,9 @@ async function migrationDiffCountsFor(
   if (worktreeMigrationsDir === null) {
     return null;
   }
-  const tasks = [
-    ...[...migrations.ahead, ...migrations.pending].map((name) =>
+  const tasks = [...migrations.ahead, ...migrations.pending].map((name) =>
       cachedMigrationScan(worktreeMigrationsDir, name, () => adapter.readMigrationSql(worktreeDir, name))
-    ),
-  ];
+    );
   const mainMigrationsDir = mainDir === null ? null : adapter.migrationsDir(mainDir);
   if (mainMigrationsDir !== null && mainDir !== null) {
     for (const name of migrations.behind) {

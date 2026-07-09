@@ -38,8 +38,8 @@ const crcTable = (() => {
 
 function crc32(buf) {
   let c = 0xff_ff_ff_ff;
-  for (let i = 0; i < buf.length; i++) {
-    c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  for (const byte of buf) {
+    c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
   }
   return (c ^ 0xff_ff_ff_ff) >>> 0;
 }

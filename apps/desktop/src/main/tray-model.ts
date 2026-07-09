@@ -109,15 +109,18 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
   // Order matches the app's dashboard table: most-recently-committed worktree first.
   const worktrees: TrayWorktreeRow[] = [...graph.worktrees]
     .sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0))
-    .map((w) => ({
-      branch: w.branch ?? "(detached)",
-      path: w.path,
-      dbName: w.dbName,
-      dbExists: w.dbExists,
+    .map((w) => {
       // Native menu text: recompose the glyph the renderer now draws as an icon.
-      pill: ((label) => (label.glyph ? `${label.glyph} ${label.text}` : label.text))(migrationPillLabel(w.migrations)),
-      promote: promoteSafety(w.migrations, w.dbExists),
-    }));
+      const label = migrationPillLabel(w.migrations);
+      return {
+        branch: w.branch ?? "(detached)",
+        path: w.path,
+        dbName: w.dbName,
+        dbExists: w.dbExists,
+        pill: label.glyph ? `${label.glyph} ${label.text}` : label.text,
+        promote: promoteSafety(w.migrations, w.dbExists),
+      };
+    });
   // Red-only attention: only a `red` promote tone (migrations ahead / missing) counts —
   // amber (pending / stale / unverified) and muted (no database) do NOT light the icon.
   const redCount = worktrees.filter((w) => w.promote.tone === "red").length;

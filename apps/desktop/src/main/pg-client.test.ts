@@ -169,7 +169,6 @@ describe("escapeLikePattern", () => {
 });
 
 describe("isConnectionDropped", () => {
-  const withCode = (message: string, code: string) => Object.assign(new Error(message), { code });
 
   it("classifies admin-terminate / reset / broken-pipe / terminated-unexpectedly as dropped", () => {
     expect(isConnectionDropped(withCode("terminating connection due to administrator command", "57P01"))).toBe(true);
