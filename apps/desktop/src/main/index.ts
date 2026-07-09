@@ -69,9 +69,11 @@ function createWindow(): BrowserWindow {
 
   // Linux dev runs show the stock Electron window icon — point it at the generated app
   // icon instead (the macOS equivalent is the dock-icon branch in whenReady; packaged
-  // AppImages carry the icon themselves).
-  if (rendererDevUrl && process.platform === "linux") {
-    win.setIcon(join(import.meta.dirname, "../../build/icon.png"));
+  // AppImages carry the icon themselves). Guarded: a missing generated asset must not
+  // take down dev startup for a cosmetic touch.
+  const devLinuxIcon = join(import.meta.dirname, "../../build/icon.png");
+  if (rendererDevUrl && process.platform === "linux" && existsSync(devLinuxIcon)) {
+    win.setIcon(devLinuxIcon);
   }
 
   // Keep the topology poll cadence in sync with whether any window is visible. `closed`
