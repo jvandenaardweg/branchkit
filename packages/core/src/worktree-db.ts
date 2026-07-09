@@ -309,9 +309,14 @@ function streamDumpRestore(connection: Connection, fromDb: string, toDb: string)
       }
     });
     restore.on("close", (code) => {
-      if (dumpFailed) return;
-      if (code === 0) resolve();
-      else reject(new Error(`pg_restore exited with code ${code}`));
+      if (dumpFailed) {
+        return;
+      }
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`pg_restore exited with code ${code}`));
+      }
     });
   });
 }

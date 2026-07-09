@@ -6,7 +6,7 @@ import {
   AlertDialogTitle,
 } from "@pg-worktrees/ui/components/alert-dialog";
 import { Button } from "@pg-worktrees/ui/components/button";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 
 interface ChangelogDialogProps {
   onOpenChange: (open: boolean) => void;
@@ -15,6 +15,10 @@ interface ChangelogDialogProps {
   releaseNotes: string | null;
   version: string | null;
 }
+
+const markdownComponents: Components = {
+  a: ({ node: _node, ...props }) => <a {...props} rel="noreferrer" target="_blank" />,
+};
 
 /**
  * Read-only changelog viewer for an available/downloaded update. Composed from the
@@ -33,13 +37,7 @@ export function ChangelogDialog({ open, onOpenChange, version, releaseNotes }: C
         <div className="max-h-[56vh] overflow-y-auto pr-1 text-foreground text-sm">
           {releaseNotes ? (
             <div className="flex flex-col gap-2 [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2 [&_code]:font-mono [&_code]:text-xs [&_h1]:mt-3 [&_h1]:font-semibold [&_h1]:text-base [&_h2]:mt-3 [&_h2]:font-medium [&_h2]:text-foreground [&_h2]:text-sm [&_h3]:mt-2 [&_h3]:font-medium [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:text-muted-foreground [&_ul]:list-disc [&_ul]:pl-5">
-              <ReactMarkdown
-                components={{
-                  a: ({ node: _node, ...props }) => <a {...props} rel="noreferrer" target="_blank" />,
-                }}
-              >
-                {releaseNotes}
-              </ReactMarkdown>
+              <ReactMarkdown components={markdownComponents}>{releaseNotes}</ReactMarkdown>
             </div>
           ) : (
             <p className="text-muted-foreground">No release notes for this version.</p>

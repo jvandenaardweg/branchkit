@@ -131,7 +131,7 @@ const store = {
 };
 
 /** A senderFrame whose url is trusted (isAppRendererUrl mocked to true by default). */
-function trustedEvent(extra: Record<string, unknown> = {}): any {
+function trustedEvent(extra: Record<string, unknown> = {}) {
   const frame = { url: "app://renderer/index.html" };
   const sender = { mainFrame: frame, isDestroyed: () => false, send: vi.fn() };
   return { senderFrame: frame, sender, ...extra };
