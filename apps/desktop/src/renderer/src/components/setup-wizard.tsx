@@ -26,6 +26,7 @@ import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@s
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
 
+import { isMac } from "../lib/platform";
 import { CliDemoTerminal } from "./cli-demo-terminal";
 import { FlickeringGrid } from "./flickering-grid";
 import { BotIcon, CheckIcon, ChevronLeftIcon } from "./icons";
@@ -161,8 +162,9 @@ export function SetupWizard({
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-background text-foreground">
       <FlickeringGrid className="pointer-events-none absolute inset-0" maxOpacity={0.1} />
-      {/* Keeps the frameless window draggable; content stays padded away (py-14). */}
-      <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" />
+      {/* Keeps the frameless mac window draggable; content stays padded away (py-14).
+          Omitted on framed (Linux) windows, where the overlay would swallow clicks. */}
+      {isMac ? <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" /> : null}
       <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">
         <div className="flex w-full max-w-md flex-col gap-10">
           {/* Match the card's px-8 so the rail's pips align with the card content below. */}

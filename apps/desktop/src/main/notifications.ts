@@ -1,12 +1,13 @@
 /**
- * Native macOS notifications for long/consequential operations and DB outages.
+ * Native notifications for long/consequential operations and DB outages.
  *
  * The which-notification decision (`notificationFor`) lives in shared/action-outcome
- * so the renderer's in-window toasts surface the same copy. Notifications only
- * actually appear when the app binary is code-signed: packaged builds always are, and
- * `pnpm dev` re-signs the dev Electron via scripts/sign-dev-electron.mjs. Without a
- * signature (no keychain identity) macOS rejects `.show()` with a `failed` event —
- * `isSupported()` still reports true — so notifications silently never appear.
+ * so the renderer's in-window toasts surface the same copy. macOS-specific gotcha:
+ * notifications only actually appear when the app binary is code-signed — packaged
+ * builds always are, and `pnpm dev` re-signs the dev Electron via
+ * scripts/sign-dev-electron.mjs. Without a signature (no keychain identity) macOS
+ * rejects `.show()` with a `failed` event — `isSupported()` still reports true — so
+ * notifications silently never appear. Linux needs no signing (libnotify).
  */
 import { Notification } from "electron";
 

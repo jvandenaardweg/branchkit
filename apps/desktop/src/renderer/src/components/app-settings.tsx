@@ -185,7 +185,13 @@ function GeneralSection() {
           <span className="flex flex-col gap-1">
             <span>Starts pg-worktrees in the menu bar at login, without opening this window.</span>
             {state?.status === "unsupported" ? (
-              <span>Unavailable — development build, or the login-item state couldn't be read from macOS.</span>
+              <span>
+                {state.reason === "platform"
+                  ? "Not available on Linux — add pg-worktrees to your desktop environment's autostart applications instead."
+                  : state.reason === "dev"
+                    ? "Unavailable in a development build."
+                    : "Unavailable — the login-item state couldn't be read from the OS."}
+              </span>
             ) : state?.status === "pending-approval" ? (
               <span className="text-amber" id={approvalId}>
                 Waiting for approval — allow pg-worktrees under System Settings → General → Login Items & Extensions (Login Items before

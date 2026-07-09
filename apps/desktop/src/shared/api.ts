@@ -177,8 +177,14 @@ export interface IntegrationPreview {
 /** The OS is the source of truth for launch-at-login — nothing is persisted in config. */
 export interface LoginItemState {
   /**
-   * "unsupported": dev (unpackaged) build or the OS read failed — consumers should
-   * disable the control rather than hide it.
+   * Why the state is "unsupported" (drives the settings copy): "dev" = unpackaged
+   * build, "os" = the OS read/write failed, "platform" = no launch-at-login API on
+   * this OS (Linux). Absent for supported states.
+   */
+  reason?: "dev" | "os" | "platform";
+  /**
+   * "unsupported": see `reason` — consumers should disable the control rather than
+   * hide it.
    * "pending-approval": macOS 13+ registered but awaiting the user's approval in System
    * Settings; effectively enabled, so consumers render it as checked.
    */
@@ -240,6 +246,8 @@ export interface Api {
   migrationDiff(projectId: string, worktreePath: string): Promise<MigrationDiff>;
   /** Open a native folder picker and inspect the chosen repo dir; null when cancelled. */
   pickRepoDir(): Promise<RepoDirPick | null>;
+  /** The main process's `process.platform` ("darwin", "linux", …) — for platform-specific chrome. */
+  platform: string;
   projects: {
     list(): Promise<ProjectSummary[]>;
     add(input: ProjectInput): Promise<ProjectSummary>;

@@ -35,7 +35,9 @@ which reaches main exclusively through the typed `window.api` bridge
   (`.claude/settings.json`, `.cursor/worktrees.json`) into the managed repo;
   `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
   (auto-ensure DB-less worktrees, auto-drop orphans; attempt caps + cooldown).
-- **Tray (macOS)**: `tray.ts` renders the native menu from the pure `tray-model.ts`,
+- **Tray** (designed for macOS; degrades gracefully on Linux — creation failures are
+  caught, the attention count rides the tooltip, freshness rides the poll push):
+  `tray.ts` renders the native menu from the pure `tray-model.ts`,
   which reuses core's `promote-presentation` so tray verdicts match the window, and
   orders worktrees by last commit date like the dashboard. Icons are baked per tone ×
   light/dark appearance (`tray-icons.ts` + `scripts/make-tray-icons.mjs`) and

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldStartHidden, toLoginItemState } from "./login-item-model";
+import { shouldStartHidden, toLoginItemState, unsupportedLoginItem } from "./login-item-model";
 
 function input(overrides: Partial<Parameters<typeof shouldStartHidden>[0]> = {}) {
   return { argv: [], env: {}, wasOpenedAtLogin: false, ...overrides };
@@ -31,6 +31,14 @@ describe("shouldStartHidden", () => {
     expect(shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_SMOKE: "1", PGWT_START_HIDDEN: "1" } }))).toBe(
       false
     );
+  });
+});
+
+describe("unsupportedLoginItem", () => {
+  it("carries the reason for each unsupported variant", () => {
+    expect(unsupportedLoginItem("dev")).toEqual({ status: "unsupported", reason: "dev" });
+    expect(unsupportedLoginItem("os")).toEqual({ status: "unsupported", reason: "os" });
+    expect(unsupportedLoginItem("platform")).toEqual({ status: "unsupported", reason: "platform" });
   });
 });
 
