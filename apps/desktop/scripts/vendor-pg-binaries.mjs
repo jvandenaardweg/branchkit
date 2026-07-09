@@ -3,8 +3,8 @@
  * resources/pg/<platform>-<arch>/<major>/{bin,lib} (the major is read from the source
  * `pg_dump --version`; the app picks the bundle matching the server at runtime).
  * It copies a host pg_dump/pg_restore plus every non-system shared library they
- * transitively depend on, makes the bundle relocatable, and verifies
- * `pg_dump --version` runs from the vendored location.
+ * transitively depend on, makes the bundle relocatable, and verifies both tools
+ * run (`--version`) from the vendored location.
  *
  * Per-platform strategy:
  *  - darwin: deps via `otool -L`, install names rewritten to @loader_path, each file
@@ -131,10 +131,18 @@ function elfIsSystem(soname) {
   return ELF_SYSTEM_PATTERNS.some((pattern) => pattern.test(soname));
 }
 
-/** `soname => /abs/path` pairs from ldd, skipping loader/vdso lines without a "=>". */
+/**
+ * `soname => /abs/path` pairs from ldd, skipping loader/vdso lines without a "=>".
+ * An unresolvable dep (`=> not found`) is a hard error — in the collect pass it means
+ * the source install is broken, in the verify pass it means the bundle dropped a dep.
+ */
 function elfDeps(file) {
   const deps = [];
   for (const line of sh("ldd", [file]).split("\n")) {
+    const notFound = line.trim().match(/^(\S+)\s+=>\s+not found/);
+    if (notFound) {
+      throw new Error(`${basename(file)}: ${notFound[1]} => not found (unresolvable dependency)`);
+    }
     const match = line.trim().match(/^(\S+)\s+=>\s+(\/\S+)/);
     if (match) {
       deps.push({ soname: match[1], path: match[2] });
@@ -267,7 +275,11 @@ function main() {
     elfRelocate(ctx);
   }
 
-  // Verify the relocated pg_dump runs from its vendored location.
+  // Verify BOTH relocated tools run from their vendored location (their dependency
+  // graphs differ, so a load-time hole in one wouldn't surface via the other).
+  for (const { tool } of sources) {
+    sh(join(BIN_DIR, tool), ["--version"]);
+  }
   const version = sh(join(BIN_DIR, "pg_dump"), ["--version"]).trim();
   if (process.platform === "linux") {
     elfVerifyResolution(ctx);

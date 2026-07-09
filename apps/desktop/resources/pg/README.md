@@ -31,14 +31,21 @@ pnpm --filter=@pg-worktrees/desktop vendor:pg -- --from /opt/homebrew/opt/postgr
 
 The script (`scripts/vendor-pg-binaries.mjs`) copies the source `pg_dump`/`pg_restore`
 (output dir keyed by their major) plus every non-system shared library they transitively
-link, then makes the bundle relocatable and verifies `pg_dump --version` runs from the
-vendored location:
+link, then makes the bundle relocatable and verifies both tools run (`--version`) from
+the vendored location:
 
 - **darwin**: deps via `otool -L`, install names rewritten to `@loader_path`, each file
   ad-hoc re-signed (requires the Xcode command line tools).
 - **linux**: deps via `ldd`, rpaths set to `$ORIGIN` with `patchelf` (must be installed);
-  glibc/loader/gcc-runtime libs are never bundled, and the verify step asserts every
-  bundled dep resolves from the bundle's `lib/` rather than the build host.
+  glibc/loader/gcc-runtime libs are never bundled, any `=> not found` ldd line is a hard
+  error, and the verify step asserts every bundled dep resolves from the bundle's `lib/`
+  rather than the build host.
+
+**macOS floor caveat**: Homebrew bottles target the OS release of the machine they were
+built for, so the mac bundles inherit the CI runner's deployment target (the release
+workflow prints each bundle's `LC_BUILD_VERSION minos` for inspection). Users on an
+older macOS than that floor keep create/drop/list/topology but get a clear bundled-tool
+error from refresh/backup/promote.
 
 The source PostgreSQL install can be removed afterwards. PostgreSQL's license permits
 redistribution.
