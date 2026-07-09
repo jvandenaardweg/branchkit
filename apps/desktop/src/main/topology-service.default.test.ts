@@ -31,6 +31,8 @@ const H = vi.hoisted(() => {
   const getMainWorktreeRoot = vi.fn(async () => "/root");
   const defaultBranchRef = vi.fn(async () => "main");
   const getWorktreeGitInfo = vi.fn(async () => ({}) as never);
+  const listTreeDirectories = vi.fn(async () => [] as string[]);
+  const readTreeFile = vi.fn(async () => null as string | null);
   const connectionStringForDb = vi.fn((cs: string, db: string) => `${cs}/${db}`);
   const createPollingConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
@@ -42,6 +44,8 @@ const H = vi.hoisted(() => {
     await deps.getMainWorktreeRoot();
     await deps.getDefaultBranchRef("wt");
     await deps.getWorktreeGitInfo("wt", null);
+    await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
+    await deps.readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json");
     deps.connectionStringForDb("db");
     void deps.naming;
     void deps.adapter;
@@ -66,6 +70,8 @@ const H = vi.hoisted(() => {
     buildMigrationAdapter,
     notifyDbDown,
     buildTopology,
+    listTreeDirectories,
+    readTreeFile,
   };
 });
 
@@ -74,7 +80,9 @@ vi.mock("./git", () => ({
   defaultBranchRef: H.defaultBranchRef,
   getMainWorktreeRoot: H.getMainWorktreeRoot,
   getWorktreeGitInfo: H.getWorktreeGitInfo,
+  listTreeDirectories: H.listTreeDirectories,
   listWorktrees: H.listWorktrees,
+  readTreeFile: H.readTreeFile,
 }));
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
@@ -163,6 +171,8 @@ describe("topology-service default instance", () => {
     expect(H.getMainWorktreeRoot).toHaveBeenCalledWith("/repo/p1");
     expect(H.defaultBranchRef).toHaveBeenCalledWith("wt");
     expect(H.getWorktreeGitInfo).toHaveBeenCalledWith("wt", null);
+    expect(H.listTreeDirectories).toHaveBeenCalledWith("/repo", "HEAD", "prisma/migrations");
+    expect(H.readTreeFile).toHaveBeenCalledWith("/repo", "HEAD", "drizzle/meta/_journal.json");
     expect(H.connectionStringForDb).toHaveBeenCalledWith("connA", "db");
     // broadcast: live window got the IPC, destroyed one did not.
     expect(live.webContents.send).toHaveBeenCalledWith(IPC.topologyUpdate, expect.objectContaining({ projectId: "p1" }));
@@ -195,8 +205,11 @@ describe("topology-service default instance", () => {
     expect(H.createPollingConnector.mock.calls.length).toBe(createdAfterA1);
     expect(pool1.end).not.toHaveBeenCalled();
 
-    // Different connection string → new pool created and the previous one end()ed.
+    // Different connection string → new pool created and the previous one end()ed. A
+    // rejected end() must be swallowed (fire-and-forget close of the superseded pool).
+    pool1.end.mockRejectedValueOnce(new Error("pool close failed"));
     await topo.ensure("a3");
+    await flush();
     expect(H.createPollingConnector.mock.calls.length).toBe(createdAfterA1 + 1);
     expect(pool1.end).toHaveBeenCalledTimes(1);
   });

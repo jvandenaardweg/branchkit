@@ -106,6 +106,17 @@ describe("readCliProjects", () => {
     await writeFile(path, "not json");
     expect(readCliProjects(path)).toEqual([]);
   });
+
+  it("returns [] when passed no export path (no app-installed export anywhere)", () => {
+    expect(readCliProjects(null)).toEqual([]);
+  });
+
+  it("returns [] when the parsed file has no projects array", async () => {
+    const dir = await tmp();
+    const path = join(dir, "cli-projects.json");
+    await writeFile(path, JSON.stringify({ version: 1 }));
+    expect(readCliProjects(path)).toEqual([]);
+  });
 });
 
 describe("resolveProjectEntry", () => {

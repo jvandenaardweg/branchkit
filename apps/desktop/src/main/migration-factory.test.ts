@@ -32,4 +32,8 @@ describe("buildMigrationAdapter", () => {
     const adapter = buildMigrationAdapter({ type: "none" });
     expect(adapter).toBeInstanceOf(NoneAdapter);
   });
+
+  it("throws on an unknown migration type", () => {
+    expect(() => buildMigrationAdapter({ type: "flyway" } as never)).toThrow(/unknown migration type/);
+  });
 });
