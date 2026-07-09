@@ -126,7 +126,7 @@ describe("buildCliContext", () => {
     expect(mocks.resolveConnectionString).toHaveBeenCalledWith("/repo", "postgres://u@h/flag_db");
   });
 
-  it("falls back to derived defaults and warns on stderr when no exported entry matches", async () => {
+  it("falls back to derived defaults and warns on stderr when the export exists but lacks this repo", async () => {
     mocks.resolveProjectEntry.mockReturnValue(null);
 
     const result = await buildCliContext("/repo/wt");
@@ -138,8 +138,19 @@ describe("buildCliContext", () => {
 
     expect(stderrSpy).toHaveBeenCalledTimes(1);
     const note = stderrSpy.mock.calls[0][0] as string;
-    expect(note).toContain("no app-exported settings for /repo");
+    expect(note).toContain("/repo is not in the app's exported settings");
     expect(note).toContain("/cfg/cli-projects.json");
+  });
+
+  it("stays silent on derived defaults when no export file exists at all (app-free install)", async () => {
+    mocks.cliProjectsPath.mockReturnValue(null);
+    mocks.readCliProjects.mockReturnValue([]);
+    mocks.resolveProjectEntry.mockReturnValue(null);
+
+    const result = await buildCliContext("/repo/wt");
+
+    expect(result.entry).toBe(FALLBACK_ENTRY);
+    expect(stderrSpy).not.toHaveBeenCalled();
   });
 
   it("defaults onEvent to stderrEvents, so ops progress lands on stderr", async () => {

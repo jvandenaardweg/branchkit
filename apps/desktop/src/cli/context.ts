@@ -60,12 +60,16 @@ function createLazyToolRunner(connectionString: string, connector: PgConnector):
 export async function buildCliContext(startDir: string, urlFlag?: string, onEvent: OnEvent = stderrEvents()): Promise<CliContext> {
   const mainWorktreeRoot = await getMainWorktreeRoot(startDir);
   const connectionString = resolveConnectionString(mainWorktreeRoot, urlFlag);
-  const exported = resolveProjectEntry(readCliProjects(), mainWorktreeRoot);
-  if (!exported) {
-    // Silent divergence is the failure the config export exists to prevent — a
-    // custom devDbPrefix or autoDrop/shadowDb opt-in would be ignored here.
+  const exportPath = cliProjectsPath();
+  const exported = resolveProjectEntry(readCliProjects(exportPath), mainWorktreeRoot);
+  if (exportPath !== null && !exported) {
+    // The export exists but doesn't know this repo — probably never added in the
+    // app, and silent divergence is the failure the export exists to prevent (a
+    // custom devDbPrefix or autoDrop/shadowDb opt-in would be ignored here). No
+    // file at all means an app-free install, where derived defaults are the only
+    // truth and the note would be permanent noise.
     process.stderr.write(
-      `note: no app-exported settings for ${mainWorktreeRoot} (checked ${cliProjectsPath()}) — using defaults derived from the connection string\n`
+      `note: ${mainWorktreeRoot} is not in the app's exported settings (${exportPath}) — using defaults derived from the connection string\n`
     );
   }
   const entry = exported ?? fallbackEntry(mainWorktreeRoot, connectionString);

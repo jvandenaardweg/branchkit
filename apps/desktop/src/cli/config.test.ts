@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,11 +26,38 @@ afterEach(() => {
 });
 
 describe("cliProjectsPath", () => {
-  it("honors PG_WORKTREES_CONFIG and otherwise falls back to the app support dir", () => {
-    vi.stubEnv("PG_WORKTREES_CONFIG", "/custom/cli-projects.json");
-    expect(cliProjectsPath()).toBe("/custom/cli-projects.json");
-    vi.stubEnv("PG_WORKTREES_CONFIG", undefined);
-    expect(cliProjectsPath()).toBe(join(homedir(), "Library", "Application Support", "pg-worktrees", "cli-projects.json"));
+  // os.homedir() reads $HOME per call on POSIX, so a stubbed HOME redirects the
+  // Application Support candidates into a temp dir.
+  async function fakeHome(): Promise<{ packaged: string; dev: string }> {
+    const home = await tmp();
+    vi.stubEnv("HOME", home);
+    const appSupport = join(home, "Library", "Application Support");
+    return {
+      packaged: join(appSupport, "pg-worktrees", "cli-projects.json"),
+      dev: join(appSupport, "@pg-worktrees", "desktop", "cli-projects.json"),
+    };
+  }
+
+  it("honors an existing PG_WORKTREES_CONFIG and yields null when the override is missing", async () => {
+    const dir = await tmp();
+    const override = join(dir, "cli-projects.json");
+    vi.stubEnv("PG_WORKTREES_CONFIG", override);
+    expect(cliProjectsPath()).toBeNull(); // set but absent: no export anywhere
+    await writeFile(override, "{}");
+    expect(cliProjectsPath()).toBe(override);
+  });
+
+  it("prefers the packaged app's export over the dev app's, and yields null when neither exists", async () => {
+    const { packaged, dev } = await fakeHome();
+    expect(cliProjectsPath()).toBeNull();
+
+    await mkdir(join(dev, ".."), { recursive: true });
+    await writeFile(dev, "{}");
+    expect(cliProjectsPath()).toBe(dev);
+
+    await mkdir(join(packaged, ".."), { recursive: true });
+    await writeFile(packaged, "{}");
+    expect(cliProjectsPath()).toBe(packaged);
   });
 });
 
