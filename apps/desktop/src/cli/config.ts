@@ -25,8 +25,9 @@ export type { CliProjectEntry };
 
 /**
  * Candidate export locations, most authoritative first: the explicit override,
- * the packaged app's userData (productName `pg-worktrees`), then the dev app's
- * userData (an unpackaged Electron derives it from the package name).
+ * the app's userData (productName `pg-worktrees`, shared by packaged and dev runs),
+ * then the legacy dev path from before productName was set (an unpackaged Electron
+ * derived it from the package name).
  */
 function cliProjectsCandidates(): string[] {
   const override = process.env.PG_WORKTREES_CONFIG;
@@ -37,7 +38,7 @@ function cliProjectsCandidates(): string[] {
   return [join(appSupport, "pg-worktrees", "cli-projects.json"), join(appSupport, "@pg-worktrees", "desktop", "cli-projects.json")];
 }
 
-/** The first export file that exists (packaged app wins over the dev app), or null when none does. */
+/** The first export file that exists (current path wins over the legacy dev path), or null when none does. */
 export function cliProjectsPath(): string | null {
   return cliProjectsCandidates().find((path) => existsSync(path)) ?? null;
 }
