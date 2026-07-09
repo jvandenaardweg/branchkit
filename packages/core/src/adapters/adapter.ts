@@ -4,7 +4,7 @@
  * hard-coding a single ORM, plus the shared directory-scan helpers adapters use to
  * implement it.
  */
-import { readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { PgConnector } from "../pg-ports";
@@ -84,14 +84,37 @@ export interface DirEntry {
   isDirectory: boolean;
   name: string;
 }
-export type ListDirEntries = (path: string) => DirEntry[];
+/**
+ * `MaybePromise` so injected sync fakes keep working unchanged next to the real async
+ * lister — and so a missed `await` on a consumer is a compile error (array methods
+ * don't exist on the union), not a runtime surprise.
+ */
+export type MaybePromise<T> = T | Promise<T>;
+export type ListDirEntries = (path: string) => MaybePromise<DirEntry[]>;
 
-export function readDirEntries(path: string): DirEntry[] {
+export async function readDirEntries(path: string): Promise<DirEntry[]> {
   try {
-    return readdirSync(path, { withFileTypes: true }).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
+    return (await readdir(path, { withFileTypes: true })).map((entry) => ({ isDirectory: entry.isDirectory(), name: entry.name }));
   } catch {
     return [];
   }
+}
+
+/**
+ * Wrap a lister so each path is listed at most once, sharing in-flight promises —
+ * several concurrent repo walks (env probe + one per adapter) then cost one readdir
+ * per directory between them. Scoped to a single inspection; never long-lived.
+ */
+export function memoizeListDirEntries(list: ListDirEntries): (path: string) => Promise<DirEntry[]> {
+  const results = new Map<string, Promise<DirEntry[]>>();
+  return (path: string) => {
+    let result = results.get(path);
+    if (!result) {
+      result = Promise.resolve(list(path));
+      results.set(path, result);
+    }
+    return result;
+  };
 }
 
 const SEARCH_SKIP_DIRS = new Set(["node_modules"]);
@@ -107,11 +130,11 @@ const SEARCH_MAX_DIRS = 2000;
  * path relative to the directory under consideration, for matchers that need to
  * inspect subdirectories.
  */
-export function findRepoDir(
+export async function findRepoDir(
   repoDir: string,
   list: ListDirEntries,
-  isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => DirEntry[]) => boolean
-): string | null {
+  isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => MaybePromise<DirEntry[]>) => MaybePromise<boolean>
+): Promise<string | null> {
   const queue: Array<{ depth: number; name: string; rel: string }> = [{ depth: 0, name: "", rel: "" }];
   let visited = 0;
   while (queue.length > 0) {
@@ -120,8 +143,8 @@ export function findRepoDir(
     if (!dir || visited > SEARCH_MAX_DIRS) {
       break;
     }
-    const entries = list(dir.rel ? join(repoDir, dir.rel) : repoDir);
-    if (dir.rel && isMatch(dir.name, entries, (rel) => list(join(repoDir, dir.rel, rel)))) {
+    const entries = await list(dir.rel ? join(repoDir, dir.rel) : repoDir);
+    if (dir.rel && (await isMatch(dir.name, entries, (rel) => list(join(repoDir, dir.rel, rel))))) {
       return dir.rel;
     }
     if (dir.depth >= SEARCH_MAX_DEPTH) {

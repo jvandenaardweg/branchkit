@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
@@ -10,6 +10,7 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
+  type MaybePromise,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
@@ -73,15 +74,88 @@ function parseDrizzleJournal(text: string): DrizzleJournalEntry[] {
     .map((entry) => ({ tag: entry.tag, when: entry.when }));
 }
 
+// ---------------------------------------------------------------------------
+// Module-level caches for journal parses and .sql content hashes. Adapter
+// instances are rebuilt on every topology poll tick, so instance fields would
+// never hit; module maps keyed by absolute path survive across ticks (the same
+// idiom as the desktop app's git.ts caches, with a matching test-clear hook).
+// Validation is stat-based (mtime + size), not TTL and not path-immutable:
+// journals are legitimately rewritten on squash/regenerate — exactly the case
+// that triggers the expensive hash fallback — and a regenerated journal can
+// rewrite a same-tag .sql, so one cheap stat per file per tick replaces the
+// read + parse / read + sha256.
+// ---------------------------------------------------------------------------
+
+interface StatValidated<T> {
+  mtimeMs: number;
+  size: number;
+  value: T;
+}
+
+/** Absolute `_journal.json` path → parsed entries. */
+const journalCache = new Map<string, StatValidated<DrizzleJournalEntry[]>>();
+/** Absolute `.sql` path → sha256 hex of its content. */
+const sqlHashCache = new Map<string, StatValidated<string>>();
+
+/** Test hook. */
+export function clearDrizzleAdapterCaches(): void {
+  journalCache.clear();
+  sqlHashCache.clear();
+}
+
+/**
+ * Read + parse `path` through a stat-validated cache. Any stat/read failure
+ * drops the entry and returns null — the caller's historical per-file error
+ * swallow — and is never negative-cached, so a file appearing mid-checkout is
+ * seen on the next call.
+ */
+async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: string, parse: (text: string) => T): Promise<T | null> {
+  let stats: { mtimeMs: number; size: number };
+  try {
+    stats = await stat(path);
+  } catch {
+    cache.delete(path);
+    return null;
+  }
+  const cached = cache.get(path);
+  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+    return cached.value;
+  }
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    cache.delete(path);
+    return null;
+  }
+  const value = parse(text);
+  cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
+  return value;
+}
+
+/** Parsed entries of the journal at `journalPath`, or null when it can't be read. */
+function readJournal(journalPath: string): Promise<DrizzleJournalEntry[] | null> {
+  return readFileCached(journalCache, journalPath, parseDrizzleJournal);
+}
+
+/** sha256 hex of the `.sql` file at `sqlPath`, or null when it can't be read. */
+function sqlFileHash(sqlPath: string): Promise<string | null> {
+  return readFileCached(sqlHashCache, sqlPath, (text) => createHash("sha256").update(text).digest("hex"));
+}
+
 /**
  * A Drizzle migrations dir carries a `meta/_journal.json` manifest alongside the
  * numbered `.sql` files it indexes.
  */
-function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: (rel: string) => DirEntry[]): boolean {
+async function isDrizzleMigrationsDir(
+  _name: string,
+  entries: DirEntry[],
+  listChild: (rel: string) => MaybePromise<DirEntry[]>
+): Promise<boolean> {
   if (!entries.some((entry) => entry.isDirectory && entry.name === "meta")) {
     return false;
   }
-  return listChild("meta").some((entry) => !entry.isDirectory && entry.name === "_journal.json");
+  return (await listChild("meta")).some((entry) => !entry.isDirectory && entry.name === "_journal.json");
 }
 
 /**
@@ -91,7 +165,7 @@ function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: (
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none.
  */
-export function findDrizzleMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): string | null {
+export function findDrizzleMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
   return findRepoDir(repoDir, list, isDrizzleMigrationsDir);
 }
 
@@ -130,12 +204,8 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   }
 
   async listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
-    try {
-      const text = await readFile(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"), "utf8");
-      return parseDrizzleJournal(text).map((entry) => entry.tag);
-    } catch {
-      return [];
-    }
+    const entries = await readJournal(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"));
+    return entries === null ? [] : entries.map((entry) => entry.tag);
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
@@ -191,18 +261,18 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return null;
     }
 
+    // Journals are read concurrently (cached parses across poll ticks); the whenMap is
+    // then filled sequentially in journalDirs order so the first dir to claim a `when`
+    // still wins. An unreadable journal contributes nothing; later dirs (or the hash
+    // fallback) may still resolve these rows.
+    const parsed = await Promise.all(journalDirs.map((dir) => readJournal(join(dir, this.migrationsPath, "meta", "_journal.json"))));
     const whenMap = new Map<string, string>();
     const journals: Array<{ dir: string; entries: DrizzleJournalEntry[] }> = [];
-    for (const dir of journalDirs) {
-      let text: string;
-      try {
-        text = await readFile(join(dir, this.migrationsPath, "meta", "_journal.json"), "utf8");
-      } catch {
-        // This dir's journal can't be read — it contributes nothing; later dirs (or the
-        // hash fallback) may still resolve these rows.
+    for (const [i, dir] of journalDirs.entries()) {
+      const entries = parsed[i];
+      if (entries === null) {
         continue;
       }
-      const entries = parseDrizzleJournal(text);
       journals.push({ dir, entries });
       for (const entry of entries) {
         const whenKey = String(entry.when);
@@ -212,26 +282,23 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       }
     }
 
-    // The hash fallback reads + sha256s every journaled .sql file, so it is only built
-    // when some row's `when` resolved nowhere — in the steady state (this runs on every
-    // topology poll tick) the whenMap answers everything from one journal read per dir.
+    // The hash fallback sha256s every journaled .sql file, so it is only built when
+    // some row's `when` resolved nowhere — in the steady state (this runs on every
+    // topology poll tick) the whenMap answers everything from one journal stat per dir,
+    // and the fallback itself costs one stat per .sql file once its hash is cached.
     const named = rows.map((row) => whenMap.get(row.created_at));
     if (named.every((name) => name !== undefined)) {
       return named as string[];
     }
+    const files = journals.flatMap(({ dir, entries }) => entries.map((entry) => ({ dir, tag: entry.tag })));
+    const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsPath, `${tag}.sql`))));
     const hashMap = new Map<string, string>();
-    for (const { dir, entries } of journals) {
-      for (const entry of entries) {
-        try {
-          const sql = await readFile(join(dir, this.migrationsPath, `${entry.tag}.sql`), "utf8");
-          const hash = createHash("sha256").update(sql).digest("hex");
-          if (!hashMap.has(hash)) {
-            hashMap.set(hash, entry.tag);
-          }
-        } catch {
-          // The .sql file this journal entry points at can't be read — no hash mapping
-          // for it; its whenMap entry still stands.
-        }
+    for (const [i, { tag }] of files.entries()) {
+      const hash = hashes[i];
+      // A null hash means this entry's .sql can't be read — no hash mapping for it;
+      // its whenMap entry still stands. First journal-order claim of a hash wins.
+      if (hash !== null && !hashMap.has(hash)) {
+        hashMap.set(hash, tag);
       }
     }
     return rows.map((row, i) => named[i] ?? hashMap.get(row.hash) ?? row.hash);

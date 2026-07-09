@@ -43,7 +43,7 @@ function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
  * node_modules skipped, so the shallowest match wins; depth/size capped to stay fast
  * on huge trees. Returns the repo-relative path, or null when the repo has none.
  */
-export function findPrismaMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): string | null {
+export function findPrismaMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
   return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries));
 }
 
