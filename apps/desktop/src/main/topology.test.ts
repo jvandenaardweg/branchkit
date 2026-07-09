@@ -1,5 +1,5 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/migration-adapter";
-import { NoneAdapter } from "@pg-worktrees/core/migration-adapter";
+import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
+import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
 import type { PgConnector } from "@pg-worktrees/core/pg-ports";
 import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -332,7 +332,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
-    // Migration names must match MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
+    // Migration names must match PRISMA_MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
     // migrateCommand set so canMigrate is true. baseRef "origin/main" → default branch "main" → /repo worktree.
     const adapter = Object.assign(
       new FakeAdapter({ "/repo": [] }, { app_dev: ["20260101000000_init"], app_snap: ["20260101000000_init"] }),

@@ -1,4 +1,5 @@
-import { NoneAdapter, PrismaMigrationAdapter } from "@pg-worktrees/core/migration-adapter";
+import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
+import { PrismaMigrationAdapter } from "@pg-worktrees/core/adapters/prisma";
 import { describe, expect, it } from "vitest";
 
 import { buildMigrationAdapter } from "./migration-factory";

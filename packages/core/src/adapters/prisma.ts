@@ -1,0 +1,133 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { isSafeMigrationName } from "../migration-sql";
+import type { PgConnector } from "../pg-ports";
+import type { PrismaMigrateStrategy } from "../project-schema";
+import { type DirEntry, findRepoDir, isMissingRelationError, type ListDirEntries, type MigrationAdapter, readDirEntries } from "./adapter";
+
+export type { ListDirEntries };
+
+const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";
+
+/** Default Prisma migrations location relative to a worktree root. */
+export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+
+// Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
+// optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
+export const PRISMA_MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
+
+/**
+ * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
+ * `migrations` holding timestamped entries counts too (lock file gitignored).
+ */
+function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
+  if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
+    return true;
+  }
+  return name === "migrations" && entries.some((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name));
+}
+
+/**
+ * Search a repo for its Prisma migrations directory (`prisma/migrations`,
+ * `packages/db/prisma/schema/migrations`, …) so project creation can record the real
+ * path instead of guessing the default. Breadth-first with hidden dirs and
+ * node_modules skipped, so the shallowest match wins; depth/size capped to stay fast
+ * on huge trees. Returns the repo-relative path, or null when the repo has none.
+ */
+export function findPrismaMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): string | null {
+  return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries));
+}
+
+/**
+ * True if the database has a `_prisma_migrations` table (i.e. Prisma manages it).
+ * Resolved via the connection's search_path, same as the adapter's own queries.
+ * Distinct from {@link PrismaMigrationAdapter.listAppliedMigrations}, which returns
+ * `[]` for both "table absent" and "table empty". Errors other than a missing
+ * relation (unreachable server, bad role, …) are rethrown.
+ */
+export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
+  try {
+    await connector.withClient(dbName, (client) => client.query("SELECT 1 FROM _prisma_migrations LIMIT 1;"));
+    return true;
+  } catch (error) {
+    if (isMissingRelationError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
+  "migrate-deploy": "npx prisma migrate deploy",
+  "migrate-dev": "npx prisma migrate dev",
+  "db-push": "npx prisma db push",
+};
+
+/**
+ * Migration folders committed in a worktree (each is one Prisma migration).
+ * `migrationsRelativePath` is the migrations dir relative to a worktree root (e.g.
+ * `"prisma/migrations"`) — the desktop app points this at any repo's migrations dir.
+ */
+export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
+  try {
+    const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+export class PrismaMigrationAdapter implements MigrationAdapter {
+  readonly guardsPromote = true;
+  readonly migrateCommand: string;
+  readonly migrationsRelativePath: string;
+  private readonly migrationsPath: string;
+
+  constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH, migrateStrategy: PrismaMigrateStrategy = "migrate-deploy") {
+    this.migrationsPath = migrationsPath;
+    this.migrationsRelativePath = migrationsPath;
+    this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
+  }
+
+  listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
+    return listOnDiskMigrations(worktreeDir, this.migrationsPath);
+  }
+
+  migrationsDir(worktreeDir: string): string {
+    return join(worktreeDir, this.migrationsPath);
+  }
+
+  async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
+    // Two-layer name check: the shared traversal defense plus Prisma's own folder
+    // pattern (`<timestamp>_<name>`), so a crafted name can neither escape the dir nor
+    // point at a non-migration folder.
+    if (!isSafeMigrationName(name) || !PRISMA_MIGRATION_DIR_PATTERN.test(name)) {
+      return null;
+    }
+    try {
+      return await readFile(join(this.migrationsDir(worktreeDir), name, "migration.sql"), "utf8");
+    } catch {
+      return null;
+    }
+  }
+
+  async listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null> {
+    try {
+      return await connector.withClient(dbName, async (client) => {
+        const { rows } = await client.query<{ migration_name: string }>(PRISMA_APPLIED_QUERY);
+        return rows.map((row) => row.migration_name);
+      });
+    } catch (error) {
+      // A missing `_prisma_migrations` table (Postgres 42P01) genuinely means "no
+      // migrations applied"; anything else is treated as unknown (null).
+      if (isMissingRelationError(error)) {
+        return [];
+      }
+      return null;
+    }
+  }
+}

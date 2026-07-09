@@ -11,7 +11,7 @@
  * The invariant naming + migration-assessment logic is imported from the shared
  * modules — this module only owns orchestration.
  */
-import type { MigrationAdapter } from "./migration-adapter";
+import type { MigrationAdapter } from "./adapters/adapter";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {

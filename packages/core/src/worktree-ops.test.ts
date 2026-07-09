@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { type MigrationAdapter, NoneAdapter, PrismaMigrationAdapter } from "./migration-adapter";
+import type { MigrationAdapter } from "./adapters/adapter";
+import { NoneAdapter } from "./adapters/none";
+import { PrismaMigrationAdapter } from "./adapters/prisma";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 import type { NamingConfig } from "./worktree-naming";

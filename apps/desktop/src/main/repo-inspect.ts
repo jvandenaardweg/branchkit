@@ -5,7 +5,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { type DirEntry, findPrismaMigrationsPath, type ListDirEntries } from "@pg-worktrees/core/migration-adapter";
+import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/adapters/adapter";
+import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
 
 import type { RepoDirPick } from "../shared/domain";
 
