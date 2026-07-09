@@ -89,7 +89,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   if (!expanded) {
     const shown = displayEvent(events);
     return (
-      <div className="flex shrink-0 items-center gap-2 border-border border-b bg-background px-4 py-1.5 text-xs">
+      <div className="flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs">
         {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
         <ActivityLine className="min-w-0 flex-1" event={shown} />
         <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
@@ -103,7 +103,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   // Expanded: full scrollback, capped to part of the bottom pane so the dashboard
   // table below stays visible; the list scrolls inside.
   return (
-    <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-background">
+    <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card">
       <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
         {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
         <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
@@ -114,7 +114,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
         </Button>
         {toggle}
       </div>
-      <div className="relative flex min-h-0 flex-1 flex-col text-xs">
+      <div className="relative flex min-h-0 flex-1 flex-col bg-background text-xs">
         <div
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-4 py-2"
           onScroll={(event) => {
