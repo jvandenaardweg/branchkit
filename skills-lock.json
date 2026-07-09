@@ -1,6 +1,12 @@
 {
   "version": 1,
   "skills": {
+    "efficient-fable": {
+      "source": "builderio/skills",
+      "sourceType": "github",
+      "skillPath": "skills/efficient-fable/SKILL.md",
+      "computedHash": "6bc4b7c27d800bc010ef31145410cad501a2fbd13f469ee93a0848e8478aaa2d"
+    },
     "find-skills": {
       "source": "vercel-labs/skills",
       "sourceType": "github",
