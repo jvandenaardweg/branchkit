@@ -6,6 +6,7 @@ import {
   createConnector,
   createPollingConnector,
   escapeLikePattern,
+  databaseSizeBytes,
   isConnectionDropped,
   listDatabases,
   serverMajorVersion,
@@ -469,5 +470,31 @@ describe("testConnection", () => {
     pg.clientConnect.mockRejectedValue("weird failure");
     const result = await testConnection(CONN);
     expect(result).toEqual({ ok: false, error: "connection failed" });
+  });
+});
+
+describe("databaseSizeBytes", () => {
+  it("returns the size as a number", async () => {
+    const connector: PgConnector = {
+      withClient(database, fn) {
+        expect(database).toBe("postgres");
+        return fn({ query: async () => ({ rows: [{ size: "123456789" }] }) } as unknown as SqlClient);
+      },
+    };
+    await expect(databaseSizeBytes(connector, "app_dev")).resolves.toBe(123_456_789);
+  });
+
+  it("returns null on an empty result or a failing query (progress must never break the copy)", async () => {
+    const empty: PgConnector = {
+      withClient: (_db, fn) => fn({ query: async () => ({ rows: [] }) } as unknown as SqlClient),
+    };
+    await expect(databaseSizeBytes(empty, "gone")).resolves.toBeNull();
+
+    const failing: PgConnector = {
+      withClient() {
+        throw new Error("unreachable");
+      },
+    };
+    await expect(databaseSizeBytes(failing, "app_dev")).resolves.toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-p
 import type { WorktreeOpsContext } from "@pg-worktrees/core/worktree-ops";
 import { getMainWorktreeRoot } from "../main/git";
 import { buildMigrationAdapter } from "../main/migration-factory";
-import { connectionStringForDb, createConnector, serverMajorVersion } from "../main/pg-client";
+import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
 import { createPgToolRunnerAt } from "../main/pg-tool-runner";
 import {
   type CliProjectEntry,
@@ -43,7 +43,9 @@ function createLazyToolRunner(connectionString: string, connector: PgConnector):
     async dumpRestore(fromDb, toDb, onEvent) {
       if (!runner) {
         serverMajorPromise ??= serverMajorVersion(connector);
-        runner = createPgToolRunnerAt(pgRootDirForCli(), connectionString, undefined, await serverMajorPromise);
+        runner = createPgToolRunnerAt(pgRootDirForCli(), connectionString, undefined, await serverMajorPromise, {
+          sourceSizeBytes: (db) => databaseSizeBytes(connector, db),
+        });
       }
       return runner.dumpRestore(fromDb, toDb, onEvent);
     },

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 
-import { availablePgMajorsAt, createPgToolRunnerAt, pgArchDir, pgBinDirAt } from "./pg-tool-runner";
+import { availablePgMajorsAt, createPgToolRunnerAt, formatBytes, formatProgress, pgArchDir, pgBinDirAt } from "./pg-tool-runner";
 
 /** Fake stream: EventEmitter plus a `.pipe` that just returns its destination. */
 class FakeStream extends EventEmitter {
@@ -266,6 +266,54 @@ describe("createPgToolRunnerAt", () => {
     expect(() => dump.stdout.emit("error", new Error("late EPIPE"))).not.toThrow();
   });
 
+  it("emits throttled progress events counting bytes through the pipe against the probed source size", async () => {
+    const root = makeRoot();
+    bundleMajor(root, 16);
+    const { dump, restore } = spawnPair();
+    const events: WorktreeOpEvent[] = [];
+
+    // progressIntervalMs 0: every chunk may emit, keeping the test time-independent.
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", undefined, 16, {
+      progressIntervalMs: 0,
+      sourceSizeBytes: (db) => Promise.resolve(db === "src_db" ? 1_000_000 : null),
+    });
+    const p = runner.dumpRestore("src_db", "dst_db", (e) => events.push(e));
+    await Promise.resolve(); // let the size probe settle before data flows
+
+    dump.stdout.emit("data", Buffer.alloc(250_000));
+    dump.stdout.emit("data", Buffer.alloc(250_000));
+    dump.emit("close", 0);
+    restore.emit("close", 0);
+    await expect(p).resolves.toBeUndefined();
+
+    const progress = events.filter((e) => e.type === "progress");
+    expect(progress).toHaveLength(2);
+    expect(progress[0]).toMatchObject({ step: "dump-restore", bytes: 250_000, totalBytes: 1_000_000 });
+    expect(progress[1]).toMatchObject({ bytes: 500_000, data: "500.0 kB / ~1.0 MB (50%)" });
+  });
+
+  it("keeps copying (progress with unknown total) when the size probe fails or is absent", async () => {
+    const root = makeRoot();
+    bundleMajor(root, 16);
+    const { dump, restore } = spawnPair();
+    const events: WorktreeOpEvent[] = [];
+
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", undefined, 16, {
+      progressIntervalMs: 0,
+      sourceSizeBytes: () => Promise.reject(new Error("probe failed")),
+    });
+    const p = runner.dumpRestore("a", "b", (e) => events.push(e));
+    await Promise.resolve();
+
+    dump.stdout.emit("data", Buffer.alloc(1500));
+    dump.emit("close", 0);
+    restore.emit("close", 0);
+    await expect(p).resolves.toBeUndefined();
+
+    const progress = events.filter((e) => e.type === "progress");
+    expect(progress).toEqual([{ type: "progress", step: "dump-restore", bytes: 1500, totalBytes: null, data: "1.5 kB copied" }]);
+  });
+
   it("rejects with 'action cancelled' when the signal aborts mid-run", async () => {
     const root = makeRoot();
     bundleMajor(root, 16);
@@ -278,5 +326,23 @@ describe("createPgToolRunnerAt", () => {
     await expect(p).rejects.toThrow("action cancelled");
     expect(dump.kill).toHaveBeenCalledWith("SIGTERM");
     expect(restore.kill).toHaveBeenCalledWith("SIGTERM");
+  });
+});
+
+describe("formatBytes / formatProgress", () => {
+  it("formats byte counts across unit boundaries", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(999)).toBe("999 B");
+    expect(formatBytes(1500)).toBe("1.5 kB");
+    expect(formatBytes(312_000_000)).toBe("312.0 MB");
+    expect(formatBytes(1_100_000_000)).toBe("1.1 GB");
+    expect(formatBytes(2_500_000_000_000)).toBe("2.5 TB");
+  });
+
+  it("formats progress with a total (percent capped at 99) and without one", () => {
+    expect(formatProgress(312_000_000, 1_100_000_000)).toBe("312.0 MB / ~1.1 GB (28%)");
+    expect(formatProgress(2_000_000, 1_000_000)).toBe("2.0 MB / ~1.0 MB (99%)");
+    expect(formatProgress(500, null)).toBe("500 B copied");
+    expect(formatProgress(500, 0)).toBe("500 B copied");
   });
 });
