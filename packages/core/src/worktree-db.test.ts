@@ -1041,7 +1041,7 @@ describe("additional branch coverage", () => {
       expect(isMainModule()).toBe(false);
       process.argv = ["node", "/definitely/not/here/xyz.ts"]; // realpath throws -> caught -> false
       expect(isMainModule()).toBe(false);
-      process.argv = ["node", fileURLToPath(new URL("./worktree-db.ts", import.meta.url))];
+      process.argv = ["node", fileURLToPath(new URL("worktree-db.ts", import.meta.url))];
       expect(isMainModule()).toBe(true);
     } finally {
       process.argv = origArgv;

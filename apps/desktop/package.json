@@ -20,8 +20,8 @@
     "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "pack:dir": "npm run build:cli && electron-vite build && electron-builder --dir",
     "dist": "npm run build:cli && electron-vite build && electron-builder",
-    "lint": "biome lint . --write",
-    "format": "biome check . --write",
+    "lint": "oxlint --fix -c ../../oxlint.config.mjs",
+    "format": "oxfmt -c ../../oxfmt.config.mjs .",
     "clean": "rm -rf out dist .turbo node_modules"
   },
   "dependencies": {
@@ -33,7 +33,8 @@
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.2",
+    "oxfmt": "^0.58.0",
+    "oxlint": "^1.73.0",
     "@hookform/resolvers": "^5.4.0",
     "@pg-worktrees/core": "workspace:*",
     "@pg-worktrees/ui": "workspace:*",

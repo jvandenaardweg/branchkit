@@ -184,10 +184,10 @@ export function WorktreeDetail({
     (migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.pending.length > 0);
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
   const recloneDescription =
-    `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.` +
-    (worktree.slugCollisionBranches.length > 0
+    `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.${ 
+    worktree.slugCollisionBranches.length > 0
       ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data is lost too.`
-      : "");
+      : ""}`;
   // Re-clone drops the DB just like a bare drop, so the same unmerged-migration heads-up applies.
   const unmerged = unmergedMigrationsWarning(migrations);
 

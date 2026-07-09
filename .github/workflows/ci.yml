@@ -31,10 +31,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # biome ci is non-mutating (the root `lint` script runs `biome lint --write`,
-      # which would rewrite files — never run that in CI).
-      - name: Lint + format check
-        run: pnpm exec biome ci .
+      # Non-mutating checks (the workspace `lint`/`format` scripts run `--fix`/write
+      # mode, which would rewrite files — never run those in CI).
+      - name: Lint
+        run: pnpm exec oxlint -c oxlint.config.mjs
+
+      - name: Format check
+        run: pnpm exec oxfmt -c oxfmt.config.mjs --check .
 
       # type-check depends on ^build, so core/ui dists are built first.
       - name: Type-check

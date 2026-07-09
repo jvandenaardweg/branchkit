@@ -529,6 +529,7 @@ describe("buildTopology edge branches", () => {
         adapter: new FakeAdapter({}, {}),
         databases: [],
         worktrees: WORKTREES,
+        // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
         listDatabases: () => Promise.reject("kaboom"),
       })
     );

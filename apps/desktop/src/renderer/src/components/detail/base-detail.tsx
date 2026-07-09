@@ -16,6 +16,8 @@ import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
 import { Field } from "./fields";
 
+const NO_BACKUPS: BackupNode[] = [];
+
 /** The pane header's ⋯ menu for a base-like DB: copy the connection string or database name. */
 export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
   const toast = useToast();
@@ -42,7 +44,7 @@ export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
 }
 
 export function BaseLikeDetail({
-  backups = [],
+  backups = NO_BACKUPS,
   baseMigrationStatus,
   busy,
   node,
@@ -248,9 +250,7 @@ function BaseMigrationSection({
       <ConfirmDialog
         confirmDisabled={busy !== null}
         confirmLabel="Run migrations"
-        description={
-          "Runs the configured migration command against the base database in the default-branch worktree, then refreshes the snapshot so new clones pick up the changes."
-        }
+        description="Runs the configured migration command against the base database in the default-branch worktree, then refreshes the snapshot so new clones pick up the changes."
         onConfirm={() => {
           if (status.defaultBranchWorktreePath) {
             onAction({ kind: "migrateBase", worktreePath: status.defaultBranchWorktreePath });

@@ -38,14 +38,15 @@ export function FlickeringGrid({
   // Resolve any CSS color to an `rgba(r, g, b,` prefix once via a 1px canvas.
   const memoizedColor = useMemo(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
+    canvas.width = 1;
+    canvas.height = 1;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return "rgba(255, 0, 0,";
     }
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data];
     return `rgba(${r}, ${g}, ${b},`;
   }, [color]);
 
