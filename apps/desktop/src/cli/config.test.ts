@@ -164,7 +164,10 @@ describe("fallbackEntry", () => {
     await writeFile(join(dir, "prisma", "migrations", "migration_lock.toml"), "provider = postgres");
     await mkdir(join(dir, "drizzle", "meta"), { recursive: true });
     await writeFile(join(dir, "drizzle", "meta", "_journal.json"), "{}");
-    expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({ type: "prisma", migrationsPath: "prisma/migrations" });
+    expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({
+      type: "prisma",
+      migrationsPath: "prisma/migrations",
+    });
   });
 
   it("throws when the connection string carries no database name", async () => {
