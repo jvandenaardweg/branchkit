@@ -15,8 +15,8 @@ export type Tone = "amber" | "green" | "muted" | "purple" | "red";
 export const TONES: Record<Tone, string> = {
   green: "bg-green-soft text-green",
   amber: "bg-amber-soft text-amber",
-  red: "bg-red-soft text-red",
-  purple: "bg-purple-soft text-purple",
+  red: "bg-red-soft text-red-bright",
+  purple: "bg-purple-soft text-purple-bright",
   muted: "bg-surface-3 text-muted-foreground",
 };
 
@@ -38,6 +38,10 @@ const badgeVariants = cva("inline-flex w-fit shrink-0 items-center overflow-hidd
       count: "size-4 justify-center text-[10px] leading-none",
     },
   },
+  compoundVariants: [
+    // A surface-3 chip melts into surface-3 rows (hover/selected); the inset ring keeps its shape.
+    { tone: "muted", class: "ring-1 ring-border-strong ring-inset" },
+  ],
   defaultVariants: {
     tone: "muted",
     size: "default",

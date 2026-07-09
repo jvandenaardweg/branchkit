@@ -30,7 +30,7 @@ const GAP = 48;
 const ROW_SNAPSHOT_Y = 144;
 const ROW_WT_Y = 300;
 
-// `--edge` (styles/globals.css): opaque equivalent of the node border's rendered color.
+// `--edge` (styles/globals.css): ≥3:1 against the canvas so lineage edges read as data, not decoration.
 const EDGE_COLOR = "var(--edge)";
 
 /** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
@@ -406,7 +406,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         onPaneClick={() => onSelect(null)}
         proOptions={{ hideAttribution: true }}
       >
-        <Background color="var(--border-strong)" gap={22} size={1} variant={BackgroundVariant.Dots} />
+        <Background color="var(--grid-dot)" gap={22} size={1} variant={BackgroundVariant.Dots} />
         <Panel position="bottom-left">
           <ButtonGroup aria-label="Canvas controls">
             <Button aria-label="Zoom out" onClick={() => reactFlow.zoomOut()} size="xs" square variant="outline">

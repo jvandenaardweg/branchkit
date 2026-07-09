@@ -87,7 +87,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 export function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
-  const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red" : "bg-amber-soft text-amber";
+  const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red-bright" : "bg-amber-soft text-amber";
   return (
     <div className={cn("flex flex-col gap-1.5 rounded-lg border border-transparent px-3 py-2 text-xs", toneClass)}>
       <p>{title}</p>

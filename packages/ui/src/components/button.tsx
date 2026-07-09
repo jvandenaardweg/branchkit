@@ -22,7 +22,8 @@ const BUTTON_VARIANTS = {
   ghost:
     "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
   // App: soft destructive treatment (data loss), not a filled red button.
-  destructive: "border-red/40 bg-red-soft text-red hover:bg-red/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+  destructive:
+    "border-red/40 bg-red-soft text-red-bright hover:bg-red/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
   // App: amber-filled confirm for base/snapshot overwrites (ConfirmDialog tone).
   snapshot: "bg-amber text-black hover:bg-amber/90",
   link: "text-primary underline-offset-4 hover:underline",
