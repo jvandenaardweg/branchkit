@@ -15,7 +15,8 @@ resources/pg/<platform>-<arch>/<major>/{bin,lib}/   # platform ∈ {darwin,linux
 The same keyed path is used in the repo, in dev, and packaged
 (`<Resources>/pg/<platform>-<arch>/…`); each shipped artifact carries only its own
 `<platform>-<arch>` subtree. Each bundle contains a `manifest.json`
-(`{major, version, platform, arch, source, vendoredAt}`) for CI guards/debugging.
+(`{major, version, platform, arch, source, vendoredAt}`) recording provenance for
+debugging (nothing consumes it programmatically).
 
 Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 
@@ -23,10 +24,11 @@ Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 (`.github/workflows/release-build.yml`)** — uniform provenance and automatic
 openssl/krb5 CVE pickup on every release. The `darwin-arm64` tree is additionally
 **committed as a dev seed** so clones and fresh git worktrees can run
-refresh/backup/promote without setup; it never ships (the vendor script rm's and
-rewrites the output dir, and every release/CI job re-vendors before packaging). Dev on
-any other platform+arch needs a one-time vendor per bundled major (on a matching host,
-with the source PostgreSQL installed):
+refresh/backup/promote without setup; it never ships — the mac release leg deletes the
+whole committed `darwin-*` tree before re-vendoring, so a stale committed major fails
+the bundle-existence assert instead of shipping. Dev on any other platform+arch needs a
+one-time vendor per bundled major (on a matching host, with the source PostgreSQL
+installed):
 
 ```bash
 pnpm --filter=@pg-worktrees/desktop vendor:pg                                          # from PATH
@@ -39,11 +41,15 @@ link, then makes the bundle relocatable and verifies both tools run (`--version`
 the vendored location:
 
 - **darwin**: deps via `otool -L`, install names rewritten to `@loader_path`, each file
-  ad-hoc re-signed (requires the Xcode command line tools).
+  ad-hoc re-signed (requires the Xcode command line tools). An unresolvable ref is a
+  hard error.
 - **linux**: deps via `ldd`, rpaths set to `$ORIGIN` with `patchelf` (must be installed);
   glibc/loader/gcc-runtime libs are never bundled, any `=> not found` ldd line is a hard
-  error, and the verify step asserts every bundled dep resolves from the bundle's `lib/`
-  rather than the build host.
+  error.
+
+On both platforms the verify step asserts every bundled dep resolves from the bundle's
+`lib/` rather than the build host (the `--version` run alone can't catch that — the
+build host still has the source install).
 
 **macOS floor caveat**: Homebrew bottles target the OS release of the machine they were
 built for, so the mac bundles inherit the CI runner's deployment target (the release

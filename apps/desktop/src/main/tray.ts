@@ -57,7 +57,8 @@ export function initTray(deps: { showMainWindow: () => void }): void {
   // reads "Updated Xs ago", so it runs unconditionally; a real poll is kicked only
   // when the cache is actually stale. Hover storms coalesce via the service's
   // polling/queuedImmediate machinery. mouse-enter never fires on Linux — freshness
-  // there rides the topology service's 8s/30s poll push instead.
+  // there rides the topology service's poll push instead (configurable foreground
+  // cadence, 30s background floor).
   tray.on("mouse-enter", () => {
     renderFromLatest();
     const latest = topologyService.getLatest();

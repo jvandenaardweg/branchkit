@@ -1,6 +1,6 @@
 # @pg-worktrees/desktop
 
-A standalone macOS Electron app that brings database branching to your local Postgres:
+A standalone Electron app (macOS + Linux) that brings database branching to your local Postgres:
 every git worktree/branch works against its own database branch — instantly cloned from
 an idle snapshot of a base database — so parallel branches never stomp each other's
 schema or migration history. It manages databases, never worktrees. Multi-project:
@@ -26,8 +26,9 @@ On first run the app shows an empty state. **Add project** captures:
 
 - **Repository directory** — absolute path to the git repo whose worktrees/branches are
   discovered; each gets its own database branch.
-- **Base connection string** — `postgres://user:pass@host:port/db`. Stored encrypted in
-  the macOS Keychain via Electron `safeStorage` (never written to disk in plaintext). The
+- **Base connection string** — `postgres://user:pass@host:port/db`. Stored encrypted via
+  Electron `safeStorage` (macOS Keychain / the Linux secret service; never written to
+  disk in plaintext). The
   role must be able to `CREATE DATABASE` and terminate connections (superuser is simplest).
   Use **Test connection** to verify.
 - **Database naming** — base / snapshot / worktree-prefix / backup-infix.
@@ -79,11 +80,12 @@ clear message (the pg-client-only actions — create/drop/list/topology — stil
 ```bash
 pnpm --filter=@pg-worktrees/desktop compile                    # bundle main/preload/renderer
 CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter=@pg-worktrees/desktop pack:dir   # unsigned .app
-pnpm --filter=@pg-worktrees/desktop dist                       # dmg + zip (both arches)
+pnpm --filter=@pg-worktrees/desktop dist                       # dmg + zip for the host arch (CI passes --arm64 --x64)
 ```
 
-Signing + notarization are wired in `electron-builder.yml` but disabled by default. To ship
-signed builds, set `notarize: true` and provide in the environment:
+Signing + notarization are wired in `electron-builder.yml` (`notarize: true`) but skip
+silently when the credentials are absent — a local unsigned `dist` still works. To ship
+signed builds, provide in the environment:
 
 - `CSC_LINK` / `CSC_KEY_PASSWORD` — Developer ID Application cert.
 - `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID` — notary credentials.

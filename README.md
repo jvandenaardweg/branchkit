@@ -46,11 +46,13 @@ fights over.
 
 ## Install
 
-pg-worktrees is a **macOS** app for **Apple Silicon**.
+pg-worktrees ships for **macOS** (Apple Silicon + Intel) and **Linux** (x64).
 
-1. Download the latest `…-arm64.dmg` from
-   [Releases](https://github.com/jvandenaardweg/pg-worktrees/releases/latest).
-2. Drag **pg-worktrees** into Applications and launch it.
+1. Download from [Releases](https://github.com/jvandenaardweg/pg-worktrees/releases/latest):
+   the `…-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel mac), or the `…-x64.AppImage`
+   on Linux.
+2. macOS: drag **pg-worktrees** into Applications and launch it. Linux: make the
+   AppImage executable (`chmod +x`) and run it.
 
 Updates are delivered **in the app** — it checks GitHub Releases in the background, shows a
 banner when a new version is available, and (with automatic updates on, the default)
@@ -211,7 +213,8 @@ The app can also poll for new/removed worktrees as a backstop. Everything automa
 ## Scope & limitations
 
 - **Local development only** — not for production; trusts your machine.
-- **macOS only.**
+- **macOS and Linux (x64) only** — no Windows build. On Linux, launch-at-login and the
+  menu-bar count are unavailable; the tray degrades gracefully where no status area exists.
 - **Prisma or Drizzle** — migration guarding supports Prisma and Drizzle (`drizzle-kit`)
   adapters, or a `none` mode; no other ORM adapter yet. Your Prisma datasource /
   `drizzle.config.ts` must read the connection from env (e.g. `process.env.DATABASE_URL`) —
