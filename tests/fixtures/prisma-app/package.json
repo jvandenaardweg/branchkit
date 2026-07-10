@@ -1,0 +1,9 @@
+{
+  "name": "@pg-worktrees/fixture-prisma-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Non-published fixture: a minimal real Prisma project whose `prisma migrate deploy` output the Prisma adapter is conformance-tested against.",
+  "devDependencies": {
+    "prisma": "6.19.3"
+  }
+}
