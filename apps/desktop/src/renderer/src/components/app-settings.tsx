@@ -2,8 +2,9 @@ import { Button } from "@pg-worktrees/ui/components/button";
 import { Select } from "@pg-worktrees/ui/components/select-simple";
 import { Switch } from "@pg-worktrees/ui/components/switch";
 import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
+import { useCachedIpcValue } from "../hooks/use-cached-ipc-value";
 import { CliDemoTerminal } from "./cli-demo-terminal";
 import { RefreshIcon, SettingsIcon, TerminalIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
@@ -52,12 +53,9 @@ export function AppSettings({ section, onSectionChange }: { section: AppSection;
 }
 
 function GeneralSection() {
-  const [state, setState] = useState<LoginItemState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null);
   const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
-  const [refreshInterval, setRefreshInterval] = useState<number | null>(null);
   const [refreshIntervalBusy, setRefreshIntervalBusy] = useState(false);
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
@@ -67,29 +65,18 @@ function GeneralSection() {
 
   // The OS is the source of truth: read on mount and re-read on window focus, so a
   // change made in System Settings (e.g. approving the login item) is picked up.
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await window.api.loginItem.get();
-        if (!cancelled) {
-          setState(next);
-          setError(null);
-        }
-      } catch (err) {
-        console.error("loginItem.get failed:", err);
-        if (!cancelled) {
-          setError("Couldn't read the launch-at-login setting.");
-        }
-      }
-    };
-    load();
-    window.addEventListener("focus", load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", load);
-    };
-  }, []);
+  const [state, setState] = useCachedIpcValue<LoginItemState>(
+    "login-item",
+    async () => {
+      const next = await window.api.loginItem.get();
+      setError(null);
+      return next;
+    },
+    (err) => {
+      console.error("loginItem.get failed:", err);
+      setError("Couldn't read the launch-at-login setting.");
+    }
+  );
 
   const toggle = async (openAtLogin: boolean) => {
     setBusy(true);
@@ -104,48 +91,18 @@ function GeneralSection() {
     }
   };
 
-  // Read the automatic-updates setting on mount and re-read on focus (matches the
-  // login-item pattern; the config store is the source of truth).
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await window.api.update.getAutoUpdate();
-        if (!cancelled) {
-          setAutoUpdate(next);
-        }
-      } catch (err) {
-        console.error("update.getAutoUpdate failed:", err);
-      }
-    };
-    load();
-    window.addEventListener("focus", load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", load);
-    };
-  }, []);
+  // Same source-of-truth pattern for the config-store settings.
+  const [autoUpdate, setAutoUpdate] = useCachedIpcValue<boolean>(
+    "auto-update",
+    () => window.api.update.getAutoUpdate(),
+    (err) => console.error("update.getAutoUpdate failed:", err)
+  );
 
-  // Read the refresh interval on mount and re-read on focus (same source-of-truth pattern).
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await window.api.settings.getRefreshInterval();
-        if (!cancelled) {
-          setRefreshInterval(next);
-        }
-      } catch (err) {
-        console.error("settings.getRefreshInterval failed:", err);
-      }
-    };
-    load();
-    window.addEventListener("focus", load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", load);
-    };
-  }, []);
+  const [refreshInterval, setRefreshInterval] = useCachedIpcValue<number>(
+    "refresh-interval",
+    () => window.api.settings.getRefreshInterval(),
+    (err) => console.error("settings.getRefreshInterval failed:", err)
+  );
 
   const changeRefreshInterval = async (value: string) => {
     setRefreshIntervalBusy(true);
@@ -232,28 +189,13 @@ function GeneralSection() {
  */
 function CliToolSection() {
   const toast = useToast();
-  const [status, setStatus] = useState<CliInstallStatus | null>(null);
   const [pending, setPending] = useState<"install" | "uninstall" | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await window.api.cli.status();
-        if (!cancelled) {
-          setStatus(next);
-        }
-      } catch (err) {
-        console.error("cli.status failed:", err);
-      }
-    };
-    load();
-    window.addEventListener("focus", load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", load);
-    };
-  }, []);
+  const [status, setStatus] = useCachedIpcValue<CliInstallStatus>(
+    "cli-install-status",
+    () => window.api.cli.status(),
+    (err) => console.error("cli.status failed:", err)
+  );
 
   const run = async (action: "install" | "uninstall") => {
     // The verb depends on the pre-action state: "install" repairs an existing shim (Reinstall).
