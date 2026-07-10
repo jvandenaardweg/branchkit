@@ -21,6 +21,10 @@ export default defineConfig({
       include: ["src/cli/**/*.ts", "src/main/**/*.ts", "src/shared/**/*.ts"],
       exclude: [
         "src/**/*.test.ts",
+        // Docker-gated e2e infrastructure (harness + fixtures). Without Docker these
+        // never execute, so counting them would sink the coverage gates; the suites
+        // themselves are *.integration.test.ts and excluded via the glob above.
+        "src/cli/e2e/**",
         // Electron/CLI entry points: importing them runs top-level lifecycle side
         // effects (app.whenReady, single-instance lock, process.on handlers, an
         // auto-run main() that calls process.exit). All extractable logic already
