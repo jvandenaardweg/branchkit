@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { detectInjectionTarget } from "@pg-worktrees/core/env-injection";
 import type { OnEvent } from "@pg-worktrees/core/pg-ports";
@@ -7,7 +7,7 @@ import { isBackupDbName } from "@pg-worktrees/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@pg-worktrees/core/worktree-ops";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
-import { IPC } from "../shared/api";
+import { IPC, type PickDirectoryOptions } from "../shared/api";
 import type { ActionRequest, InjectionPreview, ProjectInput } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
@@ -191,6 +191,22 @@ export function registerIpc(): void {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     const dir = result.canceled ? undefined : result.filePaths[0];
     return dir ? inspectRepoDir(dir) : null;
+  });
+
+  // Plain folder picker for the settings path fields (Repository directory, Migrations
+  // path) — no repo inspection. The sandboxed renderer has no node:path, so the
+  // optional relative conversion happens here.
+  handle(IPC.dialogPickDirectory, async (event, options?: PickDirectoryOptions) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const defaultPath = typeof options?.defaultPath === "string" && options.defaultPath ? options.defaultPath : undefined;
+    const dialogOptions = { properties: ["openDirectory" as const], ...(defaultPath ? { defaultPath } : {}) };
+    const result = win ? await dialog.showOpenDialog(win, dialogOptions) : await dialog.showOpenDialog(dialogOptions);
+    const dir = result.canceled ? undefined : result.filePaths[0];
+    if (!dir) {
+      return null;
+    }
+    const relativeTo = typeof options?.relativeTo === "string" && options.relativeTo ? options.relativeTo : undefined;
+    return relativeTo ? relative(relativeTo, dir) : dir;
   });
 
   // --- clipboard ---

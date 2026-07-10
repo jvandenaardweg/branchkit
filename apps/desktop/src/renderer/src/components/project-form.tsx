@@ -23,7 +23,7 @@ import { z } from "zod";
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
 import { ProjectIntegrationsSection } from "./project-integrations";
-import { FormInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
+import { FormInput, FormPathInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 
 /** Settings sections, in nav order. The route validates `?section=` against these. */
@@ -196,7 +196,7 @@ function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPrevie
 }
 
 export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
-  const { control, handleSubmit, watch, setValue, setError, formState } = useForm<ProjectFormValues>({
+  const { control, handleSubmit, watch, setValue, setError, getValues, formState } = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: fromSummary(initial),
     mode: "onTouched",
@@ -414,6 +414,29 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
     setValue("injection.format", value === ".envrc" ? "shell" : "dotenv");
   };
 
+  const browseRepoDir = async () => {
+    const picked = await window.api.pickDirectory({ defaultPath: getValues("repoDir") });
+    if (picked) {
+      setValue("repoDir", picked, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+    }
+  };
+
+  // migrationsPath is stored relative to a worktree root, so the absolute pick is
+  // converted against the repo dir (the primary checkout) in main. A pick outside the
+  // repo (or the repo root itself) can't be a worktree-relative migrations dir.
+  const browseMigrationsPath = async () => {
+    const repoDir = getValues("repoDir");
+    const picked = await window.api.pickDirectory({ defaultPath: repoDir, relativeTo: repoDir });
+    if (picked === null) {
+      return;
+    }
+    if (!picked || picked.startsWith("..")) {
+      setError("migration.migrationsPath", { message: "choose a folder inside the repository" });
+      return;
+    }
+    setValue("migration.migrationsPath", picked, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+  };
+
   const test = async () => {
     if (!connection) {
       return;
@@ -536,7 +559,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         {section === "git" ? (
           <SettingsSection>
             <SettingRow
-              control={<FormInput control={control} name="repoDir" placeholder="/Users/you/Projects/my-app" />}
+              control={<FormPathInput control={control} name="repoDir" onBrowse={browseRepoDir} placeholder="/Users/you/Projects/my-app" />}
               description="Absolute path to the git repo whose worktrees this manages."
               label="Repository directory"
               layout="stacked"
@@ -638,7 +661,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                   label="Migrate strategy"
                 />
                 <SettingRow
-                  control={<FormInput control={control} name="migration.migrationsPath" />}
+                  control={<FormPathInput control={control} name="migration.migrationsPath" onBrowse={browseMigrationsPath} />}
                   description="Relative to a worktree root."
                   label="Migrations path"
                   layout="stacked"
