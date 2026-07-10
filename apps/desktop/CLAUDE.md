@@ -22,7 +22,8 @@ which reaches main exclusively through the typed `window.api` bridge
   `ensure` — onto core's `worktree-ops`/`worktree-provision` and streams events.
 - **Postgres tools**: `pg-tool-runner.ts` (electron-free `pg_dump | pg_restore` runner
   over bundled binaries under `resources/pg/<platform>-<arch>/<major>/`, vendored by
-  `scripts/vendor-pg-binaries.mjs` — in CI at release time, once locally for dev);
+  `scripts/vendor-pg-binaries.mjs` — in CI at release time; `darwin-arm64` is committed
+  as a dev seed, other platform+arch combos vendor once locally);
   `pg-tools.ts` (thin electron path resolution); `pg-major.ts` (probed server
   version → binary major). No Docker required.
 - **Config**: `config-store.ts` (+ `config-store-electron.ts` wiring, `store.ts`

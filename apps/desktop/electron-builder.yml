@@ -32,7 +32,8 @@ mac:
   notarize: true
   # Bundled pg_dump / pg_restore for exactly the arch being built (the ${arch} macro
   # keeps a darwin-x64 tree out of the arm64 artifact and vice versa). Vendored in CI
-  # (release-build.yml) / by a local `pnpm vendor:pg`, never committed.
+  # (release-build.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
+  # committed as a dev seed, but releases always re-vendor over it.
   extraResources:
     - from: resources/pg/darwin-${arch}
       to: pg/darwin-${arch}
@@ -52,7 +53,8 @@ linux:
     - from: resources/pg/linux-${arch}
       to: pg/linux-${arch}
       filter: ["**/*"]
-  # AppImage only: the one Linux format electron-updater auto-updates (latest-linux.yml).
+  # AppImage only: the Linux format with first-class electron-updater auto-update
+  # (latest-linux.yml).
   target:
     - target: AppImage
       arch: [x64]
