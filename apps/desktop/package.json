@@ -16,6 +16,7 @@
     "icons:tray": "node scripts/make-tray-icons.mjs",
     "icons:app": "node scripts/make-app-icon.mjs",
     "test": "vitest run",
+    "test:e2e": "vitest run src/cli/e2e",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
