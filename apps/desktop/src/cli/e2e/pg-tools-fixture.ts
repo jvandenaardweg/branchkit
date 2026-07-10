@@ -10,7 +10,7 @@
  *  3. `null` → the suite skips with a clear message.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -18,8 +18,8 @@ import { availablePgMajorsAt, pgArchDir } from "../../main/pg-tool-runner";
 
 export interface PgTools {
   rootDir: string;
-  /** Representative tools major (the newest bundled, or the system major). */
-  major: number;
+  /** All tool majors present under rootDir, ascending. */
+  majors: number[];
   source: "bundled" | "system";
 }
 
@@ -52,7 +52,7 @@ export function resolvePgTools(): PgTools | null {
   const bundledRoot = bundledPgRoot();
   const bundledMajors = availablePgMajorsAt(bundledRoot);
   if (bundledMajors.length > 0) {
-    return { rootDir: bundledRoot, major: Math.max(...bundledMajors), source: "bundled" };
+    return { rootDir: bundledRoot, majors: bundledMajors, source: "bundled" };
   }
 
   const pgDump = whichTool("pg_dump");
@@ -67,21 +67,18 @@ export function resolvePgTools(): PgTools | null {
   mkdirSync(binDir, { recursive: true });
   symlinkSync(pgDump, join(binDir, "pg_dump"));
   symlinkSync(pgRestore, join(binDir, "pg_restore"));
-  return { rootDir, major, source: "system" };
+  return { rootDir, majors: [major], source: "system" };
 }
 
 /**
- * Align the container image with the tools: pg_dump refuses servers newer than
- * itself, while {@link ../../main/pg-major.pickPgMajor} handles newer tools fine — so
- * pick 16 when any tools major is ≥ 16 (the common case: bundled 16/18, or system
- * ≥ 16), else the tools major. Keeps suites green on arm64 dev (`postgres:16`) and
- * ubuntu CI alike.
+ * Align the container image with the tools by picking a major the tools ACTUALLY
+ * have — the smallest available one. `createPgToolRunnerAt`/`pickPgMajor` then selects
+ * that exact major for the (equal) server version, so the pair is always version-matched:
+ * pg_dump never dumps a newer server, and pg_restore never emits a preamble GUC the
+ * server rejects (the `SET transaction_timeout` that pg_restore >= 17 sends to a server
+ * < 17 — verified to exit 1). Bundled 16/18 → `postgres:16`; a system-only pg 18 →
+ * `postgres:18` (not 16, which would then run pg_restore 18 against a v16 server).
  */
 export function containerMajorFor(tools: PgTools): number {
-  return tools.major >= 16 ? 16 : tools.major;
-}
-
-/** Whether the bundled binaries actually exist (used only for a clearer skip message). */
-export function bundledPgAvailable(): boolean {
-  return existsSync(bundledPgRoot()) && availablePgMajorsAt(bundledPgRoot()).length > 0;
+  return Math.min(...tools.majors);
 }
