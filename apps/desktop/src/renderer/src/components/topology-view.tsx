@@ -8,6 +8,7 @@ import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo
 import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { useTopology } from "../hooks/use-topology";
+import { isMac } from "../lib/platform";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
@@ -332,7 +333,9 @@ const Header = memo(function Header({
 }) {
   const crumb = selectionCrumb(selectedId, graph);
   return (
-    <div className="app-drag flex h-10 shrink-0 items-center justify-between border-border border-b px-4">
+    // app-drag extends the frameless mac title bar; gated like the other drag regions —
+    // a framed (Linux) window keeps the WM's own drag surfaces and stays fully clickable.
+    <div className={cn(isMac && "app-drag", "flex h-10 shrink-0 items-center justify-between border-border border-b px-4")}>
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
         <ProjectAvatar className="size-4" project={project} />
         <h1 className="truncate font-medium text-muted-foreground">{project.name}</h1>

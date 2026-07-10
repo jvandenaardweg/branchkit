@@ -24,8 +24,13 @@ export function shouldStartHidden({ argv, env, wasOpenedAtLogin }: StartHiddenIn
   return wasOpenedAtLogin || argv.includes("--hidden") || env.PGWT_START_HIDDEN === "1";
 }
 
-/** Dev (unpackaged) builds and failed OS reads both land here — the toggle is disabled. */
-export const UNSUPPORTED_LOGIN_ITEM: LoginItemState = { status: "unsupported" };
+/**
+ * Dev (unpackaged) builds, failed OS reads, and platforms without a login-item API
+ * all land here — the toggle is disabled, with reason-specific copy in the UI.
+ */
+export function unsupportedLoginItem(reason: "dev" | "os" | "platform"): LoginItemState {
+  return { status: "unsupported", reason };
+}
 
 /**
  * Map Electron's `getLoginItemSettings()` result onto the renderer-facing state.

@@ -1,5 +1,5 @@
 /**
- * Electron-side entry to the bundled pg tools: resolves the per-arch root
+ * Electron-side entry to the bundled pg tools: resolves the per-platform root
  * (packaged vs dev) via the `app` API and delegates to the electron-free
  * pg-tool-runner module (shared with the standalone CLI).
  */
@@ -8,15 +8,15 @@ import { join } from "node:path";
 import type { PgToolRunner } from "@pg-worktrees/core/pg-ports";
 import { app } from "electron";
 
-import { availablePgMajorsAt, createPgToolRunnerAt, pgArchDir, pgBinDirAt } from "./pg-tool-runner";
+import { availablePgMajorsAt, createPgToolRunnerAt, pgBinDirAt, pgPlatformArchDir } from "./pg-tool-runner";
 
-/** Root of the bundled pg tool bundles for the current arch (packaged vs dev). */
+/** Root of the bundled pg tool bundles for the current platform+arch (packaged vs dev). */
 function pgRootDir(): string {
-  const rel = join("pg", pgArchDir());
+  const rel = join("pg", pgPlatformArchDir());
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), "resources", rel);
 }
 
-/** Bundled pg tool majors present on disk (resources/pg/<arch>/<major>), ascending. */
+/** Bundled pg tool majors present on disk (resources/pg/<platform>-<arch>/<major>), ascending. */
 export function availablePgMajors(): number[] {
   return availablePgMajorsAt(pgRootDir());
 }
@@ -28,7 +28,7 @@ export function pgBinDir(major: number): string {
 
 /**
  * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
- * using the bundled per-arch binaries, matched to `serverMajor`.
+ * using the bundled per-platform binaries, matched to `serverMajor`.
  */
 export function createPgToolRunner(connectionString: string, signal?: AbortSignal, serverMajor: number | null = null): PgToolRunner {
   return createPgToolRunnerAt(pgRootDir(), connectionString, signal, serverMajor);

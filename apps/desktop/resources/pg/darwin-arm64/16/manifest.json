@@ -1,0 +1,8 @@
+{
+  "major": 16,
+  "version": "pg_dump (PostgreSQL) 16.14 (Homebrew)",
+  "platform": "darwin",
+  "arch": "arm64",
+  "source": "committed dev seed (originally vendored from Homebrew postgresql@16); releases re-vendor in CI",
+  "vendoredAt": "2026-07-09T00:00:00.000Z"
+}

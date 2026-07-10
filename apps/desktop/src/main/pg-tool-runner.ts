@@ -1,9 +1,9 @@
 /**
- * Electron-free pg_dump|pg_restore runner over the bundled per-arch binaries.
+ * Electron-free pg_dump|pg_restore runner over the bundled per-platform binaries.
  *
  * All path resolution is parameterized by `pgRootDir` (the directory holding
- * `<major>/bin` bundles for one arch) so this module is shared by the Electron
- * main process (pg-tools.ts resolves the root via the `app` API) and the
+ * `<major>/bin` bundles for one platform+arch) so this module is shared by the
+ * Electron main process (pg-tools.ts resolves the root via the `app` API) and the
  * standalone CLI (which resolves it relative to its own bundled location).
  */
 import { spawn } from "node:child_process";
@@ -16,9 +16,32 @@ import { pickPgMajor } from "./pg-major";
 
 type PgTool = "pg_dump" | "pg_restore";
 
-/** `resources/pg/<arch>` — the per-arch subdirectory name for this process. */
-export function pgArchDir(): string {
-  return process.arch === "arm64" ? "arm64" : "x64";
+/** `resources/pg/<platform>-<arch>` — the per-platform bundle subdirectory name. */
+export function pgPlatformArchDir(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+  if (platform !== "darwin" && platform !== "linux") {
+    // Mirror the vendor script's guard: a silent linux fallback would surface as a
+    // misleading "pg binaries are missing for linux-x64" on e.g. win32.
+    throw new Error(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`);
+  }
+  const a = arch === "arm64" ? "arm64" : "x64";
+  return `${platform}-${a}`;
+}
+
+/**
+ * Dynamic-loader fallback env for the bundled libs (the binaries also carry
+ * `@loader_path` / `$ORIGIN` rpaths, so this is belt-and-suspenders). An existing
+ * loader path in the caller's env is preserved after the bundle dir.
+ */
+export function loaderEnv(
+  libDir: string | null,
+  platform: NodeJS.Platform = process.platform,
+  base: Record<string, string | undefined> = process.env
+): Record<string, string> {
+  if (!libDir) {
+    return {};
+  }
+  const key = platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+  return { [key]: [libDir, base[key]].filter(Boolean).join(":") };
 }
 
 /** Bundled pg tool majors present on disk (`<pgRootDir>/<major>`), ascending. */
@@ -41,7 +64,7 @@ function toolPath(pgRootDir: string, tool: PgTool, major: number): string {
   const candidate = join(pgBinDirAt(pgRootDir, major), tool);
   if (!existsSync(candidate)) {
     throw new Error(
-      `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${process.arch}. Run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`
+      `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${pgPlatformArchDir()}. Run \`pnpm vendor:pg\` on a matching host.`
     );
   }
   return candidate;
@@ -112,7 +135,7 @@ export function createPgToolRunnerAt(
 ): PgToolRunner {
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
-    throw new Error(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${process.arch} macOS host.`);
+    throw new Error(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
   }
   const url = new URL(connectionString);
   const host = url.hostname || "localhost";
@@ -122,8 +145,7 @@ export function createPgToolRunnerAt(
   const env = {
     ...process.env,
     PGPASSWORD: decodeURIComponent(url.password),
-    // Fallback lookup path for the bundled dylibs (binaries also carry @loader_path rpaths).
-    DYLD_LIBRARY_PATH: existsSync(libDir) ? libDir : undefined,
+    ...loaderEnv(existsSync(libDir) ? libDir : null),
   };
 
   const progressIntervalMs = options.progressIntervalMs ?? 500;

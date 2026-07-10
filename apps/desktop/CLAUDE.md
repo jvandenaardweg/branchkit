@@ -21,9 +21,11 @@ which reaches main exclusively through the typed `window.api` bridge
   `notifications.ts` on completion); `actions.ts` maps an `ActionRequest` — incl.
   `ensure` — onto core's `worktree-ops`/`worktree-provision` and streams events.
 - **Postgres tools**: `pg-tool-runner.ts` (electron-free `pg_dump | pg_restore` runner
-  over bundled binaries under `resources/pg/<arch>/<major>/`, vendored by
-  `scripts/vendor-pg-binaries.mjs`); `pg-tools.ts` (thin electron path resolution);
-  `pg-major.ts` (probed server version → binary major). No Docker required.
+  over bundled binaries under `resources/pg/<platform>-<arch>/<major>/`, vendored by
+  `scripts/vendor-pg-binaries.mjs` — in CI at release time; `darwin-arm64` is committed
+  as a dev seed, other platform+arch combos vendor once locally);
+  `pg-tools.ts` (thin electron path resolution); `pg-major.ts` (probed server
+  version → binary major). No Docker required.
 - **Config**: `config-store.ts` (+ `config-store-electron.ts` wiring, `store.ts`
   process-wide singleton) validating via core's `project-schema`; `repo-inspect.ts`
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.
@@ -34,7 +36,9 @@ which reaches main exclusively through the typed `window.api` bridge
   (`.claude/settings.json`, `.cursor/worktrees.json`) into the managed repo;
   `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
   (auto-ensure DB-less worktrees, auto-drop orphans; attempt caps + cooldown).
-- **Tray (macOS)**: `tray.ts` renders the native menu from the pure `tray-model.ts`,
+- **Tray** (designed for macOS; degrades gracefully on Linux — creation failures are
+  caught, the attention count rides the tooltip, freshness rides the poll push):
+  `tray.ts` renders the native menu from the pure `tray-model.ts`,
   which reuses core's `promote-presentation` so tray verdicts match the window, and
   orders worktrees by last commit date like the dashboard. Icons are baked per tone ×
   light/dark appearance (`tray-icons.ts` + `scripts/make-tray-icons.mjs`) and

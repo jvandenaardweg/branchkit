@@ -3,6 +3,7 @@ import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { ProjectSummary } from "@shared/domain";
 
 import { useProjectAvatar } from "../hooks/use-project-avatar";
+import { isMac } from "../lib/platform";
 import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 
 interface ProjectSidebarProps {
@@ -20,9 +21,11 @@ interface ProjectSidebarProps {
 export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenGallery, onOpenSettings }: ProjectSidebarProps) {
   return (
     <aside className="flex shrink-0 flex-col border-border border-r bg-sidebar" style={{ width }}>
-      <div className="app-drag h-10 shrink-0" />
+      {/* Traffic-light clearance + drag strip for the frameless mac window; a framed
+          (Linux) window has real chrome above, so restore the normal top padding. */}
+      {isMac ? <div className="app-drag h-10 shrink-0" /> : null}
 
-      <div className="flex-1 overflow-y-auto p-2 pt-0">
+      <div className={cn("flex-1 overflow-y-auto p-2", isMac && "pt-0")}>
         <h2 className="px-2 pt-0 pb-2.5 text-faint text-xs">Projects</h2>
         <div className="flex flex-col gap-1">
           {projects.map((project) => (

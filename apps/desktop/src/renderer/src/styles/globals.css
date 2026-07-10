@@ -119,7 +119,8 @@ body {
   opacity: 0;
 }
 
-/* Drag region for the frameless (hiddenInset) title bar. */
+/* Drag region for the frameless (hiddenInset) mac title bar — inert on framed
+   (Linux) windows, where -webkit-app-region has no effect. */
 .app-drag {
   -webkit-app-region: drag;
 }

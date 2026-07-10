@@ -6,24 +6,32 @@
 import { app } from "electron";
 
 import type { LoginItemState } from "../shared/api";
-import { toLoginItemState, UNSUPPORTED_LOGIN_ITEM } from "./login-item-model";
+import { toLoginItemState, unsupportedLoginItem } from "./login-item-model";
 
 export function getLoginItemState(): LoginItemState {
+  // Electron's login-item API is a no-op on Linux; an XDG-autostart writer is a
+  // possible follow-up, so surface "platform" rather than pretending it's off.
+  if (process.platform === "linux") {
+    return unsupportedLoginItem("platform");
+  }
   if (!app.isPackaged) {
-    return UNSUPPORTED_LOGIN_ITEM;
+    return unsupportedLoginItem("dev");
   }
   try {
     return toLoginItemState(app.getLoginItemSettings());
   } catch (error) {
     console.error("getLoginItemSettings failed:", error);
-    return UNSUPPORTED_LOGIN_ITEM;
+    return unsupportedLoginItem("os");
   }
 }
 
 export function setOpenAtLogin(openAtLogin: boolean): LoginItemState {
+  if (process.platform === "linux") {
+    return unsupportedLoginItem("platform");
+  }
   // Never register the bare Electron dev binary as a login item.
   if (!app.isPackaged) {
-    return UNSUPPORTED_LOGIN_ITEM;
+    return unsupportedLoginItem("dev");
   }
   try {
     app.setLoginItemSettings({ openAtLogin });

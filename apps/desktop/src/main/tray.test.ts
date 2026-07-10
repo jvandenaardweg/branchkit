@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
+import { withPlatform } from "../testing/with-platform";
 
 // --- Electron: capture the Tray instance + nativeTheme handlers, and record the last
 // menu template passed to Menu.buildFromTemplate (which we identity-return so we can read it).
@@ -11,6 +12,7 @@ const electronMock = vi.hoisted(() => {
   const trayInstances: FakeTrayLike[] = [];
   const nativeThemeHandlers: Record<string, () => void> = {};
   const nativeTheme = { shouldUseDarkColors: false, on: vi.fn((event: string, cb: () => void) => (nativeThemeHandlers[event] = cb)) };
+  const trayState = { throwOnConstruct: false };
   class FakeTray {
     handlers: Record<string, () => void> = {};
     setToolTip = vi.fn();
@@ -20,11 +22,15 @@ const electronMock = vi.hoisted(() => {
     on = vi.fn((event: string, cb: () => void) => (this.handlers[event] = cb));
     image: unknown;
     constructor(image: unknown) {
+      if (trayState.throwOnConstruct) {
+        throw new Error("no status area");
+      }
       this.image = image;
       trayInstances.push(this as unknown as FakeTrayLike);
     }
   }
   return {
+    trayState,
     trayInstances,
     nativeThemeHandlers,
     Tray: FakeTray,
@@ -216,6 +222,7 @@ const showMainWindow = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  electronMock.trayState.throwOnConstruct = false;
   electronMock.trayInstances.length = 0;
   topoMock.state.subscribeCb = null;
   topoMock.state.latest = null;
@@ -240,8 +247,17 @@ describe("initTray", () => {
     expect(findItem("Open pg-worktrees")).toBeDefined();
     expect(findByPrefix("Updated ")).toBeDefined();
     expect(flatten(lastTemplate()).some((i) => i.role === "quit")).toBe(true);
-    // Muted icon, no attention title.
-    expect(currentTray().setTitle).toHaveBeenLastCalledWith("", { fontType: "monospacedDigit" });
+    // Muted icon, no attention count in the tooltip (setTitle is mac-only).
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
+  });
+
+  it("degrades to window-only (no crash, no subscriptions) when Tray creation throws", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    electronMock.trayState.throwOnConstruct = true;
+    expect(() => initTray({ showMainWindow })).not.toThrow();
+    expect(electronMock.trayInstances).toHaveLength(0);
+    expect(topoMock.subscribe).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
   });
 });
 
@@ -261,7 +277,7 @@ describe("rendering from a topology update", () => {
       snapshot: snapshotNode({ ahead: 0, behind: 0 }),
       orphans: [orphan({ name: "o1" }), orphan({ name: "o2", meta: { protectedAt: "2026-01-01" } })],
     });
-    topoMock.state.subscribeCb?.(makeUpdate(g));
+    withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
 
     expect(findByPrefix("green-wt")).toBeDefined();
     // dbExists worktree submenu has re-clone / drop / promote / copy.
@@ -279,10 +295,31 @@ describe("rendering from a topology update", () => {
     expect(findItem("Sweep orphaned databases…")).toBeDefined();
     // switcher present (>1 project).
     expect(findItem("Project")).toBeDefined();
-    // one red worktree → attention count title "1".
+    // one red worktree → attention count in the tooltip on every platform…
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 1 needs attention");
+    // …and mirrored into the title (setTitle is a mac-only API; render was platform-pinned above).
     expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
     // red overall tone → icon rebuilt.
     expect(currentTray().setImage).toHaveBeenCalled();
+  });
+
+  it("pluralises the attention tooltip and skips setTitle off-mac", () => {
+    const g = graph({
+      worktrees: [
+        worktree({ path: "/repo/a", migrations: migrations({ ahead: ["m1"] }) }),
+        worktree({ path: "/repo/b", branch: "b", dbName: "db_b", migrations: migrations({ ahead: ["m2"] }) }),
+      ],
+    });
+    currentTray().setTitle.mockClear(); // drop the initTray render (host platform)
+    withPlatform("linux", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 2 need attention");
+    expect(currentTray().setTitle).not.toHaveBeenCalled();
+  });
+
+  it("clears the mac title when nothing needs attention", () => {
+    withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(graph({ worktrees: [worktree()] }))));
+    expect(currentTray().setTitle).toHaveBeenLastCalledWith("", { fontType: "monospacedDigit" });
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
   });
 
   it("shows 'No worktrees' when reachable with none, and omits snapshot/switcher branches", () => {
