@@ -37,8 +37,13 @@ const EDGE_COLOR = "var(--edge)";
 /** Gold arrowhead for the promote-flow edges — makes the worktree → base → snapshot direction explicit. */
 const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--amber)", width: 14, height: 14 } as const;
 
-/** Gray sibling for the blocked promote edge — same direction story, disabled tone. */
-const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--border-selected)", width: 14, height: 14 } as const;
+/**
+ * Gray sibling for the blocked promote edge — same direction story, disabled tone.
+ * Solid `--edge` gray, not the translucent `--border-selected`: with an alpha color the
+ * grid dots bleed through the dashes and the ArrowClosed marker (fill + stroke of the
+ * same color) compounds its own alpha where they overlap, so the arrowhead reads hollow.
+ */
+const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 14, height: 14 } as const;
 
 /**
  * Horizontal clearance between the promote edge's vertical run and the node column it
@@ -221,7 +226,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
               animated: promoteState === "running" && !reducedMotion,
               markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
               style: {
-                stroke: promoteState === "blocked" ? "var(--border-selected)" : "var(--amber)",
+                stroke: promoteState === "blocked" ? EDGE_COLOR : "var(--amber)",
                 strokeWidth: 1.5,
                 strokeDasharray: "5 4",
                 opacity: dim("snapshot"),
@@ -302,7 +307,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         label: opts.label,
         markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
         pathOptions: { offset: PROMOTE_EDGE_OFFSET },
-        style: { stroke: gold ? "var(--amber)" : "var(--border-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        style: { stroke: gold ? "var(--amber)" : EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: gold ? "#000" : "var(--muted-foreground)", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
@@ -315,8 +320,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: !reducedMotion, gold: true, label: "promoting…" }));
     } else if (promoteFlowActive && selectedWorktree) {
       // Resting selection edge is static — motion is reserved for an actually-running
-      // promote (above). Blocked promotes render grayed; the gray matches the nodes'
-      // selected border (border-selected) so line + borders read as one.
+      // promote (above). Blocked promotes render in the solid lineage-edge gray; the
+      // dash + "promote disabled" label carry the disabled meaning.
       flowEdges.push(
         promoteEdge(selectedWorktree.path, {
           animated: false,

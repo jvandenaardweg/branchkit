@@ -48,9 +48,9 @@
    * sidebar can be tuned independently. */
   --node: oklch(0.205 0 0);
   --border-strong: oklch(1 0 0 / 15%); /* == --input by design */
-  /* Selection border (topology nodes + the blocked promote edge): one step brighter
-   * than the hover border (--border-strong) but dimmer than --ring, so selection reads
-   * without competing with focus rings. */
+  /* Selection border (topology nodes): one step brighter than the hover border
+   * (--border-strong) but dimmer than --ring, so selection reads without competing
+   * with focus rings. */
   --border-selected: oklch(1 0 0 / 25%);
   --faint: oklch(0.556 0 0); /* third text level; == --ring by design */
 
