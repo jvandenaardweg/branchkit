@@ -62,6 +62,8 @@ export const IPC = {
   migrationsDiff: "migrations:diff",
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
+  /** Renderer -> main: plain native folder picker for the settings path fields (no inspection). */
+  dialogPickDirectory: "dialog:pickDirectory",
   updateCheck: "update:check",
   /** Renderer -> main: begin downloading the available update. */
   updateDownload: "update:download",
@@ -185,6 +187,14 @@ export interface LoginItemState {
   status: "unsupported" | "off" | "pending-approval" | "on";
 }
 
+/** Options for the plain folder picker (see {@link Api.pickDirectory}). */
+export interface PickDirectoryOptions {
+  /** Directory the dialog opens at. */
+  defaultPath?: string;
+  /** When set, the picked path is returned relative to this directory (path math lives in main — the sandboxed renderer has no node:path). */
+  relativeTo?: string;
+}
+
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
 export interface ActionHandle {
   /** Request cancellation (aborts the in-process op / kills spawned tools). */
@@ -238,6 +248,11 @@ export interface Api {
    * deliberately not part of the polled graph, which carries only the cheap counts.
    */
   migrationDiff(projectId: string, worktreePath: string): Promise<MigrationDiff>;
+  /**
+   * Open a plain native folder picker (settings path fields — no repo inspection);
+   * null when cancelled. With `relativeTo`, the result comes back relative to that dir.
+   */
+  pickDirectory(options?: PickDirectoryOptions): Promise<string | null>;
   /** Open a native folder picker and inspect the chosen repo dir; null when cancelled. */
   pickRepoDir(): Promise<RepoDirPick | null>;
   projects: {

@@ -407,6 +407,28 @@ describe("setupPickRepoDir", () => {
   });
 });
 
+describe("dialogPickDirectory", () => {
+  it("returns the picked path and forwards defaultPath (window sheet)", async () => {
+    h.fromWebContents.mockReturnValue({ id: 1 });
+    h.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/picked"] });
+    await expect(call(IPC.dialogPickDirectory, { defaultPath: "/repo" })).resolves.toBe("/picked");
+    expect(h.showOpenDialog).toHaveBeenCalledWith({ id: 1 }, { properties: ["openDirectory"], defaultPath: "/repo" });
+  });
+
+  it("converts the pick to a path relative to relativeTo", async () => {
+    h.fromWebContents.mockReturnValue(null);
+    h.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/repo/prisma/migrations"] });
+    await expect(call(IPC.dialogPickDirectory, { relativeTo: "/repo" })).resolves.toBe("prisma/migrations");
+    expect(h.showOpenDialog).toHaveBeenCalledWith({ properties: ["openDirectory"] });
+  });
+
+  it("returns null when the picker is canceled", async () => {
+    h.fromWebContents.mockReturnValue(null);
+    h.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
+    await expect(call(IPC.dialogPickDirectory)).resolves.toBeNull();
+  });
+});
+
 describe("clipboardWriteText", () => {
   it("returns false for a non-string payload", () => {
     expect(call(IPC.clipboardWriteText, 123)).toBe(false);

@@ -13,6 +13,7 @@
 import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
 import { FieldError } from "@pg-worktrees/ui/components/field";
 import { Input } from "@pg-worktrees/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
 import { useFieldControlContext } from "@pg-worktrees/ui/components/labeled-field";
 import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
 import { Select } from "@pg-worktrees/ui/components/select-simple";
@@ -67,6 +68,39 @@ export function FormInput<T extends FieldValues>({ control, name, className, ...
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <Input name={field.name} onBlur={field.onBlur} onChange={field.onChange} value={field.value ?? ""} {...aria} {...inputProps} />
+      <ControlError error={fieldState.error} id={errorId} />
+    </div>
+  );
+}
+
+type FormPathInputProps<T extends FieldValues> = BareControlProps<T> &
+  Pick<ComponentProps<typeof Input>, "placeholder"> & {
+    /** Opens the native folder picker and writes the result into the field (or reports an error). */
+    onBrowse: () => void | Promise<void>;
+  };
+
+/**
+ * Bare path input bound to a string field, with an in-field "Browse" button — the same
+ * input-group shape as the setup wizard's repo picker, but the text stays editable.
+ */
+export function FormPathInput<T extends FieldValues>({ control, name, className, onBrowse, ...inputProps }: FormPathInputProps<T>) {
+  const { field, fieldState } = useController({ control, name });
+  const { aria, errorId } = useControlAria(Boolean(fieldState.error));
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      <InputGroup>
+        <InputGroupInput
+          name={field.name}
+          onBlur={field.onBlur}
+          onChange={field.onChange}
+          value={field.value ?? ""}
+          {...aria}
+          {...inputProps}
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton onClick={() => void onBrowse()}>Browse</InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
       <ControlError error={fieldState.error} id={errorId} />
     </div>
   );
