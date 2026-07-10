@@ -48,6 +48,10 @@
    * sidebar can be tuned independently. */
   --node: oklch(0.205 0 0);
   --border-strong: oklch(1 0 0 / 15%); /* == --input by design */
+  /* Selection border (topology nodes + the blocked promote edge): one step brighter
+   * than the hover border (--border-strong) but dimmer than --ring, so selection reads
+   * without competing with focus rings. */
+  --border-selected: oklch(1 0 0 / 25%);
   --faint: oklch(0.556 0 0); /* third text level; == --ring by design */
 
   /* Status tones (exact oklch of the previous hex palette). Status colors only —
@@ -122,6 +126,7 @@
   --color-surface-3: var(--surface-3);
   --color-node: var(--node);
   --color-border-strong: var(--border-strong);
+  --color-border-selected: var(--border-selected);
   --color-faint: var(--faint);
   --color-green: var(--green);
   --color-green-soft: var(--green-soft);

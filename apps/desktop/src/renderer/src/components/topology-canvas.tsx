@@ -4,6 +4,7 @@ import type { TopologyGraph } from "@shared/domain";
 import {
   Background,
   BackgroundVariant,
+  type BuiltInEdge,
   type Edge,
   MarkerType,
   type Node,
@@ -37,7 +38,14 @@ const EDGE_COLOR = "var(--edge)";
 const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--amber)", width: 14, height: 14 } as const;
 
 /** Gray sibling for the blocked promote edge — same direction story, disabled tone. */
-const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--ring)", width: 14, height: 14 } as const;
+const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: "var(--border-selected)", width: 14, height: 14 } as const;
+
+/**
+ * Horizontal clearance between the promote edge's vertical run and the node column it
+ * exits from. Wide enough that the mid-edge label ("promote disabled" is the longest)
+ * clears the node cards, which render above edges.
+ */
+const PROMOTE_EDGE_OFFSET = 56;
 
 const nodeTypes = {
   base: BaseNode,
@@ -213,7 +221,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
               animated: promoteState === "running" && !reducedMotion,
               markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
               style: {
-                stroke: promoteState === "blocked" ? "var(--ring)" : "var(--amber)",
+                stroke: promoteState === "blocked" ? "var(--border-selected)" : "var(--amber)",
                 strokeWidth: 1.5,
                 strokeDasharray: "5 4",
                 opacity: dim("snapshot"),
@@ -275,7 +283,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     }
 
     /** The gold worktree → base edge, positioned from the source's row slot. */
-    const promoteEdge = (sourcePath: string, opts: { animated: boolean; gold: boolean; label: string }): Edge => {
+    // BuiltInEdge (not Edge): the smoothstep variant is what carries `pathOptions`.
+    const promoteEdge = (sourcePath: string, opts: { animated: boolean; gold: boolean; label: string }): BuiltInEdge => {
       const sourceIndex = visibleWorktrees.findIndex((wt) => wt.path === sourcePath);
       const sourceCenterX = sourceIndex >= 0 ? sourceIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = sourceCenterX <= cloneSourceX + NODE_W / 2;
@@ -292,7 +301,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         animated: opts.animated,
         label: opts.label,
         markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
-        style: { stroke: gold ? "var(--amber)" : "var(--ring)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+        pathOptions: { offset: PROMOTE_EDGE_OFFSET },
+        style: { stroke: gold ? "var(--amber)" : "var(--border-selected)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         labelStyle: { fill: gold ? "#000" : "var(--muted-foreground)", fontSize: 9, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
@@ -306,7 +316,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     } else if (promoteFlowActive && selectedWorktree) {
       // Resting selection edge is static — motion is reserved for an actually-running
       // promote (above). Blocked promotes render grayed; the gray matches the nodes'
-      // selected border (ring) so line + borders read as one.
+      // selected border (border-selected) so line + borders read as one.
       flowEdges.push(
         promoteEdge(selectedWorktree.path, {
           animated: false,
