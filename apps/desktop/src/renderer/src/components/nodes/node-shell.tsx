@@ -20,13 +20,13 @@ interface NodeShellProps {
 }
 
 const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, string> = {
-  default: "border-ring",
+  default: "border-border-selected",
   amber: "border-amber-bright",
 };
 
 const HIGHLIGHT_BORDER: Record<NonNullable<NodeShellProps["promoteHighlight"]>, string> = {
   amber: "border-amber-bright",
-  neutral: "border-ring",
+  neutral: "border-border-selected",
 };
 
 export function NodeShell({
