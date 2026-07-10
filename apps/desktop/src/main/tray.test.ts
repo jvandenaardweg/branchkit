@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
+import { withPlatform } from "../testing/with-platform";
 
 // --- Electron: capture the Tray instance + nativeTheme handlers, and record the last
 // menu template passed to Menu.buildFromTemplate (which we identity-return so we can read it).
@@ -276,7 +277,7 @@ describe("rendering from a topology update", () => {
       snapshot: snapshotNode({ ahead: 0, behind: 0 }),
       orphans: [orphan({ name: "o1" }), orphan({ name: "o2", meta: { protectedAt: "2026-01-01" } })],
     });
-    topoMock.state.subscribeCb?.(makeUpdate(g));
+    withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
 
     expect(findByPrefix("green-wt")).toBeDefined();
     // dbExists worktree submenu has re-clone / drop / promote / copy.
@@ -296,14 +297,29 @@ describe("rendering from a topology update", () => {
     expect(findItem("Project")).toBeDefined();
     // one red worktree → attention count in the tooltip on every platform…
     expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 1 needs attention");
-    // …and mirrored into the title on mac only (setTitle is a mac-only API).
-    if (process.platform === "darwin") {
-      expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
-    } else {
-      expect(currentTray().setTitle).not.toHaveBeenCalled();
-    }
+    // …and mirrored into the title (setTitle is a mac-only API; render was platform-pinned above).
+    expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
     // red overall tone → icon rebuilt.
     expect(currentTray().setImage).toHaveBeenCalled();
+  });
+
+  it("pluralises the attention tooltip and skips setTitle off-mac", () => {
+    const g = graph({
+      worktrees: [
+        worktree({ path: "/repo/a", migrations: migrations({ ahead: ["m1"] }) }),
+        worktree({ path: "/repo/b", branch: "b", dbName: "db_b", migrations: migrations({ ahead: ["m2"] }) }),
+      ],
+    });
+    currentTray().setTitle.mockClear(); // drop the initTray render (host platform)
+    withPlatform("linux", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 2 need attention");
+    expect(currentTray().setTitle).not.toHaveBeenCalled();
+  });
+
+  it("clears the mac title when nothing needs attention", () => {
+    withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(graph({ worktrees: [worktree()] }))));
+    expect(currentTray().setTitle).toHaveBeenLastCalledWith("", { fontType: "monospacedDigit" });
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
   });
 
   it("shows 'No worktrees' when reachable with none, and omits snapshot/switcher branches", () => {

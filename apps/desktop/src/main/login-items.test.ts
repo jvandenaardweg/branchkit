@@ -7,18 +7,8 @@ const mockApp = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ app: mockApp }));
 
+import { withPlatform } from "../testing/with-platform";
 import { getLoginItemState, setOpenAtLogin, wasOpenedAtLoginLaunch } from "./login-items";
-
-/** Run a callback with process.platform faked (the module reads it per call). */
-function withPlatform(platform: string, fn: () => void): void {
-  const original = process.platform;
-  Object.defineProperty(process, "platform", { value: platform, configurable: true });
-  try {
-    fn();
-  } finally {
-    Object.defineProperty(process, "platform", { value: original, configurable: true });
-  }
-}
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 
+import { withPlatform } from "../testing/with-platform";
 import {
   availablePgMajorsAt,
   createPgToolRunnerAt,
@@ -20,9 +21,6 @@ import {
   pgBinDirAt,
   pgPlatformArchDir,
 } from "./pg-tool-runner";
-
-/** The loader-path env var the runner sets on THIS host (suite runs on mac + linux CI). */
-const LOADER_KEY = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
 
 /** Fake stream: EventEmitter plus a `.pipe` that just returns its destination. */
 class FakeStream extends EventEmitter {
@@ -149,7 +147,8 @@ describe("createPgToolRunnerAt", () => {
     const { dump, restore } = spawnPair();
     const events: WorktreeOpEvent[] = [];
 
-    const runner = createPgToolRunnerAt(root, "postgresql://myuser:p%40ss@myhost:5433/db", undefined, 16);
+    // Platform-pinned (not host-derived): the mac loader wiring must stay asserted on linux CI too.
+    const runner = withPlatform("darwin", () => createPgToolRunnerAt(root, "postgresql://myuser:p%40ss@myhost:5433/db", undefined, 16));
     const p = runner.dumpRestore("src_db", "dst_db", (e) => events.push(e));
 
     // stderr is surfaced as log lines; blank lines are dropped.
@@ -167,10 +166,8 @@ describe("createPgToolRunnerAt", () => {
     expect(dumpArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "-Fc", "--compress=0", "src_db"]);
     expect(restoreArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "--no-owner", "--no-privileges", "-d", "dst_db"]);
     expect(dumpOpts.env.PGPASSWORD).toBe("p@ss");
-    // Platform-derived so the suite passes on mac and linux CI alike.
     const libDir = join(root, "16", "lib");
-    const expectedLoader = process.platform === "darwin" ? libDir : [libDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":");
-    expect(dumpOpts.env[LOADER_KEY]).toBe(expectedLoader);
+    expect(dumpOpts.env.DYLD_LIBRARY_PATH).toBe([libDir, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(":"));
 
     expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16 for server v16" });
     expect(events).toContainEqual({ type: "log", data: "pg_dump: reading schemas" });
@@ -183,7 +180,8 @@ describe("createPgToolRunnerAt", () => {
     const { dump, restore } = spawnPair();
     const events: WorktreeOpEvent[] = [];
 
-    const runner = createPgToolRunnerAt(root, "postgresql:///db"); // serverMajor defaults to null
+    // serverMajor defaults to null; linux-pinned so the LD_ branch is asserted on mac dev hosts too.
+    const runner = withPlatform("linux", () => createPgToolRunnerAt(root, "postgresql:///db"));
     const p = runner.dumpRestore("a", "b", (e) => events.push(e));
     dump.emit("close", 0);
     restore.emit("close", 0);
@@ -192,7 +190,7 @@ describe("createPgToolRunnerAt", () => {
     const [, dumpArgs, dumpOpts] = spawnMock.mock.calls[0];
     expect(dumpArgs).toEqual(["-h", "localhost", "-p", "5432", "-U", "postgres", "-Fc", "--compress=0", "a"]);
     // No lib dir → the loader var passes through from process.env untouched.
-    expect(dumpOpts.env[LOADER_KEY]).toBe(process.env[LOADER_KEY]);
+    expect(dumpOpts.env.LD_LIBRARY_PATH).toBe(process.env.LD_LIBRARY_PATH);
     expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16" });
   });
 
