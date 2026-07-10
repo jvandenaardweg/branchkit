@@ -456,7 +456,12 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
       icon: DatabaseIcon,
       description: "The Postgres server that hosts this project's per-worktree databases.",
     },
-    { value: "migrations", label: "Migrations", icon: MergeIcon, description: "How the tool assesses drift and guards promote." },
+    {
+      value: "migrations",
+      label: "Migrations",
+      icon: MergeIcon,
+      description: "How this project runs migrations — used to detect schema drift and decide when a promote is safe.",
+    },
     {
       value: "integrations",
       label: "AI Harnesses",
@@ -615,7 +620,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
           <SettingsSection>
             <SettingRow
               control={<FormSelect control={control} name="migration.type" options={MIGRATION_OPTIONS} selectClassName="w-[100px]" />}
-              description="'none' disables drift + the promote guard (promote allowed with a warning)."
+              description="The migration tool your app uses. Drift detection and the promote guard compare its migration history per branch; None disables both, so promote is always allowed (with a warning)."
               label="Adapter"
             />
             {migrationType === "none" ? null : (
