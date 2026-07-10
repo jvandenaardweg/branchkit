@@ -3,8 +3,9 @@ import { Notice } from "@pg-worktrees/ui/components/notice";
 import type { IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
+import { useCachedIpcValue } from "../hooks/use-cached-ipc-value";
 import { CliBanner, HookToolRow } from "./integration-card-parts";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 
@@ -15,23 +16,17 @@ import { ProvisioningExplainer } from "./provisioning-explainer";
  * focus, and apply/remove re-run main-side against the file as it exists at write time.
  */
 export function ProjectIntegrationsSection({ project }: { project: ProjectSummary }) {
-  const [status, setStatus] = useState<IntegrationsStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setStatus(await window.api.integrations.status(project.id));
+  const [status, setStatus, load] = useCachedIpcValue<IntegrationsStatus>(
+    `integrations:${project.id}`,
+    async () => {
+      const next = await window.api.integrations.status(project.id);
       setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to read integration status");
-    }
-  }, [project.id]);
-
-  useEffect(() => {
-    load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, [load]);
+      return next;
+    },
+    (err) => setError(err instanceof Error ? err.message : "failed to read integration status")
+  );
 
   const cliMissing = status !== null && status.cli.state !== "installed";
 
