@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// pg-tools resolves the per-arch root via the `app` API, then delegates to the
+// pg-tools resolves the per-platform root via the `app` API, then delegates to the
 // electron-free pg-tool-runner. Mock both: a mutable `app` to toggle packaged/dev,
 // and the runner so we can assert what root each call was given.
 vi.mock("electron", () => ({
@@ -10,7 +10,7 @@ vi.mock("electron", () => ({
 const runner = vi.hoisted(() => ({
   availablePgMajorsAt: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
-  pgArchDir: vi.fn(),
+  pgPlatformArchDir: vi.fn(),
   pgBinDirAt: vi.fn(),
 }));
 vi.mock("./pg-tool-runner", () => runner);
@@ -26,7 +26,7 @@ const originalResourcesPath = process.resourcesPath;
 beforeEach(() => {
   vi.clearAllMocks();
   appMock.isPackaged = false;
-  runner.pgArchDir.mockReturnValue("arm64");
+  runner.pgPlatformArchDir.mockReturnValue("darwin-arm64");
 });
 
 afterEach(() => {
@@ -38,14 +38,14 @@ describe("pg-tools root resolution (dev)", () => {
     runner.availablePgMajorsAt.mockReturnValue([16, 17]);
 
     expect(availablePgMajors()).toEqual([16, 17]);
-    expect(runner.availablePgMajorsAt).toHaveBeenCalledWith("/app/resources/pg/arm64");
+    expect(runner.availablePgMajorsAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64");
   });
 
   it("pgBinDir delegates with the resolved root and major", () => {
-    runner.pgBinDirAt.mockReturnValue("/app/resources/pg/arm64/16/bin");
+    runner.pgBinDirAt.mockReturnValue("/app/resources/pg/darwin-arm64/16/bin");
 
-    expect(pgBinDir(16)).toBe("/app/resources/pg/arm64/16/bin");
-    expect(runner.pgBinDirAt).toHaveBeenCalledWith("/app/resources/pg/arm64", 16);
+    expect(pgBinDir(16)).toBe("/app/resources/pg/darwin-arm64/16/bin");
+    expect(runner.pgBinDirAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", 16);
   });
 
   it("createPgToolRunner forwards root, connection, signal and serverMajor", () => {
@@ -54,14 +54,14 @@ describe("pg-tools root resolution (dev)", () => {
     const signal = new AbortController().signal;
 
     expect(createPgToolRunner("postgres://cs", signal, 17)).toBe(fakeRunner);
-    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/arm64", "postgres://cs", signal, 17);
+    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", "postgres://cs", signal, 17);
   });
 
   it("createPgToolRunner defaults signal to undefined and serverMajor to null", () => {
     runner.createPgToolRunnerAt.mockReturnValue({});
 
     createPgToolRunner("postgres://cs");
-    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/arm64", "postgres://cs", undefined, null);
+    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", "postgres://cs", undefined, null);
   });
 });
 
@@ -72,6 +72,6 @@ describe("pg-tools root resolution (packaged)", () => {
     runner.availablePgMajorsAt.mockReturnValue([16]);
 
     expect(availablePgMajors()).toEqual([16]);
-    expect(runner.availablePgMajorsAt).toHaveBeenCalledWith("/resources/pg/arm64");
+    expect(runner.availablePgMajorsAt).toHaveBeenCalledWith("/resources/pg/darwin-arm64");
   });
 });

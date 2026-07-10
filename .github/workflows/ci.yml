@@ -45,3 +45,52 @@ jobs:
 
       - name: Test
         run: pnpm turbo run test
+
+  # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
+  # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
+  # script / electron-builder regressions long before a release build.
+  pack-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install patchelf + PostgreSQL 16 client (PGDG)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf curl ca-certificates gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Vendor linux-x64 pg bundle (major 16)
+        run: node scripts/vendor-pg-binaries.mjs --from /usr/lib/postgresql/16/bin
+        working-directory: apps/desktop
+
+      - name: Build dependencies
+        run: pnpm turbo run build --filter=@pg-worktrees/desktop...
+
+      - name: Pack unpacked linux build
+        run: pnpm --filter=@pg-worktrees/desktop pack:dir -- --linux
+
+      - name: Assert packaged pg bundle layout
+        run: |
+          set -e
+          unpacked=apps/desktop/dist/linux-unpacked
+          test -x "$unpacked/resources/pg/linux-x64/16/bin/pg_dump"
+          if compgen -G "$unpacked/resources/pg/darwin-*" > /dev/null; then
+            echo "::error::darwin pg bundle leaked into the linux artifact"
+            exit 1
+          fi
+          "$unpacked/resources/pg/linux-x64/16/bin/pg_dump" --version

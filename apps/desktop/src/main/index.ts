@@ -57,14 +57,24 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: "#0c0c0c", // --background oklch(0.155 0 0), so the pre-paint flash matches the theme
 
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 16, y: 18 },
+    // Frameless-with-inset-traffic-lights is macOS chrome; Linux keeps the WM's
+    // native frame and controls (the renderer gates its drag regions on isMac).
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
     webPreferences: {
       // The renderer runs sandboxed (Electron default): the preload builds to plain
       // CJS using only contextBridge/ipcRenderer, which the sandbox permits.
       preload: join(import.meta.dirname, "../preload/index.js"),
     },
   });
+
+  // Linux dev runs show the stock Electron window icon — point it at the generated app
+  // icon instead (the macOS equivalent is the dock-icon branch in whenReady; packaged
+  // AppImages carry the icon themselves). Guarded: a missing generated asset must not
+  // take down dev startup for a cosmetic touch.
+  const devLinuxIcon = join(import.meta.dirname, "../../build/icon.png");
+  if (rendererDevUrl && process.platform === "linux" && existsSync(devLinuxIcon)) {
+    win.setIcon(devLinuxIcon);
+  }
 
   // Keep the topology poll cadence in sync with whether any window is visible. `closed`
   // fires after the window is destroyed, so getAllWindows() already excludes it → background.
@@ -250,6 +260,8 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
+    // Tray-only background mode is a macOS feature for v1: on Linux (and anywhere
+    // else) closing the last window quits, so a broken tray can't strand the app.
     if (process.platform !== "darwin") {
       app.quit();
     }

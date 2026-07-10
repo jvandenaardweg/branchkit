@@ -11,6 +11,7 @@ function nextRunId(): string {
 }
 
 const api: Api = {
+  platform: process.platform,
   projects: {
     list: () => ipcRenderer.invoke(IPC.projectsList),
     add: (input) => ipcRenderer.invoke(IPC.projectsAdd, input),

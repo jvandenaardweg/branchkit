@@ -26,6 +26,22 @@ import { DEFAULT_PROVISIONING } from "../shared/domain";
 export type { CliProjectEntry };
 
 /**
+ * The OS directory Electron derives `userData` from (`app.getPath("appData")`):
+ * `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` (default `~/.config`)
+ * on Linux. Injectable so both shapes are testable on one host.
+ */
+export function appDataRoot(
+  platform: NodeJS.Platform = process.platform,
+  env: Record<string, string | undefined> = process.env,
+  home: string = homedir()
+): string {
+  if (platform === "darwin") {
+    return join(home, "Library", "Application Support");
+  }
+  return env.XDG_CONFIG_HOME || join(home, ".config");
+}
+
+/**
  * Candidate export locations, most authoritative first: the explicit override,
  * the app's userData (productName `pg-worktrees`, shared by packaged and dev runs),
  * then the legacy dev path from before productName was set (an unpackaged Electron
@@ -36,8 +52,8 @@ function cliProjectsCandidates(): string[] {
   if (override) {
     return [override];
   }
-  const appSupport = join(homedir(), "Library", "Application Support");
-  return [join(appSupport, "pg-worktrees", "cli-projects.json"), join(appSupport, "@pg-worktrees", "desktop", "cli-projects.json")];
+  const appData = appDataRoot();
+  return [join(appData, "pg-worktrees", "cli-projects.json"), join(appData, "@pg-worktrees", "desktop", "cli-projects.json")];
 }
 
 /** The first export file that exists (current path wins over the legacy dev path), or null when none does. */

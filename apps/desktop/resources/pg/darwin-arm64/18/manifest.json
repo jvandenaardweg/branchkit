@@ -1,0 +1,8 @@
+{
+  "major": 18,
+  "version": "pg_dump (PostgreSQL) 18.4 (Homebrew)",
+  "platform": "darwin",
+  "arch": "arm64",
+  "source": "/opt/homebrew/Cellar/postgresql@18/18.4/bin/pg_dump",
+  "vendoredAt": "2026-07-09T20:35:17.642Z"
+}

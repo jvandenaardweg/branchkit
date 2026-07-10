@@ -7,18 +7,13 @@ files:
   - out/**
   - "!**/*.map"
 extraResources:
-  # Bundled per-arch pg_dump / pg_restore (+ their dylibs). electron-builder copies
-  # the whole tree to <app>/Contents/Resources/pg/<arch>/, resolved at runtime.
-  - from: resources/pg
-    to: pg
-    filter: ["**/*"]
   # Menu-bar tray icons, resolved at runtime via <app>/Contents/Resources/tray/.
   - from: resources/tray
     to: tray
     filter: ["**/*"]
   # The standalone CLI bundle (scripts/build-cli.mjs), executed through the PATH
   # shim as `node <Resources>/cli/pg-worktrees.cjs` — it resolves the pg binaries
-  # above as a sibling directory.
+  # (per-platform extraResources below) as a sibling directory.
   - from: resources/cli
     to: cli
     filter: ["**/*"]
@@ -35,14 +30,35 @@ mac:
   # Provide CSC_LINK / CSC_KEY_PASSWORD + APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
   # APPLE_TEAM_ID to sign + notarize.
   notarize: true
-  # arm64 only: only arm64 pg_dump/pg_restore binaries are vendored under resources/pg/,
-  # so an x64 build would ship broken. Zip must stay alongside the dmg — Squirrel.Mac
-  # auto-updates from the zip; the dmg is the human installer.
+  # Bundled pg_dump / pg_restore for exactly the arch being built (the ${arch} macro
+  # keeps a darwin-x64 tree out of the arm64 artifact and vice versa). Vendored in CI
+  # (release-build.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
+  # committed as a dev seed, but releases always re-vendor over it.
+  extraResources:
+    - from: resources/pg/darwin-${arch}
+      to: pg/darwin-${arch}
+      filter: ["**/*"]
+  # No arch pins: a local `dist` builds the host arch; CI passes `--arm64 --x64` in ONE
+  # electron-builder invocation so latest-mac.yml carries both arches (separate legs
+  # would clobber each other's feed — electron-builder#5592). Zip must stay alongside
+  # the dmg — Squirrel.Mac auto-updates from the zip; the dmg is the human installer.
   target:
     - target: dmg
-      arch: [arm64]
     - target: zip
-      arch: [arm64]
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+linux:
+  category: Development
+  icon: build/icon.png
+  extraResources:
+    - from: resources/pg/linux-${arch}
+      to: pg/linux-${arch}
+      filter: ["**/*"]
+  # AppImage only: the Linux format with first-class electron-updater auto-update
+  # (latest-linux.yml).
+  target:
+    - target: AppImage
+      arch: [x64]
+  artifactName: "${productName}-${version}-${arch}.${ext}"
 # Flip Electron fuses at package time (applied right before signing, once per arch).
 # https://www.electron.build/docs/tutorials/adding-electron-fuses/
 electronFuses:

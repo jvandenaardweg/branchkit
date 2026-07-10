@@ -7,6 +7,7 @@ const mockApp = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ app: mockApp }));
 
+import { withPlatform } from "../testing/with-platform";
 import { getLoginItemState, setOpenAtLogin, wasOpenedAtLoginLaunch } from "./login-items";
 
 beforeEach(() => {
@@ -16,37 +17,64 @@ beforeEach(() => {
 });
 
 describe("getLoginItemState", () => {
-  it("is unsupported on the unpackaged dev binary (never queries the OS)", () => {
-    expect(getLoginItemState()).toEqual({ status: "unsupported" });
+  it("is unsupported (platform) on linux, before even the packaged check", () => {
+    mockApp.isPackaged = true;
+    withPlatform("linux", () => {
+      expect(getLoginItemState()).toEqual({ status: "unsupported", reason: "platform" });
+    });
+    expect(mockApp.getLoginItemSettings).not.toHaveBeenCalled();
+  });
+
+  it("is unsupported (dev) on the unpackaged dev binary (never queries the OS)", () => {
+    // On a supported platform — linux would short-circuit to "platform" first.
+    withPlatform("darwin", () => {
+      expect(getLoginItemState()).toEqual({ status: "unsupported", reason: "dev" });
+    });
     expect(mockApp.getLoginItemSettings).not.toHaveBeenCalled();
   });
 
   it("maps the OS settings onto the renderer state when packaged", () => {
     mockApp.isPackaged = true;
     mockApp.getLoginItemSettings.mockReturnValue({ openAtLogin: true });
-    expect(getLoginItemState()).toEqual({ status: "on" });
+    withPlatform("darwin", () => {
+      expect(getLoginItemState()).toEqual({ status: "on" });
+    });
   });
 
-  it("degrades to unsupported (and logs) when the OS read throws", () => {
+  it("degrades to unsupported (os, and logs) when the OS read throws", () => {
     mockApp.isPackaged = true;
     mockApp.getLoginItemSettings.mockImplementation(() => {
       throw new Error("boom");
     });
-    expect(getLoginItemState()).toEqual({ status: "unsupported" });
+    withPlatform("darwin", () => {
+      expect(getLoginItemState()).toEqual({ status: "unsupported", reason: "os" });
+    });
     expect(console.error).toHaveBeenCalled();
   });
 });
 
 describe("setOpenAtLogin", () => {
-  it("is a no-op (unsupported) on the unpackaged dev binary", () => {
-    expect(setOpenAtLogin(true)).toEqual({ status: "unsupported" });
+  it("short-circuits to unsupported (platform) on linux without touching the OS", () => {
+    mockApp.isPackaged = true;
+    withPlatform("linux", () => {
+      expect(setOpenAtLogin(true)).toEqual({ status: "unsupported", reason: "platform" });
+    });
+    expect(mockApp.setLoginItemSettings).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op (unsupported dev) on the unpackaged dev binary", () => {
+    withPlatform("darwin", () => {
+      expect(setOpenAtLogin(true)).toEqual({ status: "unsupported", reason: "dev" });
+    });
     expect(mockApp.setLoginItemSettings).not.toHaveBeenCalled();
   });
 
   it("writes the OS setting then re-reads the accepted state when packaged", () => {
     mockApp.isPackaged = true;
     mockApp.getLoginItemSettings.mockReturnValue({ openAtLogin: true });
-    expect(setOpenAtLogin(true)).toEqual({ status: "on" });
+    withPlatform("darwin", () => {
+      expect(setOpenAtLogin(true)).toEqual({ status: "on" });
+    });
     expect(mockApp.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: true });
   });
 
@@ -56,7 +84,9 @@ describe("setOpenAtLogin", () => {
       throw new Error("denied");
     });
     mockApp.getLoginItemSettings.mockReturnValue({ openAtLogin: false });
-    expect(setOpenAtLogin(true)).toEqual({ status: "off" });
+    withPlatform("darwin", () => {
+      expect(setOpenAtLogin(true)).toEqual({ status: "off" });
+    });
     expect(console.error).toHaveBeenCalled();
   });
 });
