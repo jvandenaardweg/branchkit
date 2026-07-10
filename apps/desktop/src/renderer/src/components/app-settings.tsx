@@ -5,7 +5,7 @@ import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { CliDemoTerminal } from "./cli-demo-terminal";
-import { DownloadIcon, RefreshIcon, SettingsIcon } from "./icons";
+import { RefreshIcon, SettingsIcon, TerminalIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
 
@@ -14,7 +14,7 @@ const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; d
   {
     value: "cli",
     label: "CLI",
-    icon: DownloadIcon,
+    icon: TerminalIcon,
     description: (
       <>
         Installs <span className="font-mono">pg-worktrees</span> on your PATH so editor and agent worktree hooks can provision databases
