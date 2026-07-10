@@ -6,11 +6,16 @@
  *
  * Docker + pg tools required; the suite skips (never fails) without them.
  */
-import { join } from "node:path";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 
+import { defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { CliProjectEntry } from "../config";
 import { readEnvLine } from "../config";
 import { type AdapterFixture, drizzleFixture, prismaFixture } from "./adapter-fixtures";
 import { createRepo, type GitRepo, makeTmpParent, rmTmp } from "./git-fixture";
@@ -51,13 +56,15 @@ interface StatusJson {
   migrations: { ahead: string[]; behind: string[]; pending: string[]; promotable: boolean; state: string };
 }
 
+const execFileAsync = promisify(execFile);
+
 /** Parse the last non-empty stdout line as JSON (commands print exactly one JSON line with --json). */
-function parseJsonLine(out: string[]): StatusJson {
+function parseJsonLine<T = StatusJson>(out: string[]): T {
   const line = out.findLast((l) => l.trim().length > 0);
   if (line === undefined) {
     throw new Error("expected a JSON line on stdout");
   }
-  return JSON.parse(line) as StatusJson;
+  return JSON.parse(line) as T;
 }
 
 suite("CLI × adapter × real Postgres (testcontainers)", () => {
@@ -295,6 +302,117 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       },
       120_000
     );
+
+    it(
+      "scenario 5: full lifecycle over real git — list, drop, removed (tag), orphans, sweep, claude-create",
+      async () => {
+        const repo = await setupBase(fx, [m1, m2]);
+        // A repo .env so claude-create's internal ensure (which passes no --url) resolves the connection.
+        const url = server.uriFor(BASE_DB);
+        writeFileSync(join(repo.root, ".env"), `DATABASE_URL=${url}\n`);
+
+        const wtA = repo.addWorktree("feat-a");
+        const wtB = repo.addWorktree("feat-b");
+        const devA = devDbFor("feat-a");
+        const devB = devDbFor("feat-b");
+        expect((await cli(["ensure", "--worktree", wtA, "--url", url])).code).toBe(0);
+        expect((await cli(["ensure", "--worktree", wtB, "--url", url])).code).toBe(0);
+
+        // A decoy the managed-DB LIKE must NOT over-match: `_` are escaped to literals,
+        // so "e2e_baseXdevXdecoy" (X where the prefix has "_") is outside the namespace.
+        const decoy = "e2e_baseXdevXdecoy";
+        await server.run("postgres", `CREATE DATABASE "${decoy}"`);
+
+        // list --json: both worktree DBs, never the decoy or base/snapshot.
+        const listed = parseJsonLine<Array<{ name: string; meta: Record<string, unknown> }>>(
+          (await cli(["list", "--json", "--repo", repo.root, "--url", url])).out
+        );
+        const names = listed.map((r) => r.name);
+        expect(names).toContain(devA);
+        expect(names).toContain(devB);
+        expect(names).not.toContain(decoy);
+
+        // drop --yes: feat-a's DB is gone.
+        expect((await cli(["drop", "--yes", "--worktree", wtA, "--url", url])).code).toBe(0);
+        expect(await server.dbExists(devA)).toBe(false);
+
+        // removed: feat-b's dir is gone but its git record remains → autoDrop=false marks it.
+        repo.removeWorktree(wtB);
+        expect((await cli(["removed", "--worktree", wtB, "--repo", repo.root, "--url", url])).code).toBe(0);
+        expect(await server.dbExists(devB)).toBe(true);
+        const comment = await server.run(
+          "postgres",
+          "SELECT shobj_description(d.oid, 'pg_database') AS c FROM pg_database d WHERE datname = $1",
+          [devB]
+        );
+        expect(String(comment[0].c)).toContain("worktreeRemovedAt");
+
+        // orphans/sweep: prune feat-b's record so no live branch claims its DB.
+        repo.git(["worktree", "prune"]);
+        const orphans = parseJsonLine<Array<{ name: string; protected: boolean }>>(
+          (await cli(["orphans", "--json", "--repo", repo.root, "--url", url])).out
+        );
+        expect(orphans.map((o) => o.name)).toContain(devB);
+        expect(orphans.map((o) => o.name)).not.toContain(decoy);
+
+        expect((await cli(["sweep", "--yes", "--repo", repo.root, "--url", url])).code).toBe(0);
+        expect(await server.dbExists(devB)).toBe(false);
+        expect(await server.dbExists(decoy)).toBe(true); // never in the namespace, never swept
+
+        // claude-create: WorktreeCreate hook body — makes the worktree AND ensures its DB,
+        // echoing the new path as the only stdout line (resolves connection from repo/.env).
+        const payload = JSON.stringify({ worktree_request: { base_path: repo.root, isolation_name: "feat-c" } });
+        const created = await cli(["claude-create"], { readStdin: () => Promise.resolve(payload) });
+        expect(created.code).toBe(0);
+        const newDir = created.out.findLast((l) => l.trim().length > 0);
+        if (newDir === undefined) {
+          throw new Error("claude-create printed no worktree path");
+        }
+        expect(existsSync(newDir)).toBe(true);
+        expect(repo.git(["branch", "--list", "feat-c"])).toContain("feat-c");
+        expect(await server.dbExists(devDbFor("feat-c"))).toBe(true);
+      },
+      120_000
+    );
+
+    it(
+      "scenario 6: shadow DB provisioning via an explicit cli-projects.json entry",
+      async () => {
+        const repo = await setupBase(fx, [m1, m2]);
+        const wt = repo.addWorktree("feat-a");
+        const devDb = devDbFor("feat-a");
+        const shadowDb = `${devDb}_shadow`;
+        const url = server.uriFor(BASE_DB);
+
+        // A real app export with shadowDb enabled, matched to this repo by path.
+        const entry: CliProjectEntry = {
+          repoDir: repo.root,
+          naming: defaultNamingForBase(BASE_DB),
+          injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: false },
+          migration: fx.migrationSettings(),
+          provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: true },
+        };
+        const configFile = join(tmp, "cli-projects.json");
+        writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
+        vi.stubEnv("PG_WORKTREES_CONFIG", configFile);
+
+        expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
+        expect(await server.dbExists(shadowDb)).toBe(true);
+
+        const dbUrl = readEnvLine(join(wt, ".env.local"), "DATABASE_URL");
+        const shadowUrl = readEnvLine(join(wt, ".env.local"), "SHADOW_DATABASE_URL");
+        expect(dbUrl).toContain(devDb);
+        if (shadowUrl === null) {
+          throw new Error(".env.local has no SHADOW_DATABASE_URL line");
+        }
+        expect(shadowUrl).toContain(shadowDb);
+
+        // The shadow is created EMPTY (Prisma resets it on migrate dev) — no cloned data.
+        const reg = await server.run(shadowDb, "SELECT to_regclass('public.widget') AS w");
+        expect(reg[0].w).toBeNull();
+      },
+      120_000
+    );
   });
 
   describe("prisma: unfinished ledger row (scenario 3d)", () => {
@@ -352,6 +470,36 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
         expect(promote.err.join("")).toContain(m3);
       },
       120_000
+    );
+  });
+
+  describe("subprocess smoke (scenario 7, prisma)", () => {
+    it(
+      "a real `node <cli-bundle>` process resolves config + connection and prints the same status JSON",
+      async () => {
+        const fx = prismaFixture;
+        const [m1, m2] = fx.migrations;
+        const repo = await setupBase(fx, [m1, m2]);
+        const wt = repo.addWorktree("feat-a");
+        const url = server.uriFor(BASE_DB);
+        expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
+
+        // Build and drive the ACTUAL shipped CLI bundle as a separate process — the real
+        // argv/exit-code/stdout contract, not the in-process runCli path.
+        const desktopRoot = resolve(import.meta.dirname, "..", "..", "..");
+        execFileSync(process.execPath, [join(desktopRoot, "scripts", "build-cli.mjs")], { cwd: desktopRoot, stdio: "ignore" });
+        const bundle = join(desktopRoot, "resources", "cli", "pg-worktrees.cjs");
+
+        // execFileAsync rejects on a non-zero exit, so resolving here IS the exit-0 proof.
+        const { stdout } = await execFileAsync(process.execPath, [bundle, "status", "--json", "--worktree", wt, "--url", url], {
+          env: { ...process.env, DATABASE_URL: "", PG_WORKTREES_CONFIG: join(tmp, "no-config.json"), PG_WORKTREES_PG_DIR: activeTools.rootDir },
+        });
+        const status = JSON.parse(stdout.trim()) as StatusJson;
+        expect(status.exists).toBe(true);
+        expect(status.guarded).toBe(true);
+        expect(status.migrations.state).toBe("in_sync");
+      },
+      180_000
     );
   });
 });
