@@ -192,8 +192,9 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                       "cursor-pointer outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                       // Row separators only between rows — the first row sits flush under the header.
                       index > 0 && "border-border border-t",
-                      // Selected reads a step brighter than the hover fill, so it never looks merely hovered.
-                      selected ? "bg-surface-3" : "hover:bg-surface-2"
+                      // Selected reads a step brighter than the hover fill, so it never looks merely hovered —
+                      // but at 80% so it doesn't glare against the darkened table body.
+                      selected ? "bg-surface-3/80" : "hover:bg-surface-2"
                     )}
                     key={wt.path}
                     onClick={() => onSelect(id)}
@@ -275,7 +276,7 @@ function OrphansSection({
   // "orphans" id and would otherwise light up together).
   return (
     <div className="border-border border-t">
-      <div className={cn("relative px-4 py-2.5 font-medium text-foreground text-sm", selectedId === "orphans" && "bg-surface-3")}>
+      <div className={cn("relative px-4 py-2.5 font-medium text-foreground text-sm", selectedId === "orphans" && "bg-surface-3/80")}>
         Orphaned databases ({orphans.length})
       </div>
       {orphans.map((orphan) => (
