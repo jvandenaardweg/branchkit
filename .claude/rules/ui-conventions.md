@@ -33,7 +33,7 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
    vars, `--color-*` is `@theme inline` and not emitted). Surfaces: `bg-card` page card,
    `bg-surface-2` nested/inset, `bg-surface-3` hover/active (== `bg-muted`/`bg-accent`).
    Lines: `border-border`, stronger `border-border-strong` (== `--input`), selection
-   `border-border-selected` (topology selected nodes + blocked promote edge). Text:
+   `border-border-selected` (topology selected nodes). Text:
    `text-foreground` / `text-muted-foreground` / `text-faint`. Focus is always neutral
    (`ring`/`border-ring`); green/amber/red are status tones — never use them for focus.
    JS-consumed colors (React Flow, prism) must reference raw vars (`var(--ring)`,
