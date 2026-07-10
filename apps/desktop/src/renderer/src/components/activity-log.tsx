@@ -64,10 +64,6 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
     }
   }, [expanded, events]);
 
-  if (events.length === 0) {
-    return null;
-  }
-
   const toggle = (
     <Button
       aria-expanded={expanded}
@@ -87,14 +83,19 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
   );
 
   if (!expanded) {
-    const shown = displayEvent(events);
     return (
       <div className="flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs">
         {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
-        <ActivityLine className="min-w-0 flex-1" event={shown} />
-        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-          Clear
-        </Button>
+        {events.length > 0 ? (
+          <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
+        ) : (
+          <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
+        )}
+        {events.length > 0 ? (
+          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+            Clear
+          </Button>
+        ) : null}
         {toggle}
       </div>
     );
@@ -109,9 +110,11 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
         <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
           Activity <span className="font-normal text-faint text-xs">· {events.length} event(s)</span>
         </span>
-        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-          Clear
-        </Button>
+        {events.length > 0 ? (
+          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+            Clear
+          </Button>
+        ) : null}
         {toggle}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col bg-background text-xs">
@@ -125,6 +128,7 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
           }}
           ref={scrollRef}
         >
+          {events.length === 0 ? <span className="font-mono text-faint">No activity yet</span> : null}
           {events.map((event) => (
             // shrink-0: truncate's overflow-hidden lets flex squash lines vertically
             // once the list hits max-h; keep line height and let the container scroll.
