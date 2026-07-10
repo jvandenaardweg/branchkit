@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { withPlatform } from "../testing/with-platform";
 import type { CliProjectEntry } from "./config";
 import {
   appDataRoot,
@@ -47,13 +48,13 @@ describe("appDataRoot", () => {
 
 describe("cliProjectsPath", () => {
   // os.homedir() reads $HOME per call on POSIX, so a stubbed HOME redirects the
-  // appData candidates into a temp dir. Platform-derived (mac dev hosts + linux CI):
-  // XDG_CONFIG_HOME is cleared so linux resolves under the stubbed HOME too.
-  async function fakeHome(): Promise<{ packaged: string; dev: string }> {
+  // appData candidates into a temp dir. XDG_CONFIG_HOME is cleared so linux
+  // resolves under the stubbed HOME too.
+  async function fakeHome(platform: "darwin" | "linux"): Promise<{ packaged: string; dev: string }> {
     const home = await tmp();
     vi.stubEnv("HOME", home);
     vi.stubEnv("XDG_CONFIG_HOME", "");
-    const appData = process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
+    const appData = platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
     return {
       packaged: join(appData, "pg-worktrees", "cli-projects.json"),
       dev: join(appData, "@pg-worktrees", "desktop", "cli-projects.json"),
@@ -69,18 +70,22 @@ describe("cliProjectsPath", () => {
     expect(cliProjectsPath()).toBe(override);
   });
 
-  it("prefers the packaged app's export over the dev app's, and yields null when neither exists", async () => {
-    const { packaged, dev } = await fakeHome();
-    expect(cliProjectsPath()).toBeNull();
+  // Platform-pinned (not host-derived) so both appData shapes stay asserted on any host.
+  it.each(["darwin", "linux"] as const)(
+    "prefers the packaged app's export over the dev app's on %s, and yields null when neither exists",
+    async (platform) => {
+      const { packaged, dev } = await fakeHome(platform);
+      withPlatform(platform, () => expect(cliProjectsPath()).toBeNull());
 
-    await mkdir(join(dev, ".."), { recursive: true });
-    await writeFile(dev, "{}");
-    expect(cliProjectsPath()).toBe(dev);
+      await mkdir(join(dev, ".."), { recursive: true });
+      await writeFile(dev, "{}");
+      withPlatform(platform, () => expect(cliProjectsPath()).toBe(dev));
 
-    await mkdir(join(packaged, ".."), { recursive: true });
-    await writeFile(packaged, "{}");
-    expect(cliProjectsPath()).toBe(packaged);
-  });
+      await mkdir(join(packaged, ".."), { recursive: true });
+      await writeFile(packaged, "{}");
+      withPlatform(platform, () => expect(cliProjectsPath()).toBe(packaged));
+    }
+  );
 });
 
 describe("readEnvLine", () => {

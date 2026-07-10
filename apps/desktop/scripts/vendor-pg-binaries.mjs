@@ -112,10 +112,10 @@ function machoRelocate({ sources, binDir, libDir, bundledBases }) {
 }
 
 /**
- * Assert every non-system ref of every bundled file points at the bundle's lib/ via
- * @loader_path. The `--version` verify run can't catch a ref that escaped rewriting:
- * on the build host it still resolves against the source install (e.g. homebrew) and
- * only dyld-fails on user machines.
+ * Assert every non-system ref of every bundled file points at the bundle's lib/
+ * (via `@loader_path`). The `--version` verify run can't catch a ref that escaped
+ * rewriting: on the build host it still resolves against the source install
+ * (e.g. homebrew) and only dyld-fails on user machines.
  */
 function machoVerifyResolution({ sources, binDir, libDir, bundledBases }) {
   const checks = [
