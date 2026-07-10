@@ -1,4 +1,5 @@
 import { Badge } from "@pg-worktrees/ui/components/badge";
+import { Button } from "@pg-worktrees/ui/components/button";
 import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
 import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "@shared/domain";
@@ -6,7 +7,7 @@ import { memo, useMemo, useState } from "react";
 
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromEpochSeconds } from "../lib/relative-time";
-import { ArrowDownIcon, ArrowUpIcon, LockIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, LockIcon } from "./icons";
 import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 
@@ -47,7 +48,7 @@ function Changes({ count }: { count: number }) {
 
 // Header cells stay pinned while rows scroll; the inset shadow stands in for a border,
 // which would scroll away with the collapsed table borders.
-const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-card px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--border)]";
+const HEADER_CELL = "sticky top-0 z-10 whitespace-nowrap bg-background px-4 py-2 font-normal shadow-[inset_0_-1px_0_var(--border)]";
 
 type SortKey = "branch" | "changes" | "lastCommit" | "message";
 
@@ -107,6 +108,7 @@ function SortHeader({
 
 export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
   const now = useNow();
+  const [expanded, setExpanded] = useState(true);
   const [sort, setSort] = useState<SortState>({ dir: "desc", key: "lastCommit" });
   // Toggle direction when re-clicking the active column; otherwise switch to the new column's natural default.
   const onSort = (key: SortKey) =>
@@ -131,113 +133,126 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
-      <div className="shrink-0 border-border border-b px-4 py-2.5 font-medium text-foreground text-sm">
-        Worktrees ({graph.worktrees.length})
+    <div className={cn("flex min-h-0 flex-col overflow-hidden bg-card", expanded ? "flex-1" : "shrink-0")}>
+      <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">Worktrees ({graph.worktrees.length})</span>
+        <Button
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse worktrees" : "Expand worktrees"}
+          className="shrink-0"
+          onClick={() => setExpanded(!expanded)}
+          size="sm"
+          square
+          variant="secondary"
+        >
+          <ChevronDownIcon className={cn(!expanded && "rotate-180")} />
+        </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm">
-          <thead>
-            <tr className="text-left text-muted-foreground text-xs">
-              <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
-              <SortHeader label="Last commit" onSort={onSort} sort={sort} sortKey="lastCommit" />
-              <th className={HEADER_CELL} scope="col">
-                branch vs main
-              </th>
-              <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
-              <th className={HEADER_CELL} scope="col">
-                Database
-              </th>
-              <th className={HEADER_CELL} scope="col">
-                Migrations
-              </th>
-              <th className={HEADER_CELL} scope="col">
-                Promote
-              </th>
-              <th className={HEADER_CELL} scope="col">
-                Size
-              </th>
-              <SortHeader label="Last commit message" onSort={onSort} sort={sort} sortKey="message" />
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.length === 0 ? (
-              <tr className="border-border border-t">
-                <td className="px-4 py-3 text-muted-foreground text-xs" colSpan={9}>
-                  No worktrees.
-                </td>
+      {expanded ? (
+        <div className="min-h-0 flex-1 overflow-auto bg-background">
+          <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground text-xs">
+                <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
+                <SortHeader label="Last commit" onSort={onSort} sort={sort} sortKey="lastCommit" />
+                <th className={HEADER_CELL} scope="col">
+                  branch vs main
+                </th>
+                <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
+                <th className={HEADER_CELL} scope="col">
+                  Database
+                </th>
+                <th className={HEADER_CELL} scope="col">
+                  Migrations
+                </th>
+                <th className={HEADER_CELL} scope="col">
+                  Promote
+                </th>
+                <th className={HEADER_CELL} scope="col">
+                  Size
+                </th>
+                <SortHeader label="Last commit message" onSort={onSort} sort={sort} sortKey="message" />
               </tr>
-            ) : null}
-            {sorted.map((wt, index) => {
-              const id = `wt:${wt.path}`;
-              const selected = selectedId === id;
-              return (
-                <tr
-                  aria-selected={selected}
-                  className={cn(
-                    "cursor-pointer outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    // Row separators only between rows — the first row sits flush under the header.
-                    index > 0 && "border-border border-t",
-                    // Selected reads a step brighter than the hover fill, so it never looks merely hovered.
-                    selected ? "bg-surface-3" : "hover:bg-surface-2"
-                  )}
-                  key={wt.path}
-                  onClick={() => onSelect(id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      onSelect(id);
-                    }
-                  }}
-                  tabIndex={0}
-                >
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <WorktreeStatusDot dbExists={wt.dbExists} />
-                      <span className="text-foreground">{wt.branch ?? "(detached)"}</span>
-                    </div>
-                  </td>
-                  <td
-                    className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums"
-                    title={wt.lastCommitSubject ?? undefined}
-                  >
-                    {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <AheadBehind ahead={wt.ahead} behind={wt.behind} />
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <Changes count={wt.dirtyCount} />
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted-foreground text-xs">
-                    {wt.dbExists ? (
-                      <span className="inline-flex items-center gap-1.5" title={wt.meta.protectedAt ? "Protected" : undefined}>
-                        {wt.meta.protectedAt ? <LockIcon className="size-3 shrink-0 text-green" /> : null}
-                        {wt.dbName}
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <MigrationPill migrations={wt.migrations} />
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5">
-                    <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums">{wt.dbExists ? wt.sizeLabel : "—"}</td>
-                  {/* Truncate on an inner div, not the td: overflow:hidden on a border-collapse
-                      cell clips its half of the shared border, which reads fainter on hover. */}
-                  <td className="px-4 py-2.5 text-muted-foreground text-xs" title={wt.lastCommitSubject ?? undefined}>
-                    <div className="max-w-[280px] truncate">{wt.lastCommitSubject ?? "—"}</div>
+            </thead>
+            <tbody>
+              {sorted.length === 0 ? (
+                <tr className="border-border border-t">
+                  <td className="px-4 py-3 text-muted-foreground text-xs" colSpan={9}>
+                    No worktrees.
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {graph.orphans.length > 0 ? <OrphansSection onSelect={onSelect} orphans={graph.orphans} selectedId={selectedId} /> : null}
-      </div>
+              ) : null}
+              {sorted.map((wt, index) => {
+                const id = `wt:${wt.path}`;
+                const selected = selectedId === id;
+                return (
+                  <tr
+                    aria-selected={selected}
+                    className={cn(
+                      "cursor-pointer outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      // Row separators only between rows — the first row sits flush under the header.
+                      index > 0 && "border-border border-t",
+                      // Selected reads a step brighter than the hover fill, so it never looks merely hovered.
+                      selected ? "bg-surface-3" : "hover:bg-surface-2"
+                    )}
+                    key={wt.path}
+                    onClick={() => onSelect(id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onSelect(id);
+                      }
+                    }}
+                    tabIndex={0}
+                  >
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <WorktreeStatusDot dbExists={wt.dbExists} />
+                        <span className="text-foreground">{wt.branch ?? "(detached)"}</span>
+                      </div>
+                    </td>
+                    <td
+                      className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums"
+                      title={wt.lastCommitSubject ?? undefined}
+                    >
+                      {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <AheadBehind ahead={wt.ahead} behind={wt.behind} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <Changes count={wt.dirtyCount} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted-foreground text-xs">
+                      {wt.dbExists ? (
+                        <span className="inline-flex items-center gap-1.5" title={wt.meta.protectedAt ? "Protected" : undefined}>
+                          {wt.meta.protectedAt ? <LockIcon className="size-3 shrink-0 text-green" /> : null}
+                          {wt.dbName}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <MigrationPill migrations={wt.migrations} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <PromotePill dbExists={wt.dbExists} migrations={wt.migrations} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums">{wt.dbExists ? wt.sizeLabel : "—"}</td>
+                    {/* Truncate on an inner div, not the td: overflow:hidden on a border-collapse
+                      cell clips its half of the shared border, which reads fainter on hover. */}
+                    <td className="px-4 py-2.5 text-muted-foreground text-xs" title={wt.lastCommitSubject ?? undefined}>
+                      <div className="max-w-[280px] truncate">{wt.lastCommitSubject ?? "—"}</div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {graph.orphans.length > 0 ? <OrphansSection onSelect={onSelect} orphans={graph.orphans} selectedId={selectedId} /> : null}
+        </div>
+      ) : null}
     </div>
   );
 });
