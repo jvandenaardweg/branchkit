@@ -144,7 +144,10 @@ export const drizzleFixture: AdapterFixture = {
 
   async seedLedger(run, db, names) {
     await run(db, "CREATE SCHEMA IF NOT EXISTS drizzle;");
-    await run(db, 'CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);');
+    await run(
+      db,
+      'CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);'
+    );
     for (const tag of names) {
       // Idempotent by created_at (the primary key the adapter maps via), so re-seeding a
       // superset appends only the new rows.

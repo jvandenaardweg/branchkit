@@ -127,3 +127,22 @@ export function assertNotHostRepo(mainWorktreeRoot: string): void {
     throw new Error(`refusing to run e2e against the pg-worktrees checkout itself: ${resolved}`);
   }
 }
+
+/** The `status --json` payload shape (mirrors runStatus's JSON). */
+export interface StatusJson {
+  branch: string;
+  dbName: string;
+  exists: boolean;
+  guarded: boolean;
+  meta: Record<string, unknown>;
+  migrations: { ahead: string[]; behind: string[]; pending: string[]; promotable: boolean; state: string };
+}
+
+/** Parse the last non-empty stdout line as JSON (commands print exactly one JSON line with --json). */
+export function parseJsonLine<T = StatusJson>(out: string[]): T {
+  const line = out.findLast((l) => l.trim().length > 0);
+  if (line === undefined) {
+    throw new Error("expected a JSON line on stdout");
+  }
+  return JSON.parse(line) as T;
+}

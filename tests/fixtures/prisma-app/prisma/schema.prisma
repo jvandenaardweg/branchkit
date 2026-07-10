@@ -1,0 +1,7 @@
+// Datasource only — no generator, so `prisma migrate deploy` runs no codegen and needs
+// no @prisma/client. The migrations under ./migrations are the source of truth the
+// toolchain applies; the adapter is conformance-tested against the ledger they produce.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

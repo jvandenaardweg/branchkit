@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "tests/fixtures/*"
 
 allowBuilds:
   cpu-features: false
@@ -12,6 +13,9 @@ allowBuilds:
   sharp: true
   ssh2: false
   lefthook: true
+  # Prisma downloads its query/schema engines in a postinstall (fixture-prisma-app).
+  prisma: true
+  "@prisma/engines": true
 
 minimumReleaseAgeExclude:
   - '@typescript/typescript-aix-ppc64@7.0.2'
