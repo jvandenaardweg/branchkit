@@ -25,6 +25,21 @@ signed release can go out, these **manual** steps are required:
 - [ ] End-to-end check: install `v0.2.0`, ship a `v0.2.1`, confirm the in-app banner
       appears with the right notes and the update installs on restart.
 
+## Deploy the www landing page (Cloudflare Workers)
+
+The `apps/www` landing page scaffold and its deploy workflow
+(`.github/workflows/deploy-www.yml`) are in place. Before the first deploy can run, these
+**manual** steps are required:
+
+- [ ] Create a Cloudflare API token (dashboard → My Profile → API Tokens → **Edit
+      Cloudflare Workers** template) and add it as repo secret `CLOUDFLARE_API_TOKEN`.
+- [ ] Add repo secret `CLOUDFLARE_ACCOUNT_ID` (dashboard → Workers & Pages → Account ID).
+- [ ] Trigger the first deploy — merge to `main` (touching `apps/www/**`) or run the
+      **Deploy www** workflow manually (`workflow_dispatch`) — and confirm the
+      `pg-worktrees-www` worker comes up on its `*.workers.dev` URL.
+- [ ] (Optional) Attach a custom domain to the `pg-worktrees-www` worker in the Cloudflare
+      dashboard.
+
 ## Other
 
 <!-- Add manual actions or project tasks here. -->
