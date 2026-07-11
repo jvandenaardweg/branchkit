@@ -16,6 +16,9 @@ allowBuilds:
   # Prisma downloads its query/schema engines in a postinstall (fixture-prisma-app).
   prisma: true
   "@prisma/engines": true
+  # workerd is the Cloudflare Workers runtime binary used by apps/www's Cloudflare Vite
+  # plugin (vite build/preview) and wrangler; its install script links the platform binary.
+  workerd: true
 
 minimumReleaseAgeExclude:
   - '@typescript/typescript-aix-ppc64@7.0.2'

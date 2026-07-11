@@ -16,7 +16,8 @@
     "lint": "turbo run lint --continue",
     "test": "turbo run test",
     "format": "turbo run format",
-    "desktop": "pnpm --filter=@pg-worktrees/desktop dev"
+    "desktop": "pnpm --filter=@pg-worktrees/desktop dev",
+    "www": "pnpm --filter=@pg-worktrees/www dev"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.0",

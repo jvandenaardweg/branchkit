@@ -1,0 +1,40 @@
+{
+  "name": "@pg-worktrees/www",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Marketing landing page for pg-worktrees (TanStack Start, statically prerendered, deployed to Cloudflare Workers).",
+  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "vite build && wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "type-check": "tsc --noEmit",
+    "lint": "oxlint --fix -c ../../oxlint.config.mjs",
+    "format": "oxfmt -c ../../oxfmt.config.mjs .",
+    "clean": "rm -rf dist .turbo .wrangler node_modules"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "^1.170.17",
+    "@tanstack/react-start": "^1.168.27",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.44.0",
+    "@tailwindcss/vite": "^4.3.1",
+    "@types/node": "^26.1.0",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "oxfmt": "^0.58.0",
+    "oxlint": "^1.73.0",
+    "tailwindcss": "^4.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.6",
+    "wrangler": "^4.110.0"
+  }
+}
