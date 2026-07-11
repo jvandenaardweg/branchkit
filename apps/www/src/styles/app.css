@@ -1,1 +1,17 @@
-@import "tailwindcss";
+@import "@pg-worktrees/ui/globals.css";
+
+/* Tailwind v4 resolves @source relative to the file that declares it, so the shared UI
+ * sheet already scans packages/ui/src; this scans this app's own source. */
+@source "../";
+
+/* Dark-only design system (see packages/ui): keep native UI (scrollbars, form controls)
+ * on the dark scheme — the matching class="dark" lives on <html> in __root.tsx. Geist
+ * (the theme's --font-sans) isn't self-hosted here yet, so it falls back to system sans. */
+html {
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
