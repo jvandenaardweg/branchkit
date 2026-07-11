@@ -1,7 +1,7 @@
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Badge } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "@shared/domain";
 import { memo, useMemo, useState } from "react";
 

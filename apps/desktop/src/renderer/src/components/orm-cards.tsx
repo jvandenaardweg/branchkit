@@ -10,8 +10,8 @@
  * icons.tsx, which is reserved for lucide re-exports; they render in currentColor so
  * they tint like every other icon in the dark UI.
  */
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Badge } from "@branchkit/ui/components/badge";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationType } from "@shared/domain";
 import type { ComponentProps, ComponentType } from "react";
 

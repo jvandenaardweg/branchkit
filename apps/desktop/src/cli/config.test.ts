@@ -17,7 +17,7 @@ import {
 } from "./config";
 
 async function tmp(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-cli-config-"));
+  return mkdtemp(join(tmpdir(), "branchkit-cli-config-"));
 }
 
 function entry(repoDir: string): CliProjectEntry {
@@ -50,21 +50,18 @@ describe("cliProjectsPath", () => {
   // os.homedir() reads $HOME per call on POSIX, so a stubbed HOME redirects the
   // appData candidates into a temp dir. XDG_CONFIG_HOME is cleared so linux
   // resolves under the stubbed HOME too.
-  async function fakeHome(platform: "darwin" | "linux"): Promise<{ packaged: string; dev: string }> {
+  async function fakeHome(platform: "darwin" | "linux"): Promise<{ exportPath: string }> {
     const home = await tmp();
     vi.stubEnv("HOME", home);
     vi.stubEnv("XDG_CONFIG_HOME", "");
     const appData = platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
-    return {
-      packaged: join(appData, "pg-worktrees", "cli-projects.json"),
-      dev: join(appData, "@pg-worktrees", "desktop", "cli-projects.json"),
-    };
+    return { exportPath: join(appData, "Branchkit", "cli-projects.json") };
   }
 
-  it("honors an existing PG_WORKTREES_CONFIG and yields null when the override is missing", async () => {
+  it("honors an existing BRANCHKIT_CONFIG and yields null when the override is missing", async () => {
     const dir = await tmp();
     const override = join(dir, "cli-projects.json");
-    vi.stubEnv("PG_WORKTREES_CONFIG", override);
+    vi.stubEnv("BRANCHKIT_CONFIG", override);
     expect(cliProjectsPath()).toBeNull(); // set but absent: no export anywhere
     await writeFile(override, "{}");
     expect(cliProjectsPath()).toBe(override);
@@ -72,18 +69,14 @@ describe("cliProjectsPath", () => {
 
   // Platform-pinned (not host-derived) so both appData shapes stay asserted on any host.
   it.each(["darwin", "linux"] as const)(
-    "prefers the packaged app's export over the dev app's on %s, and yields null when neither exists",
+    "finds the app's export under userData on %s, and yields null when absent",
     async (platform) => {
-      const { packaged, dev } = await fakeHome(platform);
+      const { exportPath } = await fakeHome(platform);
       withPlatform(platform, () => expect(cliProjectsPath()).toBeNull());
 
-      await mkdir(join(dev, ".."), { recursive: true });
-      await writeFile(dev, "{}");
-      withPlatform(platform, () => expect(cliProjectsPath()).toBe(dev));
-
-      await mkdir(join(packaged, ".."), { recursive: true });
-      await writeFile(packaged, "{}");
-      withPlatform(platform, () => expect(cliProjectsPath()).toBe(packaged));
+      await mkdir(join(exportPath, ".."), { recursive: true });
+      await writeFile(exportPath, "{}");
+      withPlatform(platform, () => expect(cliProjectsPath()).toBe(exportPath));
     }
   );
 });

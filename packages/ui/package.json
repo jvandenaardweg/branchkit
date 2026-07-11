@@ -1,5 +1,5 @@
 {
-  "name": "@pg-worktrees/ui",
+  "name": "@branchkit/ui",
   "version": "0.0.0",
   "private": true,
   "description": "Shared shadcn/ui (Base UI) design system for the desktop renderer: components, tokens, cn.",

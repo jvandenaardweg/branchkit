@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 
 // The validation-bearing config types (ProjectInput, MigrationSettings, MigrationType,
-// ProvisioningSettings) and the provisioning default are owned by @pg-worktrees/core's
+// ProvisioningSettings) and the provisioning default are owned by @branchkit/core's
 // project schema — the single source of validation truth shared by the renderer's
 // react-hook-form resolver and the main process. Re-exported here (types + the one
 // value) so every layer keeps a single import surface, like the naming/injection types.
@@ -20,15 +20,15 @@ import type {
   PrismaMigrateStrategy,
   ProjectInput,
   ProvisioningSettings,
-} from "@pg-worktrees/core/project-schema";
+} from "@branchkit/core/project-schema";
 
-export { DEFAULT_PROVISIONING } from "@pg-worktrees/core/project-schema";
+export { DEFAULT_PROVISIONING } from "@branchkit/core/project-schema";
 export type { DrizzleMigrateStrategy, MigrationSettings, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
 
-// Injection types are owned by @pg-worktrees/core (the injector runs there, shared
+// Injection types are owned by @branchkit/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
 // the dependency-free injection-settings module, so this stays renderer-safe.
-import type { InjectionFormat, InjectionMode, InjectionSettings } from "@pg-worktrees/core/injection-settings";
+import type { InjectionFormat, InjectionMode, InjectionSettings } from "@branchkit/core/injection-settings";
 
 export type { InjectionFormat, InjectionMode, InjectionSettings };
 
@@ -93,16 +93,16 @@ import type {
   MigrationSqlSummary,
   SqlSeverity,
   SqlStatement,
-} from "@pg-worktrees/core/migration-sql";
-import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@pg-worktrees/core/promote-presentation";
-// Naming/migration/provenance/drift types are owned by @pg-worktrees/core so the read
+} from "@branchkit/core/migration-sql";
+import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
+// Naming/migration/provenance/drift types are owned by @branchkit/core so the read
 // side (this contract) can never drift from the write side (setDbComment / the naming
 // helpers / the migration assessment). Imported for local use and re-exported so every
 // layer keeps a single import surface. These are type-only — no runtime dependency
 // reaches the renderer bundle (the migration-sql module is itself pure/dependency-free).
-import type { MigrationState } from "@pg-worktrees/core/worktree-migrations";
-import type { NamingConfig as NamingSettings } from "@pg-worktrees/core/worktree-naming";
-import type { DbMeta, ManagedDb } from "@pg-worktrees/core/worktree-ops";
+import type { MigrationState } from "@branchkit/core/worktree-migrations";
+import type { NamingConfig as NamingSettings } from "@branchkit/core/worktree-naming";
+import type { DbMeta, ManagedDb } from "@branchkit/core/worktree-ops";
 
 export type {
   CollationMismatch,
@@ -256,7 +256,7 @@ export interface ActionRequest {
  * this module's rule) — so new core event kinds (step:*, progress) reach every
  * renderer surface without a re-declared union drifting out of sync.
  */
-export type ActionEvent = import("@pg-worktrees/core/pg-ports").WorktreeOpEvent;
+export type ActionEvent = import("@branchkit/core/pg-ports").WorktreeOpEvent;
 export type ActionEventType = ActionEvent["type"];
 
 /**

@@ -8,7 +8,7 @@
  * Unreadable scans are NOT cached: a file can appear mid-checkout (branch switch, fresh
  * clone), so a null read must be retried on the next tick, not remembered.
  */
-import { type MigrationSqlScan, scanMigration } from "@pg-worktrees/core/migration-sql";
+import { type MigrationSqlScan, scanMigration } from "@branchkit/core/migration-sql";
 
 /** FIFO cap — a generous ceiling; migration counts stay well under this in practice. */
 const CACHE_LIMIT = 512;

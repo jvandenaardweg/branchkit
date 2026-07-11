@@ -8,7 +8,7 @@ import { runCli } from "./program";
 import { type FakeOptions, fakeDeps, fakeIo, seedServer, seedWorktreeDb } from "./testing";
 
 async function tmpWorktree(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-cli-prog-"));
+  return mkdtemp(join(tmpdir(), "branchkit-cli-prog-"));
 }
 
 /** One CLI invocation against fakes; returns exit code + captured stdout/stderr. */
@@ -24,7 +24,7 @@ describe("help, version, and usage errors", () => {
     for (const argv of [["--help"], ["help"], []]) {
       const { code, out } = await invoke(argv);
       expect(code).toBe(0);
-      expect(out.join("\n")).toContain("Usage: pg-worktrees");
+      expect(out.join("\n")).toContain("Usage: branchkit");
       expect(out.join("\n")).toContain("ensure");
     }
   });
@@ -181,11 +181,11 @@ describe("command routing", () => {
     expect(err.join("")).toContain("unknown tool");
   });
 
-  it("relays operational errors as `pg-worktrees: <message>` on stderr with exit 1", async () => {
+  it("relays operational errors as `branchkit: <message>` on stderr with exit 1", async () => {
     const wt = await tmpWorktree();
     const { code, err } = await invoke(["create", "--worktree", wt, "--yes"]);
     expect(code).toBe(1); // empty fake server: base database does not exist
-    expect(err.join("")).toContain("pg-worktrees: ");
+    expect(err.join("")).toContain("branchkit: ");
     expect(err.join("")).toContain("does not exist");
   });
 });
@@ -228,6 +228,6 @@ describe("hook-facing commands through the program", () => {
     deps.buildCliContext = () => Promise.reject("string boom");
     const { io, err } = fakeIo();
     expect(await runCli(["list", "--repo", "/repo"], deps, io)).toBe(1);
-    expect(err.join("")).toContain("pg-worktrees: string boom");
+    expect(err.join("")).toContain("branchkit: string boom");
   });
 });

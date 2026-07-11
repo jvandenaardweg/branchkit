@@ -1,6 +1,6 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Select } from "@pg-worktrees/ui/components/select-simple";
-import { Switch } from "@pg-worktrees/ui/components/switch";
+import { Button } from "@branchkit/ui/components/button";
+import { Select } from "@branchkit/ui/components/select-simple";
+import { Switch } from "@branchkit/ui/components/switch";
 import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
 import { type ReactNode, useId, useState } from "react";
 
@@ -11,14 +11,14 @@ import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } fro
 import { useToast } from "./ui/toast";
 
 const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; description: ReactNode }[] = [
-  { value: "general", label: "General", icon: SettingsIcon, description: "How pg-worktrees behaves on this machine." },
+  { value: "general", label: "General", icon: SettingsIcon, description: "How Branchkit behaves on this machine." },
   {
     value: "cli",
     label: "CLI",
     icon: TerminalIcon,
     description: (
       <>
-        Installs <span className="font-mono">pg-worktrees</span> on your PATH so editor and agent worktree hooks can provision databases
+        Installs <span className="font-mono">branchkit</span> on your PATH so editor and agent worktree hooks can provision databases
         without the app window. Requires Node.js.
       </>
     ),
@@ -141,18 +141,18 @@ function GeneralSection() {
         }
         description={
           <span className="flex flex-col gap-1">
-            <span>Starts pg-worktrees in the menu bar at login, without opening this window.</span>
+            <span>Starts Branchkit in the menu bar at login, without opening this window.</span>
             {state?.status === "unsupported" ? (
               <span>
                 {state.reason === "platform"
-                  ? "Not available on Linux — add pg-worktrees to your desktop environment's autostart applications instead."
+                  ? "Not available on Linux — add Branchkit to your desktop environment's autostart applications instead."
                   : state.reason === "dev"
                     ? "Unavailable in a development build."
                     : "Unavailable — the login-item state couldn't be read from the OS."}
               </span>
             ) : state?.status === "pending-approval" ? (
               <span className="text-amber" id={approvalId}>
-                Waiting for approval — allow pg-worktrees under System Settings → General → Login Items & Extensions (Login Items before
+                Waiting for approval — allow Branchkit under System Settings → General → Login Items & Extensions (Login Items before
                 macOS 15).
               </span>
             ) : null}
@@ -190,7 +190,7 @@ function GeneralSection() {
 }
 
 /**
- * Install/repair the `pg-worktrees` PATH shim (VS Code's "install code command"
+ * Install/repair the `branchkit` PATH shim (VS Code's "install code command"
  * pattern). The disk is the source of truth: read on mount and window focus.
  */
 function CliToolSection() {
@@ -280,7 +280,7 @@ function CliToolSection() {
           </span>
         }
         footer={<CliDemoTerminal />}
-        label={<span className="font-mono">pg-worktrees</span>}
+        label={<span className="font-mono">branchkit</span>}
       />
     </SettingsSection>
   );

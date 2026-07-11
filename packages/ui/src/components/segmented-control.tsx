@@ -1,5 +1,5 @@
-import { ToggleGroup, ToggleGroupItem } from "@pg-worktrees/ui/components/toggle-group";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface SegmentedControlProps<T extends string> {

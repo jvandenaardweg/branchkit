@@ -1,13 +1,13 @@
 /**
  * Server-wide lifecycle commands: snapshot refresh, base backups, and orphan
  * cleanup. They target the project (resolved from --repo or the cwd), not one
- * worktree. All database work goes through @pg-worktrees/core — nothing here
+ * worktree. All database work goes through @branchkit/core — nothing here
  * derives a name or bypasses a guard the app wouldn't.
  */
 import { resolve } from "node:path";
 
-import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import { findOrphanDbNames, parseBackupTimestamp } from "@pg-worktrees/core/worktree-naming";
+import type { OnEvent } from "@branchkit/core/pg-ports";
+import { findOrphanDbNames, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -17,7 +17,7 @@ import {
   refreshSnapshot,
   restoreBackupDb,
   sweepOrphanDbs,
-} from "@pg-worktrees/core/worktree-ops";
+} from "@branchkit/core/worktree-ops";
 
 import { assertPgToolsAvailable, type CommandDeps, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands";
 import type { CliContext } from "./context";

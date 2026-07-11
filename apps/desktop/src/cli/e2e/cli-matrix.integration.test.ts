@@ -11,7 +11,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -348,7 +348,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       };
       const configFile = join(tmp, "cli-projects.json");
       writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
-      vi.stubEnv("PG_WORKTREES_CONFIG", configFile);
+      vi.stubEnv("BRANCHKIT_CONFIG", configFile);
 
       expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
       expect(await server.dbExists(shadowDb)).toBe(true);
@@ -430,15 +430,15 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       // argv/exit-code/stdout contract, not the in-process runCli path.
       const desktopRoot = resolve(import.meta.dirname, "..", "..", "..");
       execFileSync(process.execPath, [join(desktopRoot, "scripts", "build-cli.mjs")], { cwd: desktopRoot, stdio: "ignore" });
-      const bundle = join(desktopRoot, "resources", "cli", "pg-worktrees.cjs");
+      const bundle = join(desktopRoot, "resources", "cli", "branchkit.cjs");
 
       // execFileAsync rejects on a non-zero exit, so resolving here IS the exit-0 proof.
       const { stdout } = await execFileAsync(process.execPath, [bundle, "status", "--json", "--worktree", wt, "--url", url], {
         env: {
           ...process.env,
           DATABASE_URL: "",
-          PG_WORKTREES_CONFIG: join(tmp, "no-config.json"),
-          PG_WORKTREES_PG_DIR: activeTools.rootDir,
+          BRANCHKIT_CONFIG: join(tmp, "no-config.json"),
+          BRANCHKIT_PG_DIR: activeTools.rootDir,
         },
       });
       const status = JSON.parse(stdout.trim()) as StatusJson;

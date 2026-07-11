@@ -1,4 +1,4 @@
-@import "@pg-worktrees/ui/globals.css";
+@import "@branchkit/ui/globals.css";
 @import "@xyflow/react/dist/style.css";
 
 /*
@@ -109,9 +109,9 @@ body {
 
 /* Sonner renders its toaster at the document root. Shift the top-center stack right by
    half the sidebar width so toasts center within the content area, not the whole window.
-   `--pgwt-sidebar-width` is published on :root by the shell (falls back to 0 off-shell). */
+   `--branchkit-sidebar-width` is published on :root by the shell (falls back to 0 off-shell). */
 [data-sonner-toaster][data-x-position="center"] {
-  left: calc(50% + var(--pgwt-sidebar-width, 0px) / 2) !important;
+  left: calc(50% + var(--branchkit-sidebar-width, 0px) / 2) !important;
 }
 
 .react-flow__handle {

@@ -13,8 +13,8 @@ import { describeInstallState, isDirOnPath, parseShimCliPath, shimScript, shimTa
 /** The bundled CLI entry (packaged: Resources/cli; dev: resources/cli after `pnpm build:cli`). */
 export function bundledCliPath(): string | null {
   const path = app.isPackaged
-    ? join(process.resourcesPath, "cli", "pg-worktrees.cjs")
-    : join(app.getAppPath(), "resources", "cli", "pg-worktrees.cjs");
+    ? join(process.resourcesPath, "cli", "branchkit.cjs")
+    : join(app.getAppPath(), "resources", "cli", "branchkit.cjs");
   return existsSync(path) ? path : null;
 }
 
@@ -73,7 +73,7 @@ export function uninstallCliShim(): CliInstallStatus {
   if (parseShimCliPath(content) === null) {
     return {
       ...getCliInstallStatus(),
-      error: `Left ${target} in place — it isn't a pg-worktrees shim. Remove it manually if you meant to.`,
+      error: `Left ${target} in place — it isn't a branchkit shim. Remove it manually if you meant to.`,
     };
   }
   try {

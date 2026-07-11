@@ -1,4 +1,4 @@
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cn } from "@branchkit/ui/lib/utils";
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
@@ -21,7 +21,7 @@ function Shell() {
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
   const activeId = useParams({ strict: false }).projectId ?? null;
 
-  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("pgwt:sidebarWidth", SIDEBAR_DEFAULT, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
+  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   // The seam sits on the sidebar's border with a few px of grab area either side, so the
@@ -34,9 +34,9 @@ function Shell() {
   // toasts within the content area (right of the sidebar) instead of the whole window.
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--pgwt-sidebar-width", `${sidebarWidth}px`);
+    root.style.setProperty("--branchkit-sidebar-width", `${sidebarWidth}px`);
     return () => {
-      root.style.removeProperty("--pgwt-sidebar-width");
+      root.style.removeProperty("--branchkit-sidebar-width");
     };
   }, [sidebarWidth]);
 
@@ -60,7 +60,7 @@ function Shell() {
       sidebar.style.width = `${width}px`;
     }
     event.currentTarget.style.left = `${width}px`;
-    document.documentElement.style.setProperty("--pgwt-sidebar-width", `${width}px`);
+    document.documentElement.style.setProperty("--branchkit-sidebar-width", `${width}px`);
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
   };
 

@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { MigrationSettings } from "@pg-worktrees/core/project-schema";
+import type { MigrationSettings } from "@branchkit/core/project-schema";
 
 import type { RunSql } from "./harness";
 

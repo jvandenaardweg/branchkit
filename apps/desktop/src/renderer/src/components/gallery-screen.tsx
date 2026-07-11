@@ -1,22 +1,22 @@
-import { Badge, DOT_TONES, TONES, type Tone } from "@pg-worktrees/ui/components/badge";
-import { BUTTON_VARIANT_KEYS, Button } from "@pg-worktrees/ui/components/button";
-import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "@pg-worktrees/ui/components/button-group";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Checkbox } from "@pg-worktrees/ui/components/checkbox";
-import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
-import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import { Badge, DOT_TONES, TONES, type Tone } from "@branchkit/ui/components/badge";
+import { BUTTON_VARIANT_KEYS, Button } from "@branchkit/ui/components/button";
+import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "@branchkit/ui/components/button-group";
+import { Card } from "@branchkit/ui/components/card";
+import { Checkbox } from "@branchkit/ui/components/checkbox";
+import { CheckboxField } from "@branchkit/ui/components/checkbox-field";
+import { Collapsible } from "@branchkit/ui/components/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@pg-worktrees/ui/components/dropdown-menu";
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
-import { Input } from "@pg-worktrees/ui/components/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
-import { Field } from "@pg-worktrees/ui/components/labeled-field";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+} from "@branchkit/ui/components/dropdown-menu";
+import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Input } from "@branchkit/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { Field } from "@branchkit/ui/components/labeled-field";
+import { Notice } from "@branchkit/ui/components/notice";
 import {
   Popover,
   PopoverContent,
@@ -24,11 +24,11 @@ import {
   PopoverHeader,
   PopoverTitle,
   PopoverTrigger,
-} from "@pg-worktrees/ui/components/popover";
-import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
-import { Select } from "@pg-worktrees/ui/components/select-simple";
-import { Switch } from "@pg-worktrees/ui/components/switch";
-import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
+} from "@branchkit/ui/components/popover";
+import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
+import { Select } from "@branchkit/ui/components/select-simple";
+import { Switch } from "@branchkit/ui/components/switch";
+import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { IntegrationStatus } from "@shared/api";
 import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";

@@ -1,5 +1,5 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { ButtonGroup } from "@pg-worktrees/ui/components/button-group";
+import { Button } from "@branchkit/ui/components/button";
+import { ButtonGroup } from "@branchkit/ui/components/button-group";
 import type { TopologyGraph } from "@shared/domain";
 import {
   Background,

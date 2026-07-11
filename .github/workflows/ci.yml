@@ -79,10 +79,10 @@ jobs:
         working-directory: apps/desktop
 
       - name: Build dependencies
-        run: pnpm turbo run build --filter=@pg-worktrees/desktop...
+        run: pnpm turbo run build --filter=@branchkit/desktop...
 
       - name: Pack unpacked linux build
-        run: pnpm --filter=@pg-worktrees/desktop pack:dir -- --linux
+        run: pnpm --filter=@branchkit/desktop pack:dir -- --linux
 
       - name: Assert packaged pg bundle layout
         run: |

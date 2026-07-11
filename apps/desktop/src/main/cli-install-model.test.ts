@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { describeInstallState, isDirOnPath, parseShimCliPath, shimScript, shimTargetPath } from "./cli-install-model";
 
-const BUNDLE = "/Applications/pg-worktrees.app/Contents/Resources/cli/pg-worktrees.cjs";
+const BUNDLE = "/Applications/Branchkit.app/Contents/Resources/cli/branchkit.cjs";
 
 describe("shimScript", () => {
   it("bakes the bundle path, checks for node, and execs with all args", () => {
@@ -21,7 +21,7 @@ describe("shimScript", () => {
 
 describe("shimTargetPath / isDirOnPath", () => {
   it("targets ~/.local/bin and detects PATH membership", () => {
-    expect(shimTargetPath("/Users/u")).toBe("/Users/u/.local/bin/pg-worktrees");
+    expect(shimTargetPath("/Users/u")).toBe("/Users/u/.local/bin/branchkit");
     expect(isDirOnPath("/Users/u/.local/bin", "/usr/bin:/Users/u/.local/bin")).toBe(true);
     expect(isDirOnPath("/Users/u/.local/bin", "/usr/bin")).toBe(false);
     expect(isDirOnPath("/Users/u/.local/bin", undefined)).toBe(false);

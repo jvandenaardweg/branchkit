@@ -208,7 +208,7 @@ describe("projectInputSchema", () => {
     });
 
     it("accepts command mode with a command", () => {
-      expect(projectInputSchema.safeParse({ ...VALID, injection: { mode: "command", command: "echo $PGWT_DATABASE_URL" } }).success).toBe(
+      expect(projectInputSchema.safeParse({ ...VALID, injection: { mode: "command", command: "echo $BRANCHKIT_DATABASE_URL" } }).success).toBe(
         true
       );
     });

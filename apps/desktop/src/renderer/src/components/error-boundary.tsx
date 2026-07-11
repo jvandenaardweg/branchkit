@@ -1,6 +1,6 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
+import { Notice } from "@branchkit/ui/components/notice";
 import { Component, createRef, type ErrorInfo, type ReactNode } from "react";
 
 import { copyText } from "../lib/copy-text";

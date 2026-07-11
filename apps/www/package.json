@@ -1,9 +1,9 @@
 {
-  "name": "@pg-worktrees/www",
+  "name": "@branchkit/www",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Marketing landing page for pg-worktrees (TanStack Start, statically prerendered, deployed to Cloudflare Workers).",
+  "description": "Marketing landing page for Branchkit (TanStack Start, statically prerendered, deployed to Cloudflare Workers).",
   "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -18,7 +18,7 @@
     "clean": "rm -rf dist .turbo .wrangler node_modules"
   },
   "dependencies": {
-    "@pg-worktrees/ui": "workspace:*",
+    "@branchkit/ui": "workspace:*",
     "@tanstack/react-router": "^1.170.17",
     "@tanstack/react-start": "^1.168.27",
     "react": "^19.2.7",

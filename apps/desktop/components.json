@@ -13,8 +13,8 @@
   "iconLibrary": "lucide",
   "aliases": {
     "components": "@renderer/components",
-    "ui": "@pg-worktrees/ui/components",
-    "utils": "@pg-worktrees/ui/lib/utils",
+    "ui": "@branchkit/ui/components",
+    "utils": "@branchkit/ui/lib/utils",
     "lib": "@renderer/lib",
     "hooks": "@renderer/hooks"
   }

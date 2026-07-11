@@ -15,7 +15,7 @@ vi.mock("electron", () => ({
 const { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } = await import("./integrations");
 
 async function tmpRepo(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-integrations-"));
+  return mkdtemp(join(tmpdir(), "branchkit-integrations-"));
 }
 
 describe("integrations FS wiring", () => {

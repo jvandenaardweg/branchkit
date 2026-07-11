@@ -2,7 +2,7 @@
  * Pure, framework-agnostic model for the macOS tray menu. No Electron, no Node, no
  * React — just a `TopologyGraph` (+ the active project) mapped into the labels, tones,
  * and red-only attention state the tray renders. Every promote-safety / migration /
- * drift verdict comes from `@pg-worktrees/core/promote-presentation`, so the menu bar
+ * drift verdict comes from `@branchkit/core/promote-presentation`, so the menu bar
  * can never disagree with the app window (the repo's cardinal rule). Unit-tested in
  * `tray-model.test.ts`.
  */
@@ -12,7 +12,7 @@ import {
   promoteSafety,
   type StatusTone,
   snapshotDriftStatus,
-} from "@pg-worktrees/core/promote-presentation";
+} from "@branchkit/core/promote-presentation";
 
 import type { ProjectSummary, SnapshotRebuildKind, TopologyGraph } from "../shared/domain";
 

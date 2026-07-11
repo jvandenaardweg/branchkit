@@ -4,9 +4,9 @@
  * so tests prove behavior (pins respected, provenance honored, guards enforced)
  * rather than argument mapping. Used by every src/cli test suite.
  */
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import { FakePg } from "@pg-worktrees/core/testing/fake-pg";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { FakePg } from "@branchkit/core/testing/fake-pg";
 
 import type { CommandDeps, Print } from "./commands";
 import type { CliProjectEntry } from "./config";

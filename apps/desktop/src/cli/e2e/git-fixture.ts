@@ -26,7 +26,7 @@ export interface GitRepo {
 
 /** A realpath'd `mkdtemp` parent the caller cleans up in afterEach. */
 export function makeTmpParent(): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), "pgwt-e2e-")));
+  return realpathSync(mkdtempSync(join(tmpdir(), "branchkit-e2e-")));
 }
 
 /** Remove a tmp parent tree (afterEach). */
@@ -69,7 +69,7 @@ function repoHandle(root: string): GitRepo {
 function initGit(dir: string): void {
   execFileSync("git", ["-C", dir, "init", "-b", "main"], { encoding: "utf8" });
   execFileSync("git", ["-C", dir, "config", "user.email", "e2e@example.com"]);
-  execFileSync("git", ["-C", dir, "config", "user.name", "pg-worktrees e2e"]);
+  execFileSync("git", ["-C", dir, "config", "user.name", "branchkit e2e"]);
   execFileSync("git", ["-C", dir, "config", "commit.gpgsign", "false"]);
 }
 

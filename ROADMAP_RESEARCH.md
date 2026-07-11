@@ -6,14 +6,14 @@
 > Prisma workflow pain, and fast-clone techniques. The synthesized report comes first;
 > the detailed findings follow as appendices.
 >
-> Framing: **pg-worktrees is a database branching tool.** Postgres branches like git
+> Framing: **Branchkit is a database branching tool.** Postgres branches like git
 > does; a git worktree/branch is just the thing a database branch is named after and
 > handed to. The tool manages databases, never worktrees.
 
 ## TL;DR
 
 Database branching is a proven, loved category — Neon, PlanetScale, Supabase, Xata, and
-DBLab built businesses on exactly the verbs pg-worktrees already has (branch, reset,
+DBLab built businesses on exactly the verbs Branchkit already has (branch, reset,
 promote, refresh). But every one of them is cloud- or infrastructure-locked, and the
 local seat in the category is **empty**: Prisma's own docs repeatedly tell users "use a
 disposable database per branch" without providing one, PlanetScale-for-Postgres shipped
@@ -22,7 +22,7 @@ the category was vacated (Snaplet dead 2024, Neosync archived 2025).
 
 Two findings set the agenda:
 
-- **pg-worktrees already owns the hardest verb.** Merge-back is the thing the entire
+- **Branchkit already owns the hardest verb.** Merge-back is the thing the entire
   industry refuses to do — Neon and Xata explicitly ("database merges would be unsafe
   and ambiguous"). The migration-drift-guarded, auto-backed-up `promote` is more
   opinionated than anything any platform ships for Postgres. The roadmap should deepen
@@ -41,9 +41,9 @@ before, one-click revert after.
 ## The branching canon: what every successful platform converged on
 
 Across Neon, PlanetScale, Supabase, DBLab, and Xata, the same lifecycle shows up, and it
-maps one-to-one onto pg-worktrees' verbs:
+maps one-to-one onto Branchkit' verbs:
 
-| Category verb | Cloud exemplar | pg-worktrees today |
+| Category verb | Cloud exemplar | Branchkit today |
 |---|---|---|
 | Branch (instant, with data) | Neon copy-on-write, sub-second at any size | `create`/`ensure` — real but pg_dump-era slow on big bases |
 | Reset from parent | Neon's most-used op; DBLab `clone reset --latest` | Exists as `create` (drop + re-clone) but unnamed, unpromoted |
@@ -54,7 +54,7 @@ maps one-to-one onto pg-worktrees' verbs:
 | Staleness visibility | Neon "last data reset" panel | Nothing time- or content-based |
 
 The lesson isn't "copy the cloud" — it's that developers already know this grammar.
-Every gap above is a place where pg-worktrees has the mechanism but not the verb, the UI
+Every gap above is a place where Branchkit has the mechanism but not the verb, the UI
 moment, or the automation.
 
 ## The gaps, walked through the life of a database branch
@@ -88,7 +88,7 @@ orphaned branches by default.
 `CREATE DATABASE … STRATEGY = FILE_COPY` with `file_copy_method = clone` uses APFS
 block-sharing on macOS: a [6 GB database branches in 212 ms instead of 67 s](https://boringsql.com/posts/instant-database-clones/),
 near-zero extra disk. The preconditions — a connection-free template on one filesystem —
-are *exactly* the snapshot design pg-worktrees already has. Gate on
+are *exactly* the snapshot design Branchkit already has. Gate on
 `server_version >= 18`, fall back to today's path, badge it in the UI. This is
 Neon-grade branching on a plain local server, and it makes half the features below
 nearly free.
@@ -96,7 +96,7 @@ nearly free.
 **2. The database branches when the code branches.** Remove the human from branch
 creation: an opt-in per-project "auto-ensure" on the existing topology poll (a new
 worktree appearing *is* the signal), plus a Docker-free CLI entry point
-(`pg-worktrees ensure --worktree <path>` against the bundled binaries) so anything can
+(`branchkit ensure --worktree <path>` against the bundled binaries) so anything can
 trigger branching. `ensure` is already idempotent and non-destructive — it's built for
 exactly this.
 
@@ -158,7 +158,7 @@ local-Postgres equivalent exists.
 
 **11. Seed hook at branch creation.** Supabase's model (seed once, at creation) maps
 directly onto `create`/`ensure`, with per-branch overrides. Garnish, not the meal —
-pg-worktrees branches *with real data*, which is what Supabase and PlanetScale users
+Branchkit branches *with real data*, which is what Supabase and PlanetScale users
 explicitly beg for.
 
 ### Tier 3 — later, or watch
@@ -285,7 +285,7 @@ worktree.
 - **Agents**: >80% of Neon DBs are agent-created; snapshots-as-checkpoints is the
   flagship pattern ([AI versioning](https://neon.com/docs/ai/ai-database-versioning)).
 - **Merge-back: explicitly refused** ("database merges would be unsafe and ambiguous");
-  schema flows back only via migrations in CI. pg-worktrees' promote guard is *more*
+  schema flows back only via migrations in CI. Branchkit' promote guard is *more*
   opinionated than Neon's story here.
 - Loved: instant branch+connect, branch-per-PR automation, one-click re-sync with stable
   connection string, safety-by-default. Complaints: no merge-back, pricing anxiety.
@@ -298,7 +298,7 @@ worktree.
   revert** that loses ~no interim writes, three-way merge conflict detection
   ([deploy requests](https://planetscale.com/docs/vitess/schema-changes/deploy-requests)).
 - **Auto-copies migration-framework metadata** (Rails/Prisma bookkeeping tables) on
-  deploy — direct validation of pg-worktrees' `_prisma_migrations`-aware design.
+  deploy — direct validation of Branchkit' `_prisma_migrations`-aware design.
 - **PlanetScale for Postgres (GA late 2025): branches WITHOUT the workflow** — no deploy
   requests, no diff, no revert, no refresh-schema; "no automated way to merge schema
   changes between PlanetScale Postgres branches"
@@ -306,7 +306,7 @@ worktree.
   revertible promote" experience is unowned in Postgres-land.
 - Loved: "every dev gets their own database," fearless schema changes, semantic diffs,
   the revert window. Most-questioned choice: schema-only branches ("can't test DDL
-  without data") — pg-worktrees branches with real data.
+  without data") — Branchkit branches with real data.
 
 ## B.3 Supabase branching
 
@@ -316,7 +316,7 @@ worktree.
 - **Branching 2.0 / branching-without-git (2026 default)**: branches as first-class
   platform objects; in-dashboard **merge requests** with a schema diff from **pg-delta**;
   merge blocked when behind production ("update branch first" — the exact gate
-  pg-worktrees' `behind` verdict implements)
+  Branchkit' `behind` verdict implements)
   ([Branching 2.0](https://supabase.com/blog/branching-2-0)).
 - `supabase db reset` = recreate + replay migrations + reseed, one cheap command — the
   best-designed reset verb in the ecosystem.
@@ -454,7 +454,7 @@ unsolved seam: per-workspace runtime state — databases above all.**
    **workspace-ready-in-seconds**, which snapshot-clone branches already meet.
 6. **Fast reset to a known DB state is explicitly demanded** (PG18 HN thread).
 7. **Migration conflicts between parallel agents** (duplicate Prisma timestamps,
-   divergent histories) — pg-worktrees' drift assessment is the only tool surveyed that
+   divergent histories) — Branchkit' drift assessment is the only tool surveyed that
    addresses this at all.
 8. Review bandwidth, not agent count, is the human bottleneck — promote-safety verdicts
    belong where review happens (tray/dashboard — already true).

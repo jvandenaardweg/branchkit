@@ -1,9 +1,9 @@
 "use client";
 
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Input } from "@pg-worktrees/ui/components/input";
-import { Textarea } from "@pg-worktrees/ui/components/textarea";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Button } from "@branchkit/ui/components/button";
+import { Input } from "@branchkit/ui/components/input";
+import { Textarea } from "@branchkit/ui/components/textarea";
+import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 

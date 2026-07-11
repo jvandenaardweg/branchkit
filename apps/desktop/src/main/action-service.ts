@@ -4,7 +4,7 @@
  * both surfaces build identical `RunActionDeps`, share ONE in-flight/cancel registry, and
  * fire native notifications on completion regardless of where the action was triggered.
  */
-import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
+import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";

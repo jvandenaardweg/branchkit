@@ -2,11 +2,11 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import { injectConnection } from "@pg-worktrees/core/env-injection";
-import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
-import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { injectConnection } from "@branchkit/core/env-injection";
+import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
 import type { InjectionSettings, ProvisioningSettings } from "../shared/domain";
@@ -140,7 +140,7 @@ describe("runAction", () => {
   });
 
   it("create in file mode writes the connection string into the worktree file", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "pgwt-action-"));
+    const dir = await mkdtemp(join(tmpdir(), "branchkit-action-"));
     const injection: InjectionSettings = { mode: "file", targetFile: ".env", key: "DATABASE_URL" };
     const { ops } = fakeOps();
     const { onEvent } = collect();

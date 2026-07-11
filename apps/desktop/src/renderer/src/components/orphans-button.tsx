@@ -1,6 +1,6 @@
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@pg-worktrees/ui/components/popover";
+import { Badge } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@branchkit/ui/components/popover";
 import type { ActionKind, ActionRequest, OrphanNode } from "@shared/domain";
 
 import { OrphansDetail } from "./detail/orphans-detail";

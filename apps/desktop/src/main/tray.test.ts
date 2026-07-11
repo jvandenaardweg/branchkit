@@ -1,4 +1,4 @@
-import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
+import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { MenuItemConstructorOptions } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -239,16 +239,16 @@ beforeEach(() => {
 describe("initTray", () => {
   it("creates the tray, wires listeners, and renders a 'no project' menu initially", () => {
     initTray({ showMainWindow });
-    expect(currentTray().setToolTip).toHaveBeenCalledWith("pg-worktrees");
+    expect(currentTray().setToolTip).toHaveBeenCalledWith("Branchkit");
     expect(topoMock.subscribe).toHaveBeenCalledTimes(1);
     expect(electronMock.nativeTheme.on).toHaveBeenCalledWith("updated", expect.any(Function));
     // Initial render (no active project).
     expect(findItem("No project configured")).toBeDefined();
-    expect(findItem("Open pg-worktrees")).toBeDefined();
+    expect(findItem("Open Branchkit")).toBeDefined();
     expect(findByPrefix("Updated ")).toBeDefined();
     expect(flatten(lastTemplate()).some((i) => i.role === "quit")).toBe(true);
     // Muted icon, no attention count in the tooltip (setTitle is mac-only).
-    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("Branchkit");
   });
 
   it("degrades to window-only (no crash, no subscriptions) when Tray creation throws", () => {
@@ -296,7 +296,7 @@ describe("rendering from a topology update", () => {
     // switcher present (>1 project).
     expect(findItem("Project")).toBeDefined();
     // one red worktree → attention count in the tooltip on every platform…
-    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 1 needs attention");
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("Branchkit — 1 needs attention");
     // …and mirrored into the title (setTitle is a mac-only API; render was platform-pinned above).
     expect(currentTray().setTitle).toHaveBeenLastCalledWith("1", { fontType: "monospacedDigit" });
     // red overall tone → icon rebuilt.
@@ -312,14 +312,14 @@ describe("rendering from a topology update", () => {
     });
     currentTray().setTitle.mockClear(); // drop the initTray render (host platform)
     withPlatform("linux", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
-    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees — 2 need attention");
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("Branchkit — 2 need attention");
     expect(currentTray().setTitle).not.toHaveBeenCalled();
   });
 
   it("clears the mac title when nothing needs attention", () => {
     withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(graph({ worktrees: [worktree()] }))));
     expect(currentTray().setTitle).toHaveBeenLastCalledWith("", { fontType: "monospacedDigit" });
-    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("pg-worktrees");
+    expect(currentTray().setToolTip).toHaveBeenLastCalledWith("Branchkit");
   });
 
   it("shows 'No worktrees' when reachable with none, and omits snapshot/switcher branches", () => {
@@ -536,11 +536,11 @@ describe("project switcher", () => {
   });
 });
 
-describe("Open pg-worktrees", () => {
+describe("Open Branchkit", () => {
   it("invokes the injected showMainWindow", () => {
     storeMock.state.projects = [project("p1")];
     initTray({ showMainWindow });
-    findItem("Open pg-worktrees")?.click?.(undefined as never, undefined as never, undefined as never);
+    findItem("Open Branchkit")?.click?.(undefined as never, undefined as never, undefined as never);
     expect(showMainWindow).toHaveBeenCalled();
   });
 });

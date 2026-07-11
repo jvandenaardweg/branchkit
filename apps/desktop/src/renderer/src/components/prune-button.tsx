@@ -5,10 +5,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@pg-worktrees/ui/components/alert-dialog";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Notice } from "@pg-worktrees/ui/components/notice";
-import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
+} from "@branchkit/ui/components/alert-dialog";
+import { Button } from "@branchkit/ui/components/button";
+import { Notice } from "@branchkit/ui/components/notice";
+import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
 

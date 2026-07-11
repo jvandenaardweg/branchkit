@@ -1,6 +1,6 @@
-import { DrizzleMigrationAdapter } from "@pg-worktrees/core/adapters/drizzle";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import { PrismaMigrationAdapter } from "@pg-worktrees/core/adapters/prisma";
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { describe, expect, it } from "vitest";
 
 import { buildMigrationAdapter } from "./migration-factory";

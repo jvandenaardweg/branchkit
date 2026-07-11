@@ -1,8 +1,8 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { type MigrationDiffCounts, sumCounts } from "@pg-worktrees/core/migration-sql";
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
-import { detectCollationMismatch } from "@pg-worktrees/core/promote-presentation";
-import { assessMigrationStatus, basePendingMigrations, migrationsBehind } from "@pg-worktrees/core/worktree-migrations";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
+import { assessMigrationStatus, basePendingMigrations, migrationsBehind } from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -10,8 +10,8 @@ import {
   isBackupDbName,
   type NamingConfig,
   parseBackupTimestamp,
-} from "@pg-worktrees/core/worktree-naming";
-import { parseDbMeta } from "@pg-worktrees/core/worktree-ops";
+} from "@branchkit/core/worktree-naming";
+import { parseDbMeta } from "@branchkit/core/worktree-ops";
 
 import type {
   BackupNode,
