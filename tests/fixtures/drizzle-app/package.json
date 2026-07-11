@@ -1,5 +1,5 @@
 {
-  "name": "@pg-worktrees/fixture-drizzle-app",
+  "name": "@branchkit/fixture-drizzle-app",
   "version": "0.0.0",
   "private": true,
   "description": "Non-published fixture: a minimal real Drizzle project whose `drizzle-kit migrate` output the Drizzle adapter is conformance-tested against.",

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DirEntry, ListDirEntries } from "@pg-worktrees/core/adapters/adapter";
+import type { DirEntry, ListDirEntries } from "@branchkit/core/adapters/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { inspectRepoDir, isLocalConnectionString, type PathExists, type ReadTextFile } from "./repo-inspect";
@@ -205,7 +205,7 @@ describe("inspectRepoDir with the real filesystem (no injected fakes)", () => {
   });
 
   it("inspects a real repo directory using the default fs-backed readers", async () => {
-    repoDir = mkdtempSync(join(tmpdir(), "pgwt-repo-inspect-"));
+    repoDir = mkdtempSync(join(tmpdir(), "branchkit-repo-inspect-"));
     mkdirSync(join(repoDir, ".git"));
     mkdirSync(join(repoDir, "prisma", "migrations"), { recursive: true });
     mkdirSync(join(repoDir, "drizzle", "meta"), { recursive: true });
@@ -223,7 +223,7 @@ describe("inspectRepoDir with the real filesystem (no injected fakes)", () => {
   });
 
   it("returns safe defaults when the repo directory itself doesn't exist", async () => {
-    repoDir = join(tmpdir(), `pgwt-repo-inspect-missing-${Math.random().toString(36).slice(2)}`);
+    repoDir = join(tmpdir(), `branchkit-repo-inspect-missing-${Math.random().toString(36).slice(2)}`);
 
     const pick = await inspectRepoDir(repoDir);
 

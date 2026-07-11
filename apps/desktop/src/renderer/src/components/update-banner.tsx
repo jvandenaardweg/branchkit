@@ -1,4 +1,4 @@
-import { Button } from "@pg-worktrees/ui/components/button";
+import { Button } from "@branchkit/ui/components/button";
 import type { UpdateStatus } from "@shared/api";
 import { useEffect, useState } from "react";
 

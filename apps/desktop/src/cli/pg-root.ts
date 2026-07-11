@@ -1,10 +1,10 @@
 /**
  * Locate the bundled pg tool root for the CLI process.
  *
- * Packaged layout: the esbuild bundle lives at `<Resources>/cli/pg-worktrees.cjs`
+ * Packaged layout: the esbuild bundle lives at `<Resources>/cli/branchkit.cjs`
  * and the binaries at `<Resources>/pg/<platform>-<arch>/<major>/bin` — a sibling of
  * the cli directory. Dev (tsx from apps/desktop) falls back to
- * `resources/pg/<platform>-<arch>`. `PG_WORKTREES_PG_DIR` overrides both (tests,
+ * `resources/pg/<platform>-<arch>`. `BRANCHKIT_PG_DIR` overrides both (tests,
  * unusual installs).
  */
 import { existsSync } from "node:fs";
@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 import { pgPlatformArchDir } from "../main/pg-tool-runner";
 
 export function pgRootDirForCli(selfPath: string = process.argv[1] ?? ""): string {
-  const override = process.env.PG_WORKTREES_PG_DIR;
+  const override = process.env.BRANCHKIT_PG_DIR;
   if (override) {
     return override;
   }

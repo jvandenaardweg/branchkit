@@ -1,4 +1,4 @@
-import { Alert } from "@pg-worktrees/ui/components/alert";
+import { Alert } from "@branchkit/ui/components/alert";
 import type * as React from "react";
 
 export type NoticeTone = "amber" | "green" | "red";

@@ -9,8 +9,8 @@
  */
 import { join } from "node:path";
 
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { PrismaMigrationAdapter } from "@pg-worktrees/core/adapters/prisma";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createConnector } from "../../main/pg-client";

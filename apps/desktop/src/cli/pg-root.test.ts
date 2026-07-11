@@ -12,18 +12,18 @@ afterEach(() => {
 });
 
 describe("pgRootDirForCli", () => {
-  it("honors the PG_WORKTREES_PG_DIR override above everything", () => {
-    vi.stubEnv("PG_WORKTREES_PG_DIR", "/custom/pg");
-    expect(pgRootDirForCli("/anything/cli/pg-worktrees.cjs")).toBe("/custom/pg");
+  it("honors the BRANCHKIT_PG_DIR override above everything", () => {
+    vi.stubEnv("BRANCHKIT_PG_DIR", "/custom/pg");
+    expect(pgRootDirForCli("/anything/cli/branchkit.cjs")).toBe("/custom/pg");
   });
 
   it("resolves the packaged layout: pg/<platform>-<arch> as a sibling of the cli directory", async () => {
-    const resources = await mkdtemp(join(tmpdir(), "pgwt-pg-root-"));
+    const resources = await mkdtemp(join(tmpdir(), "branchkit-pg-root-"));
     await mkdir(join(resources, "cli"));
     await mkdir(join(resources, "pg", pgPlatformArchDir()), { recursive: true });
-    await writeFile(join(resources, "cli", "pg-worktrees.cjs"), "");
+    await writeFile(join(resources, "cli", "branchkit.cjs"), "");
 
-    expect(pgRootDirForCli(join(resources, "cli", "pg-worktrees.cjs"))).toBe(join(resources, "pg", pgPlatformArchDir()));
+    expect(pgRootDirForCli(join(resources, "cli", "branchkit.cjs"))).toBe(join(resources, "pg", pgPlatformArchDir()));
   });
 
   it("falls back to the dev checkout's resources/pg/<platform>-<arch> when no sibling exists", () => {
@@ -32,7 +32,7 @@ describe("pgRootDirForCli", () => {
   });
 
   it("defaults the self path to process.argv[1] when none is passed", () => {
-    vi.stubEnv("PG_WORKTREES_PG_DIR", "/default/pg");
+    vi.stubEnv("BRANCHKIT_PG_DIR", "/default/pg");
     expect(pgRootDirForCli()).toBe("/default/pg");
   });
 
@@ -40,7 +40,7 @@ describe("pgRootDirForCli", () => {
     const original = process.argv;
     process.argv = ["node"];
     try {
-      vi.stubEnv("PG_WORKTREES_PG_DIR", "/default/pg");
+      vi.stubEnv("BRANCHKIT_PG_DIR", "/default/pg");
       expect(pgRootDirForCli()).toBe("/default/pg");
     } finally {
       process.argv = original;

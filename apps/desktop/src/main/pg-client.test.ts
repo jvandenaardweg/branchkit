@@ -1,5 +1,5 @@
-import type { PgConnector, SqlClient } from "@pg-worktrees/core/pg-ports";
-import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

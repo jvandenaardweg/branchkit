@@ -1,4 +1,4 @@
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 

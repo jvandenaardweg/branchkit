@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cn } from "@branchkit/ui/lib/utils";
 import type * as React from "react";
 
 function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {

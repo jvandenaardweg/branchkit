@@ -1,6 +1,6 @@
-import { Checkbox } from "@pg-worktrees/ui/components/checkbox";
-import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@pg-worktrees/ui/components/field";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Checkbox } from "@branchkit/ui/components/checkbox";
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@branchkit/ui/components/field";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface CheckboxFieldProps {

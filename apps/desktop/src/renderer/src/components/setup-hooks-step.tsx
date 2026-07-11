@@ -6,7 +6,7 @@
  * whose install re-enables them.
  */
 
-import { Card } from "@pg-worktrees/ui/components/card";
+import { Card } from "@branchkit/ui/components/card";
 import type { IntegrationStatus, IntegrationsStatus } from "@shared/api";
 
 import { CliBanner, HookToolRow } from "./integration-card-parts";

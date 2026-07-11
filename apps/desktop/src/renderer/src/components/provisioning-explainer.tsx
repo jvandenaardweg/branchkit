@@ -1,5 +1,5 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
 
 const STEPS: Array<{ body: string; title: string }> = [
   {

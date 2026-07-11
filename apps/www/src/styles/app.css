@@ -1,4 +1,4 @@
-@import "@pg-worktrees/ui/globals.css";
+@import "@branchkit/ui/globals.css";
 
 /* Tailwind v4 resolves @source relative to the file that declares it, so the shared UI
  * sheet already scans packages/ui/src; this scans this app's own source. */

@@ -1,5 +1,5 @@
 {
-  "name": "pg-worktrees",
+  "name": "branchkit",
   "private": true,
   "version": "0.0.0",
   "description": "Per-worktree Postgres database manager (monorepo).",
@@ -16,8 +16,8 @@
     "lint": "turbo run lint --continue",
     "test": "turbo run test",
     "format": "turbo run format",
-    "desktop": "pnpm --filter=@pg-worktrees/desktop dev",
-    "www": "pnpm --filter=@pg-worktrees/www dev"
+    "desktop": "pnpm --filter=@branchkit/desktop dev",
+    "www": "pnpm --filter=@branchkit/www dev"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.0",

@@ -208,7 +208,7 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
 
 describe("findPrismaMigrationsPath traversal limits", () => {
   it("returns null (never throws) when the repo directory cannot be read", async () => {
-    expect(await findPrismaMigrationsPath("/nonexistent/pgwt/xyz-does-not-exist-42")).toBeNull();
+    expect(await findPrismaMigrationsPath("/nonexistent/branchkit/xyz-does-not-exist-42")).toBeNull();
   });
 
   it("stops at the max directory budget without a match", async () => {

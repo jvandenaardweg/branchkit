@@ -19,9 +19,9 @@
  * navigation is plain (no ?fresh handoff), which is why the topology no longer auto-refreshes.
  */
 
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { CliInstallStatus, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { planWizardSteps, type WizardPlan, type WizardStep } from "@shared/setup-wizard-model";
 import { useCallback, useRef, useState } from "react";
@@ -271,7 +271,7 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
           </div>
         ) : (
           <p className="text-muted-foreground text-xs">
-            Installs to <span className="font-mono">{cli.target || "~/.local/bin/pg-worktrees"}</span>. No Docker required. Uninstall
+            Installs to <span className="font-mono">{cli.target || "~/.local/bin/branchkit"}</span>. No Docker required. Uninstall
             anytime from Settings.
           </p>
         )}

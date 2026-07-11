@@ -12,7 +12,7 @@
     "paths": {
       "@renderer/*": ["./src/renderer/src/*"],
       "@shared/*": ["./src/shared/*"],
-      "@pg-worktrees/ui/*": ["../../packages/ui/src/*"]
+      "@branchkit/ui/*": ["../../packages/ui/src/*"]
     }
   },
   "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/preload/**/*.ts", "src/shared/**/*.ts"],

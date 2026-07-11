@@ -1,5 +1,5 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Button } from "@branchkit/ui/components/button";
+import { cn } from "@branchkit/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
 import type { ActivityEntry } from "../hooks/use-action-runner";

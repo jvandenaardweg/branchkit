@@ -6,9 +6,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@pg-worktrees/ui/components/alert-dialog";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Input } from "@pg-worktrees/ui/components/input";
+} from "@branchkit/ui/components/alert-dialog";
+import { Button } from "@branchkit/ui/components/button";
+import { Input } from "@branchkit/ui/components/input";
 import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";

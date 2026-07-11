@@ -235,7 +235,7 @@ jobs:
 
       # Build core/ui (the desktop dependency graph) before packaging.
       - name: Build dependencies
-        run: pnpm turbo run build --filter=@pg-worktrees/desktop...
+        run: pnpm turbo run build --filter=@branchkit/desktop...
 
       # Signs, notarizes, and (publish=always) uploads dmg + zip + blockmaps and the
       # MERGED latest-mac.yml (arm64 + x64 entries) onto the release-please release.
@@ -243,7 +243,7 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
         # `--` forwards the flags to the script's trailing electron-builder unambiguously.
-        run: pnpm --filter=@pg-worktrees/desktop dist -- --publish "$PUBLISH" --mac --arm64 --x64
+        run: pnpm --filter=@branchkit/desktop dist -- --publish "$PUBLISH" --mac --arm64 --x64
 
       # Dry run (publish=never): keep the artifacts on the workflow run for inspection.
       - uses: actions/upload-artifact@v4
@@ -334,13 +334,13 @@ jobs:
           done
 
       - name: Build dependencies
-        run: pnpm turbo run build --filter=@pg-worktrees/desktop...
+        run: pnpm turbo run build --filter=@branchkit/desktop...
 
       # Uploads the AppImage + latest-linux.yml onto the release (publish=always).
       - name: Package + publish (AppImage)
         env:
           PUBLISH: ${{ inputs.publish }}
-        run: pnpm --filter=@pg-worktrees/desktop dist -- --publish "$PUBLISH" --linux
+        run: pnpm --filter=@branchkit/desktop dist -- --publish "$PUBLISH" --linux
 
       - uses: actions/upload-artifact@v4
         if: inputs.publish == 'never'

@@ -1,4 +1,4 @@
-import { Button } from "@pg-worktrees/ui/components/button";
+import { Button } from "@branchkit/ui/components/button";
 import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@shared/domain";
 import type { ReactNode, Ref } from "react";
 import { memo } from "react";

@@ -1,5 +1,5 @@
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@pg-worktrees/ui/components/empty";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@branchkit/ui/components/empty";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface EmptyStateProps {

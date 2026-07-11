@@ -3,21 +3,21 @@ import { describe, expect, it } from "vitest";
 import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy";
 
 const PACKAGED = {
-  packagedIndexPath: "/Applications/pg-worktrees.app/Contents/Resources/app.asar/out/renderer/index.html",
+  packagedIndexPath: "/Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html",
   rendererDevUrl: undefined,
 };
 const DEV = { packagedIndexPath: PACKAGED.packagedIndexPath, rendererDevUrl: "http://localhost:5173/" };
 
 describe("isAppRendererUrl (packaged)", () => {
   it("accepts the app's own index.html file URL", () => {
-    expect(isAppRendererUrl("file:///Applications/pg-worktrees.app/Contents/Resources/app.asar/out/renderer/index.html", PACKAGED)).toBe(
+    expect(isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html", PACKAGED)).toBe(
       true
     );
   });
 
   it("accepts the entry URL with a hash or query", () => {
     expect(
-      isAppRendererUrl("file:///Applications/pg-worktrees.app/Contents/Resources/app.asar/out/renderer/index.html#x?y=1", PACKAGED)
+      isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html#x?y=1", PACKAGED)
     ).toBe(true);
   });
 

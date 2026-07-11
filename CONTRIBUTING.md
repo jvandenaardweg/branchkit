@@ -1,6 +1,6 @@
-# Contributing to pg-worktrees
+# Contributing to Branchkit
 
-`pg-worktrees` is a database-branching tool for local Postgres, shipped as a macOS Electron
+Branchkit is a database-branching tool for local Postgres, shipped as a macOS Electron
 app. This document covers building it from source, the repo layout, and the dev-only Docker
 CLI. For what the tool _does_ and how to use it, see the [README](README.md).
 
@@ -51,9 +51,9 @@ pnpm test          # vitest (packages/core and apps/desktop)
 Single test:
 
 ```bash
-pnpm --filter=@pg-worktrees/core exec vitest run src/worktree-naming.test.ts
-pnpm --filter=@pg-worktrees/core exec vitest run -t "assessMigrationStatus"   # by name
-pnpm --filter=@pg-worktrees/desktop exec vitest run src/main/actions.test.ts
+pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
+pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by name
+pnpm --filter=@branchkit/desktop exec vitest run src/main/actions.test.ts
 ```
 
 ## Build & package the app
@@ -61,10 +61,10 @@ pnpm --filter=@pg-worktrees/desktop exec vitest run src/main/actions.test.ts
 The app is built and packaged from `apps/desktop`, not via the Turbo `build` task:
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop vendor:pg   # vendor per-arch pg_dump/pg_restore binaries
-pnpm --filter=@pg-worktrees/desktop compile     # build:cli + electron-vite build
-pnpm --filter=@pg-worktrees/desktop pack:dir    # unsigned local app bundle (no signing needed)
-pnpm --filter=@pg-worktrees/desktop dist        # produce the signed .dmg + .zip (electron-builder)
+pnpm --filter=@branchkit/desktop vendor:pg   # vendor per-arch pg_dump/pg_restore binaries
+pnpm --filter=@branchkit/desktop compile     # build:cli + electron-vite build
+pnpm --filter=@branchkit/desktop pack:dir    # unsigned local app bundle (no signing needed)
+pnpm --filter=@branchkit/desktop dist        # produce the signed .dmg + .zip (electron-builder)
 ```
 
 `notarize: true` is set in `apps/desktop/electron-builder.yml`, but it **skips gracefully**
@@ -90,12 +90,12 @@ Releases are automated end-to-end (see `.github/workflows/`):
 
 ## The CLI in development
 
-The standalone `pg-worktrees` CLI (the one the app installs onto your PATH) lives in
+The standalone `branchkit` CLI (the one the app installs onto your PATH) lives in
 `apps/desktop/src/cli/` and is the only CLI — the old Docker-based `worktree:db:*` scripts
 were retired once it reached full command parity. Run it from source with:
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <command>
+pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 ```
 
 Docker is now needed only by the testcontainers-backed integration tests (auto-skipped
@@ -104,7 +104,7 @@ when unavailable).
 ## Architecture invariants
 
 - **Never guess database names or reimplement migration logic in the app** — import from
-  `@pg-worktrees/core`. This is the single most important rule.
+  `@branchkit/core`. This is the single most important rule.
 - **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`,
   compared against the primary worktree.
 - **DB names are string-interpolated into SQL**, so every name must pass

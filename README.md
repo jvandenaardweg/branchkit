@@ -1,11 +1,11 @@
-# pg-worktrees
+# Branchkit
 
 **Git-style database branching for local Postgres.** Every git worktree gets its own
 database — a near-instant clone _with your real data_ from an idle snapshot of your base dev
 DB — so parallel branches and AI agents never stomp each other's schema, migrations, or seed
 data.
 
-**Your ORM owns migrations.** pg-worktrees never diffs schemas or generates DDL. It branches
+**Your ORM owns migrations.** Branchkit never diffs schemas or generates DDL. It branches
 _data_ and guards merge-back against your migration history — the migration files in git stay
 the single source of truth.
 
@@ -46,12 +46,12 @@ fights over.
 
 ## Install
 
-pg-worktrees ships for **macOS** (Apple Silicon + Intel) and **Linux** (x64).
+Branchkit ships for **macOS** (Apple Silicon + Intel) and **Linux** (x64).
 
 1. Download from [Releases](https://github.com/jvandenaardweg/pg-worktrees/releases/latest):
    the `…-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel mac), or the `…-x64.AppImage`
    on Linux.
-2. macOS: drag **pg-worktrees** into Applications and launch it. Linux: make the
+2. macOS: drag **Branchkit** into Applications and launch it. Linux: make the
    AppImage executable (`chmod +x`) and run it.
 
 Updates are delivered **in the app** — it checks GitHub Releases in the background, shows a
@@ -137,7 +137,7 @@ flowchart LR
 
 ## Your migrations stay the source of truth
 
-pg-worktrees **never diffs schemas or writes DDL** — all schema movement is a wholesale
+Branchkit **never diffs schemas or writes DDL** — all schema movement is a wholesale
 `pg_dump | pg_restore` or a template copy, and it never runs `prisma migrate` or
 `drizzle-kit migrate` for you.
 
@@ -157,7 +157,7 @@ promote proceeds with a "schema safety unverified" warning.)
 
 ## Why not just…
 
-| Capability | Cloud branching services | Schema-snapshot local tools | **pg-worktrees** |
+| Capability | Cloud branching services | Schema-snapshot local tools | **Branchkit** |
 |---|---|---|---|
 | Instant branch **with real data** | ✓ copy-on-write | ⚠️ schema-only or empty | ✓ template clone of real data |
 | Parallel live DBs, one per worktree | ✓ per-branch endpoint | ⚠️ one working DB reset in place | ✓ a live DB per worktree, at once |
@@ -172,19 +172,19 @@ Legend: ✓ full · ⚠️ partial · ✗ none.
 
 ## Command-line tool
 
-Install the bundled **`pg-worktrees`** CLI from **Settings → "Install command-line tool"** —
+Install the bundled **`branchkit`** CLI from **Settings → "Install command-line tool"** —
 Docker-free, and shares the app's exact naming and safety logic:
 
 ```bash
-pg-worktrees ensure  --worktree <path>   # clone the branch DB if missing + write .env.local
-pg-worktrees status                      # this branch's DB + migration drift (same verdict as the app)
-pg-worktrees list [--json]               # list branch databases with provenance
-pg-worktrees create | drop | promote     # re-clone / drop / promote this branch's DB (guarded, confirmed)
-pg-worktrees refresh                     # rebuild the snapshot from base
-pg-worktrees backup [list|drop|restore]  # manage timestamped backups of base
-pg-worktrees orphans | sweep             # find / drop clone DBs whose worktree is gone
-pg-worktrees removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
-pg-worktrees hook <claude|cursor|conductor>   # print the hook config for that tool
+branchkit ensure  --worktree <path>   # clone the branch DB if missing + write .env.local
+branchkit status                      # this branch's DB + migration drift (same verdict as the app)
+branchkit list [--json]               # list branch databases with provenance
+branchkit create | drop | promote     # re-clone / drop / promote this branch's DB (guarded, confirmed)
+branchkit refresh                     # rebuild the snapshot from base
+branchkit backup [list|drop|restore]  # manage timestamped backups of base
+branchkit orphans | sweep             # find / drop clone DBs whose worktree is gone
+branchkit removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
+branchkit hook <claude|cursor|conductor>   # print the hook config for that tool
 ```
 
 Every command has `--help` and `--json`; destructive ones confirm on a TTY and take
@@ -238,5 +238,5 @@ The source code is licensed under the **GNU Affero General Public License v3.0 o
 commercially — but any distributed or network-served derivative must also be released
 under the AGPL and make its complete source available.
 
-The **pg-worktrees** name, logo, and branding are **not** covered by that license. See
+The **Branchkit** name, logo, and branding are **not** covered by that license. See
 [TRADEMARK.md](TRADEMARK.md) — in short, forks must ship under a different name.

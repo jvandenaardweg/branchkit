@@ -20,13 +20,13 @@
  * test-then-create/update flow and only hands the id/name onward.
  */
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Input } from "@pg-worktrees/ui/components/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
-import { Field } from "@pg-worktrees/ui/components/labeled-field";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { Button } from "@branchkit/ui/components/button";
+import { Input } from "@branchkit/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { Field } from "@branchkit/ui/components/labeled-field";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { MigrationType, ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

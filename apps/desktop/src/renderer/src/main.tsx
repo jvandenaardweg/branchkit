@@ -1,5 +1,5 @@
-import { Toaster } from "@pg-worktrees/ui/components/sonner";
-import { TooltipProvider } from "@pg-worktrees/ui/components/tooltip";
+import { Toaster } from "@branchkit/ui/components/sonner";
+import { TooltipProvider } from "@branchkit/ui/components/tooltip";
 import { createHashHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
