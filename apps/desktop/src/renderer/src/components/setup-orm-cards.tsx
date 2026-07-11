@@ -63,8 +63,10 @@ export function SetupOrmCards({
             onClick={() => onSelect(type)}
             type="button"
           >
+            {/* Straddles the top border so it never crowds the icon; only the left/middle
+                cards can carry it ("Other" is never detected), so it can't overflow the row. */}
             {detected === type ? (
-              <Badge className="absolute top-1.5 right-1.5" tone="green">
+              <Badge className="-top-2.5 -right-2 absolute" tone="green">
                 Detected
               </Badge>
             ) : null}
