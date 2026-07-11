@@ -35,7 +35,7 @@ import { useController, useForm } from "react-hook-form";
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, RefreshIcon, XIcon } from "./icons";
-import { SetupOrmCards } from "./setup-orm-cards";
+import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
 
 export function SetupProjectStep({
@@ -321,7 +321,7 @@ export function SetupProjectStep({
         </Field>
         <Field label="ORM">
           <div className="flex flex-col gap-1.5">
-            <SetupOrmCards
+            <OrmCards
               detected={detectedOrm}
               onSelect={(type) => {
                 ormPicked.current = true;
