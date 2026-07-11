@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Bundle the standalone CLI (src/cli/index.ts) into a single CJS file at
- * resources/cli/pg-worktrees.cjs, shipped into the app bundle via
+ * resources/cli/branchkit.cjs, shipped into the app bundle via
  * electron-builder extraResources and executed through the PATH shim the app
- * installs (`exec node <Resources>/cli/pg-worktrees.cjs`).
+ * installs (`exec node <Resources>/cli/branchkit.cjs`).
  *
  * `pg` is bundled in (the CLI runs outside the app's node_modules); `pg-native`
  * stays external — pg requires it inside a try/catch, so absence is fine.
@@ -18,7 +18,7 @@ import { build } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const outfile = join(root, "resources", "cli", "pg-worktrees.cjs");
+const outfile = join(root, "resources", "cli", "branchkit.cjs");
 mkdirSync(dirname(outfile), { recursive: true });
 
 await build({
@@ -32,7 +32,7 @@ await build({
   // src/main module fails the smoke run below instead of silently bundling
   // electron's export (a path string outside Electron).
   external: ["electron", "pg-native"],
-  define: { __PGWT_VERSION__: JSON.stringify(pkg.version) },
+  define: { __BRANCHKIT_VERSION__: JSON.stringify(pkg.version) },
   sourcemap: false,
   logLevel: "info",
 });

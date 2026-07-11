@@ -1,5 +1,5 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Button } from "@branchkit/ui/components/button";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { PurgePreviewEntry } from "@shared/domain";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";

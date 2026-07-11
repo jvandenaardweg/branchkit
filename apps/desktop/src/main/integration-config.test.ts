@@ -6,8 +6,8 @@ import { CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND, POR
 /** A config written by an older build that baked the user's absolute shim path. */
 const STALE_CLAUDE = JSON.stringify({
   hooks: {
-    WorktreeCreate: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/pg-worktrees" claude-create' }] }],
-    WorktreeRemove: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/pg-worktrees" claude-remove' }] }],
+    WorktreeCreate: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/branchkit" claude-create' }] }],
+    WorktreeRemove: [{ hooks: [{ type: "command", command: '"/Users/old/.local/bin/branchkit" claude-remove' }] }],
   },
 });
 
@@ -93,8 +93,8 @@ describe("claude — merge", () => {
   it("skips matcher entries whose hooks field is not an array while replacing our stale command", () => {
     const content = JSON.stringify({
       hooks: {
-        WorktreeCreate: [{ hooks: "nope" }, { hooks: [{ type: "command", command: '"/old/.local/bin/pg-worktrees" claude-create' }] }],
-        WorktreeRemove: [{ hooks: [{ type: "command", command: '"/old/.local/bin/pg-worktrees" claude-remove' }] }],
+        WorktreeCreate: [{ hooks: "nope" }, { hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" claude-create' }] }],
+        WorktreeRemove: [{ hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" claude-remove' }] }],
       },
     });
     const merged = JSON.parse(mergeClaude(content));
@@ -115,7 +115,7 @@ describe("cursor — detect", () => {
     expect(detectCursor(null)).toBe("not-configured");
     expect(detectCursor(JSON.stringify({ "setup-worktree": ["npm ci"] }))).toBe("not-configured");
     expect(detectCursor(mergeCursor(null))).toBe("configured");
-    expect(detectCursor(JSON.stringify({ "setup-worktree": ['"/Users/old/.local/bin/pg-worktrees" ensure'] }))).toBe("stale");
+    expect(detectCursor(JSON.stringify({ "setup-worktree": ['"/Users/old/.local/bin/branchkit" ensure'] }))).toBe("stale");
     expect(detectCursor(JSON.stringify({ "setup-worktree": "./setup.sh" }))).toBe("manual");
     expect(detectCursor("[]")).toBe("manual");
   });
@@ -138,7 +138,7 @@ describe("cursor — merge", () => {
   });
 
   it("replaces a stale command in place, wherever it lives", () => {
-    const stale = JSON.stringify({ "setup-worktree-unix": ["npm ci", '"/Users/old/.local/bin/pg-worktrees" ensure'] });
+    const stale = JSON.stringify({ "setup-worktree-unix": ["npm ci", '"/Users/old/.local/bin/branchkit" ensure'] });
     const merged = JSON.parse(mergeCursor(stale));
     expect(merged["setup-worktree-unix"]).toEqual(["npm ci", CURSOR_SETUP_COMMAND]);
     expect(merged["setup-worktree"]).toBeUndefined();
@@ -207,7 +207,7 @@ describe("cursor — remove", () => {
   });
 
   it("removes stale commands wherever they live and leaves the script-path form alone", () => {
-    const stale = JSON.stringify({ "setup-worktree-unix": ['"/Users/old/.local/bin/pg-worktrees" ensure'] });
+    const stale = JSON.stringify({ "setup-worktree-unix": ['"/Users/old/.local/bin/branchkit" ensure'] });
     expect(JSON.parse(removeCursor(stale))).toEqual({});
     const script = JSON.stringify({ "setup-worktree": "./setup.sh" }, null, 2);
     expect(removeCursor(script)).toBe(`${script}\n`);

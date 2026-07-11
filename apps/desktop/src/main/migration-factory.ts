@@ -1,9 +1,9 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
-// "electron" here would break the shipped pg-worktrees command (build-cli.mjs smoke-checks this).
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { DrizzleMigrationAdapter } from "@pg-worktrees/core/adapters/drizzle";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import { PrismaMigrationAdapter } from "@pg-worktrees/core/adapters/prisma";
+// "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 
 import type { MigrationSettings } from "../shared/domain";
 

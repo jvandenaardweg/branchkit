@@ -36,8 +36,8 @@ The `apps/www` landing page scaffold and its deploy workflow
 - [ ] Add repo secret `CLOUDFLARE_ACCOUNT_ID` (dashboard → Workers & Pages → Account ID).
 - [ ] Trigger the first deploy — merge to `main` (touching `apps/www/**`) or run the
       **Deploy www** workflow manually (`workflow_dispatch`) — and confirm the
-      `pg-worktrees-www` worker comes up on its `*.workers.dev` URL.
-- [ ] (Optional) Attach a custom domain to the `pg-worktrees-www` worker in the Cloudflare
+      `branchkit-www` worker comes up on its `*.workers.dev` URL.
+- [ ] (Optional) Attach a custom domain to the `branchkit-www` worker in the Cloudflare
       dashboard.
 
 ## Other

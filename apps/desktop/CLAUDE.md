@@ -31,7 +31,7 @@ which reaches main exclusively through the typed `window.api` bridge
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.
 - **Zero-click provisioning**: `cli-config.ts` exports non-secret settings to
   `<userData>/cli-projects.json` for the standalone CLI; `cli-install[-model].ts` writes
-  the `~/.local/bin/pg-worktrees` shim; `integration-templates.ts` /
+  the `~/.local/bin/branchkit` shim; `integration-templates.ts` /
   `integration-config.ts` / `integrations.ts` detect + merge hook config
   (`.claude/settings.json`, `.cursor/worktrees.json`) into the managed repo;
   `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
@@ -55,12 +55,12 @@ which reaches main exclusively through the typed `window.api` bridge
 - `src/shared/` — `api.ts` (the IPC channel contract) and `domain.ts` (shared types; the
   migration/provenance/drift types are **type-only re-exports from core**, not re-declared).
 - `src/renderer/` — the React UI (components / hooks / lib). Promote-safety presentation
-  comes from `@pg-worktrees/core/promote-presentation`; do **not** re-derive it. UI
+  comes from `@branchkit/core/promote-presentation`; do **not** re-derive it. UI
   conventions live in `.claude/rules/ui-conventions.md`.
 - `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
   list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove`),
   commander-based (`program.ts` routes, `commands*.ts` implement, `output.ts` renders),
-  bundled to `resources/cli/pg-worktrees.cjs` by `build:cli` (which injects the version),
+  bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
   Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
   (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
@@ -68,12 +68,12 @@ which reaches main exclusively through the typed `window.api` bridge
   `--url` → `DATABASE_URL` → the primary checkout's `.env`, and non-secret project
   settings from `<userData>/cli-projects.json` (falling back to
   `defaultNamingForBase`-derived defaults), so CLI and app can never derive different
-  names or policies. Dev: `pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <cmd>`.
+  names or policies. Dev: `pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>`.
 
 ## Commands
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop exec vitest run src/main/actions.test.ts   # single test
-pnpm --filter=@pg-worktrees/desktop compile     # build:cli + electron-vite build
-pnpm --filter=@pg-worktrees/desktop dist        # package with electron-builder
+pnpm --filter=@branchkit/desktop exec vitest run src/main/actions.test.ts   # single test
+pnpm --filter=@branchkit/desktop compile     # build:cli + electron-vite build
+pnpm --filter=@branchkit/desktop dist        # package with electron-builder
 ```

@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import type { OnEvent, PgToolRunner } from "@pg-worktrees/core/pg-ports";
+import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { pickPgMajor } from "./pg-major";
 

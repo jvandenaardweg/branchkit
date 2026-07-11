@@ -1,5 +1,5 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cn } from "@branchkit/ui/lib/utils";
 
 function Switch({
   className,

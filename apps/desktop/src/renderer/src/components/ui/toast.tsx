@@ -1,4 +1,4 @@
-import { toast } from "@pg-worktrees/ui/components/sonner";
+import { toast } from "@branchkit/ui/components/sonner";
 
 /** Toast kind — drives the type-matching colored icon rendered by the shared <Toaster>. */
 type ToastType = "success" | "error" | "warning" | "info";

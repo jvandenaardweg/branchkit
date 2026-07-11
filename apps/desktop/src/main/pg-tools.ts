@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 
-import type { PgToolRunner } from "@pg-worktrees/core/pg-ports";
+import type { PgToolRunner } from "@branchkit/core/pg-ports";
 import { app } from "electron";
 
 import { availablePgMajorsAt, createPgToolRunnerAt, pgBinDirAt, pgPlatformArchDir } from "./pg-tool-runner";

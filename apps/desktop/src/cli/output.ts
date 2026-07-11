@@ -9,7 +9,7 @@
  */
 import { createInterface } from "node:readline/promises";
 
-import type { OnEvent } from "@pg-worktrees/core/pg-ports";
+import type { OnEvent } from "@branchkit/core/pg-ports";
 import { createColors } from "picocolors";
 
 /**

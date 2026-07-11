@@ -14,11 +14,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { memoizeListDirEntries, readDirEntries } from "@pg-worktrees/core/adapters/adapter";
-import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
-import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
-import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
+import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
+import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
 
 import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
 import { DEFAULT_PROVISIONING } from "../shared/domain";
@@ -43,20 +43,18 @@ export function appDataRoot(
 
 /**
  * Candidate export locations, most authoritative first: the explicit override,
- * the app's userData (productName `pg-worktrees`, shared by packaged and dev runs),
- * then the legacy dev path from before productName was set (an unpackaged Electron
- * derived it from the package name).
+ * then the app's userData (productName `Branchkit`, shared by packaged and dev runs).
  */
 function cliProjectsCandidates(): string[] {
-  const override = process.env.PG_WORKTREES_CONFIG;
+  const override = process.env.BRANCHKIT_CONFIG;
   if (override) {
     return [override];
   }
   const appData = appDataRoot();
-  return [join(appData, "pg-worktrees", "cli-projects.json"), join(appData, "@pg-worktrees", "desktop", "cli-projects.json")];
+  return [join(appData, "Branchkit", "cli-projects.json")];
 }
 
-/** The first export file that exists (current path wins over the legacy dev path), or null when none does. */
+/** The first export file that exists, or null when none does. */
 export function cliProjectsPath(): string | null {
   return cliProjectsCandidates().find((path) => existsSync(path)) ?? null;
 }

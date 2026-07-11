@@ -1,5 +1,5 @@
 /**
- * The pg-worktrees command tree (commander). This module owns argv → command
+ * The branchkit command tree (commander). This module owns argv → command
  * routing, help text, and the exit-code contract; the commands themselves live
  * in ./commands (worktree-targeted) and ./commands-server (project-targeted).
  *
@@ -27,9 +27,9 @@ import { type CliIo, createEventRenderer, defaultIo, type EventRenderer, exitCod
 
 // Injected by build-cli.mjs (esbuild define) in the shipped bundle; dev runs show
 // "dev". Only one arm can ever execute per build, so the ternary is uncoverable.
-declare const __PGWT_VERSION__: string | undefined;
+declare const __BRANCHKIT_VERSION__: string | undefined;
 /* v8 ignore next */
-const VERSION = typeof __PGWT_VERSION__ === "string" ? __PGWT_VERSION__ : "dev";
+const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION__ : "dev";
 
 /**
  * Wrap a command body with the event renderer's lifecycle so a spinner can
@@ -54,7 +54,7 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
   const print = (line: string): void => io.writeOut(line);
 
   program
-    .name("pg-worktrees")
+    .name("branchkit")
     .description(
       "Database branches for git worktrees — every branch gets its own Postgres database, cloned instantly from a snapshot of your dev data. Docker-free, app-bundled."
     )
@@ -258,7 +258,7 @@ export async function runCli(argv: string[], deps: CommandDeps = DEFAULT_DEPS, i
   const program = buildProgram(deps, io);
   try {
     if (argv.length === 0) {
-      // A bare `pg-worktrees` is a discovery gesture, not a mistake: full help, exit 0.
+      // A bare `branchkit` is a discovery gesture, not a mistake: full help, exit 0.
       program.outputHelp();
       return 0;
     }
@@ -270,7 +270,7 @@ export async function runCli(argv: string[], deps: CommandDeps = DEFAULT_DEPS, i
       // Commander has already printed its message through configureOutput.
       return error.exitCode === 0 ? 0 : 2;
     }
-    io.writeErr(`pg-worktrees: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.writeErr(`branchkit: ${error instanceof Error ? error.message : String(error)}\n`);
     return exitCodeForError(error);
   }
 }

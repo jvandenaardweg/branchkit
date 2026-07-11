@@ -4,8 +4,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@pg-worktrees/ui/components/alert-dialog";
-import { Button } from "@pg-worktrees/ui/components/button";
+} from "@branchkit/ui/components/alert-dialog";
+import { Button } from "@branchkit/ui/components/button";
 import ReactMarkdown, { type Components } from "react-markdown";
 
 interface ChangelogDialogProps {

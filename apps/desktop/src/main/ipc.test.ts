@@ -74,9 +74,9 @@ vi.mock("electron", () => ({
   shell: { openPath: h.openPath },
 }));
 vi.mock("node:fs", () => ({ existsSync: h.existsSync, statSync: h.statSync }));
-vi.mock("@pg-worktrees/core/worktree-naming", () => ({ isBackupDbName: h.isBackupDbName }));
-vi.mock("@pg-worktrees/core/env-injection", () => ({ detectInjectionTarget: h.detectInjectionTarget }));
-vi.mock("@pg-worktrees/core/worktree-ops", () => ({
+vi.mock("@branchkit/core/worktree-naming", () => ({ isBackupDbName: h.isBackupDbName }));
+vi.mock("@branchkit/core/env-injection", () => ({ detectInjectionTarget: h.detectInjectionTarget }));
+vi.mock("@branchkit/core/worktree-ops", () => ({
   backupBehindMain: h.backupBehindMain,
   listManagedDbs: h.listManagedDbs,
   setWorktreeDbProtected: h.setWorktreeDbProtected,

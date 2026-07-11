@@ -1,5 +1,5 @@
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Card } from "@branchkit/ui/components/card";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { IntegrationsStatus } from "@shared/api";
 import type { ProjectSummary } from "@shared/domain";
 import { Link } from "@tanstack/react-router";

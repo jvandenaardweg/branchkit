@@ -5,12 +5,12 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
-// `@pg-worktrees/core` exports raw .ts (its package exports map points at src/*.ts),
+// `@branchkit/core` exports raw .ts (its package exports map points at src/*.ts),
 // so it must be bundled + transpiled into the main chunk, not externalized (Node
 // can't require .ts). `electron-store` (v10+) is ESM-only while the main chunk is
 // CJS, so it must be bundled too. Every other dependency (pg, electron-updater)
 // stays external and is resolved from node_modules at runtime.
-const CORE = "@pg-worktrees/core";
+const CORE = "@branchkit/core";
 
 export default defineConfig({
   main: {

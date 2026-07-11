@@ -1,4 +1,4 @@
-import type { MigrationStatus } from "@pg-worktrees/core/promote-presentation";
+import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import { describe, expect, it } from "vitest";
 
 import type { BaseLikeNode, ProjectSummary, TopologyGraph, WorktreeNode } from "../shared/domain";

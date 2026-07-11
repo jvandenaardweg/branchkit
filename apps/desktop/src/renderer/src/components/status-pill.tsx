@@ -13,10 +13,10 @@ import {
   unmergedMigrationsWarning,
   type WorktreeVerdict,
   worktreeVerdict,
-} from "@pg-worktrees/core/promote-presentation";
-import { Badge, DOT_TONES, type Tone } from "@pg-worktrees/ui/components/badge";
-import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+} from "@branchkit/core/promote-presentation";
+import { Badge, DOT_TONES, type Tone } from "@branchkit/ui/components/badge";
+import { Tooltip } from "@branchkit/ui/components/tooltip";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationStatus } from "@shared/domain";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 

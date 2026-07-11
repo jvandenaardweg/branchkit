@@ -8,7 +8,7 @@
  * safe default naming set (the same gate the old imperative form applied via its
  * `defaultNamingForBase` try/catch), so Continue is enabled only when creation can succeed.
  */
-import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
+import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import type { RepoDirPick } from "@shared/domain";
 import { z } from "zod";
 

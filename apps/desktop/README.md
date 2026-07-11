@@ -1,4 +1,4 @@
-# @pg-worktrees/desktop
+# @branchkit/desktop
 
 A standalone Electron app (macOS + Linux) that brings database branching to your local Postgres:
 every git worktree/branch works against its own database branch — instantly cloned from
@@ -6,7 +6,7 @@ an idle snapshot of a base database — so parallel branches never stomp each ot
 schema or migration history. It manages databases, never worktrees. Multi-project:
 point it at any repo + Postgres server.
 
-It is built on `@pg-worktrees/core` (the naming/migration/DB-ops source of truth). No
+It is built on `@branchkit/core` (the naming/migration/DB-ops source of truth). No
 Docker: all SQL runs through the `pg` client in-process and dump/restore uses **bundled**
 `pg_dump`/`pg_restore`.
 
@@ -15,9 +15,9 @@ Docker: all SQL runs through the `pg` client in-process and dump/restore uses **
 From the repo root (`pnpm install` once, Node >= 24):
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop dev        # electron-vite dev (HMR)
-pnpm --filter=@pg-worktrees/desktop type-check
-pnpm --filter=@pg-worktrees/desktop test       # vitest (main-process unit tests)
+pnpm --filter=@branchkit/desktop dev        # electron-vite dev (HMR)
+pnpm --filter=@branchkit/desktop type-check
+pnpm --filter=@branchkit/desktop test       # vitest (main-process unit tests)
 ```
 
 ## Configure a project
@@ -69,7 +69,7 @@ For local dev on any other platform+arch, populate the bundles **once** from a h
 PostgreSQL install:
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop vendor:pg   # writes resources/pg/<platform>-<arch>
+pnpm --filter=@branchkit/desktop vendor:pg   # writes resources/pg/<platform>-<arch>
 ```
 
 If a binary is missing for the running platform, `refresh`/`backup`/`promote` fail with a
@@ -78,9 +78,9 @@ clear message (the pg-client-only actions — create/drop/list/topology — stil
 ## Build & distribute
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop compile                    # bundle main/preload/renderer
-CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter=@pg-worktrees/desktop pack:dir   # unsigned .app
-pnpm --filter=@pg-worktrees/desktop dist                       # dmg + zip for the host arch (CI passes --arm64 --x64)
+pnpm --filter=@branchkit/desktop compile                    # bundle main/preload/renderer
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter=@branchkit/desktop pack:dir   # unsigned .app
+pnpm --filter=@branchkit/desktop dist                       # dmg + zip for the host arch (CI passes --arm64 --x64)
 ```
 
 Signing + notarization are wired in `electron-builder.yml` (`notarize: true`) but skip

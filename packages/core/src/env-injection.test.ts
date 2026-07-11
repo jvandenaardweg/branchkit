@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 
 async function tmp(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-inject-"));
+  return mkdtemp(join(tmpdir(), "branchkit-inject-"));
 }
 
 describe("setEnvKey", () => {
@@ -168,7 +168,7 @@ describe("injectConnection", () => {
       injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
     ).rejects.toThrow(/outside the worktree/);
     await expect(
-      injectConnection({ mode: "file", targetFile: "/etc/pgwt-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
+      injectConnection({ mode: "file", targetFile: "/etc/branchkit-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
     ).rejects.toThrow(/outside the worktree/);
   });
 
@@ -199,13 +199,13 @@ describe("injectConnection", () => {
     expect(await readFile(join(dir, ".env"), "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
   });
 
-  it("command mode runs the command with the PGWT_* env vars", async () => {
+  it("command mode runs the command with the BRANCHKIT_* env vars", async () => {
     const dir = await tmp();
     const outcome = await injectConnection(
       {
         mode: "command",
         key: "DATABASE_URL",
-        command: 'printf "%s|%s|%s" "$PGWT_DATABASE_URL" "$PGWT_ENV_KEY" "$PGWT_SHADOW_DATABASE_URL" > out.txt',
+        command: 'printf "%s|%s|%s" "$BRANCHKIT_DATABASE_URL" "$BRANCHKIT_ENV_KEY" "$BRANCHKIT_SHADOW_DATABASE_URL" > out.txt',
       },
       dir,
       "postgres://x/branch",

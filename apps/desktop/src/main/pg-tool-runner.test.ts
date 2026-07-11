@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { WorktreeOpEvent } from "@pg-worktrees/core/pg-ports";
+import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // pg-tool-runner is the only consumer of node:child_process in its import graph
@@ -47,7 +47,7 @@ function spawnPair(): { dump: FakeChild; restore: FakeChild } {
 }
 
 function makeRoot(): string {
-  return mkdtempSync(join(tmpdir(), "pgwt-pgtools-"));
+  return mkdtempSync(join(tmpdir(), "branchkit-pgtools-"));
 }
 
 /** Create `<root>/<major>/bin/{pg_dump,pg_restore}` (+ optional lib dir) on disk. */

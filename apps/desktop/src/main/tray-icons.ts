@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { StatusTone } from "@pg-worktrees/core/promote-presentation";
+import type { StatusTone } from "@branchkit/core/promote-presentation";
 import { app, type NativeImage, nativeImage } from "electron";
 
 /** Directory holding the tray icon assets (packaged vs dev), mirroring pgBinDir(). */

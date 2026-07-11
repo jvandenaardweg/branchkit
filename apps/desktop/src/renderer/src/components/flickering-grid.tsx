@@ -3,7 +3,7 @@
  * gray/low-opacity defaults, and a static single frame under prefers-reduced-motion.
  */
 
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentPropsWithoutRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 interface FlickeringGridProps extends ComponentPropsWithoutRef<"div"> {

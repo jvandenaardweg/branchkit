@@ -1,8 +1,8 @@
 {
-  "name": "@pg-worktrees/ui",
+  "name": "@branchkit/ui",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared shadcn/ui (Base UI) design system for the desktop renderer: components, tokens, cn.",
+  "description": "Branchkit's shared shadcn/ui (Base UI) design system for the desktop renderer: components, tokens, cn.",
   "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
   "license": "AGPL-3.0-or-later",
   "type": "module",

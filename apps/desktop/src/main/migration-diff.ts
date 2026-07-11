@@ -8,11 +8,11 @@
  * a live server. The renderer is never trusted: the requested path must be an exact,
  * non-main match in the project's own `git worktree list`.
  */
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { buildMigrationDiff, type MigrationDiff } from "@pg-worktrees/core/migration-sql";
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
-import { assessMigrationStatus } from "@pg-worktrees/core/worktree-migrations";
-import { devDbNameForBranch, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { buildMigrationDiff, type MigrationDiff } from "@branchkit/core/migration-sql";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
 
 import type { WorktreeInfo } from "./git";
 

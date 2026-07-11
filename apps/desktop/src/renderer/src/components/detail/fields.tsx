@@ -1,5 +1,5 @@
-import { Tooltip } from "@pg-worktrees/ui/components/tooltip";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Tooltip } from "@branchkit/ui/components/tooltip";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 import { useState } from "react";
 

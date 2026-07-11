@@ -8,11 +8,11 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import type { OnEvent } from "@pg-worktrees/core/pg-ports";
-import { assessMigrationStatus } from "@pg-worktrees/core/worktree-migrations";
-import { devDbNameForBranch } from "@pg-worktrees/core/worktree-naming";
-import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@pg-worktrees/core/worktree-ops";
-import { type ProvisionOutcome, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+import type { OnEvent } from "@branchkit/core/pg-ports";
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
+import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@branchkit/core/worktree-ops";
+import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCursor } from "../main/integration-config";
@@ -73,8 +73,8 @@ export function assertPgToolsAvailable(deps: CommandDeps, command: string): void
   if (!deps.pgToolsAvailable()) {
     throw new RefusedError(
       `${command} needs the app's bundled Postgres tools, which weren't found\n` +
-        `  try: install the pg-worktrees app and re-run "Install command-line tool" in Settings\n` +
-        "       (or set PG_WORKTREES_PG_DIR to a directory containing pg_dump/pg_restore)"
+        `  try: install the branchkit app and re-run "Install command-line tool" in Settings\n` +
+        "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)"
     );
   }
 }
@@ -100,7 +100,7 @@ export interface WorktreeCommandArgs {
   json: boolean;
   onEvent?: OnEvent;
   url?: string;
-  /** Defaults to the current directory, so `cd <worktree> && pg-worktrees <cmd>` works. */
+  /** Defaults to the current directory, so `cd <worktree> && branchkit <cmd>` works. */
   worktree?: string;
 }
 
@@ -243,7 +243,7 @@ export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = D
     return;
   }
   print(`branch:    ${branch}`);
-  print(`database:  ${dbName}${dbExists ? "" : "  (does not exist — run `pg-worktrees ensure`)"}`);
+  print(`database:  ${dbName}${dbExists ? "" : "  (does not exist — run `branchkit ensure`)"}`);
   if (meta.clonedAt) {
     print(`cloned:    ${meta.clonedAt} (from ${meta.clonedFrom})`);
   }
@@ -337,7 +337,7 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
       return;
     }
     if (!meta.clonedAt) {
-      note(`${dbName} was not cloned by pg-worktrees — keeping it and marking the worktree as removed`);
+      note(`${dbName} was not cloned by branchkit — keeping it and marking the worktree as removed`);
       await markWorktreeRemoved(cli.ctx, dbName);
       return;
     }

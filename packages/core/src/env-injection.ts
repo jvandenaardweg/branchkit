@@ -153,7 +153,7 @@ const INJECTION_COMMAND_TIMEOUT_MS = 60_000;
 
 /**
  * Run a command-mode injection: the configured shell string runs in the worktree
- * with the connection string(s) exposed as PGWT_* env vars, so a project can push
+ * with the connection string(s) exposed as BRANCHKIT_* env vars, so a project can push
  * the secret wherever it lives (a secret manager, a config-file writer, etc.)
  * without us integrating each one.
  *
@@ -171,12 +171,12 @@ function runInjectionCommand(
 ): Promise<void> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    PGWT_DATABASE_URL: connectionString,
-    PGWT_ENV_KEY: injection.key ?? "DATABASE_URL",
-    PGWT_WORKTREE_PATH: resolve(worktreePath),
+    BRANCHKIT_DATABASE_URL: connectionString,
+    BRANCHKIT_ENV_KEY: injection.key ?? "DATABASE_URL",
+    BRANCHKIT_WORKTREE_PATH: resolve(worktreePath),
   };
   if (shadowConnectionString) {
-    env.PGWT_SHADOW_DATABASE_URL = shadowConnectionString;
+    env.BRANCHKIT_SHADOW_DATABASE_URL = shadowConnectionString;
   }
   const command = injection.command ?? "";
   return new Promise<void>((resolvePromise, reject) => {

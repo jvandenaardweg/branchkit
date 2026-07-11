@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // homedir to an isolated temp dir so shim writes never touch the real home, and mock
 // node:fs so writeFileSync can be forced to throw for the install-error branches while
 // every other fs call delegates to the real implementation.
-const osState = vi.hoisted(() => ({ home: "/tmp/pgwt-home" }));
+const osState = vi.hoisted(() => ({ home: "/tmp/branchkit-home" }));
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
   return { ...actual, homedir: () => osState.home };
@@ -55,7 +55,7 @@ let appPath: string;
 function createDevBundle(root: string): string {
   const cliDir = join(root, "resources", "cli");
   mkdirSync(cliDir, { recursive: true });
-  const bundle = join(cliDir, "pg-worktrees.cjs");
+  const bundle = join(cliDir, "branchkit.cjs");
   writeFileSync(bundle, "// bundled cli");
   return bundle;
 }
@@ -66,9 +66,9 @@ beforeEach(() => {
   fsState.throwOnRemove = false;
   fsState.thrown = undefined;
   appMock.isPackaged = false;
-  appPath = mkdtempSync(join(tmpdir(), "pgwt-app-"));
+  appPath = mkdtempSync(join(tmpdir(), "branchkit-app-"));
   appMock.getAppPath = () => appPath;
-  osState.home = mkdtempSync(join(tmpdir(), "pgwt-home-"));
+  osState.home = mkdtempSync(join(tmpdir(), "branchkit-home-"));
 });
 
 afterEach(() => {
@@ -92,11 +92,11 @@ describe("bundledCliPath", () => {
 
   it("resolves under process.resourcesPath when packaged and present", () => {
     appMock.isPackaged = true;
-    const resources = mkdtempSync(join(tmpdir(), "pgwt-res-"));
+    const resources = mkdtempSync(join(tmpdir(), "branchkit-res-"));
     (process as unknown as { resourcesPath: string }).resourcesPath = resources;
     const cliDir = join(resources, "cli");
     mkdirSync(cliDir, { recursive: true });
-    const bundle = join(cliDir, "pg-worktrees.cjs");
+    const bundle = join(cliDir, "branchkit.cjs");
     writeFileSync(bundle, "// bundled cli");
 
     expect(bundledCliPath()).toBe(bundle);
@@ -104,7 +104,7 @@ describe("bundledCliPath", () => {
 
   it("returns null when packaged but the bundle is absent", () => {
     appMock.isPackaged = true;
-    (process as unknown as { resourcesPath: string }).resourcesPath = mkdtempSync(join(tmpdir(), "pgwt-res-"));
+    (process as unknown as { resourcesPath: string }).resourcesPath = mkdtempSync(join(tmpdir(), "branchkit-res-"));
     expect(bundledCliPath()).toBeNull();
   });
 });
@@ -255,7 +255,7 @@ describe("uninstallCliShim", () => {
     writeFileSync(target, "#!/bin/sh\necho not ours\n");
 
     const status = uninstallCliShim();
-    expect(status.error).toContain("isn't a pg-worktrees shim");
+    expect(status.error).toContain("isn't a branchkit shim");
     expect(existsSync(target)).toBe(true);
   });
 

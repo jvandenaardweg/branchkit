@@ -1,5 +1,5 @@
-import { TONES } from "@pg-worktrees/ui/components/badge";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { TONES } from "@branchkit/ui/components/badge";
+import { cn } from "@branchkit/ui/lib/utils";
 import { Handle, Position } from "@xyflow/react";
 import type { ReactNode } from "react";
 

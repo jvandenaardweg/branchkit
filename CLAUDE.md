@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`pg-worktrees` is a **database branching tool for local Postgres** — not a worktree
+Branchkit is a **database branching tool for local Postgres** — not a worktree
 manager. Every git worktree/branch gets its own database, instantly cloned from an idle
 snapshot of a base database, so parallel branches never stomp each other's schema or
 migration history (Prisma or Drizzle). Git worktrees/branches are only how databases are named and
@@ -18,7 +18,7 @@ against bundled `pg_dump`/`pg_restore` (no Docker).
 |---|---|---|
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
 | `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
-| `packages/ui` | Shared shadcn/Base UI design system (`@pg-worktrees/ui`) | `.claude/rules/ui-conventions.md` |
+| `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
 
 ## Commands
 
@@ -38,8 +38,8 @@ pnpm test                 # turbo run test (vitest; packages/core and apps/deskt
 Single test (tests are co-located `*.test.ts` in `packages/core` and `apps/desktop`):
 
 ```bash
-pnpm --filter=@pg-worktrees/core exec vitest run src/worktree-naming.test.ts
-pnpm --filter=@pg-worktrees/core exec vitest run -t "assessMigrationStatus"   # by name
+pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
+pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by name
 ```
 
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
@@ -52,7 +52,7 @@ list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-cr
 claude-remove`. Every command takes `--json`; destructive ones confirm on a TTY and take
 `--yes`; dump/restore-based commands (refresh, backup, promote) need the app-bundled pg
 tools. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
-`pnpm --filter=@pg-worktrees/desktop exec tsx src/cli/index.ts <cmd>` — see
+`pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>` — see
 `apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
 tests.
 
@@ -71,7 +71,7 @@ template to have zero active connections and the dev server is always connected 
 ## Conventions and invariants
 
 - **Never guess database names or reimplement migration logic in the app.** Import from
-  `@pg-worktrees/core`. This is the single most important rule.
+  `@branchkit/core`. This is the single most important rule.
 - **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`: it is
   refused when the worktree DB is `ahead`, `behind`, or has `pending` on-disk-but-unapplied
   migrations. Promote-safety is compared against the **primary worktree**, not the process's cwd.

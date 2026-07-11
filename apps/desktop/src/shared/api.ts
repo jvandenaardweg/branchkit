@@ -118,7 +118,7 @@ export type UpdateStatus =
   | { state: "downloaded"; version: string; releaseNotes: string | null }
   | { state: "error"; message: string };
 
-/** Install state of the `pg-worktrees` PATH shim (the disk is the source of truth). */
+/** Install state of the `branchkit` PATH shim (the disk is the source of truth). */
 export interface CliInstallStatus {
   /** Present when an install attempt failed; human-readable with a manual fallback. */
   error?: string;
@@ -131,7 +131,7 @@ export interface CliInstallStatus {
    * (or is foreign) — reinstalling overwrites it.
    */
   state: "installed" | "not-installed" | "stale" | "unavailable";
-  /** Absolute shim path (~/.local/bin/pg-worktrees). */
+  /** Absolute shim path (~/.local/bin/branchkit). */
   target: string;
 }
 
@@ -142,7 +142,7 @@ export interface CliInstallStatus {
 export type IntegrationTool = "claude" | "cursor";
 
 /**
- * "configured": our current hook commands are present. "stale": a pg-worktrees
+ * "configured": our current hook commands are present. "stale": a branchkit
  * command exists but points at a different shim path (or is partial) — writing
  * repairs it in place. "manual": the file can't be merged safely (unparseable,
  * or Cursor's script-path form) — the UI shows guidance instead of a Write button.
@@ -224,10 +224,10 @@ export interface Api {
    */
   cancelAction(runId: string): void;
   cli: {
-    /** Write (or repair) the ~/.local/bin/pg-worktrees shim; returns the fresh status. */
+    /** Write (or repair) the ~/.local/bin/branchkit shim; returns the fresh status. */
     install(): Promise<CliInstallStatus>;
     status(): Promise<CliInstallStatus>;
-    /** Remove the ~/.local/bin/pg-worktrees shim (a foreign file is left in place); returns the fresh status. */
+    /** Remove the ~/.local/bin/branchkit shim (a foreign file is left in place); returns the fresh status. */
     uninstall(): Promise<CliInstallStatus>;
   };
   /**

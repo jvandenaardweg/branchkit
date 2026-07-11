@@ -25,7 +25,7 @@ export type { IntegrationTool };
 export const INTEGRATION_TOOLS: readonly IntegrationTool[] = ["claude", "cursor"];
 
 /** Substring marking a command as ours during detection. */
-export const COMMAND_MARKER = "pg-worktrees";
+export const COMMAND_MARKER = "branchkit";
 
 export interface IntegrationTemplate {
   description: string;
@@ -58,7 +58,7 @@ export function templateFor(tool: IntegrationTool): IntegrationTemplate {
 }
 
 /** Where the app installs the shim, relative to any user's home (see cli-install-model). */
-export const PORTABLE_SHIM = '"$HOME/.local/bin/pg-worktrees"';
+export const PORTABLE_SHIM = '"$HOME/.local/bin/branchkit"';
 
 export const CLAUDE_CREATE_COMMAND = `${PORTABLE_SHIM} claude-create`;
 

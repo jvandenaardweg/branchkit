@@ -1,5 +1,5 @@
-import { projectInputSchema } from "@pg-worktrees/core/project-schema";
-import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
+import { projectInputSchema } from "@branchkit/core/project-schema";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 
 import { normalizeRefreshIntervalMs } from "../shared/api";
 import {

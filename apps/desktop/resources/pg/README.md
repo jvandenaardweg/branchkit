@@ -31,8 +31,8 @@ one-time vendor per bundled major (on a matching host, with the source PostgreSQ
 installed):
 
 ```bash
-pnpm --filter=@pg-worktrees/desktop vendor:pg                                          # from PATH
-pnpm --filter=@pg-worktrees/desktop vendor:pg -- --from /opt/homebrew/opt/postgresql@16/bin
+pnpm --filter=@branchkit/desktop vendor:pg                                          # from PATH
+pnpm --filter=@branchkit/desktop vendor:pg -- --from /opt/homebrew/opt/postgresql@16/bin
 ```
 
 The script (`scripts/vendor-pg-binaries.mjs`) copies the source `pg_dump`/`pg_restore`

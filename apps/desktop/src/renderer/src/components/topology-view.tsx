@@ -1,7 +1,7 @@
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Badge } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
 
@@ -88,7 +88,7 @@ export function TopologyPanes({
 }) {
   const { busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } = useTopologyView();
 
-  const [topFraction, setTopFraction] = usePersistedNumber("pgwt:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
+  const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const topPaneRef = useRef<HTMLDivElement | null>(null);
@@ -101,7 +101,7 @@ export function TopologyPanes({
   // The detail pane is resized the same way: its width persists, and the canvas↔detail
   // seam maps the detail pane's left edge to the cursor (measuring from the top pane's
   // right edge so growing the pane means dragging left).
-  const [detailWidth, setDetailWidth] = usePersistedNumber("pgwt:detailWidth", DETAIL_DEFAULT, { min: DETAIL_MIN, max: DETAIL_MAX });
+  const [detailWidth, setDetailWidth] = usePersistedNumber("branchkit:detailWidth", DETAIL_DEFAULT, { min: DETAIL_MIN, max: DETAIL_MAX });
   const [detailDragging, setDetailDragging] = useState(false);
   const detailPaneRef = useRef<HTMLElement | null>(null);
   const detailGrabOffsetRef = useRef(0);
@@ -374,7 +374,7 @@ function ProvisioningHint({
   onOpenIntegrations?: () => void;
   projectId: string;
 }) {
-  const storageKey = `pgwt:provisioningHintDismissed:${projectId}`;
+  const storageKey = `branchkit:provisioningHintDismissed:${projectId}`;
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(storageKey) === "1");
   const relevant = graph.reachable && graph.worktrees.length > 0 && graph.worktrees.every((wt) => !wt.dbExists);
   if (!relevant || dismissed || !onOpenIntegrations) {
