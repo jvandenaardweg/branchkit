@@ -1,0 +1,44 @@
+@import "@pg-worktrees/ui/globals.css";
+
+/* Tailwind v4 resolves @source relative to the file that declares it, so the shared UI
+ * sheet already scans packages/ui/src; this scans this app's own source. */
+@source "../";
+
+/*
+ * Geist + Geist Mono (Vercel, SIL OFL 1.1 — see assets/fonts/LICENSE.txt), self-hosted as
+ * variable fonts so a single file covers the whole weight axis. Vite bundles these as
+ * same-origin assets. These are the families the design system's --font-sans / --font-mono
+ * reference (packages/ui). Only mono ships an italic face.
+ */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/GeistMono-Italic-Variable.woff2") format("woff2");
+}
+
+/* Dark-only design system (see packages/ui): keep native UI (scrollbars, form controls)
+ * on the dark scheme — the matching class="dark" lives on <html> in __root.tsx. */
+html {
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
