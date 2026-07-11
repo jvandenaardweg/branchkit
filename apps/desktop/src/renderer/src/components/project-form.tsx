@@ -11,17 +11,17 @@ import type {
   InjectionFormat,
   InjectionMode,
   InjectionPreview,
-  MigrationType,
   PrismaMigrateStrategy,
   ProjectSummary,
   TestConnectionResult,
 } from "@shared/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
+import { OrmCards } from "./orm-cards";
 import { ProjectIntegrationsSection } from "./project-integrations";
 import { FormInput, FormPathInput, FormSegmentedControl, FormSelect, FormSwitch } from "./ui/form";
 import { type SaveState, SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
@@ -41,12 +41,6 @@ interface ProjectFormProps {
   section: ProjectSection;
 }
 
-const MIGRATION_OPTIONS: ReadonlyArray<{ label: string; value: MigrationType }> = [
-  { label: "Prisma", value: "prisma" },
-  { label: "Drizzle", value: "drizzle" },
-  { label: "None", value: "none" },
-];
-
 const MIGRATE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: PrismaMigrateStrategy }> = [
   { label: "prisma migrate deploy", value: "migrate-deploy" },
   { label: "prisma migrate dev", value: "migrate-dev" },
@@ -59,7 +53,7 @@ const DRIZZLE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: DrizzleMig
 ];
 
 /** Per-adapter defaults for the flat migrate-strategy/path fields — used both to prefill an
- * existing "none" project (so switching the Adapter select shows sensible values) and to
+ * existing "none" project (so switching the Adapter cards shows sensible values) and to
  * reset those fields when the user switches adapter. */
 const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: "prisma/migrations" } as const;
 const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: "drizzle" } as const;
@@ -109,7 +103,7 @@ const TARGET_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
 
 /** ProjectFormValues-shaped defaults from the edited project. The connection stays blank so a
  * blank submit keeps the stored secret (the schema treats blank as "unchanged"). A stored
- * "none" project is prefilled with Prisma's defaults so switching the Adapter select away
+ * "none" project is prefilled with Prisma's defaults so switching the Adapter cards away
  * from "none" shows sensible values (restores pre-union behavior). */
 function fromSummary(initial: ProjectSummary): ProjectFormValues {
   const migration: ProjectFormValues["migration"] =
@@ -642,9 +636,16 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
         {section === "migrations" ? (
           <SettingsSection>
             <SettingRow
-              control={<FormSelect control={control} name="migration.type" options={MIGRATION_OPTIONS} selectClassName="w-[100px]" />}
-              description="The migration tool your app uses. Drift detection and the promote guard compare its migration history per branch; None disables both, so promote is always allowed (with a warning)."
+              control={
+                <Controller
+                  control={control}
+                  name="migration.type"
+                  render={({ field }) => <OrmCards onSelect={field.onChange} value={field.value} />}
+                />
+              }
+              description="The migration tool your app uses. Drift detection and the promote guard compare its migration history per branch; Other disables both, so promote is always allowed (with a warning)."
               label="Adapter"
+              layout="stacked"
             />
             {migrationType === "none" ? null : (
               <>

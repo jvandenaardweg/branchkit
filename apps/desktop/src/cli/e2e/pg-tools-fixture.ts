@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { availablePgMajorsAt, pgArchDir } from "../../main/pg-tool-runner";
+import { availablePgMajorsAt, pgPlatformArchDir } from "../../main/pg-tool-runner";
 
 export interface PgTools {
   rootDir: string;
@@ -23,9 +23,9 @@ export interface PgTools {
   source: "bundled" | "system";
 }
 
-/** `resources/pg/<arch>` relative to this file (apps/desktop/src/cli/e2e → apps/desktop). */
+/** `resources/pg/<platform>-<arch>` relative to this file (apps/desktop/src/cli/e2e → apps/desktop). */
 function bundledPgRoot(): string {
-  return resolve(import.meta.dirname, "..", "..", "..", "resources", "pg", pgArchDir());
+  return resolve(import.meta.dirname, "..", "..", "..", "resources", "pg", pgPlatformArchDir());
 }
 
 /** Absolute path of a tool on PATH, or null when absent. */

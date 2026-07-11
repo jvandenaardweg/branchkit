@@ -10,6 +10,7 @@ export {
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
+  Circle as CircleIcon,
   CircleCheck as CircleCheckIcon,
   Copy as CopyIcon,
   Database as DatabaseIcon,
