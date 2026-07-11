@@ -41,7 +41,7 @@ before, one-click revert after.
 ## The branching canon: what every successful platform converged on
 
 Across Neon, PlanetScale, Supabase, DBLab, and Xata, the same lifecycle shows up, and it
-maps one-to-one onto Branchkit' verbs:
+maps one-to-one onto Branchkit's verbs:
 
 | Category verb | Cloud exemplar | Branchkit today |
 |---|---|---|
@@ -285,7 +285,7 @@ worktree.
 - **Agents**: >80% of Neon DBs are agent-created; snapshots-as-checkpoints is the
   flagship pattern ([AI versioning](https://neon.com/docs/ai/ai-database-versioning)).
 - **Merge-back: explicitly refused** ("database merges would be unsafe and ambiguous");
-  schema flows back only via migrations in CI. Branchkit' promote guard is *more*
+  schema flows back only via migrations in CI. Branchkit's promote guard is *more*
   opinionated than Neon's story here.
 - Loved: instant branch+connect, branch-per-PR automation, one-click re-sync with stable
   connection string, safety-by-default. Complaints: no merge-back, pricing anxiety.
@@ -298,7 +298,7 @@ worktree.
   revert** that loses ~no interim writes, three-way merge conflict detection
   ([deploy requests](https://planetscale.com/docs/vitess/schema-changes/deploy-requests)).
 - **Auto-copies migration-framework metadata** (Rails/Prisma bookkeeping tables) on
-  deploy — direct validation of Branchkit' `_prisma_migrations`-aware design.
+  deploy — direct validation of Branchkit's `_prisma_migrations`-aware design.
 - **PlanetScale for Postgres (GA late 2025): branches WITHOUT the workflow** — no deploy
   requests, no diff, no revert, no refresh-schema; "no automated way to merge schema
   changes between PlanetScale Postgres branches"
@@ -316,7 +316,7 @@ worktree.
 - **Branching 2.0 / branching-without-git (2026 default)**: branches as first-class
   platform objects; in-dashboard **merge requests** with a schema diff from **pg-delta**;
   merge blocked when behind production ("update branch first" — the exact gate
-  Branchkit' `behind` verdict implements)
+  Branchkit's `behind` verdict implements)
   ([Branching 2.0](https://supabase.com/blog/branching-2-0)).
 - `supabase db reset` = recreate + replay migrations + reseed, one cheap command — the
   best-designed reset verb in the ecosystem.
@@ -454,7 +454,7 @@ unsolved seam: per-workspace runtime state — databases above all.**
    **workspace-ready-in-seconds**, which snapshot-clone branches already meet.
 6. **Fast reset to a known DB state is explicitly demanded** (PG18 HN thread).
 7. **Migration conflicts between parallel agents** (duplicate Prisma timestamps,
-   divergent histories) — Branchkit' drift assessment is the only tool surveyed that
+   divergent histories) — Branchkit's drift assessment is the only tool surveyed that
    addresses this at all.
 8. Review bandwidth, not agent count, is the human bottleneck — promote-safety verdicts
    belong where review happens (tray/dashboard — already true).
