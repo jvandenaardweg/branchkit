@@ -3,11 +3,16 @@ node_modules/
 dist/
 .turbo/
 out/
+# Cloudflare Wrangler local state (apps/www).
+.wrangler/
 *.tsbuildinfo
 next-env.d.ts
 .env
 .env.*
 !.env.example
+# Wrangler local secrets (apps/www).
+.dev.vars
+.dev.vars.*
 .DS_Store
 .claude/worktrees/
 .claude/skills/ui-ux-pro-max/scripts/__pycache__/
