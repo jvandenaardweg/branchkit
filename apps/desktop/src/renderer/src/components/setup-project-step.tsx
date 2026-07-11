@@ -1,3 +1,10 @@
+import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { Button } from "@branchkit/ui/components/button";
+import { Input } from "@branchkit/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { Field } from "@branchkit/ui/components/labeled-field";
+import { Notice } from "@branchkit/ui/components/notice";
 /**
  * Step 1 of the onboarding wizard: the project-creation form (name, repo directory,
  * connection string with a Test button) plus the ORM picker — selectable Prisma / Drizzle /
@@ -20,13 +27,6 @@
  * test-then-create/update flow and only hands the id/name onward.
  */
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
-import { Button } from "@branchkit/ui/components/button";
-import { Input } from "@branchkit/ui/components/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
-import { Notice } from "@branchkit/ui/components/notice";
 import type { MigrationType, ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

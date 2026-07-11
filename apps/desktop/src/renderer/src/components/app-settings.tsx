@@ -152,8 +152,8 @@ function GeneralSection() {
               </span>
             ) : state?.status === "pending-approval" ? (
               <span className="text-amber" id={approvalId}>
-                Waiting for approval — allow Branchkit under System Settings → General → Login Items & Extensions (Login Items before
-                macOS 15).
+                Waiting for approval — allow Branchkit under System Settings → General → Login Items & Extensions (Login Items before macOS
+                15).
               </span>
             ) : null}
             {error ? (

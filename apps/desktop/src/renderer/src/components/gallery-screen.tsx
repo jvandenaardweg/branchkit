@@ -17,14 +17,7 @@ import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Field } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@branchkit/ui/components/popover";
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { Select } from "@branchkit/ui/components/select-simple";
 import { Switch } from "@branchkit/ui/components/switch";

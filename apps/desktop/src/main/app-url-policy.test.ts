@@ -10,15 +10,13 @@ const DEV = { packagedIndexPath: PACKAGED.packagedIndexPath, rendererDevUrl: "ht
 
 describe("isAppRendererUrl (packaged)", () => {
   it("accepts the app's own index.html file URL", () => {
-    expect(isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html", PACKAGED)).toBe(
-      true
-    );
+    expect(isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html", PACKAGED)).toBe(true);
   });
 
   it("accepts the entry URL with a hash or query", () => {
-    expect(
-      isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html#x?y=1", PACKAGED)
-    ).toBe(true);
+    expect(isAppRendererUrl("file:///Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html#x?y=1", PACKAGED)).toBe(
+      true
+    );
   });
 
   it("rejects a different file on disk, even another index.html", () => {
