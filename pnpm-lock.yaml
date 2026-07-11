@@ -147,6 +147,9 @@ importers:
 
   apps/www:
     dependencies:
+      '@pg-worktrees/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@tanstack/react-router':
         specifier: ^1.170.17
         version: 1.170.17(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
