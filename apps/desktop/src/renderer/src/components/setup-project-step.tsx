@@ -1,6 +1,8 @@
 /**
  * Step 1 of the onboarding wizard: the project-creation form (name, repo directory,
- * connection string with a Test button) plus the core-derived "You'll get" preview. Continue
+ * connection string with a Test button) plus the ORM picker — selectable Prisma / Drizzle /
+ * Other cards that auto-detection (repo scan + connection probe) pre-selects and badges,
+ * but the user's click overrides. Continue
  * creates the project (or, when the wizard passes an existingProjectId because the user
  * stepped Back to this form, updates it — never a duplicate) and hands its id + name up via
  * `onCreated`. Renders only the card's inner content — the wizard owns the shell, the
@@ -8,7 +10,7 @@
  * mounted (hidden) past step 1 so its input survives a Back.
  *
  * Field validity (Continue enabled) comes from the renderer-local setupProjectSchema via a
- * react-hook-form resolver, which reuses the same core helpers the preview does. Runtime
+ * react-hook-form resolver, which reuses the core naming helpers. Runtime
  * outcomes that aren't schema rules — the async connection probe and the add/update result —
  * stay imperative: a failing Test blocks Continue, and submit failures go to the form's root
  * error — connection failures there carry a "Check again" retry, since nothing else re-probes
@@ -21,12 +23,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@pg-worktrees/core/worktree-naming";
 import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
 import { Input } from "@pg-worktrees/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
 import { Field } from "@pg-worktrees/ui/components/labeled-field";
 import { Notice } from "@pg-worktrees/ui/components/notice";
-import type { ProjectInput, TestConnectionResult } from "@shared/domain";
+import type { MigrationType, ProjectInput, TestConnectionResult } from "@shared/domain";
 import { DEFAULT_PROVISIONING } from "@shared/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
@@ -34,6 +35,7 @@ import { useController, useForm } from "react-hook-form";
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, RefreshIcon, XIcon } from "./icons";
+import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
 
 export function SetupProjectStep({
@@ -52,12 +54,13 @@ export function SetupProjectStep({
 }) {
   const { watch, setValue, handleSubmit, setError, clearErrors, trigger, formState, control } = useForm<SetupProjectValues>({
     resolver: zodResolver(setupProjectSchema),
-    defaultValues: { name: "", repo: null, connection: "" },
+    defaultValues: { name: "", repo: null, connection: "", orm: "none" },
     mode: "onTouched",
   });
   const name = watch("name");
   const repo = watch("repo");
   const connection = watch("connection");
+  const orm = watch("orm");
   // Register the typed fields with the form so RHF's shouldFocusError can focus the first
   // invalid one on submit; onChange still flows through setValue (the browse auto-fill relies on it).
   const { field: nameControl } = useController({ control, name: "name" });
@@ -80,8 +83,11 @@ export function SetupProjectStep({
   // them unless the user has since edited the field (so it no longer matches these).
   const autoFilledName = useRef("");
   const autoFilledConnection = useRef("");
+  // Once the user clicks an ORM card, detection stops moving the selection (it may land
+  // later — the connection probe is debounced — and must not clobber an explicit choice).
+  const ormPicked = useRef(false);
 
-  // Live "You'll get" preview — always core-derived, never re-implemented here.
+  // Naming for the ProjectInput — always core-derived, never re-implemented here.
   const baseDb = dbNameFromConnectionString(connection);
   const naming = useMemo(() => {
     if (!baseDb) {
@@ -130,6 +136,21 @@ export function SetupProjectStep({
     return () => clearTimeout(timer);
   }, [connection, runTest]);
 
+  // ORM auto-detection: Prisma signals win first (a migrations dir found in the repo, or the
+  // connection probe seeing Prisma's table in the base DB), then Drizzle signals, else nothing.
+  // Pre-selects the matching card (until the user picks) and drives its "Detected" badge.
+  const detectedOrm: MigrationType | null =
+    repo?.prismaMigrationsPath || connectionCheck?.detectedMigration === "prisma"
+      ? "prisma"
+      : repo?.drizzleMigrationsPath || connectionCheck?.detectedMigration === "drizzle"
+        ? "drizzle"
+        : null;
+  useEffect(() => {
+    if (!ormPicked.current) {
+      setValue("orm", detectedOrm ?? "none");
+    }
+  }, [detectedOrm, setValue]);
+
   const browse = async () => {
     const pick = await window.api.pickRepoDir();
     if (!pick) {
@@ -174,13 +195,12 @@ export function SetupProjectStep({
       repoDir: values.repo.path,
       baseConnectionString: values.connection,
       naming,
-      // Prisma signals win first (the fresh probe of the base DB — not the possibly stale
-      // debounced one — or a migrations dir found in the repo, whose real location wins over
-      // the conventional default), then Drizzle signals, else no adapter.
+      // The selected card is authoritative for the type (detection only pre-selects it);
+      // the path is the repo scan's real location when it found one, else the convention.
       migration:
-        test.detectedMigration === "prisma" || values.repo.prismaMigrationsPath
+        values.orm === "prisma"
           ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? "prisma/migrations" }
-          : test.detectedMigration === "drizzle" || values.repo.drizzleMigrationsPath
+          : values.orm === "drizzle"
             ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? "drizzle" }
             : { type: "none" },
       injection: DEFAULT_INJECTION,
@@ -299,43 +319,31 @@ export function SetupProjectStep({
           </InputGroup>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
         </Field>
-        <Card variant="inset">
-          <p className="text-muted-foreground text-xs">You'll get</p>
-          <dl className="flex flex-col gap-1 text-xs">
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted-foreground">base</dt>
-              <dd className="truncate font-mono text-foreground">{naming?.baseDbName ?? "—"}</dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted-foreground">snapshot</dt>
-              <dd className="truncate font-mono text-foreground">{naming?.snapshotDbName ?? "—"}</dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted-foreground">branches</dt>
-              <dd className="truncate font-mono text-foreground">{naming ? `${naming.devDbPrefix}<slug>` : "—"}</dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted-foreground">env</dt>
-              <dd className="truncate font-mono text-foreground">auto-detect · DATABASE_URL</dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-muted-foreground">migrations</dt>
-              <dd className="truncate font-mono text-foreground">
-                {repo?.prismaMigrationsPath
-                  ? `Prisma · ${repo.prismaMigrationsPath}`
-                  : connectionCheck?.detectedMigration === "prisma"
-                    ? "Prisma"
-                    : repo?.drizzleMigrationsPath
-                      ? `Drizzle · ${repo.drizzleMigrationsPath}`
-                      : connectionCheck?.detectedMigration === "drizzle"
-                        ? "Drizzle"
-                        : connectionCheck?.detectedMigration === "none"
-                          ? "none detected"
-                          : "—"}
-              </dd>
-            </div>
-          </dl>
-        </Card>
+        <Field label="ORM">
+          <div className="flex flex-col gap-1.5">
+            <OrmCards
+              detected={detectedOrm}
+              onSelect={(type) => {
+                ormPicked.current = true;
+                setValue("orm", type);
+              }}
+              value={orm}
+            />
+            <p className="text-muted-foreground text-xs">
+              {orm === "prisma" ? (
+                <>
+                  Migrations tracked in <span className="font-mono">{repo?.prismaMigrationsPath ?? "prisma/migrations"}</span>.
+                </>
+              ) : orm === "drizzle" ? (
+                <>
+                  Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? "drizzle"}</span>.
+                </>
+              ) : (
+                "Raw SQL, another ORM, or no migrations — migration status isn't tracked."
+              )}
+            </p>
+          </div>
+        </Field>
         {rootError?.message ? (
           <Notice className="flex items-center justify-between gap-3" tone="red">
             <span>{rootError.message}</span>
