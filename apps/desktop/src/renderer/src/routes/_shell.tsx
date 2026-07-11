@@ -21,7 +21,10 @@ function Shell() {
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
   const activeId = useParams({ strict: false }).projectId ?? null;
 
-  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, { min: SIDEBAR_MIN, max: SIDEBAR_MAX });
+  const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
+    min: SIDEBAR_MIN,
+    max: SIDEBAR_MAX,
+  });
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   // The seam sits on the sidebar's border with a few px of grab area either side, so the

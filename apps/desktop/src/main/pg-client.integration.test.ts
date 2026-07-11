@@ -28,7 +28,12 @@ function hasDocker(): boolean {
 
 const TIMEOUT = 60_000;
 // Distinctive names so the namespace filter is meaningfully exercised.
-const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "branchkit_base", devDbPrefix: "branchkit_dev_", snapshotDbName: "branchkit_snap" };
+const NAMING: NamingConfig = {
+  backupInfix: "_bak_",
+  baseDbName: "branchkit_base",
+  devDbPrefix: "branchkit_dev_",
+  snapshotDbName: "branchkit_snap",
+};
 
 const suite = hasDocker() ? describe : describe.skip;
 

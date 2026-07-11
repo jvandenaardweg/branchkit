@@ -28,9 +28,9 @@ describe("shouldStartHidden", () => {
   });
 
   it("BRANCHKIT_SMOKE=1 forces false even with every hidden signal set", () => {
-    expect(shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { BRANCHKIT_SMOKE: "1", BRANCHKIT_START_HIDDEN: "1" } }))).toBe(
-      false
-    );
+    expect(
+      shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { BRANCHKIT_SMOKE: "1", BRANCHKIT_START_HIDDEN: "1" } }))
+    ).toBe(false);
   });
 });
 

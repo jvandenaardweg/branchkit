@@ -1,4 +1,3 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -9,6 +8,7 @@ import {
 } from "@branchkit/ui/components/alert-dialog";
 import { Button } from "@branchkit/ui/components/button";
 import { Input } from "@branchkit/ui/components/input";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";

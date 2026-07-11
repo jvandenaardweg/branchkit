@@ -68,17 +68,14 @@ describe("cliProjectsPath", () => {
   });
 
   // Platform-pinned (not host-derived) so both appData shapes stay asserted on any host.
-  it.each(["darwin", "linux"] as const)(
-    "finds the app's export under userData on %s, and yields null when absent",
-    async (platform) => {
-      const { exportPath } = await fakeHome(platform);
-      withPlatform(platform, () => expect(cliProjectsPath()).toBeNull());
+  it.each(["darwin", "linux"] as const)("finds the app's export under userData on %s, and yields null when absent", async (platform) => {
+    const { exportPath } = await fakeHome(platform);
+    withPlatform(platform, () => expect(cliProjectsPath()).toBeNull());
 
-      await mkdir(join(exportPath, ".."), { recursive: true });
-      await writeFile(exportPath, "{}");
-      withPlatform(platform, () => expect(cliProjectsPath()).toBe(exportPath));
-    }
-  );
+    await mkdir(join(exportPath, ".."), { recursive: true });
+    await writeFile(exportPath, "{}");
+    withPlatform(platform, () => expect(cliProjectsPath()).toBe(exportPath));
+  });
 });
 
 describe("readEnvLine", () => {

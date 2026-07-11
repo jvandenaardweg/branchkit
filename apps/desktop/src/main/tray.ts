@@ -99,9 +99,7 @@ function render(model: TrayModel, activeProjectId: string | null): void {
   // The attention count rides the tooltip on every platform (setTitle is mac-only);
   // the red icon already carries the at-a-glance signal.
   tray.setToolTip(
-    model.attention.count > 0
-      ? `Branchkit — ${model.attention.count} need${model.attention.count === 1 ? "s" : ""} attention`
-      : "Branchkit"
+    model.attention.count > 0 ? `Branchkit — ${model.attention.count} need${model.attention.count === 1 ? "s" : ""} attention` : "Branchkit"
   );
   if (process.platform === "darwin") {
     tray.setTitle(model.attention.count > 0 ? String(model.attention.count) : "", { fontType: "monospacedDigit" });
