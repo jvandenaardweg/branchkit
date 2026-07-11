@@ -83,33 +83,6 @@ Updates are delivered **in the app** — it checks GitHub Releases in the backgr
 shows a banner when a new version is available, and (with automatic updates on, the
 default) installs it the next time you quit. No re-downloading.
 
-## First-run setup
-
-On first launch, fill in three fields:
-
-- **Project name** — pre-filled from your repo folder.
-- **Repository** — your repo's root (must be a git repo).
-- **Connection string** — a `postgres://…` URL whose database is your **base** dev DB;
-  stored encrypted in your OS keychain.
-
-Everything else is derived and previewed live: the snapshot/branch/backup names, the
-migration adapter (auto-detected), and the `.env.local` wiring.
-
-<!-- TODO(screenshot): first-run setup — the ORM cards step with the "Detected" badge.
-     .github/assets/setup-orm-cards.png already exists; verify it's current, then swap
-     this placeholder for:
-     <img src=".github/assets/setup-orm-cards.png" alt="First-run setup with auto-detected ORM cards" width="600">
--->
-> _[screenshot placeholder: first-run setup with auto-detected ORM cards]_
-
-Hit **Create** and watch your first snapshot build in the topology graph. From there:
-
-- **Branch a database** for any worktree, from the graph or the menu-bar tray.
-- **Promote** a branch back onto base once its migrations match main.
-- **Monitor everything** — each base/snapshot/branch/backup is a node showing size,
-  connections, migration status, and promote-safety, mirrored by a green/amber/red
-  tray dot.
-
 ## How it works
 
 ### The database roles
