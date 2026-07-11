@@ -34,20 +34,20 @@ Works with **[Prisma](#orm-support--migration-guarding) · [Drizzle](#orm-suppor
 
 ## The problem
 
-Git worktrees isolate your **code**. They don't isolate your **database**. A feature
-branch, a hotfix, and a couple of AI agents all point at the **same** local Postgres.
-Then:
+Git worktrees isolate your **code**. Your database is a different story: a feature
+branch, a hotfix, and a couple of AI agents all point at the **same** local Postgres,
+and it only takes one of them to break the rest.
 
-- One branch runs `prisma migrate dev` or `drizzle-kit migrate`, mutating the shared
-  schema and the migration history every other worktree depends on.
-- Switch back to another branch and your ORM flags the mismatch as **drift** — and the
-  usual way out is **resetting the database**, wiping the local data and seed you built
-  by hand.
-- A half-applied migration leaves two branches stuck.
+- One branch runs `prisma migrate dev` or `drizzle-kit migrate` and rewrites the shared
+  schema — and the migration history — out from under every other worktree.
+- Switch back to another branch and your ORM reports **drift**, and the usual fix it
+  offers is a full **reset**: goodbye to the local data and seed you built by hand.
+- One half-applied migration strands two branches at once.
 
-Parallel AI coding agents (Claude Code, Cursor, Conductor) made this a daily problem:
-each agent gets its own worktree — and then they all share one database. You branch code
-in a second; your database shouldn't be the one shared blob every branch fights over.
+Parallel AI coding agents (Claude Code, Cursor, Conductor) turned this from an
+occasional annoyance into a daily one — each agent gets its own worktree, and they all
+share one database. Code branches in a second; your database shouldn't be the one blob
+every branch fights over.
 
 ## What you get
 
