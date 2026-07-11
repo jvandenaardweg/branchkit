@@ -32,9 +32,6 @@ files in git stay the single source of truth.
 
 Works with **[Prisma](#orm-support--migration-guarding) · [Drizzle](#orm-support--migration-guarding) · any other stack** (branching without guarding).
 
-> Branchkit manages **databases, not worktrees**. Git worktrees/branches are just how
-> database branches get named and discovered; it never creates or removes worktrees.
-
 ## The problem
 
 Git worktrees isolate your **code**. They don't isolate your **database**. A feature
