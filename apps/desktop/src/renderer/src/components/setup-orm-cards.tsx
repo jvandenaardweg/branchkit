@@ -14,7 +14,7 @@ import { cn } from "@pg-worktrees/ui/lib/utils";
 import type { MigrationType } from "@shared/domain";
 import type { ComponentProps, ComponentType } from "react";
 
-import { DatabaseIcon } from "./icons";
+import { CircleCheckIcon, CircleIcon, DatabaseIcon } from "./icons";
 
 function PrismaLogoIcon(props: ComponentProps<"svg">) {
   return (
@@ -63,13 +63,18 @@ export function SetupOrmCards({
             onClick={() => onSelect(type)}
             type="button"
           >
-            {/* Straddles the top border so it never crowds the icon; only the left/middle
-                cards can carry it ("Other" is never detected), so it can't overflow the row. */}
+            {/* Straddles the top border, centered — the top-right corner belongs to the
+                radio indicator. Smaller than the stock badge; the cards are tiny. */}
             {detected === type ? (
-              <Badge className="-top-2.5 -right-2 absolute" tone="green">
+              <Badge className="-top-2 absolute left-1/2 -translate-x-1/2 px-1.5 py-px text-[10px]" tone="green">
                 Detected
               </Badge>
             ) : null}
+            {selected ? (
+              <CircleCheckIcon aria-hidden className="absolute top-1.5 right-1.5 size-3.5 text-green" />
+            ) : (
+              <CircleIcon aria-hidden className="absolute top-1.5 right-1.5 size-3.5 text-faint" />
+            )}
             <Icon className="size-5 shrink-0" />
             <span className="font-medium">{label}</span>
           </button>
