@@ -2,7 +2,7 @@
   "name": "branchkit",
   "private": true,
   "version": "0.0.0",
-  "description": "Per-worktree Postgres database manager (monorepo).",
+  "description": "Branchkit — per-worktree Postgres database manager (monorepo).",
   "license": "AGPL-3.0-or-later",
   "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
   "workspaces": [

@@ -167,7 +167,7 @@ function syncForeground(): void {
   topologyService.setForeground(anyWindowVisible());
 }
 
-/** Reveal the main window (reused by the tray's "Open branchkit" item). */
+/** Reveal the main window (reused by the tray's "Open Branchkit" item). */
 function showMainWindow(): void {
   // Leave background (accessory) mode before showing, or the app isn't activated and
   // the window opens without focus. Clear the latch before the OS call so a failure
