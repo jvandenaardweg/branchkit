@@ -22,13 +22,13 @@
 -->
 > _[screenshot placeholder: dashboard with topology graph and worktree table]_
 
-Every git worktree gets its own database — a near-instant clone _with your real data_
-from an idle snapshot of your base dev DB — so parallel branches and AI agents never
-stomp each other's schema, migrations, or seed data.
+You branch your code with git — Branchkit branches your database to match. Every
+worktree gets a near-instant clone of your base dev DB, _real data included_, isolated
+from every other branch and every AI agent running beside it.
 
-**Your ORM owns migrations.** Branchkit never diffs schemas or generates DDL. It
-branches _data_ and guards merge-back against your migration history — the migration
-files in git stay the single source of truth.
+**Migrations stay your ORM's job.** Branchkit never diffs schemas or generates DDL: it
+branches _data_, and before a branch merges back it checks the branch's applied
+migrations against the migration files in git — the only source of truth.
 
 Works with **[Prisma](#orm-support--migration-guarding) · [Drizzle](#orm-support--migration-guarding) · any other stack** (branching without guarding).
 
