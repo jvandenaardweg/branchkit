@@ -1,6 +1,6 @@
 /**
  * Resolve the `pg_dump`/`pg_restore` the e2e suites hand the CLI via
- * `$PG_WORKTREES_PG_DIR`, and pick a container image the tools can dump.
+ * `$BRANCHKIT_PG_DIR`, and pick a container image the tools can dump.
  *
  * Preference order:
  *  1. the app-bundled binaries under `resources/pg/<arch>` (macOS dev machines),
@@ -62,7 +62,7 @@ export function resolvePgTools(): PgTools | null {
     return null;
   }
   // Synthesize the `<root>/<major>/bin/{pg_dump,pg_restore}` layout the runner expects.
-  const rootDir = mkdtempSync(join(tmpdir(), "pgwt-e2e-tools-"));
+  const rootDir = mkdtempSync(join(tmpdir(), "branchkit-e2e-tools-"));
   const binDir = join(rootDir, String(major), "bin");
   mkdirSync(binDir, { recursive: true });
   symlinkSync(pgDump, join(binDir, "pg_dump"));

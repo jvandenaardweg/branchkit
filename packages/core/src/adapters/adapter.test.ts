@@ -18,7 +18,7 @@ describe("readDirEntries", () => {
   });
 
   it("returns [] for a missing directory", async () => {
-    expect(await readDirEntries("/nonexistent/pgwt/xyz-does-not-exist-42")).toEqual([]);
+    expect(await readDirEntries("/nonexistent/branchkit/xyz-does-not-exist-42")).toEqual([]);
   });
 });
 

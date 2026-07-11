@@ -1,7 +1,7 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { runMigrateCommand } from "@pg-worktrees/core/migration-runner";
-import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
-import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { runMigrateCommand } from "@branchkit/core/migration-runner";
+import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
+import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -14,8 +14,8 @@ import {
   restoreBackupDb,
   sweepOrphanDbs,
   type WorktreeOpsContext,
-} from "@pg-worktrees/core/worktree-ops";
-import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@pg-worktrees/core/worktree-provision";
+} from "@branchkit/core/worktree-ops";
+import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
 import type { WorktreeInfo } from "./git";

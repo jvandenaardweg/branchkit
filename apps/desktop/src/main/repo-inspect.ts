@@ -8,9 +8,9 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { type ListDirEntries, type MaybePromise, memoizeListDirEntries, readDirEntries } from "@pg-worktrees/core/adapters/adapter";
-import { findDrizzleMigrationsPath } from "@pg-worktrees/core/adapters/drizzle";
-import { findPrismaMigrationsPath } from "@pg-worktrees/core/adapters/prisma";
+import { type ListDirEntries, type MaybePromise, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
+import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 
 import type { RepoDirPick } from "../shared/domain";
 

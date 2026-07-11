@@ -60,7 +60,7 @@ describe("syncCliProjectsFile", () => {
   });
 
   it("writes the projected project list to <userData>/cli-projects.json", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pgwt-cli-"));
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-cli-"));
     dirs.push(dir);
     state.userData = dir;
     state.projects = [PROJECT];
@@ -73,7 +73,7 @@ describe("syncCliProjectsFile", () => {
 
   it("never throws when the write fails; logs the error instead", () => {
     // A userData dir whose parent does not exist makes writeFileSync throw ENOENT.
-    state.userData = join(tmpdir(), `pgwt-missing-${Math.random().toString(36).slice(2)}`, "nested");
+    state.userData = join(tmpdir(), `branchkit-missing-${Math.random().toString(36).slice(2)}`, "nested");
     state.projects = [PROJECT];
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 

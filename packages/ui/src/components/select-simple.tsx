@@ -1,5 +1,5 @@
-import { SelectContent, SelectItem, Select as SelectRoot, SelectTrigger, SelectValue } from "@pg-worktrees/ui/components/select";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { SelectContent, SelectItem, Select as SelectRoot, SelectTrigger, SelectValue } from "@branchkit/ui/components/select";
+import { cn } from "@branchkit/ui/lib/utils";
 
 type Variant = "default" | "inline";
 

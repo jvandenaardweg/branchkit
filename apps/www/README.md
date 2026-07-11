@@ -1,6 +1,6 @@
-# @pg-worktrees/www
+# @branchkit/www
 
-Marketing landing page for **pg-worktrees**, built with [TanStack Start](https://tanstack.com/start)
+Marketing landing page for **Branchkit**, built with [TanStack Start](https://tanstack.com/start)
 (React 19 + Vite), styled with Tailwind CSS v4, and deployed to **Cloudflare Workers**.
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
@@ -39,11 +39,11 @@ committed (matching `apps/desktop`).
 ### Manual
 
 ```bash
-pnpm --filter=@pg-worktrees/www deploy   # vite build && wrangler deploy
+pnpm --filter=@branchkit/www deploy   # vite build && wrangler deploy
 ```
 
 Wrangler authenticates from `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (or an
-interactive `wrangler login`). The Worker name is `pg-worktrees-www` (see `wrangler.jsonc`).
+interactive `wrangler login`). The Worker name is `branchkit-www` (see `wrangler.jsonc`).
 
 ### CI
 

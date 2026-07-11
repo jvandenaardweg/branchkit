@@ -1,5 +1,5 @@
-appId: com.pgworktrees.desktop
-productName: pg-worktrees
+appId: com.branchkit.desktop
+productName: Branchkit
 directories:
   output: dist
   buildResources: build
@@ -12,7 +12,7 @@ extraResources:
     to: tray
     filter: ["**/*"]
   # The standalone CLI bundle (scripts/build-cli.mjs), executed through the PATH
-  # shim as `node <Resources>/cli/pg-worktrees.cjs` — it resolves the pg binaries
+  # shim as `node <Resources>/cli/branchkit.cjs` — it resolves the pg binaries
   # (per-platform extraResources below) as a sibling directory.
   - from: resources/cli
     to: cli

@@ -1,4 +1,4 @@
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
+import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 

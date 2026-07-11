@@ -1,9 +1,9 @@
-import { migrationSqlSummary, type StatusTone } from "@pg-worktrees/core/promote-presentation";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
-import { EmptyState } from "@pg-worktrees/ui/components/empty-state";
-import { Notice } from "@pg-worktrees/ui/components/notice";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { migrationSqlSummary, type StatusTone } from "@branchkit/core/promote-presentation";
+import { Button } from "@branchkit/ui/components/button";
+import { Collapsible } from "@branchkit/ui/components/collapsible";
+import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Notice } from "@branchkit/ui/components/notice";
+import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { useEffect, useState } from "react";

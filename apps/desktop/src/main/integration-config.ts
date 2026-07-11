@@ -5,7 +5,7 @@
  * Merge strategy per file:
  * - `.claude/settings.json`: append our matcher entry to hooks.WorktreeCreate /
  *   hooks.WorktreeRemove (creating the arrays), or replace an existing
- *   pg-worktrees command in place (stale shim path). All other keys/hooks are
+ *   branchkit command in place (stale shim path). All other keys/hooks are
  *   preserved verbatim (JSON.parse/stringify keeps insertion order).
  * - `.cursor/worktrees.json`: append to the `setup-worktree` command array (or
  *   replace our stale command wherever it lives, incl. -unix/-windows). A string

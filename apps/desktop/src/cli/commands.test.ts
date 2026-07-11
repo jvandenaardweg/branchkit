@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
+import type { PgConnector } from "@branchkit/core/pg-ports";
 import { describe, expect, it, vi } from "vitest";
 
 import { mergeClaude, mergeCursor } from "../main/integration-config";
@@ -24,7 +24,7 @@ import {
 import { collectPrint, entry, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
 async function tmpWorktree(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-cli-cmd-"));
+  return mkdtemp(join(tmpdir(), "branchkit-cli-cmd-"));
 }
 
 describe("runEnsure", () => {
@@ -125,7 +125,7 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
-  it("marks instead of dropping a database pg-worktrees did not clone (no provenance)", async () => {
+  it("marks instead of dropping a database branchkit did not clone (no provenance)", async () => {
     const { deps, pg } = fakeDeps({
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
@@ -346,7 +346,7 @@ describe("DEFAULT_DEPS", () => {
 describe("hookSnippet", () => {
   it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
     for (const tool of ["claude", "cursor", "conductor"]) {
-      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/pg-worktrees");
+      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit");
     }
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
     expect(hookSnippet("cursor")).toContain("setup-worktree");
@@ -576,7 +576,7 @@ describe("runStatus", () => {
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
-    expect(text).toContain("does not exist — run `pg-worktrees ensure`");
+    expect(text).toContain("does not exist — run `branchkit ensure`");
     expect(text).toContain("migrations: unverified (no migration adapter configured)");
   });
 });

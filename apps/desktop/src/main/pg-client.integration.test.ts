@@ -11,7 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 
-import { backupDbPrefix, type NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -28,7 +28,12 @@ function hasDocker(): boolean {
 
 const TIMEOUT = 60_000;
 // Distinctive names so the namespace filter is meaningfully exercised.
-const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "pgwt_base", devDbPrefix: "pgwt_dev_", snapshotDbName: "pgwt_snap" };
+const NAMING: NamingConfig = {
+  backupInfix: "_bak_",
+  baseDbName: "branchkit_base",
+  devDbPrefix: "branchkit_dev_",
+  snapshotDbName: "branchkit_snap",
+};
 
 const suite = hasDocker() ? describe : describe.skip;
 

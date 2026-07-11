@@ -1,7 +1,7 @@
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Badge } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { ActionKind, ActionRequest, OrphanNode } from "@shared/domain";
 import { useState } from "react";
 

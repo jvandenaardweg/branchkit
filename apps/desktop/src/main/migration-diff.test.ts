@@ -1,7 +1,7 @@
-import type { MigrationAdapter } from "@pg-worktrees/core/adapters/adapter";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
-import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
 import type { WorktreeInfo } from "./git";

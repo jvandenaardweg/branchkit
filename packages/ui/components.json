@@ -12,10 +12,10 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@pg-worktrees/ui/components",
-    "ui": "@pg-worktrees/ui/components",
-    "utils": "@pg-worktrees/ui/lib/utils",
-    "lib": "@pg-worktrees/ui/lib",
-    "hooks": "@pg-worktrees/ui/hooks"
+    "components": "@branchkit/ui/components",
+    "ui": "@branchkit/ui/components",
+    "utils": "@branchkit/ui/lib/utils",
+    "lib": "@branchkit/ui/lib",
+    "hooks": "@branchkit/ui/hooks"
   }
 }

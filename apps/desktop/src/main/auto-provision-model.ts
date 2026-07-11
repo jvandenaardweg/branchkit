@@ -11,7 +11,7 @@
  * restarts or the situation resolves — the failure notifications have already
  * said why.
  */
-import { shadowDbNameFor } from "@pg-worktrees/core/worktree-naming";
+import { shadowDbNameFor } from "@branchkit/core/worktree-naming";
 
 import type { ActionResult, InjectionSettings, ProvisioningSettings, TopologyGraph } from "../shared/domain";
 import type { NotificationSpec } from "./notifications";

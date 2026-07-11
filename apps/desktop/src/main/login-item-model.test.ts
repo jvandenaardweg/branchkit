@@ -19,18 +19,18 @@ describe("shouldStartHidden", () => {
     expect(shouldStartHidden(input({ argv: ["/path/to/app", "--hidden"] }))).toBe(true);
   });
 
-  it("is true with PGWT_START_HIDDEN=1 (dev override)", () => {
-    expect(shouldStartHidden(input({ env: { PGWT_START_HIDDEN: "1" } }))).toBe(true);
+  it("is true with BRANCHKIT_START_HIDDEN=1 (dev override)", () => {
+    expect(shouldStartHidden(input({ env: { BRANCHKIT_START_HIDDEN: "1" } }))).toBe(true);
   });
 
-  it("ignores PGWT_START_HIDDEN values other than '1'", () => {
-    expect(shouldStartHidden(input({ env: { PGWT_START_HIDDEN: "0" } }))).toBe(false);
+  it("ignores BRANCHKIT_START_HIDDEN values other than '1'", () => {
+    expect(shouldStartHidden(input({ env: { BRANCHKIT_START_HIDDEN: "0" } }))).toBe(false);
   });
 
-  it("PGWT_SMOKE=1 forces false even with every hidden signal set", () => {
-    expect(shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { PGWT_SMOKE: "1", PGWT_START_HIDDEN: "1" } }))).toBe(
-      false
-    );
+  it("BRANCHKIT_SMOKE=1 forces false even with every hidden signal set", () => {
+    expect(
+      shouldStartHidden(input({ wasOpenedAtLogin: true, argv: ["--hidden"], env: { BRANCHKIT_SMOKE: "1", BRANCHKIT_START_HIDDEN: "1" } }))
+    ).toBe(false);
   });
 });
 

@@ -4,9 +4,9 @@
  * supplied through its real resolution path:
  *
  *  - connection: `--url` (wins over $DATABASE_URL / the repo's .env)
- *  - project config: `$PG_WORKTREES_CONFIG` (a tmp file, or a nonexistent path to
+ *  - project config: `$BRANCHKIT_CONFIG` (a tmp file, or a nonexistent path to
  *    exercise the prisma-then-drizzle auto-detect fallback)
- *  - pg tools: `$PG_WORKTREES_PG_DIR`
+ *  - pg tools: `$BRANCHKIT_PG_DIR`
  *  - start dir: `--worktree` / `--repo`
  *
  * `runCli(argv, deps, io)` returns the exit code in-process, so a full invocation is
@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 
-import { clearDrizzleAdapterCaches } from "@pg-worktrees/core/adapters/drizzle";
+import { clearDrizzleAdapterCaches } from "@branchkit/core/adapters/drizzle";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { vi } from "vitest";
@@ -103,8 +103,8 @@ export async function cli(
  */
 export function stubE2eEnv(opts: { toolsRoot: string; configPath: string }): void {
   vi.stubEnv("DATABASE_URL", "");
-  vi.stubEnv("PG_WORKTREES_CONFIG", opts.configPath);
-  vi.stubEnv("PG_WORKTREES_PG_DIR", opts.toolsRoot);
+  vi.stubEnv("BRANCHKIT_CONFIG", opts.configPath);
+  vi.stubEnv("BRANCHKIT_PG_DIR", opts.toolsRoot);
 }
 
 /** afterEach hygiene: drop env stubs and the module-level git/drizzle caches. */
@@ -114,17 +114,17 @@ export function resetE2e(): void {
   clearGitCaches();
 }
 
-// The pg-worktrees checkout that owns this test file — a fixture repo must never
+// The branchkit checkout that owns this test file — a fixture repo must never
 // resolve inside it (a bug would otherwise run destructive ops against the dev repo).
 const HOST_REPO_ROOT = realpathSync(
   execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim()
 );
 
-/** Throw if `mainWorktreeRoot` resolves inside the pg-worktrees checkout. */
+/** Throw if `mainWorktreeRoot` resolves inside the branchkit checkout. */
 export function assertNotHostRepo(mainWorktreeRoot: string): void {
   const resolved = realpathSync(mainWorktreeRoot);
   if (resolved === HOST_REPO_ROOT || resolved.startsWith(HOST_REPO_ROOT + sep)) {
-    throw new Error(`refusing to run e2e against the pg-worktrees checkout itself: ${resolved}`);
+    throw new Error(`refusing to run e2e against the branchkit checkout itself: ${resolved}`);
   }
 }
 

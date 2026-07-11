@@ -42,7 +42,7 @@ export function initTray(deps: { showMainWindow: () => void }): void {
     console.error("tray unavailable:", error);
     return;
   }
-  tray.setToolTip("pg-worktrees");
+  tray.setToolTip("Branchkit");
   topologyService.subscribe((update) => renderFromUpdate(update));
   // Reflect update availability in the menu (module-level state + re-render, like runningKind).
   onUpdaterStatus((status) => {
@@ -99,9 +99,7 @@ function render(model: TrayModel, activeProjectId: string | null): void {
   // The attention count rides the tooltip on every platform (setTitle is mac-only);
   // the red icon already carries the at-a-glance signal.
   tray.setToolTip(
-    model.attention.count > 0
-      ? `pg-worktrees — ${model.attention.count} need${model.attention.count === 1 ? "s" : ""} attention`
-      : "pg-worktrees"
+    model.attention.count > 0 ? `Branchkit — ${model.attention.count} need${model.attention.count === 1 ? "s" : ""} attention` : "Branchkit"
   );
   if (process.platform === "darwin") {
     tray.setTitle(model.attention.count > 0 ? String(model.attention.count) : "", { fontType: "monospacedDigit" });
@@ -181,7 +179,7 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   if (projects.length > 1) {
     items.push({ label: "Project", submenu: projectSwitcher(projects, activeProjectId) });
   }
-  items.push({ label: "Open pg-worktrees", click: () => showMainWindow() });
+  items.push({ label: "Open Branchkit", click: () => showMainWindow() });
   items.push({ label: `Updated ${relativeTime(model.builtAt)}`, enabled: false });
 
   // Same canonical presentation the window's banner uses (shared model) — the menu row is

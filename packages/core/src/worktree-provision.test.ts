@@ -32,7 +32,7 @@ function seed(pg: FakePg): void {
 }
 
 async function tmp(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "pgwt-provision-"));
+  return mkdtemp(join(tmpdir(), "branchkit-provision-"));
 }
 
 function request(worktreePath: string, overrides: Partial<ProvisionRequest> = {}): ProvisionRequest {

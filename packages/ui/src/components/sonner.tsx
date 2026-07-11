@@ -8,7 +8,7 @@ import { Toaster as Sonner, type ToasterProps, toast } from "sonner";
  * (hover pauses the timer). Each toast type carries an icon tinted to its matching
  * status token (success=green, info=purple, warning=amber, error=red). The app
  * shifts the center within the content area (excluding the sidebar) via the
- * `--pgwt-sidebar-width` CSS var — see apps/desktop globals.css.
+ * `--branchkit-sidebar-width` CSS var — see apps/desktop globals.css.
  */
 const Toaster = ({ ...props }: ToasterProps) => (
   <Sonner

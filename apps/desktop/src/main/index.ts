@@ -85,7 +85,7 @@ function createWindow(): BrowserWindow {
   win.on("restore", syncForeground);
   win.on("closed", syncForeground);
 
-  if (process.env.PGWT_SMOKE === "1") {
+  if (process.env.BRANCHKIT_SMOKE === "1") {
     win.webContents.on("console-message", (_event, level, message) => {
       if (level >= 2) {
         console.error("RENDERER_ERROR:", message);
@@ -101,24 +101,24 @@ function createWindow(): BrowserWindow {
     // Smoke mode: launched by the validation script. Give React a beat to mount +
     // make its first IPC round-trip, then assert the app actually rendered and the
     // window.api bridge is present before exiting deterministically.
-    if (process.env.PGWT_SMOKE === "1") {
+    if (process.env.BRANCHKIT_SMOKE === "1") {
       setTimeout(async () => {
         try {
           const report = await win.webContents.executeJavaScript(
             "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
           );
-          console.log("PGWT_SMOKE_REPORT", report);
+          console.log("BRANCHKIT_SMOKE_REPORT", report);
           const parsed = JSON.parse(report);
-          console.log(parsed.rootChildren > 0 && parsed.hasApi ? "PGWT_SMOKE_OK" : "PGWT_SMOKE_FAIL");
+          console.log(parsed.rootChildren > 0 && parsed.hasApi ? "BRANCHKIT_SMOKE_OK" : "BRANCHKIT_SMOKE_FAIL");
           // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
           const majors = availablePgMajors();
           // `[].every()` is vacuously true — an empty bundle must read as a failure.
           const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
-          console.log("PGWT_PGBIN", JSON.stringify({ majors, pgDump }));
+          console.log("BRANCHKIT_PGBIN", JSON.stringify({ majors, pgDump }));
           // The live provision + catalog-read path is covered by pg-client.integration.test.ts
           // (testcontainers Postgres), so the in-app smoke run stays a pure render/IPC check.
         } catch (error) {
-          console.error("PGWT_SMOKE_FAIL", error instanceof Error ? error.message : error);
+          console.error("BRANCHKIT_SMOKE_FAIL", error instanceof Error ? error.message : error);
         } finally {
           app.exit(0);
         }
@@ -167,7 +167,7 @@ function syncForeground(): void {
   topologyService.setForeground(anyWindowVisible());
 }
 
-/** Reveal the main window (reused by the tray's "Open pg-worktrees" item). */
+/** Reveal the main window (reused by the tray's "Open Branchkit" item). */
 function showMainWindow(): void {
   // Leave background (accessory) mode before showing, or the app isn't activated and
   // the window opens without focus. Clear the latch before the OS call so a failure
@@ -199,7 +199,7 @@ function showMainWindow(): void {
 // hold a separate in-memory copy of the project list (lost config writes). Refuse it
 // and focus the existing window instead. Skipped under smoke validation, which spawns
 // its own short-lived instance.
-if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
+if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
@@ -228,8 +228,8 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     initUpdater();
 
     // The tray keeps status glanceable when the window is closed and owns nothing the
-    // smoke run needs — skip it under PGWT_SMOKE so that run stays deterministic.
-    if (process.env.PGWT_SMOKE !== "1") {
+    // smoke run needs — skip it under BRANCHKIT_SMOKE so that run stays deterministic.
+    if (process.env.BRANCHKIT_SMOKE !== "1") {
       initTray({ showMainWindow });
       // Subscribe before start() so the backstop sees the very first push too.
       startAutoProvisionService();
@@ -243,9 +243,9 @@ if (process.env.PGWT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
 
     // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather
     // than hanging the validation run forever.
-    if (process.env.PGWT_SMOKE === "1") {
+    if (process.env.BRANCHKIT_SMOKE === "1") {
       setTimeout(() => {
-        console.error("PGWT_SMOKE_TIMEOUT");
+        console.error("BRANCHKIT_SMOKE_TIMEOUT");
         app.exit(1);
       }, 15_000);
     }

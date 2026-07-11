@@ -1,8 +1,8 @@
-import type { MigrationAdapter, RefTreeReader } from "@pg-worktrees/core/adapters/adapter";
-import { NoneAdapter } from "@pg-worktrees/core/adapters/none";
-import { PRISMA_MIGRATION_DIR_PATTERN } from "@pg-worktrees/core/adapters/prisma";
-import type { PgConnector } from "@pg-worktrees/core/pg-ports";
-import type { NamingConfig } from "@pg-worktrees/core/worktree-naming";
+import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { PRISMA_MIGRATION_DIR_PATTERN } from "@branchkit/core/adapters/prisma";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { WorktreeGitInfo, WorktreeInfo } from "./git";

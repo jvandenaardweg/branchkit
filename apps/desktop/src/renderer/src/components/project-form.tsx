@@ -1,11 +1,11 @@
+import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { type ProjectInput, projectInputSchema } from "@branchkit/core/project-schema";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
+import { Input } from "@branchkit/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { Notice } from "@branchkit/ui/components/notice";
+import { Select } from "@branchkit/ui/components/select-simple";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DEFAULT_INJECTION } from "@pg-worktrees/core/injection-settings";
-import { type ProjectInput, projectInputSchema } from "@pg-worktrees/core/project-schema";
-import { dbNameFromConnectionString } from "@pg-worktrees/core/worktree-naming";
-import { Input } from "@pg-worktrees/ui/components/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
-import { Notice } from "@pg-worktrees/ui/components/notice";
-import { Select } from "@pg-worktrees/ui/components/select-simple";
 import type {
   DrizzleMigrateStrategy,
   InjectionFormat,
@@ -711,9 +711,13 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
             {injectionMode === "command" ? (
               <SettingRow
                 control={
-                  <FormInput control={control} name="injection.command" placeholder="doppler secrets set DATABASE_URL=$PGWT_DATABASE_URL" />
+                  <FormInput
+                    control={control}
+                    name="injection.command"
+                    placeholder="doppler secrets set DATABASE_URL=$BRANCHKIT_DATABASE_URL"
+                  />
                 }
-                description="Runs in the worktree with PGWT_DATABASE_URL, PGWT_SHADOW_DATABASE_URL, PGWT_ENV_KEY, and PGWT_WORKTREE_PATH set. Use it to push the connection string into a secret manager or custom writer."
+                description="Runs in the worktree with BRANCHKIT_DATABASE_URL, BRANCHKIT_SHADOW_DATABASE_URL, BRANCHKIT_ENV_KEY, and BRANCHKIT_WORKTREE_PATH set. Use it to push the connection string into a secret manager or custom writer."
                 label="Command"
                 layout="stacked"
               />

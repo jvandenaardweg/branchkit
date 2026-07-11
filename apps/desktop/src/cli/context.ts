@@ -6,8 +6,8 @@
  * Progress events go to stderr — stdout is reserved for command output (Claude
  * Code's WorktreeCreate hook reads the worktree path from stdout).
  */
-import type { OnEvent, PgConnector, PgToolRunner } from "@pg-worktrees/core/pg-ports";
-import type { WorktreeOpsContext } from "@pg-worktrees/core/worktree-ops";
+import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
+import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { getMainWorktreeRoot } from "../main/git";
 import { buildMigrationAdapter } from "../main/migration-factory";

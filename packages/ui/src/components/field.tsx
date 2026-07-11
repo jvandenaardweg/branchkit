@@ -1,6 +1,6 @@
-import { Label } from "@pg-worktrees/ui/components/label";
-import { Separator } from "@pg-worktrees/ui/components/separator";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { Label } from "@branchkit/ui/components/label";
+import { Separator } from "@branchkit/ui/components/separator";
+import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import { useMemo } from "react";
 

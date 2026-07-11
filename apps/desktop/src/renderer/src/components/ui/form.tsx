@@ -7,18 +7,18 @@
  * label + description. `FormCheckboxField` keeps its own label row (checkbox-left layout).
  * Controlled (not `register`) sidesteps Base UI's uncontrolled edge cases, and the error
  * comes straight from `fieldState.error?.message` — the message produced by the shared zod
- * rules in `@pg-worktrees/core/project-schema`.
+ * rules in `@branchkit/core/project-schema`.
  */
 
-import { CheckboxField } from "@pg-worktrees/ui/components/checkbox-field";
-import { FieldError } from "@pg-worktrees/ui/components/field";
-import { Input } from "@pg-worktrees/ui/components/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@pg-worktrees/ui/components/input-group";
-import { useFieldControlContext } from "@pg-worktrees/ui/components/labeled-field";
-import { SegmentedControl } from "@pg-worktrees/ui/components/segmented-control";
-import { Select } from "@pg-worktrees/ui/components/select-simple";
-import { Switch } from "@pg-worktrees/ui/components/switch";
-import { cn } from "@pg-worktrees/ui/lib/utils";
+import { CheckboxField } from "@branchkit/ui/components/checkbox-field";
+import { FieldError } from "@branchkit/ui/components/field";
+import { Input } from "@branchkit/ui/components/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { useFieldControlContext } from "@branchkit/ui/components/labeled-field";
+import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
+import { Select } from "@branchkit/ui/components/select-simple";
+import { Switch } from "@branchkit/ui/components/switch";
+import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { type Control, type FieldPath, type FieldValues, useController } from "react-hook-form";
 

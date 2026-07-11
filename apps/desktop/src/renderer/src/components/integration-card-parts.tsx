@@ -7,11 +7,11 @@
  * can never drift.
  */
 
-import { Badge, type Tone } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@pg-worktrees/ui/components/dropdown-menu";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+import { Badge, type Tone } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@branchkit/ui/components/dropdown-menu";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
 import { useState } from "react";
 
@@ -224,7 +224,7 @@ export function HookToolRow({
  * Cursor's script-path form). Points the user at the terminal snippet with a copy button.
  */
 export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
-  const snippet = `pg-worktrees hook ${tool}`;
+  const snippet = `branchkit hook ${tool}`;
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (await copyText(snippet)) {

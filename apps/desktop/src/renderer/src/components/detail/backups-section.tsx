@@ -1,6 +1,6 @@
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Card } from "@pg-worktrees/ui/components/card";
-import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
+import { Collapsible } from "@branchkit/ui/components/collapsible";
 import type { ActionKind, ActionRequest, BackupNode } from "@shared/domain";
 import { useEffect, useState } from "react";
 

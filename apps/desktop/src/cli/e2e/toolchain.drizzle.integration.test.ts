@@ -10,7 +10,7 @@
  */
 import { join } from "node:path";
 
-import { DrizzleMigrationAdapter } from "@pg-worktrees/core/adapters/drizzle";
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createConnector } from "../../main/pg-client";

@@ -1,14 +1,14 @@
-import { Badge } from "@pg-worktrees/ui/components/badge";
-import { Button } from "@pg-worktrees/ui/components/button";
-import { Collapsible } from "@pg-worktrees/ui/components/collapsible";
+import { Badge } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
+import { Collapsible } from "@branchkit/ui/components/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@pg-worktrees/ui/components/dropdown-menu";
-import { Notice } from "@pg-worktrees/ui/components/notice";
+} from "@branchkit/ui/components/dropdown-menu";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { ActionKind, ActionRequest, CollationMismatch, MigrationDiffCounts, MigrationStatus, WorktreeNode } from "@shared/domain";
 import { useState } from "react";
 

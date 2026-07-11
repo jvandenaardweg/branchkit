@@ -1,6 +1,6 @@
 # Marketing Copy Ideas
 
-A reusable bank of positioning, taglines, and messaging for the (to-be-built) pg-worktrees
+A reusable bank of positioning, taglines, and messaging for the (to-be-built) Branchkit
 marketing site. Grounded in the 2026-07-08 user-voice research (see the "User-voice research"
 memo). Not final copy — raw material to draw from.
 
@@ -66,7 +66,7 @@ longer "here's a problem" — it's **"here's why us."** Four things they don't h
 ### Free, offline, local
 Cloud database branching (Neon, PlanetScale, Supabase) works — but it costs money, needs a network,
 and puts your dev data in someone else's cloud. Costs move when you don't expect them; branches and
-per-project metering add up. pg-worktrees gives you the same instant-branch experience for the
+per-project metering add up. Branchkit gives you the same instant-branch experience for the
 Postgres already on your laptop. Free. Offline. Private. *(Even Neon now has an "offline mode" on
 its roadmap — the local gap is real.)*
 
@@ -90,7 +90,7 @@ database layer beneath your agent orchestrator.
 
 ## Competitor contrast (for a comparison table / section)
 
-| | pg-worktrees | wtdb / pgbranch | Cloud (Neon/PlanetScale) | worktree-compose |
+| | Branchkit | wtdb / pgbranch | Cloud (Neon/PlanetScale) | worktree-compose |
 |---|---|---|---|---|
 | Runs locally, no Docker | ✅ | ✅ | ❌ (cloud) | ❌ (Docker) |
 | Clones from idle snapshot (safe under active connection) | ✅ | ❌ (clones live DB) | ✅ | — |
@@ -169,7 +169,7 @@ database layer beneath your agent orchestrator.
 
 ## Elevator pitches
 
-**10 seconds.** pg-worktrees is database branching for your local Postgres: every git worktree
+**10 seconds.** Branchkit is database branching for your local Postgres: every git worktree
 gets its own database, cloned instantly from your real dev data — so parallel branches, and
 parallel AI agents, never corrupt each other.
 
@@ -182,7 +182,7 @@ Prisma migration-history checks, with an automatic backup taken first.
 **60 seconds.** …Cloud branching (Neon, PlanetScale, Supabase) proved the workflow, but it costs
 money, needs a network, and moves your dev data into someone's cloud. The local tools that exist
 clone your *live* dev database — which breaks the moment your dev server holds a connection —
-and none of them check migration drift before you merge a branch's schema back. pg-worktrees
+and none of them check migration drift before you merge a branch's schema back. Branchkit
 clones from an idle snapshot, refuses unsafe promotes, and shows every project, branch, and
 database in a desktop app and menu-bar tray. It's the missing database layer under Claude Code,
 Cursor, and Conductor.
@@ -203,7 +203,7 @@ literal quotes without re-verifying the source.)*
 - "We ran two agents in parallel once. Never again."
 
 **Closer:** Every one of these has the same root cause: all your branches share one database.
-pg-worktrees removes the cause, not the symptoms.
+Branchkit removes the cause, not the symptoms.
 
 ---
 
@@ -249,7 +249,7 @@ one Postgres server you already run.
   database.
 - **Conductor** — one line in the workspace setup script, and every workspace is born with a
   database.
-- **Anything else** — the `pg-worktrees` CLI works with bare `git worktree add` and any tool that
+- **Anything else** — the `branchkit` CLI works with bare `git worktree add` and any tool that
   can run a shell command.
 
 **Team angle:** the hook config is checked into the repo, and naming is deterministic — the CLI
@@ -350,7 +350,7 @@ instantly` · `create database template postgres` · `neon branching local alter
 
 ## Launch copy
 
-**Show HN title:** "Show HN: pg-worktrees – give every git worktree its own Postgres database"
+**Show HN title:** "Show HN: Branchkit – give every git worktree its own Postgres database"
 
 **Show HN first-comment sketch (technical, honest):** how template cloning works and why the
 source must be idle (hence the snapshot); the drift-guarded promote (refuses ahead/behind/pending
@@ -360,7 +360,7 @@ macOS today. HN rewards the limits being in the first comment, not discovered in
 
 **Tweet-length variants:**
 - "Your git worktrees share one Postgres. Two agents, two migration runs, one corrupted schema.
-  pg-worktrees gives every worktree its own database branch — cloned from your real dev data in
+  Branchkit gives every worktree its own database branch — cloned from your real dev data in
   seconds. Free, offline, no Docker."
 - "Neon-style database branching, but for the Postgres on your laptop. Every worktree = its own
   DB. Promote back with drift checks + automatic backup."

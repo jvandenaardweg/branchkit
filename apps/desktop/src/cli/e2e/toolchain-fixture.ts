@@ -13,7 +13,7 @@ import { join, resolve, sep } from "node:path";
 
 import { adoptRepo, type GitRepo } from "./git-fixture";
 
-/** Repo-root of the pg-worktrees checkout (apps/desktop/src/cli/e2e → 5 levels up). */
+/** Repo-root of the branchkit checkout (apps/desktop/src/cli/e2e → 5 levels up). */
 function fixturesRoot(): string {
   return resolve(import.meta.dirname, "..", "..", "..", "..", "..", "tests", "fixtures");
 }

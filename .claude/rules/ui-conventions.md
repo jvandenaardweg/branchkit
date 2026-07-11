@@ -7,12 +7,12 @@ paths:
 # Desktop renderer UI conventions
 
 The design system is **shadcn/ui on Base UI** (style `base-nova`) living in
-`packages/ui` (`@pg-worktrees/ui`): shadcn-managed components + the CSS-variable token
+`packages/ui` (`@branchkit/ui`): shadcn-managed components + the CSS-variable token
 sheet (`packages/ui/src/styles/globals.css`) + `cn`. A handful of app-specific composites
 stay in `apps/desktop/src/renderer/src/components/ui/` (`ConfirmDialog`, `Form*` RHF
 adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndicator`).
 
-1. **Primitives first, from `@pg-worktrees/ui/components/*`.** Never hand-roll a control
+1. **Primitives first, from `@branchkit/ui/components/*`.** Never hand-roll a control
    that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `Field`
    (`labeled-field`), `Checkbox`/`CheckboxField`, `Select` (`select-simple` wrapper or the
    compositional `select` parts), `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
@@ -21,7 +21,7 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
    outcomes fire automatically via `use-action-runner` + `shared/action-outcome`).
 2. **Add/upgrade shadcn components via the CLI, never by hand**:
    `pnpm dlx shadcn@latest add <name> -c packages/ui`, then
-   `pnpm --filter=@pg-worktrees/ui format`. Manage upstream drift with `add --diff`.
+   `pnpm --filter=@branchkit/ui format`. Manage upstream drift with `add --diff`.
    **Never run `add --overwrite` or `eject` blindly** — `button`, `badge`, `card`,
    `alert`, `tooltip`, `collapsible`, `sonner`, `input` carry app customizations marked
    by header comments (re-apply them after any overwrite).
@@ -47,7 +47,7 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
 6. **Button divergences from stock shadcn**: bare `<Button>` is the filled green primary;
    `destructive` is restyled soft (soft red bg + toned text); a `snapshot` variant (amber
    fill) exists for base/snapshot overwrites; `square` maps text sizes onto icon sizes.
-7. **`Tone`/`TONES`/`DOT_TONES` live in `@pg-worktrees/ui/components/badge`** (`Tone` must
+7. **`Tone`/`TONES`/`DOT_TONES` live in `@branchkit/ui/components/badge`** (`Tone` must
    stay exactly `"amber"|"green"|"muted"|"purple"|"red"` — core's `StatusTone` is a subset);
    use `Notice` for red/amber/green callout blocks instead of hand-built combos.
 8. **Destructive or irreversible actions confirm via `ConfirmDialog`** (tone
