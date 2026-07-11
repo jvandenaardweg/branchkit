@@ -14,6 +14,8 @@ import { z } from "zod";
 
 export const setupProjectSchema = z.object({
   name: z.string().trim().min(1),
+  /** The ORM card selection; "none" is the "Other" card (raw SQL / unsupported ORM / no migrations). */
+  orm: z.enum(["prisma", "drizzle", "none"]),
   repo: z.custom<RepoDirPick | null>().refine((repo) => Boolean(repo?.isGitRepo), "Choose a git repository."),
   connection: z.string().refine((value) => {
     const baseDb = dbNameFromConnectionString(value);
