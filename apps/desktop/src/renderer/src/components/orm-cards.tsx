@@ -1,7 +1,8 @@
 /**
- * The onboarding form's ORM/adapter picker: three selectable cards (Prisma, Drizzle,
- * Other) that set the project's migration type. Auto-detection (repo scan + connection
- * probe) pre-selects a card and marks it with a "Detected" badge; clicking another card
+ * The ORM/adapter picker: three selectable cards (Prisma, Drizzle, Other) that set the
+ * project's migration type. Used by the onboarding wizard's project form and by project
+ * settings → Migrations. In the wizard, auto-detection (repo scan + connection probe)
+ * pre-selects a card and marks it with a "Detected" badge; clicking another card
  * overrides it — the parent owns that state and the selected type's consequences
  * (migrations path, promote guards), this component only renders and reports clicks.
  *
@@ -38,14 +39,14 @@ const CARDS: { type: MigrationType; label: string; Icon: ComponentType<Component
   { type: "none", label: "Other", Icon: DatabaseIcon },
 ];
 
-export function SetupOrmCards({
+export function OrmCards({
   value,
-  detected,
+  detected = null,
   onSelect,
 }: {
   value: MigrationType;
   /** The auto-detected type, if any — gets the "Detected" badge (independent of selection). */
-  detected: MigrationType | null;
+  detected?: MigrationType | null;
   onSelect: (type: MigrationType) => void;
 }) {
   return (
