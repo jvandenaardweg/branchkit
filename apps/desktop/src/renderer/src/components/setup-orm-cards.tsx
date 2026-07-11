@@ -57,7 +57,7 @@ export function SetupOrmCards({
             aria-pressed={selected}
             className={cn(
               "relative flex flex-col items-center gap-2 rounded-lg border bg-surface-2 px-2 py-4 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              selected ? "border-border-selected text-foreground" : "border-border text-muted-foreground hover:bg-surface-3"
+              selected ? "border-primary text-foreground" : "border-border text-muted-foreground hover:bg-surface-3"
             )}
             key={type}
             onClick={() => onSelect(type)}
