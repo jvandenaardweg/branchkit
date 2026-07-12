@@ -21,17 +21,23 @@ const TONE_ICON = {
   danger: WarningIcon,
 } as const;
 
+/** The version whose "update available" nudge was dismissed — a NEW version re-shows the banner. */
+const DISMISS_KEY = "branchkit:updateBannerDismissedVersion";
+
 /**
- * Persistent, non-dismissable update strip mounted globally (in the root layout, above
- * every screen). Subscribes to the pushed updater status and replays the last one on
- * mount — a status can be broadcast before this window opened. All presentation comes
- * from the pure `updateBannerModel`; this component only wires the buttons.
+ * Update strip mounted globally (in the root layout, above every screen). Subscribes to
+ * the pushed updater status and replays the last one on mount — a status can be broadcast
+ * before this window opened. All presentation comes from the pure `updateBannerModel`;
+ * this component only wires the buttons. The passive "update available" state can be
+ * dismissed per version ("Later" — the tray still carries the status); download progress,
+ * the restart prompt, and errors stay.
  */
 export function UpdateBanner() {
   const toast = useToast();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(() => localStorage.getItem(DISMISS_KEY));
 
   useEffect(() => {
     let cancelled = false;
@@ -52,8 +58,20 @@ export function UpdateBanner() {
   if (!model.visible) {
     return null;
   }
+  // Only the passive nudge is dismissable — once a download/install is in motion the banner sticks.
+  const dismissable = model.action === "download" && Boolean(model.version);
+  if (dismissable && model.version === dismissedVersion) {
+    return null;
+  }
 
   const Icon = TONE_ICON[model.tone];
+
+  const dismiss = () => {
+    if (model.version) {
+      localStorage.setItem(DISMISS_KEY, model.version);
+      setDismissedVersion(model.version);
+    }
+  };
 
   const runAction = async () => {
     setBusy(true);
@@ -90,6 +108,11 @@ export function UpdateBanner() {
           {model.action && model.buttonLabel ? (
             <Button disabled={busy} onClick={runAction} size="sm" variant={model.action === "retry" ? "outline" : "default"}>
               {model.buttonLabel}
+            </Button>
+          ) : null}
+          {dismissable ? (
+            <Button onClick={dismiss} size="sm" variant="ghost">
+              Later
             </Button>
           ) : null}
         </div>
