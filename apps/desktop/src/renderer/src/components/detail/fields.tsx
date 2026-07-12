@@ -1,4 +1,5 @@
 import { Button } from "@branchkit/ui/components/button";
+import { Notice } from "@branchkit/ui/components/notice";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
@@ -83,9 +84,8 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 export function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
-  const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red-bright" : "bg-amber-soft text-amber";
   return (
-    <div className={cn("flex flex-col gap-1.5 rounded-lg border border-transparent px-3 py-2 text-xs", toneClass)}>
+    <Notice className="flex flex-col gap-1.5" tone={tone}>
       <p>{title}</p>
       <ul className="flex flex-col gap-0.5 font-mono opacity-90">
         {items.map((name) => (
@@ -94,6 +94,6 @@ export function MigrationList({ items, title, tone }: { items: string[]; title: 
           </li>
         ))}
       </ul>
-    </div>
+    </Notice>
   );
 }
