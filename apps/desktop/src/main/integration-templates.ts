@@ -10,6 +10,13 @@
  *   `WorktreeRemove` fires at teardown, cannot block.
  * - Cursor: only `setup-worktree[-unix|-windows]` exists (array of commands or a
  *   script path), runs INSIDE the new worktree; there is NO removal hook.
+ * - Codex: `.codex/hooks.json` uses Claude's three-level shape but only
+ *   `SessionStart` is useful (no matcher — fire on every source, incl. resume);
+ *   the hook gets JSON on stdin (`session_id`, `cwd`, …), runs with the session
+ *   cwd as working directory (which can be any SUBDIRECTORY of a checkout), and
+ *   its STDOUT becomes model context — our command keeps stdout empty. There are
+ *   NO worktree/removal events (orphan sweep is the backstop, like Cursor), and
+ *   Codex asks the user to trust the hook once via /hooks (hash-based).
  *
  * Commands embed the shim path as an UNEXPANDED `$HOME/...` reference: hook
  * commands run through a shell, so it resolves per user — the config file stays
@@ -22,7 +29,7 @@ import type { IntegrationTool } from "../shared/api";
 
 export type { IntegrationTool };
 
-export const INTEGRATION_TOOLS: readonly IntegrationTool[] = ["claude", "cursor"];
+export const INTEGRATION_TOOLS: readonly IntegrationTool[] = ["claude", "cursor", "codex"];
 
 /** Substring marking a command as ours during detection. */
 export const COMMAND_MARKER = "branchkit";
@@ -51,6 +58,13 @@ const TEMPLATES: Record<IntegrationTool, IntegrationTemplate> = {
     relativePath: ".cursor/worktrees.json",
     docsUrl: "https://cursor.com/docs/configuration/worktrees",
   },
+  codex: {
+    tool: "codex",
+    label: "Codex",
+    description: "Provisions the database branch when Codex starts a session in a branchkit-managed worktree (SessionStart hook).",
+    relativePath: ".codex/hooks.json",
+    docsUrl: "https://developers.openai.com/codex/hooks",
+  },
 };
 
 export function templateFor(tool: IntegrationTool): IntegrationTemplate {
@@ -65,3 +79,5 @@ export const CLAUDE_CREATE_COMMAND = `${PORTABLE_SHIM} claude-create`;
 export const CLAUDE_REMOVE_COMMAND = `${PORTABLE_SHIM} claude-remove`;
 
 export const CURSOR_SETUP_COMMAND = `${PORTABLE_SHIM} ensure --worktree "$(pwd)"`;
+
+export const CODEX_SETUP_COMMAND = `${PORTABLE_SHIM} codex-setup`;

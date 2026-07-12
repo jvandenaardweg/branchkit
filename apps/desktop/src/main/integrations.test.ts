@@ -26,6 +26,7 @@ describe("integrations FS wiring", () => {
     expect(before.tools.map((t) => [t.tool, t.state])).toEqual([
       ["claude", "not-configured"],
       ["cursor", "not-configured"],
+      ["codex", "not-configured"],
     ]);
 
     const preview = previewIntegration(repo, "claude");
@@ -67,6 +68,15 @@ describe("integrations FS wiring", () => {
     expect(written["setup-worktree"][0]).toContain("ensure --worktree");
   });
 
+  it("codex apply creates .codex/hooks.json and detection sees it", async () => {
+    const repo = await tmpRepo();
+    const after = applyIntegration(repo, "codex");
+    expect(after.tools.find((t) => t.tool === "codex")?.state).toBe("configured");
+    const written = JSON.parse(await readFile(join(repo, ".codex", "hooks.json"), "utf8"));
+    expect(written.hooks.SessionStart).toHaveLength(1);
+    expect(written.hooks.SessionStart[0].hooks[0].command).toContain("codex-setup");
+  });
+
   it("refuses a config path that escapes the repo root", () => {
     // repoDir "/" makes base+sep "//", which "/.claude/settings.json" cannot start with.
     expect(() => previewIntegration("/", "claude")).toThrow(/escapes the repo/);
@@ -80,6 +90,7 @@ describe("integration detection (repo has the tool's config dir)", () => {
     expect(status.tools.map((t) => [t.tool, t.detected])).toEqual([
       ["claude", false],
       ["cursor", false],
+      ["codex", false],
     ]);
   });
 
@@ -103,8 +114,9 @@ describe("integration detection (repo has the tool's config dir)", () => {
 });
 
 describe("assertIntegrationTool", () => {
-  it("returns claude/cursor unchanged and throws for anything else", () => {
+  it("returns known tools unchanged and throws for anything else", () => {
     expect(assertIntegrationTool("claude")).toBe("claude");
+    expect(assertIntegrationTool("codex")).toBe("codex");
     expect(assertIntegrationTool("cursor")).toBe("cursor");
     expect(() => assertIntegrationTool("nope")).toThrow(/unknown integration tool: nope/);
     expect(() => assertIntegrationTool(undefined)).toThrow(/unknown integration tool: undefined/);

@@ -13,10 +13,10 @@ import { Card } from "@branchkit/ui/components/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@branchkit/ui/components/dropdown-menu";
 import { Notice } from "@branchkit/ui/components/notice";
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "@shared/api";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
-import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
+import { ClaudeBrandIcon, CodexBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { CheckIcon, EllipsisIcon, RefreshIcon } from "./icons";
 
 export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
@@ -26,13 +26,15 @@ export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; to
   manual: { label: "manual setup", tone: "amber" },
 };
 
-/** Rounded tile holding the tool's brand mark — Claude's spark in orange, Cursor's cube mono. */
+const BRAND_ICONS: Record<IntegrationStatus["tool"], ReactNode> = {
+  claude: <ClaudeBrandIcon className="size-5 text-claude" />,
+  codex: <CodexBrandIcon className="size-5 text-foreground" />,
+  cursor: <CursorBrandIcon className="size-5 text-foreground" />,
+};
+
+/** Rounded tile holding the tool's brand mark — Claude's spark in orange, Codex/Cursor mono. */
 export function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
-  return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">
-      {tool === "claude" ? <ClaudeBrandIcon className="size-5 text-claude" /> : <CursorBrandIcon className="size-5 text-foreground" />}
-    </span>
-  );
+  return <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">{BRAND_ICONS[tool]}</span>;
 }
 
 /**

@@ -33,7 +33,8 @@ which reaches main exclusively through the typed `window.api` bridge
   `<userData>/cli-projects.json` for the standalone CLI; `cli-install[-model].ts` writes
   the `~/.local/bin/branchkit` shim; `integration-templates.ts` /
   `integration-config.ts` / `integrations.ts` detect + merge hook config
-  (`.claude/settings.json`, `.cursor/worktrees.json`) into the managed repo;
+  (`.claude/settings.json`, `.cursor/worktrees.json`, `.codex/hooks.json`) into the
+  managed repo;
   `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
   (auto-ensure DB-less worktrees, auto-drop orphans; attempt caps + cooldown).
 - **Tray** (designed for macOS; degrades gracefully on Linux — creation failures are
@@ -58,7 +59,8 @@ which reaches main exclusively through the typed `window.api` bridge
   comes from `@branchkit/core/promote-presentation`; do **not** re-derive it. UI
   conventions live in `.claude/rules/ui-conventions.md`.
 - `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
-  list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove`),
+  list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove|
+  codex-setup`),
   commander-based (`program.ts` routes, `commands*.ts` implement, `output.ts` renders),
   bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".

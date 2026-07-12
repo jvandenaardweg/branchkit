@@ -149,10 +149,10 @@ export interface CliInstallStatus {
 }
 
 // ---------------------------------------------------------------------------
-// Integrations (hook config for Claude Code / Cursor, written into the managed repo)
+// Integrations (hook config for Claude Code / Cursor / Codex, written into the managed repo)
 // ---------------------------------------------------------------------------
 
-export type IntegrationTool = "claude" | "cursor";
+export type IntegrationTool = "claude" | "codex" | "cursor";
 
 /**
  * "configured": our current hook commands are present. "stale": a branchkit
@@ -164,7 +164,7 @@ export type IntegrationState = "configured" | "manual" | "not-configured" | "sta
 
 export interface IntegrationStatus {
   description: string;
-  /** The repo already has this tool's config dir (`.claude`/`.cursor`) — the wizard badges it and offers it first. */
+  /** The repo already has this tool's config dir (`.claude`/`.codex`/`.cursor`) — the wizard badges it and offers it first. */
   detected: boolean;
   docsUrl: string;
   label: string;
