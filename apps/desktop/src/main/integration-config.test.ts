@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { detectClaude, detectCursor, mergeClaude, mergeCursor, removeClaude, removeCursor } from "./integration-config";
-import { CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND, PORTABLE_SHIM } from "./integration-templates";
+import {
+  detectClaude,
+  detectCodex,
+  detectCursor,
+  mergeClaude,
+  mergeCodex,
+  mergeCursor,
+  removeClaude,
+  removeCodex,
+  removeCursor,
+} from "./integration-config";
+import {
+  CLAUDE_CREATE_COMMAND,
+  CLAUDE_REMOVE_COMMAND,
+  CODEX_SETUP_COMMAND,
+  CURSOR_SETUP_COMMAND,
+  PORTABLE_SHIM,
+} from "./integration-templates";
 
 /** A config written by an older build that baked the user's absolute shim path. */
 const STALE_CLAUDE = JSON.stringify({
@@ -11,9 +27,15 @@ const STALE_CLAUDE = JSON.stringify({
   },
 });
 
+const STALE_CODEX = JSON.stringify({
+  hooks: {
+    SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: '"/Users/old/.local/bin/branchkit" codex-setup' }] }],
+  },
+});
+
 describe("templates", () => {
   it("commands embed the portable, unexpanded $HOME shim reference", () => {
-    for (const command of [CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CURSOR_SETUP_COMMAND]) {
+    for (const command of [CLAUDE_CREATE_COMMAND, CLAUDE_REMOVE_COMMAND, CODEX_SETUP_COMMAND, CURSOR_SETUP_COMMAND]) {
       expect(command).toContain(PORTABLE_SHIM);
       expect(command).toContain("$HOME");
       expect(command).not.toContain("/Users/");
@@ -212,5 +234,133 @@ describe("cursor — remove", () => {
     const script = JSON.stringify({ "setup-worktree": "./setup.sh" }, null, 2);
     expect(removeCursor(script)).toBe(`${script}\n`);
     expect(() => removeCursor("{ nope")).toThrow(/not valid JSON/);
+  });
+});
+
+describe("codex — detect", () => {
+  it("classifies missing/empty, foreign-only, current, stale, and unparseable content", () => {
+    expect(detectCodex(null)).toBe("not-configured");
+    expect(detectCodex("  ")).toBe("not-configured");
+    expect(detectCodex(mergeCodex(null))).toBe("configured");
+    expect(detectCodex(STALE_CODEX)).toBe("stale");
+    expect(detectCodex("{ not json")).toBe("manual");
+    expect(detectCodex("[]")).toBe("manual");
+  });
+
+  it("treats foreign SessionStart hooks as not-configured (they compose, unlike Claude's WorktreeCreate)", () => {
+    const foreign = JSON.stringify({
+      hooks: { SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "./my-own-setup.sh" }] }] },
+    });
+    expect(detectCodex(foreign)).toBe("not-configured");
+  });
+
+  it("finds our command regardless of matcher grouping", () => {
+    const resumeMatcher = JSON.stringify({
+      hooks: { SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }] },
+    });
+    expect(detectCodex(resumeMatcher)).toBe("configured");
+    const noMatcher = JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }] },
+    });
+    expect(detectCodex(noMatcher)).toBe("configured");
+  });
+
+  it("skips malformed matcher entries and non-string commands", () => {
+    expect(detectCodex(JSON.stringify({ hooks: { SessionStart: [{ hooks: "nope" }] } }))).toBe("not-configured");
+    expect(detectCodex(JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command" }] }] } }))).toBe("not-configured");
+  });
+});
+
+describe("codex — merge", () => {
+  it("creates the full structure from nothing, under the startup matcher", () => {
+    const merged = JSON.parse(mergeCodex(null));
+    expect(merged.hooks.SessionStart).toEqual([{ matcher: "startup", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }]);
+  });
+
+  it("preserves unrelated keys, other events, and foreign SessionStart hooks", () => {
+    const existing = JSON.stringify({
+      features: { hooks: true },
+      hooks: {
+        Stop: [{ hooks: [{ type: "command", command: "notify-send done" }] }],
+        SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "./my-own-setup.sh" }] }],
+      },
+    });
+    const merged = JSON.parse(mergeCodex(existing));
+    expect(merged.features).toEqual({ hooks: true });
+    expect(merged.hooks.Stop).toHaveLength(1);
+    expect(merged.hooks.SessionStart).toHaveLength(2);
+    expect(merged.hooks.SessionStart[0].hooks[0].command).toBe("./my-own-setup.sh");
+    expect(merged.hooks.SessionStart[1]).toEqual({ matcher: "startup", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] });
+  });
+
+  it("replaces a stale command in place, preserving the user's matcher grouping", () => {
+    const staleUnderResume = JSON.stringify({
+      hooks: { SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" codex-setup' }] }] },
+    });
+    const merged = JSON.parse(mergeCodex(staleUnderResume));
+    expect(merged.hooks.SessionStart).toHaveLength(1);
+    expect(merged.hooks.SessionStart[0].matcher).toBe("resume");
+    expect(merged.hooks.SessionStart[0].hooks[0].command).toBe(CODEX_SETUP_COMMAND);
+  });
+
+  it("is idempotent", () => {
+    const once = mergeCodex(null);
+    expect(mergeCodex(once)).toBe(once);
+  });
+
+  it("skips matcher entries whose hooks field is not an array while replacing our stale command", () => {
+    const content = JSON.stringify({
+      hooks: { SessionStart: [{ hooks: "nope" }, { hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" codex-setup' }] }] },
+    });
+    const merged = JSON.parse(mergeCodex(content));
+    expect(merged.hooks.SessionStart[0]).toEqual({ hooks: "nope" });
+    expect(merged.hooks.SessionStart[1].hooks[0].command).toBe(CODEX_SETUP_COMMAND);
+  });
+
+  it("throws (manual) on unparseable or malformed shapes", () => {
+    expect(() => mergeCodex("{ not json")).toThrow(/not valid JSON/);
+    expect(() => mergeCodex(JSON.stringify({ hooks: "nope" }))).toThrow(/non-object "hooks"/);
+    expect(() => mergeCodex(JSON.stringify({ hooks: { SessionStart: "nope" } }))).toThrow(/non-array/);
+  });
+});
+
+describe("codex — remove", () => {
+  it("undoes a merge exactly, leaving foreign keys and hooks intact", () => {
+    const foreign = {
+      features: { hooks: true },
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "notify-send done" }] }] },
+    };
+    const merged = mergeCodex(JSON.stringify(foreign));
+    expect(JSON.parse(removeCodex(merged))).toEqual(foreign);
+    expect(detectCodex(removeCodex(merged))).toBe("not-configured");
+  });
+
+  it("removes stale (old shim path) commands too", () => {
+    expect(JSON.parse(removeCodex(STALE_CODEX)).hooks).toBeUndefined();
+  });
+
+  it("keeps foreign commands that share our matcher entry", () => {
+    const content = JSON.stringify({
+      hooks: {
+        SessionStart: [
+          {
+            matcher: "startup",
+            hooks: [
+              { type: "command", command: CODEX_SETUP_COMMAND },
+              { type: "command", command: "echo hi" },
+            ],
+          },
+        ],
+      },
+    });
+    const removed = JSON.parse(removeCodex(content));
+    expect(removed.hooks.SessionStart).toEqual([{ matcher: "startup", hooks: [{ type: "command", command: "echo hi" }] }]);
+  });
+
+  it("is a no-op on content without our commands, and rejects invalid JSON", () => {
+    const untouched = JSON.stringify({ hooks: { SessionStart: "nope" } }, null, 2);
+    expect(removeCodex(untouched)).toBe(`${untouched}\n`);
+    expect(removeCodex(null)).toBe("{}\n");
+    expect(() => removeCodex("{ nope")).toThrow(/not valid JSON/);
   });
 });
