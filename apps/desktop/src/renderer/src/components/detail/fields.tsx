@@ -1,3 +1,4 @@
+import { Button } from "@branchkit/ui/components/button";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
@@ -46,9 +47,9 @@ export function PathField({ label, value }: { label: string; value: string }) {
           </button>
         </Tooltip>
         <Tooltip content="Copy path">
-          <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-foreground" onClick={copy} type="button">
+          <Button aria-label="Copy path" className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
-          </button>
+          </Button>
         </Tooltip>
       </div>
     </div>
@@ -72,14 +73,9 @@ export function CopyField({ label, value }: { label: string; value: string }) {
           {value}
         </span>
         <Tooltip content={`Copy ${label}`}>
-          <button
-            aria-label={`Copy ${label}`}
-            className="shrink-0 cursor-pointer text-faint hover:text-foreground"
-            onClick={copy}
-            type="button"
-          >
+          <Button aria-label={`Copy ${label}`} className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
-          </button>
+          </Button>
         </Tooltip>
       </div>
     </div>
