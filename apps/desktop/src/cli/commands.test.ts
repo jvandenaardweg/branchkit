@@ -412,7 +412,7 @@ describe("runClaudeCreate", () => {
     await runClaudeCreate(payload, deps, print);
 
     const dir = worktreeDirFor("/repo", "fix-bug");
-    expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug ${dir}`]);
+    expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug -- ${dir}`]);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true); // fake branch resolver reports feature/foo
     expect(lines).toEqual([dir]);
   });
@@ -422,7 +422,7 @@ describe("runClaudeCreate", () => {
     seedServer(pg);
     await runClaudeCreate(payload, deps, () => {});
     const dir = worktreeDirFor("/repo", "fix-bug");
-    expect(calls).toContainEqual(["git", `-C /repo worktree add ${dir} fix-bug`]);
+    expect(calls).toContainEqual(["git", `-C /repo worktree add -- ${dir} fix-bug`]);
   });
 
   it("relays git worktree-add output to stderr without polluting stdout", async () => {
