@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 
 interface ProjectsState {
   add: (input: ProjectInput) => Promise<ProjectSummary>;
+  /** Why the last reload failed (null when it succeeded) — the provider renders a retry card off this. */
+  error: string | null;
   loading: boolean;
   projects: ProjectSummary[];
   reload: () => Promise<void>;
@@ -13,11 +15,20 @@ interface ProjectsState {
 export function useProjects(): ProjectsState {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    const list = await window.api.projects.list();
-    setProjects(list);
-    setLoading(false);
+    // A rejected list() must not strand the app on the loading screen: record the
+    // error (the provider offers a retry) and keep whatever list we already have.
+    try {
+      const list = await window.api.projects.list();
+      setProjects(list);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "could not load projects");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -50,5 +61,5 @@ export function useProjects(): ProjectsState {
     [reload]
   );
 
-  return { projects, loading, reload, add, update, remove };
+  return { projects, error, loading, reload, add, update, remove };
 }

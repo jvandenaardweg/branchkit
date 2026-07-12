@@ -1,4 +1,7 @@
+import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Notice } from "@branchkit/ui/components/notice";
 import type { ProjectSummary } from "@shared/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext } from "react";
@@ -21,6 +24,21 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
     return (
       <div className="h-screen bg-background">
         <EmptyState className="h-full" title="Loading…" />
+      </div>
+    );
+  }
+  // A failed initial load has no list to render at all — show a retry card instead of
+  // stranding the app. A failed RE-load keeps the (stale) list usable instead.
+  if (value.error && value.projects.length === 0) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background p-6" role="alert">
+        <Card className="w-full max-w-lg">
+          <h1 className="font-semibold text-base text-foreground">Couldn't load projects</h1>
+          <Notice tone="red">{value.error}</Notice>
+          <Button className="self-start" onClick={() => void value.reload()}>
+            Try again
+          </Button>
+        </Card>
       </div>
     );
   }
