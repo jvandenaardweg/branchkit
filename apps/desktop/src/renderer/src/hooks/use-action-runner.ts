@@ -41,11 +41,13 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         setEvents((prev) => [...prev, { ...event, at, id }]);
       };
       // Same copy as main's native notifications — the toast is the in-window
-      // confirmation for runs started here.
-      const announce = (code: number) => {
-        const spec = notificationFor(request.kind, code === 0 ? 0 : 1);
+      // confirmation for runs started here. Failures append the actual error so
+      // the cause is readable without digging through the activity log.
+      const announce = (result: ActionResult) => {
+        const spec = notificationFor(request.kind, result.code === 0 ? 0 : 1);
         if (spec) {
-          toast({ description: spec.body, title: spec.title, type: code === 0 ? "success" : "error" });
+          const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
+          toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
         }
       };
 
@@ -61,12 +63,12 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
           }
           append({ type: "exit", data: "1" });
         }
-        announce(result.code);
+        announce(result);
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "action failed";
         append({ type: "error", data: message });
-        announce(1);
+        announce({ code: 1, error: message });
         return { code: 1, error: message };
       } finally {
         cancelRef.current = null;
