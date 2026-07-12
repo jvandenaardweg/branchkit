@@ -32,7 +32,7 @@ export function SegmentedControl<T extends string>({ className, leading, onValue
       {leading ? <span className="flex items-center border-border border-r px-3 text-muted-foreground">{leading}</span> : null}
       {options.map((option) => (
         <ToggleGroupItem
-          className="flex h-auto items-center rounded-none px-3 text-muted-foreground text-xs hover:bg-transparent hover:text-foreground aria-pressed:bg-surface-3 aria-pressed:text-foreground"
+          className="flex h-auto items-center rounded-none px-3 text-muted-foreground text-xs hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset aria-pressed:bg-surface-3 aria-pressed:text-foreground"
           key={option.value}
           value={option.value}
         >
