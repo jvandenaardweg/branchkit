@@ -8,23 +8,15 @@
  */
 import { Command, CommanderError } from "commander";
 
-import {
-  type CommandDeps,
-  DEFAULT_DEPS,
-  hookSnippet,
-  runClaudeCreate,
-  runClaudeRemove,
-  runCodexSetup,
-  runCreate,
-  runDrop,
-  runEnsure,
-  runList,
-  runPromote,
-  runRemoved,
-  runStatus,
-} from "./commands";
-import { runBackup, runBackupDrop, runBackupList, runBackupRestore, runOrphans, runRefresh, runSweep } from "./commands-server";
+// Command modules are loaded lazily inside each .action(): they pull in the pg
+// driver, core's ops/data-diff engines, and the integration templates — tens of
+// ms of module evaluation that `--version`, help, and `hook` must not pay on
+// every git-hook invocation. Type-only imports are erased at compile time.
+import type { CommandDeps } from "./commands";
 import { type CliIo, createEventRenderer, defaultIo, type EventRenderer, exitCodeForError } from "./output";
+
+type Commands = typeof import("./commands");
+type ServerCommands = typeof import("./commands-server");
 
 // Injected by build-cli.mjs (esbuild define) in the shipped bundle; dev runs show
 // "dev". Only one arm can ever execute per build, so the ternary is uncoverable.
@@ -50,9 +42,19 @@ function act(io: CliIo, body: (renderer: EventRenderer) => Promise<void>): () =>
   };
 }
 
-export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defaultIo()): Command {
+export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Command {
   const program = new Command();
   const print = (line: string): void => io.writeOut(line);
+  // Injected deps (tests) win; otherwise DEFAULT_DEPS comes from the lazily
+  // loaded module so building/routing the program never evaluates it.
+  const commands = async (): Promise<{ cmds: Commands; deps: CommandDeps }> => {
+    const cmds = await import("./commands");
+    return { cmds, deps: deps ?? cmds.DEFAULT_DEPS };
+  };
+  const serverCommands = async (): Promise<{ cmds: ServerCommands; deps: CommandDeps }> => {
+    const [cmds, resolved] = await Promise.all([import("./commands-server"), commands()]);
+    return { cmds, deps: resolved.deps };
+  };
 
   program
     .name("branchkit")
@@ -98,7 +100,8 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .option("--json", "emit machine-readable JSON on stdout", false)
     .action((opts) =>
       act(io, async (renderer) => {
-        await runEnsure({ json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, deps, print);
+        const { cmds, deps: d } = await commands();
+        await cmds.runEnsure({ json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, d, print);
       })()
     );
 
@@ -106,9 +109,10 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("drop + re-clone this worktree's database from the snapshot (destructive)")
     .action((branch, opts) =>
       act(io, async (renderer) => {
-        await runCreate(
+        const { cmds, deps: d } = await commands();
+        await cmds.runCreate(
           { branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
-          deps,
+          d,
           print
         );
       })()
@@ -118,9 +122,10 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("drop this worktree's database (refused while pinned)")
     .action((branch, opts) =>
       act(io, async (renderer) => {
-        await runDrop(
+        const { cmds, deps: d } = await commands();
+        await cmds.runDrop(
           { branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
-          deps,
+          d,
           print
         );
       })()
@@ -130,9 +135,10 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("replace base + snapshot with this branch's database (base is backed up first)")
     .action((branch, opts) =>
       act(io, async (renderer) => {
-        await runPromote(
+        const { cmds, deps: d } = await commands();
+        await cmds.runPromote(
           { branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
-          deps,
+          d,
           print
         );
       })()
@@ -143,9 +149,10 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .option("--data", "also compare table data against base (scans both databases)", false)
     .action((branch, opts) =>
       act(io, async (renderer) => {
-        await runStatus(
+        const { cmds, deps: d } = await commands();
+        await cmds.runStatus(
           { branch, data: opts.data, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree },
-          deps,
+          d,
           print
         );
       })()
@@ -159,7 +166,8 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
     .action((opts) =>
       act(io, async (renderer) => {
-        await runRemoved({ onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, deps);
+        const { cmds, deps: d } = await commands();
+        await cmds.runRemoved({ onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, d);
       })()
     );
 
@@ -172,7 +180,12 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .option("--json", "emit machine-readable JSON on stdout", false)
     .action((opts) =>
       act(io, async (renderer) => {
-        await runList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, deps, print);
+        const { cmds, deps: d } = await commands();
+        await cmds.runList(
+          { json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree },
+          d,
+          print
+        );
       })()
     );
 
@@ -180,21 +193,24 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("rebuild the snapshot from base (needs the app-bundled pg tools)")
     .action((opts) =>
       act(io, async (renderer) => {
-        await runRefresh({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, deps, print);
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runRefresh({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
 
   const backup = program.command("backup").description("back up base, and list/drop/restore backups");
   serverArgs(backup, false).action((opts) =>
     act(io, async (renderer) => {
-      await runBackup({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, deps, print);
+      const { cmds, deps: d } = await serverCommands();
+      await cmds.runBackup({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
     })()
   );
   serverArgs(backup.command("list"), false)
     .description("list backup databases, newest first")
     .action((opts) =>
       act(io, async (renderer) => {
-        await runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, deps, print);
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
   serverArgs(backup.command("drop"), false)
@@ -202,7 +218,8 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
-        await runBackupDrop({ json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, deps, print);
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runBackupDrop({ json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
   serverArgs(backup.command("restore"), true)
@@ -210,9 +227,10 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
-        await runBackupRestore(
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runBackupRestore(
           { json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes },
-          deps,
+          d,
           print
         );
       })()
@@ -222,7 +240,8 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("list worktree databases whose worktree/branch is gone")
     .action((opts) =>
       act(io, async (renderer) => {
-        await runOrphans({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, deps, print);
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runOrphans({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
 
@@ -230,7 +249,8 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("drop all orphaned worktree databases (protected ones are skipped)")
     .action((opts) =>
       act(io, async (renderer) => {
-        await runSweep({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes }, deps, print);
+        const { cmds, deps: d } = await serverCommands();
+        await cmds.runSweep({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes }, d, print);
       })()
     );
 
@@ -238,36 +258,40 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .command("hook")
     .description("print the hook config snippet for a tool")
     .argument("<tool>", "claude, codex, cursor, or conductor")
-    .action((tool) => {
-      print(hookSnippet(tool));
+    .action(async (tool) => {
+      const { cmds } = await commands();
+      print(cmds.hookSnippet(tool));
     });
 
   program
     .command("claude-create")
     .description("Claude Code WorktreeCreate hook body (JSON on stdin; echoes the new worktree path)")
     .action(async () => {
-      await runClaudeCreate(await deps.readStdin(), deps, print);
+      const { cmds, deps: d } = await commands();
+      await cmds.runClaudeCreate(await d.readStdin(), d, print);
     });
 
   program
     .command("claude-remove")
     .description("Claude Code WorktreeRemove hook body (JSON on stdin; never fails)")
     .action(async () => {
-      await runClaudeRemove(await deps.readStdin(), deps);
+      const { cmds, deps: d } = await commands();
+      await cmds.runClaudeRemove(await d.readStdin(), d);
     });
 
   program
     .command("codex-setup")
     .description("Codex SessionStart hook body (JSON on stdin; provisions this worktree's database, never blocks a session)")
     .action(async () => {
-      await runCodexSetup(await deps.readStdin(), deps);
+      const { cmds, deps: d } = await commands();
+      await cmds.runCodexSetup(await d.readStdin(), d);
     });
 
   return program;
 }
 
 /** Parse + run one invocation; returns the process exit code (never throws). */
-export async function runCli(argv: string[], deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defaultIo()): Promise<number> {
+export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = defaultIo()): Promise<number> {
   const program = buildProgram(deps, io);
   try {
     if (argv.length === 0) {

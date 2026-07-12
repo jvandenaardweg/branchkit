@@ -41,7 +41,10 @@ await build({
   logLevel: "info",
 });
 
-// Smoke: loading the bundle exercises the full module graph — a stray electron
-// import (or any other packaging break) fails the build, not a user's hook.
+// Smoke: `help` exercises the router; `hook claude` additionally forces the
+// lazily-required command graph (commands -> context -> pg, integration
+// templates) — a stray electron import (or any other packaging break) fails
+// the build, not a user's hook. No DB access; stdout is ignored.
 execFileSync(process.execPath, [outfile, "help"], { stdio: "ignore" });
+execFileSync(process.execPath, [outfile, "hook", "claude"], { stdio: "ignore" });
 console.log("smoke ok: bundle loads and runs under plain node");
