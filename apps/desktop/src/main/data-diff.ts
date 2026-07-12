@@ -151,8 +151,6 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
     const compute = deps.compute ?? computeDataDiff;
     const dbName = devDbNameForBranch(target.branch, deps.naming);
     const startEpoch = cacheEpoch;
-    // Assigned right below; the finally callback only runs after the promise settles.
-    let self: InFlight;
     const promise = compute(deps.connector, deps.naming.baseDbName, dbName, {
       onProgress: (progress) => {
         for (const sink of sinks) {
@@ -171,8 +169,9 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
         return cacheEntry;
       })
       .finally(() => {
-        // Guarded: a doomed run must not evict the fresh entry that replaced it.
-        if (inFlight.get(key) === self) {
+        // Guarded by the run's unique controller: a doomed run settling late must
+        // not evict the fresh entry that replaced it under the same key.
+        if (inFlight.get(key)?.controller === controller) {
           inFlight.delete(key);
         }
       });
@@ -180,8 +179,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
     // waiters doesn't surface as an unhandled rejection; each caller still awaits
     // (and rejects) via its own branch below.
     promise.catch(() => {});
-    self = { controller, promise, sinks, waiters: 0 };
-    running = self;
+    running = { controller, promise, sinks, waiters: 0 };
     inFlight.set(key, running);
   }
 
