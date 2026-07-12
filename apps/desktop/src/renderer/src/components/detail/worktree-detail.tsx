@@ -42,7 +42,7 @@ import {
 } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
-import { CopyField, Field, PathField } from "./fields";
+import { CopyField, DetailRow, PathField } from "./fields";
 
 /** The pane header's title for a worktree: the database name (truncated) plus identity badges. */
 export function WorktreeHeaderTitle({ worktree }: { worktree: WorktreeNode }) {
@@ -310,8 +310,8 @@ export function WorktreeDetail({
         <PathField label="path" value={worktree.path} />
         {worktree.dbExists ? (
           <>
-            <Field label="migrations" value={migrationPillLabel(migrations).text} />
-            <Field label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
+            <DetailRow label="migrations" value={migrationPillLabel(migrations).text} />
+            <DetailRow label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
           </>
         ) : null}
       </Collapsible>
@@ -319,7 +319,7 @@ export function WorktreeDetail({
       {meta.clonedFrom || meta.clonedAt || meta.lastPromotedAt ? (
         <Collapsible label="History">
           {meta.clonedFrom ? (
-            <Field
+            <DetailRow
               label="cloned from"
               value={
                 <span title={meta.clonedAt ? new Date(meta.clonedAt).toLocaleString() : undefined}>
@@ -329,13 +329,13 @@ export function WorktreeDetail({
               }
             />
           ) : meta.clonedAt ? (
-            <Field
+            <DetailRow
               label="cloned"
               value={<span title={new Date(meta.clonedAt).toLocaleString()}>{relativeTimeFromIso(meta.clonedAt, now)}</span>}
             />
           ) : null}
           {meta.lastPromotedAt ? (
-            <Field
+            <DetailRow
               label="last promoted"
               value={<span title={new Date(meta.lastPromotedAt).toLocaleString()}>{relativeTimeFromIso(meta.lastPromotedAt, now)}</span>}
             />

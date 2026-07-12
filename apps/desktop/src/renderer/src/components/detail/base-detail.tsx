@@ -15,7 +15,7 @@ import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftSt
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
-import { Field } from "./fields";
+import { DetailRow } from "./fields";
 
 const NO_BACKUPS: BackupNode[] = [];
 
@@ -131,7 +131,7 @@ export function BaseLikeDetail({
 /** History row: mono database name plus a relative timestamp (absolute on hover). */
 function ProvenanceField({ at, label, name, now }: { at?: string; label: string; name: string; now: number }) {
   return (
-    <Field
+    <DetailRow
       label={label}
       value={
         <span title={at ? new Date(at).toLocaleString() : undefined}>
