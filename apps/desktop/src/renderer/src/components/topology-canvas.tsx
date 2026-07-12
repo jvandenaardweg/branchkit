@@ -308,7 +308,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
         pathOptions: { offset: PROMOTE_EDGE_OFFSET },
         style: { stroke: gold ? "var(--amber)" : EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
-        labelStyle: { fill: gold ? "#000" : "var(--muted-foreground)", fontSize: 9, fontWeight: 600 },
+        // --primary-foreground is the token for text on a filled tone (pure black), matching the snapshot button.
+        labelStyle: { fill: gold ? "var(--primary-foreground)" : "var(--muted-foreground)", fontSize: 10, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
@@ -487,7 +488,7 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     ...(label
       ? {
           label,
-          labelStyle: { fill: "var(--muted-foreground)", fontSize: 9, opacity },
+          labelStyle: { fill: "var(--muted-foreground)", fontSize: 10, opacity },
           labelBgStyle: { fill: "var(--surface-3)", fillOpacity: 1, opacity },
           labelBgPadding: [6, 3] as [number, number],
           labelBgBorderRadius: 9,
