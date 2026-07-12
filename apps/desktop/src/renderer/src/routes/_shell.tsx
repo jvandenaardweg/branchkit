@@ -1,5 +1,5 @@
 import { cn } from "@branchkit/ui/lib/utils";
-import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ProjectSidebar } from "../components/project-sidebar";
@@ -20,6 +20,9 @@ function Shell() {
   const { projects } = useProjectsContext();
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
   const activeId = useParams({ strict: false }).projectId ?? null;
+  // Footer buttons mirror the same current-location treatment as project rows.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const activeScreen = pathname === "/settings" ? ("settings" as const) : pathname === "/gallery" ? ("gallery" as const) : null;
 
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
     min: SIDEBAR_MIN,
@@ -71,6 +74,7 @@ function Shell() {
     <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
+        activeScreen={activeScreen}
         onAdd={() => navigate({ to: "/add" })}
         onEdit={(project) =>
           navigate({ to: "/projects/$projectId/edit", params: { projectId: project.id }, search: { section: "project" } })
