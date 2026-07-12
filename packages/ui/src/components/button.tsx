@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
+import { LoaderCircleIcon } from "lucide-react";
 
 /*
  * shadcn (base-nova) button with app customizations — do NOT `shadcn add --overwrite`
@@ -10,6 +11,8 @@ import { cva, type VariantProps } from "class-variance-authority";
  *   - `ghost` keeps the app's muted resting text.
  *   - `square` boolean maps the text sizes onto the icon sizes (icon-only buttons).
  *   - `gap-1.5` (icon↔text) on every size (stock sm/xs use gap-1).
+ *   - `loading` boolean: leading spinner + aria-busy + disabled — the one busy-button
+ *     pattern; never hand-roll a spinner inside a Button.
  */
 
 const BUTTON_VARIANTS = {
@@ -67,11 +70,33 @@ type ButtonProps = ButtonPrimitive.Props &
   VariantProps<typeof buttonVariants> & {
     /** Render as a square, icon-only button (equal width/height, no horizontal padding) so a single glyph sits centered. */
     square?: boolean;
+    /** Busy state: shows a leading spinner, sets aria-busy, and disables the button. */
+    loading?: boolean;
   };
 
-function Button({ className, variant = "default", size = "default", square = false, ...props }: ButtonProps) {
+function Button({
+  children,
+  className,
+  disabled,
+  loading = false,
+  variant = "default",
+  size = "default",
+  square = false,
+  ...props
+}: ButtonProps) {
   const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
-  return <ButtonPrimitive className={cn(buttonVariants({ variant, size: resolvedSize, className }))} data-slot="button" {...props} />;
+  return (
+    <ButtonPrimitive
+      aria-busy={loading || undefined}
+      className={cn(buttonVariants({ variant, size: resolvedSize, className }))}
+      data-slot="button"
+      disabled={loading || disabled}
+      {...props}
+    >
+      {loading ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" data-icon="inline-start" /> : null}
+      {children}
+    </ButtonPrimitive>
+  );
 }
 
 export { BUTTON_VARIANT_KEYS, Button, buttonVariants };
