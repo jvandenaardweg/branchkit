@@ -467,11 +467,22 @@ describe("revealPath", () => {
     expect(h.openPath).not.toHaveBeenCalled();
   });
 
-  it("opens an existing directory", async () => {
+  it("opens an existing directory that is a managed worktree", async () => {
     h.existsSync.mockReturnValue(true);
     h.statSync.mockReturnValue({ isDirectory: () => true });
+    store.list.mockReturnValue([{ id: "p1", repoDir: "/repo" }]);
+    h.listWorktrees.mockResolvedValue([{ path: "/repo/wt" }]);
     await call(IPC.revealPath, "/repo/wt");
     expect(h.openPath).toHaveBeenCalledWith("/repo/wt");
+  });
+
+  it("no-ops for a directory that is not a managed worktree", async () => {
+    h.existsSync.mockReturnValue(true);
+    h.statSync.mockReturnValue({ isDirectory: () => true });
+    store.list.mockReturnValue([{ id: "p1", repoDir: "/repo" }]);
+    h.listWorktrees.mockResolvedValue([{ path: "/repo/wt" }]);
+    await call(IPC.revealPath, "/etc");
+    expect(h.openPath).not.toHaveBeenCalled();
   });
 });
 
