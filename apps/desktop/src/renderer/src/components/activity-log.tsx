@@ -96,12 +96,19 @@ export function ActivityLog({
   if (!expanded) {
     return (
       <div className="flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
-        {events.length > 0 ? (
-          <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
-        ) : (
-          <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
-        )}
+        {/* role=status: the latest line (and the busy spinner's presence) is the one progress
+            signal assistive tech gets for an in-flight run — announce it politely. */}
+        <span className="flex min-w-0 flex-1 items-center gap-2" role="status">
+          {busy ? (
+            <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          ) : null}
+          {busy ? <span className="sr-only">Action running.</span> : null}
+          {events.length > 0 ? (
+            <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
+          ) : (
+            <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
+          )}
+        </span>
         {busy && onCancel ? (
           <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
             Cancel
@@ -122,7 +129,12 @@ export function ActivityLog({
   return (
     <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card">
       <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
+        {busy ? (
+          <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+        ) : null}
+        <span className="sr-only" role="status">
+          {busy ? "Action running." : ""}
+        </span>
         <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
           Activity <span className="font-normal text-faint text-xs">· {events.length} event(s)</span>
         </span>

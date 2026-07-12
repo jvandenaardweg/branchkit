@@ -385,7 +385,12 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
   // React Flow makes each node's wrapper the tab stop (nodesFocusable); Enter/Space on the
   // focused node selects it, mirroring a click. The summary node stays inert, like onNodeClick.
+  // Escape deselects — the keyboard counterpart of the pane-click deselect.
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      onSelect(null);
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") {
       return;
     }
