@@ -44,6 +44,13 @@ describe("help, version, and usage errors", () => {
     expect(out).toEqual(["dev"]); // esbuild injects the real version in the shipped bundle
   });
 
+  it("resolves DEFAULT_DEPS lazily when no deps are injected (hook needs no DB)", async () => {
+    const { io, out } = fakeIo();
+    const code = await runCli(["hook", "claude"], undefined, io);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("branchkit");
+  });
+
   it("suggests the intended command on a typo and exits 2", async () => {
     const { code, err } = await invoke(["lst"]);
     expect(code).toBe(2);
