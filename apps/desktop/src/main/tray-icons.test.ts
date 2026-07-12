@@ -48,4 +48,13 @@ describe("trayStatusIcon", () => {
     trayStatusIcon("muted", true);
     expect(createFromPath).toHaveBeenCalledWith("/resources/tray/stack-muted-dark.png");
   });
+
+  it("memoizes the image per tone and theme (tray renders on every push and mouse-enter)", () => {
+    const image = { isEmpty: () => false };
+    createFromPath.mockReturnValue(image);
+    const first = trayStatusIcon("green", false);
+    const second = trayStatusIcon("green", false);
+    expect(first).toBe(second);
+    expect(createFromPath).toHaveBeenCalledTimes(1);
+  });
 });

@@ -336,7 +336,7 @@ function BucketRows({
   total: number;
   worktreePath: string;
 }) {
-  const [rows, setRows] = useState<RowDiff[]>([]);
+  const [rows, setRows] = useState<KeyedRowDiff[]>([]);
   // PKs consumed so far — NOT rows.length: rows can vanish from the live databases
   // between compute and fetch, and a shrunken page must not skew later offsets.
   const [offset, setOffset] = useState(0);
@@ -350,7 +350,9 @@ function BucketRows({
     setError(null);
     window.api.dataDiffRows(projectId, worktreePath, tableRef, bucket, from, ROW_PAGE).then(
       (page) => {
-        setRows((prior) => [...prior, ...page.rows]);
+        // The React key is computed once per row on arrival, not per row per render
+        // (the accumulated list re-renders on every "Load more" append).
+        setRows((prior) => [...prior, ...page.rows.map((row) => ({ ...row, pkKey: JSON.stringify(row.pk) }))]);
         setOffset(from + page.pksInPage);
         setExhausted(page.pksInPage < ROW_PAGE);
         setLoading(false);
@@ -444,7 +446,10 @@ function DiffCell({ base, bucket, worktree }: { base: string | null; bucket: Row
   return <CellValue value={value} />;
 }
 
-function RowDiffTable({ bucket, rows }: { bucket: RowDiffBucket; rows: RowDiff[] }) {
+/** A drill-down row with its render key precomputed at page arrival. */
+type KeyedRowDiff = RowDiff & { pkKey: string };
+
+function RowDiffTable({ bucket, rows }: { bucket: RowDiffBucket; rows: KeyedRowDiff[] }) {
   const first = rows[0];
   const pkColumns = Object.keys(first.pk);
   const valueColumns = Object.keys(first.worktree ?? first.base ?? {});
@@ -471,7 +476,7 @@ function RowDiffTable({ bucket, rows }: { bucket: RowDiffBucket; rows: RowDiff[]
         </thead>
         <tbody className="divide-y divide-border">
           {rows.map((row) => (
-            <tr key={JSON.stringify(row.pk)}>
+            <tr key={row.pkKey}>
               <td className={cn("select-none px-2 py-1", marker.className)}>{marker.glyph}</td>
               {pkColumns.map((column) => (
                 <td className="px-2 py-1 text-muted-foreground tabular-nums" key={column}>

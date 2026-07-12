@@ -8,7 +8,12 @@ export interface ActivityEntry extends ActionEvent {
   /** When the event reached the renderer (epoch ms) — effectively emit time for a local app. */
   at: number;
   id: number;
+  /** Pre-formatted at-time: formatted once on append, never per line per render. */
+  timeLabel: string;
 }
+
+/** Hard backstop so a very long run can't grow the log (and its render cost) unboundedly. */
+const MAX_ACTIVITY_ENTRIES = 1000;
 
 interface ActionRunnerState {
   busy: ActionKind | null;
@@ -40,7 +45,16 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         sawExit ||= event.type === "exit";
         const id = nextId.current++;
         const at = Date.now();
-        setEvents((prev) => [...prev, { ...event, at, id }]);
+        const entry: ActivityEntry = { ...event, at, id, timeLabel: new Date(at).toLocaleTimeString(undefined, { hour12: false }) };
+        setEvents((prev) => {
+          // A dump/restore streams a progress tick every 500ms — a 10-minute
+          // promote is ~1,200 lines of the same bar. Roll consecutive progress
+          // ticks for one step into a single line; start/step/log history stays.
+          const last = prev.at(-1);
+          const coalesce = event.type === "progress" && last?.type === "progress" && last.step === event.step;
+          const next = coalesce ? [...prev.slice(0, -1), entry] : [...prev, entry];
+          return next.length > MAX_ACTIVITY_ENTRIES ? next.slice(-MAX_ACTIVITY_ENTRIES) : next;
+        });
       };
       // Same copy as main's native notifications — the toast is the in-window
       // confirmation for runs started here. Failures append the actual error so

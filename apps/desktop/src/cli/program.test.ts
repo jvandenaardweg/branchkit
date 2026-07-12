@@ -44,6 +44,13 @@ describe("help, version, and usage errors", () => {
     expect(out).toEqual(["dev"]); // esbuild injects the real version in the shipped bundle
   });
 
+  it("resolves DEFAULT_DEPS lazily when no deps are injected (hook needs no DB)", async () => {
+    const { io, out } = fakeIo();
+    const code = await runCli(["hook", "claude"], undefined, io);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("branchkit");
+  });
+
   it("suggests the intended command on a typo and exits 2", async () => {
     const { code, err } = await invoke(["lst"]);
     expect(code).toBe(2);
@@ -216,7 +223,8 @@ describe("hook-facing commands through the program", () => {
 
     expect(code).toBe(0);
     expect(out).toEqual(["/repo-worktrees/fix-bug"]);
-    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    // The DB derives from the branch the hook just created — no git lookup.
+    expect(pg.dbs.has("app_wt_fix_bug")).toBe(true);
   });
 
   it("routes claude-remove and never fails on garbage stdin", async () => {

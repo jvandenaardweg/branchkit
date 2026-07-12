@@ -374,10 +374,10 @@ export async function buildMigrationDiff({
     return { ...scanMigration(sql), migration: name, relation };
   };
 
-  const migrations: MigrationSqlSummary[] = [
-    ...(await Promise.all(assessment.ahead.map((name) => summarize(name, "ahead", worktreeDir)))),
-    ...(await Promise.all(assessment.pending.map((name) => summarize(name, "pending", worktreeDir)))),
-    ...(await Promise.all(assessment.behind.map((name) => summarize(name, "behind", mainDir)))),
-  ];
+  const migrations: MigrationSqlSummary[] = await Promise.all([
+    ...assessment.ahead.map((name) => summarize(name, "ahead", worktreeDir)),
+    ...assessment.pending.map((name) => summarize(name, "pending", worktreeDir)),
+    ...assessment.behind.map((name) => summarize(name, "behind", mainDir)),
+  ]);
   return { counts: sumCounts(migrations.map((m) => m.counts)), migrations };
 }

@@ -22,7 +22,7 @@ import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { StatusToneIcon } from "./status-pill";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
-import { TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
+import { ActivityLogContext, TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
 import { useToast } from "./ui/toast";
 
 /**
@@ -77,7 +77,6 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
       cancel,
       clear,
       error,
-      events,
       graph,
       loading,
       project,
@@ -88,7 +87,7 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
       setShowAll,
       showAll,
     }),
-    [busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId, showAll]
+    [busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, showAll]
   );
 
   return (
@@ -104,7 +103,9 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
         reachable={reachable}
         selectedId={selectedId}
       />
-      <TopologyViewContext.Provider value={contextValue}>{children}</TopologyViewContext.Provider>
+      <TopologyViewContext.Provider value={contextValue}>
+        <ActivityLogContext.Provider value={events}>{children}</ActivityLogContext.Provider>
+      </TopologyViewContext.Provider>
     </div>
   );
 }
@@ -123,23 +124,8 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
-  const {
-    busy,
-    busyRequest,
-    cancel,
-    clear,
-    error,
-    events,
-    graph,
-    loading,
-    project,
-    refresh,
-    run,
-    selectedId,
-    setSelectedId,
-    setShowAll,
-    showAll,
-  } = useTopologyView();
+  const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, setShowAll, showAll } =
+    useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -284,7 +270,6 @@ export function TopologyPanes({
               <DetailPanel
                 busy={busy}
                 busyWorktreePath={busyRequest?.worktreePath ?? null}
-                events={events}
                 graph={graph}
                 naming={project.naming}
                 onAction={run}
@@ -341,7 +326,7 @@ export function TopologyPanes({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <ActivityLog busy={busy !== null} events={events} onCancel={cancel} onClear={clear} />
+          <ActivityLog busy={busy !== null} onCancel={cancel} onClear={clear} />
           {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
         </div>
       </div>

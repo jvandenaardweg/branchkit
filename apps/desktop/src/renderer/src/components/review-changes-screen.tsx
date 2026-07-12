@@ -7,7 +7,7 @@ import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
 import { DataDiffView } from "./data-diff-view";
@@ -280,9 +280,10 @@ const RAIL: Record<SqlSeverity, string> = {
 /**
  * One migration in the flat list: a left severity rail, a collapsible header (full folder
  * name + a compact statement count), and — when open — the line-numbered SQL. Starts open
- * when it contains destructive DDL.
+ * when it contains destructive DDL. Memoized: the screen re-renders on every topology
+ * push, and rows' inputs only change when the diff itself is refetched.
  */
-export function MigrationRow({ migration }: { migration: MigrationSqlSummary }) {
+export const MigrationRow = memo(function MigrationRow({ migration }: { migration: MigrationSqlSummary }) {
   const { counts, migration: name, statements, unreadable } = migration;
   const meta = unreadable
     ? "unreadable"
@@ -312,7 +313,7 @@ export function MigrationRow({ migration }: { migration: MigrationSqlSummary }) 
       </Collapsible>
     </div>
   );
-}
+});
 
 /** Collapse Prisma's internal alignment padding (outside string/identifier literals) to
  * single spaces so columns read cleanly; leading indentation and quoted contents are kept. */
@@ -383,7 +384,9 @@ const SQL_SCROLL_CLASS = "overflow-x-auto rounded-md bg-surface-2 py-1 font-mono
 
 /** A migration's SQL as a Prism-highlighted code block with a severity-tinted line-number gutter. */
 function SqlBlock({ statements }: { statements: SqlStatement[] }) {
-  const { code, severities } = buildBlock(statements);
+  // Statements are immutable per diff fetch; the char-by-char normalization
+  // scan must not re-run on unrelated parent re-renders.
+  const { code, severities } = useMemo(() => buildBlock(statements), [statements]);
   const toast = useToast();
   const copy = async () => {
     const ok = await copyText(code);

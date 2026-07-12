@@ -1,9 +1,10 @@
 import { Button } from "@branchkit/ui/components/button";
 import { cn } from "@branchkit/ui/lib/utils";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import type { ActivityEntry } from "../hooks/use-action-runner";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
+import { useActivityEvents } from "./topology-view-context";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
   start: "text-foreground",
@@ -15,17 +16,21 @@ const LINE_TONE: Record<ActivityEntry["type"], string> = {
   progress: "text-faint",
 };
 
-/** One action event as a log line — timestamp + the shared tone/exit formatting for every surface that renders an ActivityEntry. */
-export function ActivityLine({ className, event }: { className?: string; event: ActivityEntry }) {
+/**
+ * One action event as a log line — timestamp + the shared tone/exit formatting for
+ * every surface that renders an ActivityEntry. Memoized: entries are immutable, so
+ * existing lines skip re-rendering when a new event lands in the list around them.
+ */
+export const ActivityLine = memo(function ActivityLine({ className, event }: { className?: string; event: ActivityEntry }) {
   return (
     <span className={cn("flex min-w-0 items-baseline gap-2 font-mono", className)}>
-      <span className="shrink-0 text-faint">{new Date(event.at).toLocaleTimeString(undefined, { hour12: false })}</span>
+      <span className="shrink-0 text-faint">{event.timeLabel}</span>
       <span className={cn("min-w-0 flex-1 truncate", LINE_TONE[event.type])} title={event.data}>
         {event.type === "exit" ? `— exit ${event.data} —` : event.data}
       </span>
     </span>
   );
-}
+});
 
 /**
  * A failed run ends with an exit event right after the error that explains it, so a bare
@@ -41,16 +46,16 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
 
 export function ActivityLog({
   busy,
-  events,
   onCancel,
   onClear,
 }: {
   busy: boolean;
-  events: ActivityEntry[];
   /** Aborts the streaming run — shown as a Cancel button while busy. */
   onCancel?: () => void;
   onClear: () => void;
 }) {
+  // Subscribed here (not via props) so per-event re-renders stay inside the log.
+  const events = useActivityEvents();
   const [expanded, setExpanded] = useState(false);
   // Drives the "jump to latest" pill: false while the user has scrolled up from the end.
   const [atBottom, setAtBottom] = useState(true);

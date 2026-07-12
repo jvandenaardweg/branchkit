@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
-import { createTopologyService, type TopologyServicePorts } from "./topology-service";
+import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
+import { createTopologyService, type TopologyServicePorts, withCachedApplied } from "./topology-service";
 
 // Every port is injected below, so neither electron nor the config store is ever
 // exercised — mock them so the suite runs without an installed Electron binary
@@ -393,5 +396,69 @@ describe("topology-service", () => {
 
     expect(errorSpy).toHaveBeenCalledWith("topology poll failed:", "boom-string");
     errorSpy.mockRestore();
+  });
+});
+
+describe("withCachedApplied", () => {
+  /** Counting adapter double; every non-applied member must pass straight through. */
+  function countingAdapter(applied: string[] | null) {
+    let calls = 0;
+    const adapter: MigrationAdapter = {
+      guardsPromote: true,
+      migrateCommand: "npx prisma migrate deploy",
+      migrationsRelativePath: "prisma/migrations",
+      listAppliedMigrations: () => {
+        calls += 1;
+        return Promise.resolve(applied);
+      },
+      listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
+      listOnDiskMigrations: () => Promise.resolve(["on-disk"]),
+      migrationsDir: (dir) => `${dir}/prisma/migrations`,
+      readMigrationSql: () => Promise.resolve("SELECT 1;"),
+    };
+    return { adapter, calls: () => calls };
+  }
+
+  const connector = { withClient: () => Promise.reject(new Error("unused")) } as unknown as PgConnector;
+
+  beforeEach(() => {
+    clearAppliedMigrationsCache();
+  });
+
+  it("reads applied migrations once across repeated poll builds, and again after a clear", async () => {
+    const { adapter, calls } = countingAdapter(["m1"]);
+    const cached = withCachedApplied(adapter, "postgres://u@h/base");
+
+    expect(await cached.listAppliedMigrations(connector, "db", ["/wt"])).toEqual(["m1"]);
+    expect(await cached.listAppliedMigrations(connector, "db", ["/wt"])).toEqual(["m1"]);
+    expect(calls()).toBe(1);
+
+    clearAppliedMigrationsCache();
+    expect(await cached.listAppliedMigrations(connector, "db", ["/wt"])).toEqual(["m1"]);
+    expect(calls()).toBe(2);
+  });
+
+  it("keys on connection string, database, and journal dirs", async () => {
+    const { adapter, calls } = countingAdapter([]);
+    const cached = withCachedApplied(adapter, "postgres://u@h/base");
+    await cached.listAppliedMigrations(connector, "db_a");
+    await cached.listAppliedMigrations(connector, "db_b");
+    await cached.listAppliedMigrations(connector, "db_a", ["/wt"]);
+    expect(calls()).toBe(3);
+    // A different connection string never shares entries.
+    await withCachedApplied(adapter, "postgres://u@other/base").listAppliedMigrations(connector, "db_a");
+    expect(calls()).toBe(4);
+  });
+
+  it("delegates every other adapter member unchanged", async () => {
+    const { adapter } = countingAdapter(null);
+    const cached = withCachedApplied(adapter, "postgres://u@h/base");
+    expect(cached.guardsPromote).toBe(true);
+    expect(cached.migrateCommand).toBe("npx prisma migrate deploy");
+    expect(cached.migrationsRelativePath).toBe("prisma/migrations");
+    expect(cached.migrationsDir("/wt")).toBe("/wt/prisma/migrations");
+    expect(await cached.listOnDiskMigrations("/wt")).toEqual(["on-disk"]);
+    expect(await cached.listMigrationsOnRef({} as never, "/repo", "origin/HEAD")).toEqual(["on-ref"]);
+    expect(await cached.readMigrationSql("/wt", "m1")).toBe("SELECT 1;");
   });
 });

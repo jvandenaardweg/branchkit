@@ -13,7 +13,7 @@ import {
   dropBackupDb,
   listManagedDbs,
   listWorktreeDbs,
-  readDbMeta,
+  readDbMetas,
   refreshSnapshot,
   restoreBackupDb,
   sweepOrphanDbs,
@@ -104,19 +104,21 @@ export async function runBackupRestore(
 
 /** Worktree databases no live branch claims, with pin tags — never drops anything. */
 async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; orphans: string[] }> {
-  const { cli, startDir } = await projectContext(args, deps);
+  // The porcelain listing is needed for the live branches anyway — its first
+  // record is the primary root, so the context doesn't run a second listing.
+  const startDir = resolve(args.repo ?? process.cwd());
+  const records = await worktreeRecords(deps, startDir);
+  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
   const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
-  const branches = (await worktreeRecords(deps, startDir))
-    .map((record) => record.branch)
-    .filter((branch): branch is string => branch !== null);
+  const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
   return { cli, orphans: findOrphanDbNames(names, branches, cli.entry.naming) };
 }
 
 export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const { cli, orphans } = await computeOrphans(args, deps);
-  const rows = await Promise.all(
-    orphans.map(async (name) => ({ name, protected: Boolean((await readDbMeta(cli.ctx.connector, name)).protectedAt) }))
-  );
+  // One batched pin read instead of one connection per orphan.
+  const metas = await readDbMetas(cli.ctx.connector, orphans);
+  const rows = orphans.map((name) => ({ name, protected: Boolean(metas.get(name)?.protectedAt) }));
   if (args.json) {
     print(JSON.stringify(rows));
     return;
