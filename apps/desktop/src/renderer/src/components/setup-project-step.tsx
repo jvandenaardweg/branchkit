@@ -44,8 +44,8 @@ export function SetupProjectStep({
   existingProjectId,
   title,
 }: {
-  /** Fired after the project exists and is active; the wizard takes it from here. */
-  onCreated: (projectId: string, projectName: string) => Promise<void> | void;
+  /** Fired after the project exists and is active (with the base connection it was saved with); the wizard takes it from here. */
+  onCreated: (projectId: string, projectName: string, connection: string) => Promise<void> | void;
   /** When present (the "Add project" flow), renders a Cancel button. */
   onCancel?: () => void;
   /** Non-null when the project already exists (the user stepped Back here) → update, not add. */
@@ -218,7 +218,7 @@ export function SetupProjectStep({
         // Point the tray + topology poll at the new project (add only; on update it's already active).
         await window.api.projects.setActive(projectId).catch(() => {});
       }
-      await onCreated(projectId, trimmedName);
+      await onCreated(projectId, trimmedName, values.connection);
     } catch (err) {
       setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
     }

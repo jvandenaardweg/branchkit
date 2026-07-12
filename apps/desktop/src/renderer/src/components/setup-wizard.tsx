@@ -33,6 +33,7 @@ import { BotIcon, CheckIcon, ChevronLeftIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";
 import { SetupProjectStep } from "./setup-project-step";
 import { SetupStepIcon } from "./setup-step-icon";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { StepIndicator } from "./ui/step-indicator";
 
 /** Set once the project is created; the wizard then walks created.plan.steps by index. */
@@ -79,15 +80,20 @@ export function SetupWizard({
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [cliBusy, setCliBusy] = useState(false);
   const [cliError, setCliError] = useState<string | null>(null);
-  const buildKicked = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  // The connection string the last snapshot build was kicked for — keyed (not a boolean)
+  // so a Back → change-connection → re-Continue rebuilds for the NEW base instead of
+  // finishing the wizard with a snapshot of the old one.
+  const buildKickedFor = useRef<string | null>(null);
 
-  const handleCreated = useCallback(async (projectId: string, projectName: string) => {
-    // Kick the first snapshot build ONCE (ref-guarded so a Back → re-Continue can't re-run it),
-    // in the background: it's registered in main's action-service (tray + topology surface it,
-    // including failures), so the wizard neither awaits nor displays it. Swallow the handle's
-    // done rejection so a background failure isn't an unhandled rejection here.
-    if (!buildKicked.current) {
-      buildKicked.current = true;
+  const handleCreated = useCallback(async (projectId: string, projectName: string, connection: string) => {
+    // Kick the first snapshot build in the background (guarded per connection, so a plain
+    // Back → re-Continue can't re-run it): it's registered in main's action-service (tray +
+    // topology surface it, including failures), so the wizard neither awaits nor displays it.
+    // Swallow the handle's done rejection so a background failure isn't an unhandled rejection here.
+    if (buildKickedFor.current !== connection) {
+      buildKickedFor.current = connection;
       window.api.runAction(projectId, { kind: "refresh" }, () => {}).done.catch(() => {});
     }
     const integrations = await window.api.integrations.status(projectId).catch(() => null);
@@ -138,6 +144,25 @@ export function SetupWizard({
   const cliActionable =
     created != null && step === "cli" && (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
 
+  // Cancel on the form BEFORE anything was created just leaves; after a Back the project
+  // (and its background build) already exist, so "Cancel" must not silently keep them —
+  // confirm whether to discard the project or return to the wizard with it kept.
+  const handleCancel = onCancel ? () => (created ? setConfirmDiscard(true) : onCancel()) : undefined;
+
+  const discardProject = async () => {
+    if (!created) {
+      return;
+    }
+    setDiscarding(true);
+    try {
+      await window.api.projects.remove(created.projectId);
+    } finally {
+      setDiscarding(false);
+      setConfirmDiscard(false);
+      onCancel?.();
+    }
+  };
+
   const installCli = async () => {
     if (!created) {
       return;
@@ -180,7 +205,7 @@ export function SetupWizard({
             <div className={index === 0 ? "" : "hidden"}>
               <SetupProjectStep
                 existingProjectId={created?.projectId ?? null}
-                onCancel={onCancel}
+                onCancel={handleCancel}
                 onCreated={handleCreated}
                 title={title}
               />
@@ -232,6 +257,24 @@ export function SetupWizard({
           </Card>
         </div>
       </div>
+      <ConfirmDialog
+        busy={discarding}
+        busyLabel="Discarding…"
+        confirmLabel="Discard project"
+        description={
+          created ? (
+            <>
+              “{created.projectName}” was already created when you continued. Discard removes it from the app; Cancel returns to the wizard
+              with it kept.
+            </>
+          ) : undefined
+        }
+        onConfirm={() => void discardProject()}
+        onOpenChange={setConfirmDiscard}
+        open={confirmDiscard}
+        title="Discard new project?"
+        tone="destructive"
+      />
     </div>
   );
 }
