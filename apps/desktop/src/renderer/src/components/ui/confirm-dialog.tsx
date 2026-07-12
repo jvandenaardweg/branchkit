@@ -22,6 +22,8 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   confirmLabel: string;
   description?: ReactNode;
+  /** When set, the busy state offers a "Cancel operation" button wired to abort the running action. */
+  onCancelRun?: () => void;
   onConfirm: () => void;
   /** Cancel (the only close path) calls this with false — reset parent state here. */
   onOpenChange: (open: boolean) => void;
@@ -48,6 +50,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   confirmLabel,
   description,
+  onCancelRun,
   onConfirm,
   onOpenChange,
   open,
@@ -103,15 +106,24 @@ export function ConfirmDialog({
         ) : null}
         <AlertDialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
           <Button
-            disabled={busy || confirmDisabled || typeGateLocked}
+            disabled={confirmDisabled || typeGateLocked}
+            loading={busy}
             onClick={onConfirm}
             variant={tone === "snapshot" ? "snapshot" : "destructive"}
           >
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
-          <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">
-            Cancel
-          </Button>
+          {/* While busy the dialog is locked open; when the caller wires onCancelRun the
+              Cancel slot aborts the running operation instead of going dead. */}
+          {busy && onCancelRun ? (
+            <Button onClick={onCancelRun} variant="outline">
+              Cancel operation
+            </Button>
+          ) : (
+            <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">
+              Cancel
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -72,8 +72,9 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
       </Button>
       <ConfirmDialog
         busy={busy}
-        busyLabel={runner.busy === null ? "deleting…" : "dropping databases…"}
+        busyLabel={runner.busy === null ? "Deleting…" : "Dropping databases…"}
         confirmLabel={dropDbs ? "Drop databases + delete project" : "Confirm delete"}
+        onCancelRun={runner.busy === null ? undefined : runner.cancel}
         description="Deleting removes this project from the app. Its databases stay on Postgres unless you also drop them below."
         onConfirm={confirm}
         onOpenChange={(next) => {

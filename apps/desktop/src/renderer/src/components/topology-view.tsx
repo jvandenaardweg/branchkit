@@ -38,7 +38,7 @@ const DETAIL_DEFAULT = 380;
 export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
-  const { busy, busyRequest, clear, events, run } = useActionRunner(project.id, refresh);
+  const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
   // Fire-and-forget pin toggle for the header's orphans popover (mirrors the detail pane's
   // handler); main re-polls and pushes a fresh graph, so the new state lands via the normal update.
@@ -50,8 +50,23 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
   );
 
   const contextValue = useMemo<TopologyViewContextValue>(
-    () => ({ busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
-    [busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId]
+    () => ({
+      busy,
+      busyRequest,
+      cancel,
+      clear,
+      error,
+      events,
+      graph,
+      loading,
+      project,
+      refresh,
+      run,
+      selectedId,
+      setSelectedId,
+      showAll: false,
+    }),
+    [busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId]
   );
 
   return (
@@ -86,7 +101,7 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
-  const { busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } =
+  const { busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } =
     useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
@@ -282,7 +297,7 @@ export function TopologyPanes({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <ActivityLog busy={busy !== null} events={events} onClear={clear} />
+          <ActivityLog busy={busy !== null} events={events} onCancel={cancel} onClear={clear} />
           {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
         </div>
       </div>

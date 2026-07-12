@@ -8,6 +8,8 @@ export interface TopologyViewContextValue {
   busy: ActionKind | null;
   /** The whole in-flight request (kind + target worktree), for target-scoped busy labels. */
   busyRequest: ActionRequest | null;
+  /** Aborts the window's in-flight action run (no-op when idle). */
+  cancel: () => void;
   clear: () => void;
   error: string | null;
   events: ActivityEntry[];
