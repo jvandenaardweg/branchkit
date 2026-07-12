@@ -184,7 +184,7 @@ branchkit refresh                     # rebuild the snapshot from base
 branchkit backup [list|drop|restore]  # manage timestamped backups of base
 branchkit orphans | sweep             # find / drop clone DBs whose worktree is gone
 branchkit removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
-branchkit hook <claude|cursor|conductor>   # print the hook config for that tool
+branchkit hook <claude|codex|cursor|conductor>   # print the hook config for that tool
 ```
 
 Every command has `--help` and `--json`; destructive ones confirm on a TTY and take
@@ -203,6 +203,9 @@ worktrees can auto-drop their databases. Never copy a connection string again.
   Auto-detected and merged.
 - **Cursor** — an `ensure` setup step in `.cursor/worktrees.json`. Auto-detected and merged
   (no removal hook).
+- **OpenAI Codex** — a `SessionStart` hook in `.codex/hooks.json`. Auto-detected and merged
+  (no removal hook; Codex's own app-managed detached-HEAD worktrees are skipped, and Codex
+  asks you to trust the hook once via `/hooks`).
 - **Conductor** — a `.conductor/settings.toml` snippet the app prints for you to paste.
 
 The app can also poll for new/removed worktrees as a backstop. Everything automatic

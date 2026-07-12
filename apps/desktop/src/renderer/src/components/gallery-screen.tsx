@@ -27,7 +27,7 @@ import type { MigrationSqlSummary } from "@shared/domain";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { ClaudeBrandIcon, CursorBrandIcon } from "./brand-icons";
+import { ClaudeBrandIcon, CodexBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { CliDemoTerminal } from "./cli-demo-terminal";
 import {
   ChevronDownIcon,
@@ -407,6 +407,12 @@ function BrandIconsSection() {
             <CursorBrandIcon className="size-5 text-foreground" />
           </span>
           <span className="text-faint text-xs">Cursor · text-foreground</span>
+        </div>
+        <div className="flex flex-col items-center gap-1">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-surface-2">
+            <CodexBrandIcon className="size-5 text-foreground" />
+          </span>
+          <span className="text-faint text-xs">Codex · text-foreground</span>
         </div>
       </div>
       <p className="text-faint text-xs">Own filled SVGs (not the stroked icons.tsx base); consumers tint via currentColor.</p>
