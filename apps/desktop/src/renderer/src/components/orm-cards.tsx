@@ -11,9 +11,10 @@
  * they tint like every other icon in the dark UI.
  */
 import { Badge } from "@branchkit/ui/components/badge";
+import { useFieldControlContext } from "@branchkit/ui/components/labeled-field";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationType } from "@shared/domain";
-import type { ComponentProps, ComponentType } from "react";
+import type { ComponentProps, ComponentType, KeyboardEvent } from "react";
 
 import { CircleCheckIcon, CircleIcon, DatabaseIcon } from "./icons";
 
@@ -49,19 +50,37 @@ export function OrmCards({
   detected?: MigrationType | null;
   onSelect: (type: MigrationType) => void;
 }) {
+  // The cards are one exclusive choice → radiogroup with roving focus (one tab stop,
+  // arrows move+select), named by the enclosing Field's label when there is one.
+  const fieldCtx = useFieldControlContext();
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const offset = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (offset === 0) {
+      return;
+    }
+    event.preventDefault();
+    const index = CARDS.findIndex((card) => card.type === value);
+    const next = CARDS[(index + offset + CARDS.length) % CARDS.length];
+    onSelect(next.type);
+    event.currentTarget.closest('[role="radiogroup"]')?.querySelector<HTMLButtonElement>(`[data-orm="${next.type}"]`)?.focus();
+  };
   return (
-    <div aria-label="ORM" className="grid grid-cols-3 gap-2" role="group">
+    <div aria-label={fieldCtx?.labelId ? undefined : "ORM"} aria-labelledby={fieldCtx?.labelId} className="grid grid-cols-3 gap-2" role="radiogroup">
       {CARDS.map(({ type, label, Icon }) => {
         const selected = value === type;
         return (
           <button
-            aria-pressed={selected}
+            aria-checked={selected}
             className={cn(
               "relative flex flex-col items-center gap-2 rounded-lg border bg-surface-2 px-2 py-4 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
               selected ? "border-primary text-foreground" : "border-border text-muted-foreground hover:bg-surface-3"
             )}
+            data-orm={type}
             key={type}
             onClick={() => onSelect(type)}
+            onKeyDown={handleKeyDown}
+            role="radio"
+            tabIndex={selected ? 0 : -1}
             type="button"
           >
             {/* Straddles the top border, centered — the top-right corner belongs to the
