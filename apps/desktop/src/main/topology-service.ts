@@ -1,3 +1,4 @@
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
  * the latest graph, and pushes it to both the renderer (IPC `topology:update`) and the
@@ -13,6 +14,7 @@ import { BrowserWindow } from "electron";
 
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
+import { cachedListApplied, clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listTreeDirectories, listWorktrees, readTreeFile } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
@@ -337,13 +339,36 @@ function connectorFor(connectionString: string): DisposableConnector {
   return cachedConnector.connector;
 }
 
+/**
+ * Wrap the POLL's adapter so applied-migration reads ride the 30s TTL cache —
+ * every other consumer (promote guards, migration-diff, CLI) builds its own
+ * uncached adapter and always reads live. Explicit member delegation: adapters
+ * are class instances, so an object spread would drop prototype methods.
+ * Exported for tests.
+ */
+export function withCachedApplied(adapter: MigrationAdapter, connectionString: string): MigrationAdapter {
+  return {
+    guardsPromote: adapter.guardsPromote,
+    migrateCommand: adapter.migrateCommand,
+    migrationsRelativePath: adapter.migrationsRelativePath,
+    listAppliedMigrations: (connector, dbName, journalDirs) =>
+      cachedListApplied(`${connectionString}\0${dbName}\0${(journalDirs ?? []).join(",")}`, () =>
+        adapter.listAppliedMigrations(connector, dbName, journalDirs)
+      ),
+    listMigrationsOnRef: (reader, repoDir, ref) => adapter.listMigrationsOnRef(reader, repoDir, ref),
+    listOnDiskMigrations: (worktreeDir) => adapter.listOnDiskMigrations(worktreeDir),
+    migrationsDir: (worktreeDir) => adapter.migrationsDir(worktreeDir),
+    readMigrationSql: (worktreeDir, name) => adapter.readMigrationSql(worktreeDir, name),
+  };
+}
+
 /** The exact topology deps the topology:get handler used to construct (8s read timeout). */
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
   return {
     naming: project.naming,
-    adapter: buildMigrationAdapter(project.migration),
+    adapter: withCachedApplied(buildMigrationAdapter(project.migration), connectionString),
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
     listWorktrees: () => listWorktrees(project.repoDir),
@@ -381,7 +406,12 @@ export const start = (): void => defaultService.start();
 export const setActiveProject = (id: string | null): void => defaultService.setActiveProject(id);
 export const setForeground = (value: boolean): void => defaultService.setForeground(value);
 export const setSuspended = (value: boolean): void => defaultService.setSuspended(value);
-export const refreshNow = (): void => defaultService.refreshNow();
+export const refreshNow = (): void => {
+  // An explicit refresh (Refresh button, action start/finish) must requery every
+  // DB's applied migrations, not serve the poll's 30s-TTL cache.
+  clearAppliedMigrationsCache();
+  defaultService.refreshNow();
+};
 export const ensure = (projectId: string): Promise<TopologyGraph> => defaultService.ensure(projectId);
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();
 export const getActiveProjectId = (): string | null => defaultService.getActiveProjectId();

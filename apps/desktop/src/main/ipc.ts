@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
@@ -286,6 +286,14 @@ export function registerIpc(): void {
     // Reveal only ever targets a worktree directory. Refuse anything that is not an
     // existing directory so a crafted renderer path can't open/execute a file.
     if (typeof path !== "string" || !existsSync(path) || !statSync(path).isDirectory()) {
+      return;
+    }
+    // ...and require it to be a managed worktree of a known project, so a compromised
+    // renderer can't pop a file manager at an arbitrary directory (e.g. /etc) outside
+    // branchkit's scope. Both sides derive from git, so the normalized paths match.
+    const target = resolve(path);
+    const worktreeLists = await Promise.all(store.list().map((project) => listWorktrees(project.repoDir)));
+    if (!worktreeLists.some((worktrees) => worktrees.some((wt) => resolve(wt.path) === target))) {
       return;
     }
     await shell.openPath(path);

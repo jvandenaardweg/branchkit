@@ -54,7 +54,13 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   } else {
     lines.push(assignment);
   }
-  writeFileSync(filePath, `${lines.join("\n")}\n`);
+  const next = `${lines.join("\n")}\n`;
+  // Skip byte-identical rewrites: ensure runs on every worktree hook, and an
+  // unnecessary mtime bump makes env-file watchers restart dev servers.
+  if (next === original) {
+    return;
+  }
+  writeFileSync(filePath, next);
 }
 
 /**
@@ -162,6 +168,11 @@ const INJECTION_COMMAND_TIMEOUT_MS = 60_000;
  * already async. stdin is ignored so a command that reads it gets EOF instead of
  * hanging, and a timeout kills a command that otherwise never exits. A non-zero
  * exit, a spawn error, or the timeout rejects.
+ *
+ * SECURITY-SENSITIVE: `injection.command` is executed as a shell command (`sh -c`),
+ * so its source config (the project settings / cli-projects.json) is trusted input —
+ * not a channel for untrusted branch or hook data. Branch/DB/worktree values reach
+ * the command only as BRANCHKIT_* env vars, never interpolated into the command string.
  */
 function runInjectionCommand(
   injection: InjectionSettings,

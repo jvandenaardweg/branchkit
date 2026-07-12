@@ -85,15 +85,6 @@ class FakeDataPg implements PgConnector {
     return table;
   }
 
-  private tableByQualifiedParam(db: string, values?: unknown[]): FakeTable {
-    const match = String(values?.[0]).match(/^"(.*)"\."(.*)"$/);
-    const table = match ? this.dbs.get(db)?.find((t) => t.ref.schema === match[1] && t.ref.table === match[2]) : undefined;
-    if (!table) {
-      throw new Error(`fake: unknown regclass ${String(values?.[0])} in ${db}`);
-    }
-    return table;
-  }
-
   private rowHash(table: FakeTable, row: Record<string, string | null>, shared: string[]): string {
     return String(djb2(JSON.stringify(shared.map((column) => row[column]))));
   }
@@ -112,17 +103,14 @@ class FakeDataPg implements PgConnector {
     if (sql.startsWith("SET ")) {
       return { rows: [] };
     }
-    if (sql.startsWith("SELECT n.nspname AS schema")) {
+    if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS name")) {
       const tables = this.dbs.get(db) ?? [];
       return { rows: tables.map((t) => ({ name: t.ref.table, schema: t.ref.schema })) };
     }
-    if (sql.includes("FROM pg_attribute")) {
-      const table = this.tableByQualifiedParam(db, values);
-      return { rows: table.columns.map((name) => ({ name })) };
-    }
-    if (sql.includes("FROM pg_index")) {
-      const table = this.tableByQualifiedParam(db, values);
-      return { rows: table.pk.map((name) => ({ name })) };
+    if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS tbl")) {
+      const tables = this.dbs.get(db) ?? [];
+      const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : (t: FakeTable) => t.columns;
+      return { rows: tables.flatMap((t) => names(t).map((name) => ({ name, schema: t.ref.schema, tbl: t.ref.table }))) };
     }
     if (sql.startsWith("SELECT count(*)::text AS n")) {
       const table = this.table(db, sql);
@@ -432,6 +420,20 @@ describe("computeDataDiff", () => {
 
     await computeDataDiff(pg, "base", "wt", { onProgress: (progress) => phases.push(progress.phase) });
     expect(phases).toEqual(["enumerate", "fingerprint", "rows"]);
+  });
+
+  it("pins each session in one round trip and batches catalog metadata per side", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")]));
+    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "A")]));
+
+    await computeDataDiff(pg, "base", "wt");
+    const pins = pg.sqlLog.filter((entry) => entry.sql.startsWith("SET "));
+    expect(pins).toHaveLength(2);
+    expect(pins[0].sql).toContain("; SET ");
+    // 3 catalog queries per side (tables, all columns, all PKs) — none per table.
+    const catalog = pg.sqlLog.filter((entry) => entry.sql.startsWith("SELECT n.nspname AS schema"));
+    expect(catalog).toHaveLength(6);
   });
 });
 

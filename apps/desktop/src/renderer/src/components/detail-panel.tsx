@@ -3,7 +3,6 @@ import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@
 import type { ReactNode, Ref } from "react";
 import { memo } from "react";
 
-import type { ActivityEntry } from "../hooks/use-action-runner";
 import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
 import { OrphansDetail } from "./detail/orphans-detail";
 import { SnapshotRunDetail } from "./detail/snapshot-run-detail";
@@ -15,8 +14,6 @@ interface DetailPanelProps {
   busy: ActionKind | null;
   /** The in-flight action's target worktree (if any), so busy labels only show on the acted-on worktree. */
   busyWorktreePath: string | null;
-  /** This window's streamed action log — the snapshot detail tails it while it owns the rebuild. */
-  events: ActivityEntry[];
   graph: TopologyGraph;
   naming: NamingSettings;
   onAction: (request: ActionRequest) => void;
@@ -51,7 +48,6 @@ function HeaderName({ name }: { name: string }) {
 export const DetailPanel = memo(function DetailPanel({
   busy,
   busyWorktreePath,
-  events,
   graph,
   naming,
   onAction,
@@ -86,7 +82,7 @@ export const DetailPanel = memo(function DetailPanel({
     );
   } else if (selectedId === "snapshot" && graph.snapshotState) {
     title = <HeaderName name={graph.snapshot?.name ?? naming.snapshotDbName} />;
-    body = <SnapshotRunDetail busy={busy} events={events} onAction={onAction} state={graph.snapshotState} />;
+    body = <SnapshotRunDetail busy={busy} onAction={onAction} state={graph.snapshotState} />;
   } else if (selectedId === "snapshot" && graph.snapshot) {
     title = <HeaderName name={graph.snapshot.name} />;
     actions = <BaseLikeHeaderActions node={graph.snapshot} />;

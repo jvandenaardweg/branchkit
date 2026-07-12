@@ -59,7 +59,12 @@ export function cliProjectsPath(): string | null {
   return cliProjectsCandidates().find((path) => existsSync(path)) ?? null;
 }
 
-/** Entries from the app's export; tolerant of a missing or unparseable file ([]). */
+/**
+ * Entries from the app's export; tolerant of a missing or unparseable file ([]).
+ * SECURITY-SENSITIVE: an entry's `injection.command` is later run via `sh -c`, so
+ * this file is trusted input — whoever can write it (or set $BRANCHKIT_CONFIG) can
+ * run arbitrary commands on the next provisioning/hook run.
+ */
 export function readCliProjects(path: string | null = cliProjectsPath()): CliProjectEntry[] {
   if (path === null) {
     return [];
