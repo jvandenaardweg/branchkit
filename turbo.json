@@ -3,7 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+      "outputs": ["dist/**"]
     },
     "type-check": {
       "dependsOn": ["^build"]
@@ -11,7 +11,9 @@
     "lint": {},
     "format": {},
     "test": {},
-    "test:coverage": {},
+    "test:coverage": {
+      "outputs": ["coverage/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

@@ -8,7 +8,6 @@ export interface TopologyViewContextValue {
   busy: ActionKind | null;
   clear: () => void;
   error: string | null;
-  events: ActivityEntry[];
   graph: TopologyGraph | null;
   loading: boolean;
   project: ProjectSummary;
@@ -28,4 +27,16 @@ export function useTopologyView(): TopologyViewContextValue {
     throw new Error("useTopologyView must be used within a TopologyView");
   }
   return ctx;
+}
+
+/**
+ * The streamed action-event log, deliberately OUTSIDE TopologyViewContextValue: it
+ * updates ~2×/sec for the whole of a long run, and riding the shared context value
+ * would re-render the panes, the memoized detail panel, and an open diff screen per
+ * event. Only the activity log and the snapshot run tail subscribe here.
+ */
+export const ActivityLogContext = createContext<ActivityEntry[]>([]);
+
+export function useActivityEvents(): ActivityEntry[] {
+  return useContext(ActivityLogContext);
 }

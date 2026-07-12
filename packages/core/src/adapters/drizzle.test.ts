@@ -389,6 +389,23 @@ describe("findDrizzleMigrationsPath", () => {
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
     expect(await findDrizzleMigrationsPath(root)).toBeNull();
   });
+
+  it("probes the conventional location first, skipping the repo walk entirely", async () => {
+    const listed: string[] = [];
+    const list = (path: string) => {
+      listed.push(path);
+      if (path === join("/root", "drizzle")) {
+        return [{ isDirectory: true, name: "meta" }];
+      }
+      if (path === join("/root", "drizzle", "meta")) {
+        return [{ isDirectory: false, name: "_journal.json" }];
+      }
+      return [{ isDirectory: true, name: "src" }];
+    };
+    expect(await findDrizzleMigrationsPath("/root", list)).toBe("drizzle");
+    // Two probe readdirs (dir + its meta) — the up-to-2000-dir BFS never started.
+    expect(listed).toEqual([join("/root", "drizzle"), join("/root", "drizzle", "meta")]);
+  });
 });
 
 describe("DRIZZLE_COMMANDS", () => {

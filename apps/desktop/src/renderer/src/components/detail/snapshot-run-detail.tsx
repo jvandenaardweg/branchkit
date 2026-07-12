@@ -4,8 +4,8 @@ import { Card } from "@branchkit/ui/components/card";
 import { Notice } from "@branchkit/ui/components/notice";
 import { type ActionKind, type ActionRequest, type SnapshotRebuildKind, type SnapshotRunState, snapshotRebuildKind } from "@shared/domain";
 
-import type { ActivityEntry } from "../../hooks/use-action-runner";
 import { ActivityLine } from "../activity-log";
+import { useActivityEvents } from "../topology-view-context";
 
 /**
  * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
@@ -50,15 +50,16 @@ const REBUILD_COPY: Record<
  */
 export function SnapshotRunDetail({
   busy,
-  events,
   onAction,
   state,
 }: {
   busy: ActionKind | null;
-  events: ActivityEntry[];
   onAction: (request: ActionRequest) => void;
   state: SnapshotRunState;
 }) {
+  // Subscribed here (not via DetailPanel props) so per-event re-renders stay
+  // scoped to this tail while the memoized panel around it holds still.
+  const events = useActivityEvents();
   const ownsRun = busy !== null && snapshotRebuildKind(busy) !== null;
   const copy = REBUILD_COPY[state.kind];
   // `events` accumulates across runs; every run opens with a "start" event, so tail

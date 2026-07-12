@@ -8,11 +8,12 @@ import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-port
 
 import { type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
+import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { invalidateDataDiffCache } from "./data-diff";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
-import { connectionStringForDb, createConnector, serverMajorVersion } from "./pg-client";
+import { connectionStringForDb, createPollingConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunner } from "./pg-tools";
 import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
@@ -103,7 +104,11 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   // failed snapshot rebuild; the activity log + notification carry them instead.
   let snapshotMutationStarted = false;
 
-  const connector = createConnector(connectionString);
+  // Maintenance-pooled for the run's lifetime: a promote's ~13 postgres-DB
+  // micro-steps reuse one connection (worktree/base DBs still connect fresh per
+  // call); the finally below tears the pool down so nothing stays parked
+  // between actions.
+  const connector = createPollingConnector(connectionString, { idleTimeoutMillis: 5000 });
 
   try {
     // Renderer/tray reachability is a poll-interval snapshot, so a click can race a
@@ -156,7 +161,11 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     return result;
   } finally {
     runControllers.delete(runId);
+    await connector.end().catch(() => {});
     invalidateDataDiffCache(projectId);
+    // Success AND failure: even a failed promote may have mutated databases,
+    // so the poll must requery applied migrations instead of serving its TTL cache.
+    clearAppliedMigrationsCache();
     if (rebuildKind) {
       topologyService.refreshNow();
     }

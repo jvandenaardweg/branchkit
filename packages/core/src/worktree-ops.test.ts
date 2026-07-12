@@ -16,12 +16,14 @@ import {
   ensureShadowDb,
   ensureWorktreeDb,
   listManagedDbs,
+  listWorktreeDbsWithMeta,
   listWorktreeDbs,
   markWorktreeRemoved,
   parseDbMeta,
   promoteWorktreeDb,
   purgeProjectDbs,
   readDbMeta,
+  readDbMetas,
   refreshSnapshot,
   repairCollation,
   restoreBackupDb,
@@ -414,6 +416,45 @@ describe("sweepOrphanDbs", () => {
     await expect(sweepOrphanDbs(ctx, ["unrelated"])).rejects.toThrow(/not a worktree clone/);
     expect(pg.dbs.has("app_dev")).toBe(true);
     expect(pg.dbs.has("unrelated")).toBe(true);
+  });
+});
+
+describe("readDbMetas", () => {
+  it("reads a batch of comments in one query, omitting absent databases", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_a");
+    pg.dbs.add("app_dev_wt_b");
+    pg.comments.set("app_dev_wt_a", { protectedAt: "2026-01-01T00:00:00.000Z" });
+
+    const metas = await readDbMetas(pg, ["app_dev_wt_a", "app_dev_wt_b", "app_dev_wt_missing"]);
+
+    expect(metas.get("app_dev_wt_a")?.protectedAt).toBeTruthy();
+    expect(metas.get("app_dev_wt_b")).toEqual({});
+    expect(metas.has("app_dev_wt_missing")).toBe(false);
+    expect(pg.sqlLog.filter((sql) => sql.includes("shobj_description"))).toHaveLength(1);
+  });
+
+  it("issues no query for an empty batch", async () => {
+    const pg = new FakePg();
+    expect(await readDbMetas(pg, [])).toEqual(new Map());
+    expect(pg.sqlLog).toEqual([]);
+  });
+});
+
+describe("listWorktreeDbsWithMeta", () => {
+  it("returns dev-prefixed databases with parsed provenance in one query", async () => {
+    const pg = new FakePg();
+    for (const n of ["app_dev", "app_snap", "app_dev_wt_a", "app_dev_wt_b", "unrelated"]) {
+      pg.dbs.add(n);
+    }
+    pg.comments.set("app_dev_wt_a", { clonedFrom: "app_snap", protectedAt: "2026-01-01T00:00:00.000Z" });
+
+    const rows = await listWorktreeDbsWithMeta(pg, NAMING);
+
+    expect(rows.map((r) => r.name)).toEqual(["app_dev_wt_a", "app_dev_wt_b"]);
+    expect(rows[0].meta).toMatchObject({ clonedFrom: "app_snap" });
+    expect(rows[1].meta).toEqual({});
+    expect(pg.sqlLog).toHaveLength(1);
   });
 });
 

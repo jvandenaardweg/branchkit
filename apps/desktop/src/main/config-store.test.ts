@@ -57,6 +57,48 @@ function makeStore(): { store: ConfigStore; persistence: ReturnType<typeof inMem
 }
 
 describe("ConfigStore", () => {
+  it("reads persistence once across repeated list/get, and writes refresh the cache", () => {
+    const persistence = inMemoryStore();
+    let reads = 0;
+    const counting: ProjectsPersistence = {
+      ...persistence,
+      read: () => {
+        reads += 1;
+        return persistence.read();
+      },
+    };
+    const store = new ConfigStore(counting, REVERSIBLE_SECRETS, idFactory());
+    const { id } = store.add(INPUT);
+    store.list();
+    store.list();
+    store.get(id);
+    expect(reads).toBe(1);
+    store.update(id, { ...INPUT, name: "Renamed", baseConnectionString: "" });
+    // The update served from and refreshed the cache — no re-read.
+    expect(store.list()[0].name).toBe("Renamed");
+    expect(reads).toBe(1);
+    store.remove(id);
+    expect(store.list()).toEqual([]);
+    expect(reads).toBe(1);
+  });
+
+  it("memoizes secret decryption per ciphertext", () => {
+    let decrypts = 0;
+    const secrets: SecretBox = {
+      ...REVERSIBLE_SECRETS,
+      decrypt: (cipher) => {
+        decrypts += 1;
+        return REVERSIBLE_SECRETS.decrypt(cipher);
+      },
+    };
+    const store = new ConfigStore(inMemoryStore(), secrets, idFactory());
+    const { id } = store.add(INPUT);
+    store.get(id);
+    store.get(id);
+    expect(decrypts).toBe(1);
+    expect(store.get(id)?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
+  });
+
   it("adds a project and never exposes the secret in the summary", () => {
     const { store } = makeStore();
     const summary = store.add(INPUT);
@@ -208,12 +250,15 @@ describe("ConfigStore", () => {
   });
 
   it("defaults provisioning for projects stored before the setting existed", () => {
-    const { store, persistence } = makeStore();
-    const { id } = store.add(INPUT);
-    // Simulate a legacy store entry written before `provisioning` existed.
+    const { store: seed, persistence } = makeStore();
+    const { id } = seed.add(INPUT);
+    // Simulate a legacy store entry written before `provisioning` existed — it
+    // predates the app launch, so a FRESH store reads it from disk (the project
+    // cache deliberately ignores external edits within a running session).
     const legacy = persistence.data;
     (legacy[0] as Partial<StoredProject>).provisioning = undefined;
     persistence.write(legacy);
+    const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
 
     const expected = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
     expect(store.get(id)?.provisioning).toEqual(expected);

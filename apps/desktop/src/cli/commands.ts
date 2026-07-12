@@ -13,7 +13,14 @@ import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@branchkit/core/worktree-ops";
+import {
+  dropWorktreeDb,
+  listWorktreeDbsWithMeta,
+  markWorktreeRemoved,
+  promoteWorktreeDb,
+  readDbMeta,
+  readDbMetas,
+} from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import { getBranchForPath } from "../main/git";
@@ -35,7 +42,7 @@ export type Print = (line: string) => void;
  * prove behavior (pins respected, provenance honored) rather than argument mapping.
  */
 export interface CommandDeps {
-  buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent): Promise<CliContext>;
+  buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent, precomputed?: { mainWorktreeRoot?: string }): Promise<CliContext>;
   /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
   confirm(prompt: string, yes: boolean): Promise<boolean>;
   getBranchForPath(worktreePath: string): Promise<string>;
@@ -86,14 +93,52 @@ function note(message: string): void {
   process.stderr.write(`${message}\n`);
 }
 
+function detachedHeadError(worktreePath: string): Error {
+  return new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name. Pass a branch name explicitly.`);
+}
+
 async function branchOrThrow(deps: CommandDeps, worktreePath: string): Promise<string> {
   const branch = await deps.getBranchForPath(worktreePath);
   if (branch === "HEAD") {
-    throw new Error(
-      `worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name. Pass a branch name explicitly.`
-    );
+    throw detachedHeadError(worktreePath);
   }
   return branch;
+}
+
+/**
+ * One `git worktree list --porcelain` parse per run: the primary checkout is the
+ * first record, and every worktree's branch rides along — so worktree commands
+ * don't spawn a second git process (`rev-parse`) for data the listing already
+ * carries. A git failure falls back to an empty layout: buildCliContext then
+ * resolves the root itself and surfaces its usual error.
+ */
+async function resolveWorktreeLayout(
+  deps: CommandDeps,
+  startDir: string
+): Promise<{ mainRoot: string | null; records: Array<{ branch: string | null; path: string }> }> {
+  const records = await worktreeRecords(deps, startDir).catch(() => []);
+  return { mainRoot: records[0]?.path ?? null, records };
+}
+
+/**
+ * The target worktree's branch, from the porcelain layout when it lists the
+ * path (a record without a branch IS a detached HEAD), falling back to git
+ * when it doesn't — the target can be a SUBDIRECTORY of a worktree, which the
+ * root-only porcelain listing never matches.
+ */
+async function resolveBranch(
+  deps: CommandDeps,
+  layout: { records: Array<{ branch: string | null; path: string }> },
+  worktree: string
+): Promise<string> {
+  const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
+  if (!record) {
+    return branchOrThrow(deps, worktree);
+  }
+  if (record.branch === null) {
+    throw detachedHeadError(worktree);
+  }
+  return record.branch;
 }
 
 /** Args shared by every worktree-targeted command. */
@@ -113,12 +158,20 @@ async function worktreeTarget(
   deps: CommandDeps
 ): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
   const worktree = resolve(args.worktree ?? process.cwd());
-  const cli = await deps.buildCliContext(worktree, args.url, args.onEvent);
-  const branch = args.branch ?? (await branchOrThrow(deps, worktree));
+  const layout = await resolveWorktreeLayout(deps, worktree);
+  const cli = await deps.buildCliContext(
+    worktree,
+    args.url,
+    args.onEvent,
+    layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
+  );
+  const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
   return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
 }
 
 export interface EnsureArgs {
+  /** Known branch (claude-create just created it); skips the git lookup. */
+  branch?: string;
   json: boolean;
   onEvent?: OnEvent;
   url?: string;
@@ -158,8 +211,17 @@ async function provision(
   target?: { cli: CliContext; dbName: string }
 ): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
-  const cli = target?.cli ?? (await deps.buildCliContext(worktree, args.url, args.onEvent));
-  const dbName = target?.dbName ?? devDbNameForBranch(await branchOrThrow(deps, worktree), cli.entry.naming);
+  let { cli, dbName } = target ?? {};
+  if (!(cli && dbName)) {
+    const layout = await resolveWorktreeLayout(deps, worktree);
+    cli ??= await deps.buildCliContext(
+      worktree,
+      args.url,
+      args.onEvent,
+      layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
+    );
+    dbName ??= devDbNameForBranch(args.branch ?? (await resolveBranch(deps, layout, worktree)), cli.entry.naming);
+  }
   const outcome = await provisionWorktreeDb(cli.ctx, dbName, {
     connectionStringForDb: cli.connectionStringForDb,
     destructive,
@@ -293,13 +355,14 @@ export async function runStatus(
   print: Print = console.log
 ): Promise<void> {
   const { branch, cli, dbName, worktree } = await worktreeTarget(args, deps);
-  const dbExists = (await listWorktreeDbs(cli.ctx.connector, cli.entry.naming)).includes(dbName);
-  const meta = dbExists ? await readDbMeta(cli.ctx.connector, dbName) : {};
+  // One catalog probe answers both "exists" and the meta, then the applied
+  // read joins the on-disk reads in a single parallel batch.
+  const metas = await readDbMetas(cli.ctx.connector, [dbName]);
+  const dbExists = metas.has(dbName);
+  const meta = metas.get(dbName) ?? {};
   const guarded = cli.ctx.migrations.guardsPromote;
-  const applied = dbExists
-    ? await cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot])
-    : null;
-  const [mainOnDisk, worktreeOnDisk] = await Promise.all([
+  const [applied, mainOnDisk, worktreeOnDisk] = await Promise.all([
+    dbExists ? cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot]) : null,
     cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
     cli.ctx.migrations.listOnDiskMigrations(worktree),
   ]);
@@ -407,8 +470,8 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
     return;
   }
 
-  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent);
   const records = await worktreeRecords(deps, startDir);
+  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
   const branch = worktreeExists ? await branchOrThrow(deps, worktree) : (records.find((r) => r.path === worktree)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
@@ -453,13 +516,8 @@ export interface ListArgs {
 export async function runList(args: ListArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const startDir = resolve(args.repo ?? args.worktree ?? process.cwd());
   const cli = await deps.buildCliContext(startDir, args.url, args.onEvent);
-  const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
-  const rows = await Promise.all(
-    names.map(async (name) => {
-      const meta = await readDbMeta(cli.ctx.connector, name);
-      return { name, meta };
-    })
-  );
+  // One catalog query — names + provenance — instead of one connection per DB.
+  const rows = await listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming);
   if (args.json) {
     print(JSON.stringify(rows));
     return;
@@ -537,7 +595,8 @@ export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT
   }
 
   try {
-    await runEnsure({ worktree: dir, json: false }, deps, note);
+    // The branch is the isolation name we just created — no git lookup needed.
+    await runEnsure({ branch: name, json: false, worktree: dir }, deps, note);
   } catch (error) {
     note(`warning: worktree created but database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -597,14 +656,36 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   const cwd = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
 
   let worktree: string;
-  let branch: string;
   try {
     worktree = resolve((await deps.git(["-C", cwd, "rev-parse", "--show-toplevel"])).trim());
-    branch = await deps.getBranchForPath(worktree);
   } catch {
     note(`${cwd} is not inside a git worktree — skipping database provisioning`);
     return;
   }
+
+  // One porcelain listing answers both questions: the primary checkout (its
+  // first block — never give the primary a worktree DB, it runs on base) and
+  // this worktree's branch (worktree is a root, so its record is present).
+  let records: Array<{ branch: string | null; path: string }>;
+  try {
+    records = await worktreeRecords(deps, worktree);
+    if (records.length === 0) {
+      throw new Error("empty worktree list");
+    }
+  } catch {
+    note(`could not resolve the primary checkout for ${worktree} — skipping database provisioning`);
+    return;
+  }
+  const mainRoot = records[0].path;
+  if (safeRealpath(worktree) === safeRealpath(mainRoot)) {
+    note("this is the primary checkout — leaving the base database alone");
+    return;
+  }
+  // Attached worktrees carry their branch in the listing; only a detached (or
+  // unlisted) one falls back to asking git directly.
+  const branch =
+    records.find((r) => safeRealpath(r.path) === safeRealpath(worktree))?.branch ??
+    (await deps.getBranchForPath(worktree).catch(() => "HEAD"));
   if (branch === "HEAD") {
     note(
       `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit ensure --worktree" after checking out a branch to provision manually)`
@@ -612,23 +693,9 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
     return;
   }
 
-  // The primary checkout runs on the base database — never give it a worktree DB.
-  // The first porcelain block of `git worktree list` is always the primary.
-  try {
-    const porcelain = await deps.git(["-C", worktree, "worktree", "list", "--porcelain"]);
-    const mainRoot = porcelain.split("\n")[0]?.replace(/^worktree /, "") ?? "";
-    if (safeRealpath(worktree) === safeRealpath(resolve(mainRoot))) {
-      note("this is the primary checkout — leaving the base database alone");
-      return;
-    }
-  } catch {
-    note(`could not resolve the primary checkout for ${worktree} — skipping database provisioning`);
-    return;
-  }
-
   let cli: CliContext;
   try {
-    cli = await deps.buildCliContext(worktree);
+    cli = await deps.buildCliContext(worktree, undefined, undefined, { mainWorktreeRoot: mainRoot });
   } catch (error) {
     note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
     return;

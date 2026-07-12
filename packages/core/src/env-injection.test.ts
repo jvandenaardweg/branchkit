@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,20 @@ describe("setEnvKey", () => {
     setEnvKey(file, "DATABASE_URL", "postgres://x/new", "shell");
     // No stale duplicate — the existing line is matched regardless of format.
     expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/new\n");
+  });
+
+  it("skips the write when the file already holds the exact value", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    await writeFile(file, "FOO=1\nDATABASE_URL=postgres://x/db\n");
+    const before = await stat(file);
+    // A rewrite would bump mtime and trip env-file watchers; a byte-identical
+    // result must not touch the file at all.
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 10));
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db");
+    const after = await stat(file);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/db\n");
   });
 });
 

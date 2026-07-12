@@ -94,6 +94,14 @@ async function databaseExists(connector: PgConnector, dbName: string): Promise<b
   });
 }
 
+/** Which of `dbNames` exist — one catalog round trip instead of one per name. */
+async function databasesExist(connector: PgConnector, dbNames: string[]): Promise<Set<string>> {
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ datname: string }>("SELECT datname FROM pg_database WHERE datname = ANY($1)", [dbNames]);
+    return new Set(rows.map((row) => row.datname));
+  });
+}
+
 async function dropDatabase(connector: PgConnector, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   // No existence pre-check: IF EXISTS already handles absence (a NOTICE, not an
@@ -196,6 +204,20 @@ export async function readDbMeta(connector: PgConnector, dbName: string): Promis
       [dbName]
     );
     return parseDbMeta(rows[0]?.comment ?? null);
+  });
+}
+
+/** Provenance for a batch of databases in one catalog query; absent DBs are omitted. */
+export async function readDbMetas(connector: PgConnector, dbNames: string[]): Promise<Map<string, DbMeta>> {
+  if (dbNames.length === 0) {
+    return new Map();
+  }
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null; name: string }>(
+      "SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
+      [dbNames]
+    );
+    return new Map(rows.map((row) => [row.name, parseDbMeta(row.comment)]));
   });
 }
 
@@ -520,7 +542,8 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
  */
 async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
-  if (!(await databaseExists(ctx.connector, snapshotDbName))) {
+  const existing = await databasesExist(ctx.connector, [snapshotDbName, baseDbName]);
+  if (!existing.has(snapshotDbName)) {
     log(ctx, `snapshot "${snapshotDbName}" missing — building it first`);
     await refreshSnapshot(ctx);
     return;
@@ -528,7 +551,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   if (!ctx.migrations.guardsPromote) {
     return;
   }
-  if (!(await databaseExists(ctx.connector, baseDbName))) {
+  if (!existing.has(baseDbName)) {
     return;
   }
   try {
@@ -652,23 +675,31 @@ export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: strin
  * A non-dev-prefixed name is a caller bug and aborts.
  */
 export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }> {
-  const dropped: string[] = [];
-  const skipped: string[] = [];
+  // All guards run before any drop, so a bad name aborts with nothing touched.
   for (const dbName of dbNames) {
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
     if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
       throw new Error(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
-    if ((await readDbMeta(ctx.connector, dbName)).protectedAt) {
-      log(ctx, `skipping ${dbName} — protected`);
-      skipped.push(dbName);
-      continue;
-    }
-    await dropDatabase(ctx.connector, dbName);
-    log(ctx, `dropped ${dbName}`);
-    dropped.push(dbName);
   }
+  // One batched pin read + one session for all drops, instead of two fresh
+  // connections per orphan. Each DROP still autocommits as its own statement.
+  const metas = await readDbMetas(ctx.connector, dbNames);
+  const dropped: string[] = [];
+  const skipped: string[] = [];
+  await ctx.connector.withClient("postgres", async (client) => {
+    for (const dbName of dbNames) {
+      if (metas.get(dbName)?.protectedAt) {
+        log(ctx, `skipping ${dbName} — protected`);
+        skipped.push(dbName);
+        continue;
+      }
+      await client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`);
+      log(ctx, `dropped ${dbName}`);
+      dropped.push(dbName);
+    }
+  });
   log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length} protected`);
   return { dropped, skipped };
 }
@@ -737,6 +768,26 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
   });
 }
 
+/**
+ * All per-worktree clone databases WITH parsed provenance — one catalog query,
+ * where {@link listWorktreeDbs} + a per-name {@link readDbMeta} would open one
+ * connection per database.
+ */
+export async function listWorktreeDbsWithMeta(
+  connector: PgConnector,
+  naming: NamingConfig
+): Promise<Array<{ meta: DbMeta; name: string }>> {
+  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null; name: string }>(
+      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+       WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
+      [`${escapedPrefix}%`]
+    );
+    return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
+  });
+}
+
 /** A database this tool manages for a project. */
 export interface ManagedDb {
   name: string;
@@ -779,16 +830,23 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
 export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]> {
   assertNamingSafe(ctx.naming);
   const managed = await listManagedDbs(ctx.connector, ctx.naming);
-  const dropped: string[] = [];
+  // Every guard runs before any drop, so a bad catalog name aborts untouched.
   for (const { name } of managed) {
     if (name === ctx.naming.baseDbName) {
       throw new Error(`refusing to drop "${name}": it is the base database`);
     }
     assertSafeIdentifier("database name", name);
-    await dropDatabase(ctx.connector, name);
-    log(ctx, `dropped ${name}`);
-    dropped.push(name);
   }
+  const dropped: string[] = [];
+  // One session for all drops (each DROP still autocommits as its own statement);
+  // fail-fast preserved — the first error aborts with prior drops already logged.
+  await ctx.connector.withClient("postgres", async (client) => {
+    for (const { name } of managed) {
+      await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);`);
+      log(ctx, `dropped ${name}`);
+      dropped.push(name);
+    }
+  });
   log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
   return dropped;
 }

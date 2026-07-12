@@ -11,7 +11,7 @@ import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { getMainWorktreeRoot } from "../main/git";
 import { buildMigrationAdapter } from "../main/migration-factory";
-import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
+import { connectionStringForDb, createPollingConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
 import { createPgToolRunnerAt } from "../main/pg-tool-runner";
 import {
   type CliProjectEntry,
@@ -55,10 +55,17 @@ function createLazyToolRunner(connectionString: string, connector: PgConnector):
 
 /**
  * `startDir` is any directory inside the managed repo (a worktree, or the repo
- * itself via --repo); the primary checkout is resolved from it via git.
+ * itself via --repo); the primary checkout is resolved from it via git — unless
+ * the caller already parsed a `git worktree list --porcelain` for this run and
+ * hands the root in via `precomputed`, saving the duplicate spawn.
  */
-export async function buildCliContext(startDir: string, urlFlag?: string, onEvent: OnEvent = stderrEvents()): Promise<CliContext> {
-  const mainWorktreeRoot = await getMainWorktreeRoot(startDir);
+export async function buildCliContext(
+  startDir: string,
+  urlFlag?: string,
+  onEvent: OnEvent = stderrEvents(),
+  precomputed?: { mainWorktreeRoot?: string }
+): Promise<CliContext> {
+  const mainWorktreeRoot = precomputed?.mainWorktreeRoot ?? (await getMainWorktreeRoot(startDir));
   const connectionString = resolveConnectionString(mainWorktreeRoot, urlFlag);
   const exportPath = cliProjectsPath();
   const exported = resolveProjectEntry(readCliProjects(exportPath), mainWorktreeRoot);
@@ -73,7 +80,12 @@ export async function buildCliContext(startDir: string, urlFlag?: string, onEven
     );
   }
   const entry = exported ?? (await fallbackEntry(mainWorktreeRoot, connectionString));
-  const connector = createConnector(connectionString);
+  // Maintenance-pooled: a cold ensure's ~9 postgres-DB micro-steps (existence
+  // probes, pin reads, drop/clone/comment) reuse one connection instead of
+  // paying a connect/auth cycle each. Worktree/base DBs still connect fresh per
+  // call, and allowExitOnIdle keeps a parked connection from holding the CLI
+  // process open (no query timeout — ops must stay unbounded).
+  const connector = createPollingConnector(connectionString, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
   return {
     connectionString,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
