@@ -17,11 +17,22 @@ function CollapsibleContent({ ...props }: CollapsiblePrimitive.Panel.Props) {
 /*
  * App customization (keep when re-running `shadcn add collapsible`): the upstream
  * Root is exported as CollapsibleRoot; `Collapsible` is the app's labeled disclosure
- * for secondary detail (e.g. provenance history in a detail pane).
+ * for secondary detail (e.g. provenance history in a detail pane). `onOpenChange`
+ * passes through to the Base UI Root so consumers can lazy-load on first expand.
  */
-function Collapsible({ children, defaultOpen, label }: { children: React.ReactNode; defaultOpen?: boolean; label: React.ReactNode }) {
+function Collapsible({
+  children,
+  defaultOpen,
+  label,
+  onOpenChange,
+}: {
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+  label: React.ReactNode;
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
-    <CollapsibleRoot className="flex flex-col" defaultOpen={defaultOpen}>
+    <CollapsibleRoot className="flex flex-col" defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
       <CollapsibleTrigger className="group flex cursor-pointer items-center gap-1 text-faint text-xs outline-none hover:text-muted-foreground">
         <ChevronDownIcon className="size-3 shrink-0 -rotate-90 transition-transform group-data-[panel-open]:rotate-0" />
         {label}

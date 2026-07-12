@@ -81,10 +81,10 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
  */
 export function TopologyPanes({
   onOpenIntegrations,
-  onViewSchemaChanges,
+  onViewChanges,
 }: {
   onOpenIntegrations: () => void;
-  onViewSchemaChanges: (worktreePath: string) => void;
+  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
   const { busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } = useTopologyView();
 
@@ -232,7 +232,7 @@ export function TopologyPanes({
               onAction={run}
               onClose={handleCloseDetail}
               onSetProtected={handleSetProtected}
-              onViewSchemaChanges={onViewSchemaChanges}
+              onViewChanges={onViewChanges}
               projectId={project.id}
               reachable={reachable}
               ref={detailPaneRef}

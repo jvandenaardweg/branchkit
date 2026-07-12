@@ -21,8 +21,8 @@ interface DetailPanelProps {
   onClose: () => void;
   /** Pin/unpin a worktree database; main pushes a fresh topology afterwards. */
   onSetProtected: (dbName: string, value: boolean) => void;
-  /** Open the schema-diff screen for a worktree (by path). */
-  onViewSchemaChanges: (worktreePath: string) => void;
+  /** Open the review-changes screen for a worktree (schema by default, or the data view). */
+  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
   /** For on-demand lookups scoped to the project (e.g. a backup's behind-main hint). */
   projectId: string;
   /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
@@ -54,7 +54,7 @@ export const DetailPanel = memo(function DetailPanel({
   onAction,
   onClose,
   onSetProtected,
-  onViewSchemaChanges,
+  onViewChanges,
   projectId,
   reachable,
   ref,
@@ -119,7 +119,8 @@ export const DetailPanel = memo(function DetailPanel({
           busy={busy}
           key={wt.path}
           onAction={onAction}
-          onViewSchemaChanges={onViewSchemaChanges}
+          onViewChanges={onViewChanges}
+          projectId={projectId}
           reachable={reachable}
           snapshotReady={!snapshotRebuilding}
           worktree={wt}

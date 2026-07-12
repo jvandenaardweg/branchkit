@@ -1,8 +1,8 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 
-import type { ActionHandle, Api, TopologyUpdate, UpdateStatus } from "../shared/api";
+import type { ActionHandle, Api, DataDiffHandle, DataDiffPayload, TopologyUpdate, UpdateStatus } from "../shared/api";
 import { IPC } from "../shared/api";
-import type { ActionEvent, ActionResult } from "../shared/domain";
+import type { ActionEvent, ActionResult, DataDiffProgress } from "../shared/domain";
 
 let runCounter = 0;
 function nextRunId(): string {
@@ -58,6 +58,22 @@ const api: Api = {
   cancelAction: (runId) => ipcRenderer.send(IPC.actionCancel, runId),
   backupBehindMain: (projectId, dbName) => ipcRenderer.invoke(IPC.backupsBehindMain, projectId, dbName),
   migrationDiff: (projectId, worktreePath) => ipcRenderer.invoke(IPC.migrationsDiff, projectId, worktreePath),
+  dataDiff: (projectId, worktreePath, opts): DataDiffHandle => {
+    const runId = nextRunId();
+    const channel = IPC.dataDiffEventChannel(runId);
+    const listener = (_event: IpcRendererEvent, progress: DataDiffProgress) => opts?.onProgress?.(progress);
+    ipcRenderer.on(channel, listener);
+    const done = ipcRenderer.invoke(IPC.dataDiff, {
+      projectId,
+      refresh: opts?.refresh === true,
+      runId,
+      worktreePath,
+    }) as Promise<DataDiffPayload>;
+    done.finally(() => ipcRenderer.removeListener(channel, listener));
+    return { cancel: () => ipcRenderer.send(IPC.dataDiffCancel, runId), done };
+  },
+  dataDiffRows: (projectId, worktreePath, ref, bucket, offset, limit) =>
+    ipcRenderer.invoke(IPC.dataDiffRows, { bucket, limit, offset, projectId, ref, worktreePath }),
   pickDirectory: (options) => ipcRenderer.invoke(IPC.dialogPickDirectory, options),
   pickRepoDir: () => ipcRenderer.invoke(IPC.setupPickRepoDir),
   copyText: (text) => ipcRenderer.invoke(IPC.clipboardWriteText, text),
