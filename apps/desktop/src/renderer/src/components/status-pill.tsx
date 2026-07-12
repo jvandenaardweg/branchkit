@@ -51,9 +51,11 @@ export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
 }
 
 export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) {
+  // role=img + aria-label: the dot is the only status signal in several places, and a
+  // bare span is invisible to screen readers (the tooltip is hover-only).
   return (
     <Tooltip content={title}>
-      <span className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} />
+      <span aria-label={title} className={`inline-block size-2 rounded-full ${DOT_TONES[tone]}`} role="img" />
     </Tooltip>
   );
 }
@@ -111,9 +113,10 @@ export function InlineStatus({ children, tone }: { children: ReactNode; tone: St
  * pill and the whole badge is the tooltip trigger, so hovering anywhere on it explains the role.
  */
 export function RoleBadge({ info, label, tone }: { info: string; label: string; tone: Tone }) {
+  // Focusable so keyboard users can open the explanation (Base UI tooltips open on focus).
   return (
     <Tooltip content={info}>
-      <Badge className="self-start" tone={tone}>
+      <Badge className="self-start outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} tone={tone}>
         {label}
         <InfoIcon className="size-3 opacity-70" />
       </Badge>
@@ -163,10 +166,11 @@ export function NodeMetaLine({ children, connections, sizeLabel }: { children?: 
 
 export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
   const safety = promoteSafety(migrations, dbExists);
+  // Focusable: the WHY of a blocked promote lives in the tooltip and must be reachable by keyboard.
   return (
     <Tooltip content={safety.title}>
       {/* The "N ahead" status drops its icon — it reads as noise beside the count; the red tone already carries the severity. */}
-      <Badge tone={safety.tone}>
+      <Badge className="outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} tone={safety.tone}>
         {migrations.ahead.length > 0 ? null : <StatusToneIcon className="size-3" state={migrations.state} tone={safety.tone} />}
         {safety.label}
       </Badge>
@@ -184,9 +188,17 @@ export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migr
   if (safety.safe || count === 0) {
     return null;
   }
+  // The visible content is a bare number, so the accessible name carries the meaning;
+  // focusable so the same explanation opens on keyboard focus.
   return (
     <Tooltip content={safety.title}>
-      <Badge size="count" tone={safety.tone}>
+      <Badge
+        aria-label={safety.title}
+        className="outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        size="count"
+        tabIndex={0}
+        tone={safety.tone}
+      >
         {count}
       </Badge>
     </Tooltip>
