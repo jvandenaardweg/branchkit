@@ -11,7 +11,7 @@ import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { getMainWorktreeRoot } from "../main/git";
 import { buildMigrationAdapter } from "../main/migration-factory";
-import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
+import { connectionStringForDb, createPollingConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
 import { createPgToolRunnerAt } from "../main/pg-tool-runner";
 import {
   type CliProjectEntry,
@@ -80,7 +80,12 @@ export async function buildCliContext(
     );
   }
   const entry = exported ?? (await fallbackEntry(mainWorktreeRoot, connectionString));
-  const connector = createConnector(connectionString);
+  // Maintenance-pooled: a cold ensure's ~9 postgres-DB micro-steps (existence
+  // probes, pin reads, drop/clone/comment) reuse one connection instead of
+  // paying a connect/auth cycle each. Worktree/base DBs still connect fresh per
+  // call, and allowExitOnIdle keeps a parked connection from holding the CLI
+  // process open (no query timeout — ops must stay unbounded).
+  const connector = createPollingConnector(connectionString, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
   return {
     connectionString,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
