@@ -15,7 +15,8 @@ export default defineConfig({
         // Pure type/interface declarations — no runtime statements to cover.
         "src/pg-ports.ts",
       ],
-      reporter: ["text", "html"],
+      // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
+      reporter: process.env.CI ? ["text"] : ["text", "html"],
       thresholds: {
         statements: 95,
         branches: 95,
