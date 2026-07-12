@@ -165,8 +165,8 @@ function CollationRepairSection({
         Collation version mismatch — created under collation library {mismatch.recorded}, the server now provides {mismatch.actual}. Backup,
         promote, and snapshot refresh will fail until repaired.
       </Notice>
-      <Button disabled={busy !== null} onClick={() => setConfirm(true)} variant="snapshot">
-        {busy === "repairCollation" ? "running…" : "Repair collation"}
+      <Button disabled={busy !== null} loading={busy === "repairCollation"} onClick={() => setConfirm(true)} variant="snapshot">
+        {busy === "repairCollation" ? "Repairing…" : "Repair collation"}
       </Button>
       <ConfirmDialog
         confirmDisabled={busy !== null}
@@ -188,8 +188,8 @@ function CollationRepairSection({
 function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onAction: (request: ActionRequest) => void }) {
   return (
     <div className="flex flex-col gap-2">
-      <Button disabled={busy !== null} onClick={() => onAction({ kind: "backup" })}>
-        {busy === "backup" ? "running…" : "Create backup"}
+      <Button disabled={busy !== null} loading={busy === "backup"} onClick={() => onAction({ kind: "backup" })}>
+        {busy === "backup" ? "Backing up…" : "Create backup"}
       </Button>
       <p className="text-faint text-xs">A full copy of base, also taken automatically before every promote.</p>
     </div>
@@ -245,8 +245,8 @@ function BaseMigrationSection({
   return (
     <div className="flex flex-col gap-2">
       <Notice tone="amber">{label}.</Notice>
-      <Button disabled={busy !== null} onClick={() => setConfirm(true)} variant="snapshot">
-        {busy === "migrateBase" ? "running…" : "Run migrations"}
+      <Button disabled={busy !== null} loading={busy === "migrateBase"} onClick={() => setConfirm(true)} variant="snapshot">
+        {busy === "migrateBase" ? "Running migrations…" : "Run migrations"}
       </Button>
       <ConfirmDialog
         confirmDisabled={busy !== null}
@@ -281,9 +281,9 @@ function SnapshotDriftActions({
   const drift = snapshotDriftStatus(node.drift);
   return (
     <div className="flex flex-col gap-2">
-      <Button disabled={busy !== null || rebuilding} onClick={() => onAction({ kind: "refresh" })}>
+      <Button disabled={busy !== null || rebuilding} loading={busy === "refresh"} onClick={() => onAction({ kind: "refresh" })}>
         {busy === "refresh"
-          ? "running…"
+          ? "Refreshing…"
           : drift.known && !drift.inSync
             ? `Refresh snapshot (${drift.short})`
             : "Refresh snapshot from base"}

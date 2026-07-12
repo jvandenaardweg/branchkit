@@ -1005,7 +1005,7 @@ function ConfirmDialogSection() {
       </ConfirmDialog>
       <ConfirmDialog
         busy={busy}
-        busyLabel="promoting…"
+        busyLabel="Promoting…"
         confirmLabel="Promote to base"
         description="Confirm starts a 3-second fake run; both buttons lock while it's busy."
         onConfirm={() => {

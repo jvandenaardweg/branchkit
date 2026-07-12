@@ -262,12 +262,13 @@ export function WorktreeDetail({
 
           <Button
             disabled={disabled || pinned || !snapshotReady}
+            loading={busy === "create" && busyHere}
             onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
             // With a DB, Promote is the primary action — keep re-clone quieter so only
             // one filled button competes. Without a DB, create *is* the primary action.
             variant={worktree.dbExists ? "outline" : "snapshot"}
           >
-            {busy === "create" && busyHere ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+            {busy === "create" && busyHere ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
           </Button>
           {snapshotReady ? null : (
             <p className="text-faint text-xs">
@@ -576,8 +577,13 @@ function PromoteControl({
   const line = payload ? dataDiffSummaryLine(payload.summary) : null;
   return (
     <>
-      <Button disabled={busy !== null || !promoteAllowed || !snapshotReady} onClick={() => setOpen(true)} variant="snapshot">
-        {busy === "promote" && busyHere ? "promoting…" : "Promote to base"}
+      <Button
+        disabled={busy !== null || !promoteAllowed || !snapshotReady}
+        loading={busy === "promote" && busyHere}
+        onClick={() => setOpen(true)}
+        variant="snapshot"
+      >
+        {busy === "promote" && busyHere ? "Promoting…" : "Promote to base"}
       </Button>
       <ConfirmDialog
         // snapshotReady too: a tray-initiated rebuild can start while this dialog is open

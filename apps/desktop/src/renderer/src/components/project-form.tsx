@@ -585,15 +585,8 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                       value={connection ?? ""}
                     />
                     <InputGroupAddon align="inline-end">
-                      <InputGroupButton disabled={!connection || testing} onClick={test}>
-                        {testing ? (
-                          <>
-                            <RefreshIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
-                            Testing…
-                          </>
-                        ) : (
-                          "Test"
-                        )}
+                      <InputGroupButton disabled={!connection} loading={testing} onClick={test}>
+                        {testing ? "Testing…" : "Test"}
                       </InputGroupButton>
                     </InputGroupAddon>
                   </InputGroup>

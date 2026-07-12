@@ -17,7 +17,7 @@ import { type ReactNode, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
 import { ClaudeBrandIcon, CodexBrandIcon, CursorBrandIcon } from "./brand-icons";
-import { CheckIcon, EllipsisIcon, RefreshIcon } from "./icons";
+import { CheckIcon, EllipsisIcon } from "./icons";
 
 export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
   configured: { label: "configured", tone: "green" },
@@ -76,8 +76,8 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
         {error ? ` ${error}` : null}
       </span>
       {unavailable ? null : (
-        <Button disabled={busy} onClick={install} size="sm" variant="outline">
-          {busy ? "installing…" : "Install command-line tool"}
+        <Button loading={busy} onClick={install} size="sm" variant="outline">
+          {busy ? "Installing…" : "Install command-line tool"}
         </Button>
       )}
     </Notice>
@@ -187,17 +187,8 @@ export function HookToolRow({
             </DropdownMenu>
           )}
           {isConfigured || isManual ? null : (
-            <Button disabled={disabled || busy} onClick={setUp} size="sm">
-              {busy ? (
-                <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                  Setting up…
-                </>
-              ) : status.state === "stale" ? (
-                "Update"
-              ) : (
-                "Set up"
-              )}
+            <Button disabled={disabled} loading={busy} onClick={setUp} size="sm">
+              {busy ? "Setting up…" : status.state === "stale" ? "Update" : "Set up"}
             </Button>
           )}
         </div>

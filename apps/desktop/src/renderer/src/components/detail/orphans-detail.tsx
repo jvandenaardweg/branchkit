@@ -58,8 +58,8 @@ export function OrphansDetail({
       ) : (
         <>
           {sweepable.length > 0 ? (
-            <Button disabled={disabled} onClick={() => setConfirmSweep(true)}>
-              {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
+            <Button disabled={disabled} loading={busy === "sweepOrphans"} onClick={() => setConfirmSweep(true)}>
+              {busy === "sweepOrphans" ? "Sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
             </Button>
           ) : null}
           {orphans.map((orphan) => {
