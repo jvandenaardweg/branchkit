@@ -15,6 +15,7 @@
  */
 import {
   computeDataDiff,
+  DATA_DIFF_CANCELLED,
   type DataDiff,
   type DataDiffDetail,
   type DataDiffProgress,
@@ -66,6 +67,13 @@ interface InFlight {
 
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlight>();
+/**
+ * Bumped by every invalidation. A compute only caches its result when the epoch it
+ * started under is still current — otherwise a scan that was already past its last
+ * abort checkpoint when an action invalidated would resolve afterwards and
+ * repopulate the cache with pre-action state.
+ */
+let cacheEpoch = 0;
 
 function cacheKey(projectId: string, worktreePath: string): string {
   return `${projectId}\u0000${worktreePath}`;
@@ -77,6 +85,7 @@ function cacheKey(projectId: string, worktreePath: string): string {
  * (pre-abort) and completion (the action may have changed either database).
  */
 export function invalidateDataDiffCache(projectId?: string): void {
+  cacheEpoch += 1;
   // Deleting during Map iteration is safe; the in-flight entries remove themselves
   // asynchronously when their aborted compute settles.
   for (const key of cache.keys()) {
@@ -104,6 +113,13 @@ const EMPTY_TOTALS = { addedRows: 0, baseRowsLost: 0, changedRows: 0, removedRow
 
 export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string, opts: DataDiffRunOptions = {}): Promise<DataDiffPayload> {
   const target = await requireWorktree(deps, worktreePath);
+  // The caller's cancel can land while the guard's git call above is in flight, and an
+  // already-aborted signal never fires 'abort' for a listener added later — so check
+  // explicitly here. Everything between this check and the listener registration below
+  // is synchronous, so no abort can slip through unobserved.
+  if (opts.signal?.aborted) {
+    throw new Error(DATA_DIFF_CANCELLED);
+  }
   // Detached HEAD claims no database — nothing to compare (mirrors the schema diff).
   if (!target.branch) {
     return {
@@ -123,11 +139,20 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   }
 
   let running = inFlight.get(key);
+  // A doomed run (last waiter cancelled, abort not yet observed at an engine
+  // checkpoint) must not be joined — the new caller would inherit a cancellation it
+  // never asked for. Start fresh; the doomed run's finally only deletes itself.
+  if (running?.controller.signal.aborted) {
+    running = undefined;
+  }
   if (!running) {
     const controller = new AbortController();
     const sinks = new Set<(progress: DataDiffProgress) => void>();
     const compute = deps.compute ?? computeDataDiff;
     const dbName = devDbNameForBranch(target.branch, deps.naming);
+    const startEpoch = cacheEpoch;
+    // Assigned right below; the finally callback only runs after the promise settles.
+    let self: InFlight;
     const promise = compute(deps.connector, deps.naming.baseDbName, dbName, {
       onProgress: (progress) => {
         for (const sink of sinks) {
@@ -137,18 +162,26 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
       signal: controller.signal,
     })
       .then((result) => {
-        const entry: CacheEntry = { computedAtMs: Date.now(), detail: result.detail, summary: result.summary };
-        cache.set(key, entry);
-        return entry;
+        const cacheEntry: CacheEntry = { computedAtMs: Date.now(), detail: result.detail, summary: result.summary };
+        // Don't cache a result nobody wants (aborted) or that predates an
+        // invalidation (the databases may have changed under the scan).
+        if (!controller.signal.aborted && cacheEpoch === startEpoch) {
+          cache.set(key, cacheEntry);
+        }
+        return cacheEntry;
       })
       .finally(() => {
-        inFlight.delete(key);
+        // Guarded: a doomed run must not evict the fresh entry that replaced it.
+        if (inFlight.get(key) === self) {
+          inFlight.delete(key);
+        }
       });
     // Swallow the rejection on the shared promise so an abort with zero remaining
     // waiters doesn't surface as an unhandled rejection; each caller still awaits
     // (and rejects) via its own branch below.
     promise.catch(() => {});
-    running = { controller, promise, sinks, waiters: 0 };
+    self = { controller, promise, sinks, waiters: 0 };
+    running = self;
     inFlight.set(key, running);
   }
 
@@ -187,7 +220,7 @@ export async function worktreeDataDiffRows(
 ): Promise<DataDiffRowPage> {
   const target = await requireWorktree(deps, worktreePath);
   if (!target.branch) {
-    return { rows: [] };
+    return { pksInPage: 0, rows: [] };
   }
   if (bucket !== "added" && bucket !== "changed" && bucket !== "removed") {
     throw new Error(`invalid row-diff bucket: ${String(bucket)}`);

@@ -70,6 +70,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       );
       CREATE TABLE _prisma_migrations (id int PRIMARY KEY, migration_name text);
       CREATE TABLE paged (id int PRIMARY KEY, v text);
+      CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
     `;
     const typesRows = `
       INSERT INTO types VALUES
@@ -95,6 +96,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     await run(WT, "INSERT INTO nopk VALUES ('x')");
     // paged: one changed row to force the keyset scan to actually find something.
     await run(WT, "UPDATE paged SET v = 'changed' WHERE id = 3");
+    // incl: the INCLUDE column differs but the KEY (id) matches — must read as
+    // one CHANGED row, not added+removed (regression: indkey carries INCLUDE columns).
+    await run(BASE, "INSERT INTO incl VALUES (1, '2026-01-01T00:00:00Z', 'a')");
+    await run(WT, "INSERT INTO incl VALUES (1, '2026-02-02T00:00:00Z', 'a')");
     // Bookkeeping rows differ wildly — must not show up at all.
     await run(BASE, "INSERT INTO _prisma_migrations VALUES (1, '20260101_init')");
     // Column drift: the worktree gained a nullable column (a pending migration).
@@ -136,6 +141,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     // timestamptz/numeric/float8/bytea/jsonb/arrays/NULLs hash identically across
     // the two sessions — a GUC divergence would flag every row as changed.
     expect(table("types")).toMatchObject({ mode: "counts-only", status: "identical" });
+  });
+
+  it("keeps PRIMARY KEY ... INCLUDE covering columns out of the row identity", () => {
+    expect(table("incl")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, pk: ["id"], status: "differs" });
   });
 
   it("diffs composite primary keys row-wise", () => {

@@ -133,6 +133,12 @@ export interface RowDiff {
 }
 
 export interface DataDiffRowPage {
+  /**
+   * How many PK tuples this page was asked to resolve. Rows can vanish from the
+   * live databases between compute and fetch, so `rows.length` may be smaller —
+   * pagination must advance (and detect the end) by this count, not by rows.
+   */
+  pksInPage: number;
   rows: RowDiff[];
 }
 
@@ -250,26 +256,9 @@ export function rollupTotals(tables: TableDataDiff[]): DataDiffTotals {
   return totals;
 }
 
-export interface DataDiffSummaryLine {
-  lostRows: number;
-  text: string;
-  tone: "green" | "amber" | "red";
-}
-
-/** The one-line story every surface (dialog, detail panel, CLI) renders verbatim. */
-export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
-  const differing = diff.totals.tablesDiffering;
-  const lost = diff.totals.baseRowsLost;
-  if (differing === 0) {
-    return { lostRows: 0, text: "Data: identical to base", tone: "green" };
-  }
-  const tables = `${differing} table${differing === 1 ? "" : "s"} differ${differing === 1 ? "s" : ""}`;
-  if (lost === 0) {
-    return { lostRows: 0, text: `Data: ${tables}`, tone: "amber" };
-  }
-  const rows = `${lost.toLocaleString("en-US")} base row${lost === 1 ? "" : "s"} will be lost`;
-  return { lostRows: lost, text: `Data: ${tables} · ${rows}`, tone: "red" };
-}
+// The shared one-line rendering of a DataDiff (dataDiffSummaryLine) lives in
+// ./promote-presentation — the renderer-safe home for presentation helpers —
+// so the sandboxed renderer never has to import this engine module at runtime.
 
 // ---------------------------------------------------------------------------
 // Engine
@@ -304,10 +293,14 @@ const LIST_COLUMNS_SQL = [
   "ORDER BY a.attnum",
 ].join("\n");
 
+// Only the first indnkeyatts entries of indkey are KEY columns — the rest are
+// PRIMARY KEY ... INCLUDE covering columns, which must not join the row identity
+// (array_position over int2vector is 0-based, hence `<`).
 const LIST_PK_SQL = [
   "SELECT a.attname AS name FROM pg_index i",
   "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)",
   "WHERE i.indrelid = $1::regclass AND i.indisprimary",
+  "  AND array_position(i.indkey, a.attnum) < i.indnkeyatts",
   "ORDER BY array_position(i.indkey, a.attnum)",
 ].join("\n");
 
@@ -519,7 +512,7 @@ export async function fetchRowDiffPage(
   assertSafeIdentifier("worktreeDbName", worktreeDb);
   const { bucket, pkColumns, pks, ref } = request;
   if (pks.length === 0) {
-    return { rows: [] };
+    return { pksInPage: 0, rows: [] };
   }
   const valueColumns = request.sharedColumns.filter((column) => !pkColumns.includes(column));
 
@@ -550,5 +543,5 @@ export async function fetchRowDiffPage(
     }
     rows.push({ base: baseRow, pk: Object.fromEntries(pkColumns.map((column, i) => [column, pk[i]])), worktree: worktreeRow });
   }
-  return { rows };
+  return { pksInPage: pks.length, rows };
 }

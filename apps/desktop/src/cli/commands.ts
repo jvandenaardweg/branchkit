@@ -8,8 +8,9 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { computeDataDiff, type DataDiff, dataDiffSummaryLine } from "@branchkit/core/data-diff";
-import type { OnEvent } from "@branchkit/core/pg-ports";
+import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
+import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
+import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@branchkit/core/worktree-ops";
@@ -194,19 +195,34 @@ export async function runDrop(
   print(args.json ? JSON.stringify({ dropped: dbName }) : `dropped ${dbName} (if it existed)`);
 }
 
-/** Soft time budget for the advisory data diff inside promote's confirmation. */
+/** Hard time budget for the advisory data diff inside promote's confirmation. */
 const PROMOTE_DIFF_BUDGET_MS = 10_000;
 
 /**
  * The advisory data-vs-base line appended to promote's confirmation — what a
  * promote would change/discard. Best-effort: on any failure or after the time
  * budget the confirmation simply omits it (the diff never gates a promote).
+ * Computed only when a human will actually read the prompt: off a TTY,
+ * confirmDestructive refuses instantly, so a guaranteed refusal must not first
+ * pay a two-database scan.
  */
 async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    return "";
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROMOTE_DIFF_BUDGET_MS);
+  // The abort signal is only observed between queries, so one long statement must
+  // cancel itself server-side — pin statement_timeout on every session the diff opens.
+  const budgeted: PgConnector = {
+    withClient: (database, fn) =>
+      cli.ctx.connector.withClient(database, async (client) => {
+        await client.query(`SET statement_timeout = ${PROMOTE_DIFF_BUDGET_MS}`);
+        return fn(client);
+      }),
+  };
   try {
-    const result = await computeDataDiff(cli.ctx.connector, cli.entry.naming.baseDbName, dbName, { signal: controller.signal });
+    const result = await computeDataDiff(budgeted, cli.entry.naming.baseDbName, dbName, { signal: controller.signal });
     return `\n  ${dataDiffSummaryLine(result.summary).text}`;
   } catch {
     return "";
@@ -287,10 +303,32 @@ export async function runStatus(
     cli.ctx.migrations.listOnDiskMigrations(worktree),
   ]);
   const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, worktreeOnDisk });
-  const dataDiff = args.data && dbExists ? (await computeDataDiff(cli.ctx.connector, cli.entry.naming.baseDbName, dbName)).summary : null;
+  // The data comparison must never take the rest of the status down with it: a
+  // single unreadable/huge table (permissions, statement timeout, dropped
+  // connection) degrades to an error note while everything else still prints.
+  let dataDiff: DataDiff | null = null;
+  let dataDiffError: string | null = null;
+  if (args.data && dbExists) {
+    try {
+      dataDiff = (await computeDataDiff(cli.ctx.connector, cli.entry.naming.baseDbName, dbName)).summary;
+    } catch (error) {
+      dataDiffError = error instanceof Error ? error.message : String(error);
+    }
+  }
 
   if (args.json) {
-    print(JSON.stringify({ branch, dbName, exists: dbExists, guarded, meta, migrations: assessment, ...(dataDiff ? { dataDiff } : {}) }));
+    print(
+      JSON.stringify({
+        branch,
+        dbName,
+        exists: dbExists,
+        guarded,
+        meta,
+        migrations: assessment,
+        ...(dataDiff ? { dataDiff } : {}),
+        ...(dataDiffError ? { dataDiffError } : {}),
+      })
+    );
     return;
   }
   print(`branch:    ${branch}`);
@@ -323,6 +361,8 @@ export async function runStatus(
   }
   if (dataDiff) {
     printDataDiff(print, dataDiff);
+  } else if (dataDiffError) {
+    print(`data:      comparison failed — ${dataDiffError}`);
   }
 }
 

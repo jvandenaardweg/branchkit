@@ -36,7 +36,7 @@ function deps(overrides: Partial<DataDiffDeps> = {}): DataDiffDeps {
   return {
     compute: vi.fn().mockResolvedValue({ detail: DETAIL, summary: SUMMARY } satisfies DataDiffResult),
     connector: CONNECTOR,
-    fetchRows: vi.fn().mockResolvedValue({ rows: [] }),
+    fetchRows: vi.fn().mockResolvedValue({ pksInPage: 0, rows: [] }),
     listWorktrees: () => Promise.resolve(WORKTREES),
     naming: NAMING,
     projectId: "p1",
@@ -129,6 +129,66 @@ describe("worktreeDataDiff", () => {
     await vi.waitFor(() => expect(compute).toHaveBeenCalled());
     invalidateDataDiffCache("p1");
     await expect(running).rejects.toThrow(/cancelled/);
+  });
+
+  it("a signal aborted before the listener registers still cancels (never computes)", async () => {
+    const d = deps();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(worktreeDataDiff(d, "/repo/wt-feature", { signal: controller.signal })).rejects.toThrow(/cancelled/);
+    expect(d.compute).not.toHaveBeenCalled();
+  });
+
+  it("a new caller never joins an aborted in-flight compute", async () => {
+    // First compute: hangs until aborted, then rejects like the real engine.
+    const compute = vi
+      .fn()
+      .mockImplementationOnce(
+        (_c, _b, _w, opts) =>
+          new Promise((_resolve, reject) => {
+            opts.signal.addEventListener("abort", () => reject(new Error("data diff cancelled")), { once: true });
+          })
+      )
+      .mockResolvedValue({ detail: DETAIL, summary: SUMMARY });
+    const d = deps({ compute });
+    const controller = new AbortController();
+    const doomed = worktreeDataDiff(d, "/repo/wt-feature", { signal: controller.signal });
+    await vi.waitFor(() => expect(compute).toHaveBeenCalledTimes(1));
+    controller.abort(); // lone waiter leaves — the run is doomed but still in flight
+
+    // The rejoin must start a FRESH compute instead of inheriting the cancellation.
+    const rejoined = await worktreeDataDiff(d, "/repo/wt-feature");
+    expect(rejoined.summary).toBe(SUMMARY);
+    expect(compute).toHaveBeenCalledTimes(2);
+    await expect(doomed).rejects.toThrow(/cancelled/);
+    // The doomed run settling afterwards must not have evicted the fresh state:
+    // the fresh result was cached and is served without a third compute.
+    expect((await worktreeDataDiff(d, "/repo/wt-feature")).fromCache).toBe(true);
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+
+  it("a compute that outlives an invalidation does not repopulate the cache", async () => {
+    let resolveCompute!: (result: DataDiffResult) => void;
+    const compute = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<DataDiffResult>((resolve) => {
+            resolveCompute = resolve;
+          })
+      )
+      .mockResolvedValue({ detail: DETAIL, summary: SUMMARY });
+    const d = deps({ compute });
+    const stale = worktreeDataDiff(d, "/repo/wt-feature");
+    await vi.waitFor(() => expect(compute).toHaveBeenCalledTimes(1));
+    // An action finishes while the scan is past its last abort checkpoint…
+    invalidateDataDiffCache("p1");
+    resolveCompute({ detail: DETAIL, summary: SUMMARY });
+    await stale; // …the caller still gets its result…
+    // …but the cache was NOT repopulated with pre-invalidation state.
+    const next = await worktreeDataDiff(d, "/repo/wt-feature");
+    expect(next.fromCache).toBe(false);
+    expect(compute).toHaveBeenCalledTimes(2);
   });
 
   it("the caller's signal aborts the shared compute only when the last waiter leaves", async () => {

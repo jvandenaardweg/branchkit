@@ -87,9 +87,9 @@ export interface TestConnectionResult {
 // ---------------------------------------------------------------------------
 
 // Data-diff types are owned by @branchkit/core/data-diff (the engine runs in main,
-// shared with the CLI); type-only, so no runtime reaches the renderer bundle. The
-// renderer imports the pure dataDiffSummaryLine helper from core directly, like
-// promote-presentation.
+// shared with the CLI); type-only, so no runtime from the engine module reaches the
+// renderer bundle. The pure dataDiffSummaryLine helper the renderer consumes lives
+// in @branchkit/core/promote-presentation, the renderer-safe presentation module.
 import type {
   DataDiff,
   DataDiffProgress,
