@@ -165,6 +165,19 @@ describe("findPrismaMigrationsPath", () => {
     await mkdir(join(root, "src/lib"), { recursive: true });
     expect(await findPrismaMigrationsPath(root)).toBeNull();
   });
+
+  it("probes the conventional location first, skipping the repo walk entirely", async () => {
+    const listed: string[] = [];
+    const list: ListDirEntries = (path) => {
+      listed.push(path);
+      return path === join("/root", "prisma/migrations")
+        ? [{ isDirectory: false, name: "migration_lock.toml" }]
+        : [{ isDirectory: true, name: "src" }];
+    };
+    expect(await findPrismaMigrationsPath("/root", list)).toBe("prisma/migrations");
+    // One probe readdir — the up-to-2000-dir BFS never started.
+    expect(listed).toEqual([join("/root", "prisma/migrations")]);
+  });
 });
 
 describe("detectPrismaMigrations", () => {
