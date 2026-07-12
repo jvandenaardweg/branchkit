@@ -280,14 +280,13 @@ export function SetupProjectStep({
         </Field>
         <Field
           error={
-            connection && !naming ? (
-              "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
-            ) : connectionCheck && !connectionCheck.ok ? (
+            formState.errors.connection?.message ??
+            (connectionCheck && !connectionCheck.ok ? (
               <span className="inline-flex items-center gap-1">
                 <XIcon aria-hidden className="size-3.5 shrink-0" />
                 {connectionCheck.error}
               </span>
-            ) : undefined
+            ) : undefined)
           }
           label="Connection string"
         >
@@ -308,15 +307,23 @@ export function SetupProjectStep({
             />
             <InputGroupAddon align="inline-end">
               {checkingConnection ? (
-                <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
               ) : connectionCheck?.ok ? (
-                <CircleCheckIcon className="size-3.5 shrink-0 text-green" />
+                <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-green" />
               ) : null}
               <InputGroupButton disabled={!baseDb || checkingConnection} onClick={() => runTest()}>
                 Test
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
+          {/* Failures are announced by the FieldError (role=alert); this covers progress + success. */}
+          <span aria-live="polite" className="sr-only">
+            {checkingConnection
+              ? "Testing connection…"
+              : connectionCheck?.ok
+                ? `Connection OK${connectionCheck.serverVersion ? ` — Postgres ${connectionCheck.serverVersion}` : ""}`
+                : ""}
+          </span>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
         </Field>
         <Field label="ORM">
