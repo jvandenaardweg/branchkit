@@ -33,7 +33,8 @@ export default defineConfig({
         "src/main/index.ts",
         "src/cli/index.ts",
       ],
-      reporter: ["text", "html"],
+      // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
+      reporter: process.env.CI ? ["text"] : ["text", "html"],
       thresholds: {
         statements: 95,
         branches: 95,
