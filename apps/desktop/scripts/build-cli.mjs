@@ -33,6 +33,10 @@ await build({
   // electron's export (a path string outside Electron).
   external: ["electron", "pg-native"],
   define: { __BRANCHKIT_VERSION__: JSON.stringify(pkg.version) },
+  // Minified: node re-parses this bundle on every hook invocation, so size is
+  // startup time. keepNames preserves error/class names in CLI output.
+  minify: true,
+  keepNames: true,
   sourcemap: false,
   logLevel: "info",
 });
