@@ -103,12 +103,14 @@ const NAMING: NamingConfig = {
  */
 function captureConnector(rows: Record<string, unknown>[] = [], serverVersionNum = "160000") {
   const captured: { database?: string; text?: string; values?: unknown[] } = {};
+  let versionProbes = 0;
   const connector: PgConnector = {
     withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       captured.database = database;
       const client: SqlClient = {
         query: <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
           if (text.startsWith("SHOW server_version_num")) {
+            versionProbes += 1;
             return Promise.resolve({ rows: [{ server_version_num: serverVersionNum }] as unknown as R[] });
           }
           captured.text = text;
@@ -119,7 +121,7 @@ function captureConnector(rows: Record<string, unknown>[] = [], serverVersionNum
       return fn(client);
     },
   };
-  return { captured, connector };
+  return { captured, connector, versionProbes: () => versionProbes };
 }
 
 describe("listDatabases", () => {
@@ -160,6 +162,13 @@ describe("listDatabases", () => {
     expect(captured.text).not.toContain("datcollversion");
     expect(captured.text).not.toContain("pg_database_collation_actual_version");
     expect(dbs[0]).toMatchObject({ actualCollversion: null, recordedCollversion: null });
+  });
+
+  it("probes the server version once per connector, not once per call", async () => {
+    const { connector, versionProbes } = captureConnector();
+    await listDatabases(connector, NAMING);
+    await listDatabases(connector, NAMING);
+    expect(versionProbes()).toBe(1);
   });
 });
 
