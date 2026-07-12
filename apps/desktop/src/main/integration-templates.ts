@@ -11,8 +11,9 @@
  * - Cursor: only `setup-worktree[-unix|-windows]` exists (array of commands or a
  *   script path), runs INSIDE the new worktree; there is NO removal hook.
  * - Codex: `.codex/hooks.json` uses Claude's three-level shape but only
- *   `SessionStart` is useful (matcher "startup"); the hook gets JSON on stdin
- *   (`session_id`, `cwd`, …), runs with the session cwd as working directory, and
+ *   `SessionStart` is useful (no matcher — fire on every source, incl. resume);
+ *   the hook gets JSON on stdin (`session_id`, `cwd`, …), runs with the session
+ *   cwd as working directory (which can be any SUBDIRECTORY of a checkout), and
  *   its STDOUT becomes model context — our command keeps stdout empty. There are
  *   NO worktree/removal events (orphan sweep is the backstop, like Cursor), and
  *   Codex asks the user to trust the hook once via /hooks (hash-based).

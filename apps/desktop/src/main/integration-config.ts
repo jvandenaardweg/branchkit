@@ -73,6 +73,61 @@ function hookCommandsIn(settings: Json, event: string): string[] {
   });
 }
 
+/**
+ * Replace every branchkit-marked command in the event's matcher entries with the
+ * current one (repairs stale shim paths in place, preserving the user's matcher
+ * grouping). Returns whether anything of ours was found.
+ */
+function replaceOurCommands(entries: MatcherEntry[], command: string): boolean {
+  let replaced = false;
+  for (const entry of entries) {
+    if (!Array.isArray(entry?.hooks)) {
+      continue;
+    }
+    for (const item of entry.hooks as HookItem[]) {
+      if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
+        item.command = command;
+        replaced = true;
+      }
+    }
+  }
+  return replaced;
+}
+
+/**
+ * Strip every command of ours (marker match, so stale paths go too) from the
+ * given events and prune the now-empty entries/arrays/`hooks` key it leaves
+ * behind; everything foreign stays verbatim.
+ */
+function pruneOurCommands(config: Json, events: readonly string[]): void {
+  const hooks = config.hooks as Json | undefined;
+  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) {
+    return;
+  }
+  for (const event of events) {
+    const entries = hooks[event];
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+    const kept = entries.filter((entry: MatcherEntry) => {
+      if (!Array.isArray(entry?.hooks)) {
+        return true;
+      }
+      const remaining = entry.hooks.filter(
+        (item: HookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
+      );
+      entry.hooks = remaining;
+      return remaining.length > 0;
+    });
+    // Emptied keys are set to undefined instead of deleted (lint: no-dynamic-delete);
+    // JSON.stringify below omits them, which is all this string-in/string-out code needs.
+    hooks[event] = kept.length > 0 ? kept : undefined;
+  }
+  if (Object.values(hooks).every((value) => value === undefined)) {
+    config.hooks = undefined;
+  }
+}
+
 function claudeCommandFor(event: ClaudeEvent): string {
   return event === "WorktreeCreate" ? CLAUDE_CREATE_COMMAND : CLAUDE_REMOVE_COMMAND;
 }
@@ -113,19 +168,7 @@ export function mergeClaude(content: string | null): string {
     if (!Array.isArray(entries)) {
       throw new Error(`.claude/settings.json has a non-array hooks.${event} — fix it by hand, then retry`);
     }
-    let replaced = false;
-    for (const entry of entries as MatcherEntry[]) {
-      if (!Array.isArray(entry?.hooks)) {
-        continue;
-      }
-      for (const item of entry.hooks as HookItem[]) {
-        if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
-          item.command = command;
-          replaced = true;
-        }
-      }
-    }
-    if (!replaced) {
+    if (!replaceOurCommands(entries as MatcherEntry[], command)) {
       if (event === "WorktreeCreate" && hookCommandsIn(settings, event).length > 0) {
         throw new Error(
           ".claude/settings.json already has a WorktreeCreate hook — it replaces worktree creation, so two would conflict. Merge by hand."
@@ -147,31 +190,7 @@ export function removeClaude(content: string | null): string {
   if (!settings) {
     throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
   }
-  const hooks = settings.hooks as Json | undefined;
-  if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
-    for (const event of CLAUDE_EVENTS) {
-      const entries = hooks[event];
-      if (!Array.isArray(entries)) {
-        continue;
-      }
-      const kept = entries.filter((entry: MatcherEntry) => {
-        if (!Array.isArray(entry?.hooks)) {
-          return true;
-        }
-        const remaining = entry.hooks.filter(
-          (item: HookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
-        );
-        entry.hooks = remaining;
-        return remaining.length > 0;
-      });
-      // Emptied keys are set to undefined instead of deleted (lint: no-dynamic-delete);
-      // JSON.stringify below omits them, which is all this string-in/string-out code needs.
-      hooks[event] = kept.length > 0 ? kept : undefined;
-    }
-    if (Object.values(hooks).every((value) => value === undefined)) {
-      settings.hooks = undefined;
-    }
-  }
+  pruneOurCommands(settings, CLAUDE_EVENTS);
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
@@ -293,21 +312,11 @@ export function mergeCodex(content: string | null): string {
   if (!Array.isArray(entries)) {
     throw new Error(`.codex/hooks.json has a non-array hooks.${CODEX_EVENT} — fix it by hand, then retry`);
   }
-  let replaced = false;
-  for (const entry of entries as MatcherEntry[]) {
-    if (!Array.isArray(entry?.hooks)) {
-      continue;
-    }
-    for (const item of entry.hooks as HookItem[]) {
-      if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
-        // Repair in place, preserving the user's matcher grouping.
-        item.command = CODEX_SETUP_COMMAND;
-        replaced = true;
-      }
-    }
-  }
-  if (!replaced) {
-    entries.push({ matcher: "startup", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] });
+  if (!replaceOurCommands(entries as MatcherEntry[], CODEX_SETUP_COMMAND)) {
+    // No matcher: fire on every SessionStart source (startup, resume, clear, compact).
+    // The command is idempotent, and a resumed session in a worktree whose DB was
+    // swept must re-provision just like a cold start.
+    entries.push({ hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] });
   }
   return `${JSON.stringify(config, null, 2)}\n`;
 }
@@ -322,27 +331,7 @@ export function removeCodex(content: string | null): string {
   if (!config) {
     throw new Error(".codex/hooks.json is not valid JSON — fix it by hand, then retry");
   }
-  const hooks = config.hooks as Json | undefined;
-  if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
-    const entries = hooks[CODEX_EVENT];
-    if (Array.isArray(entries)) {
-      const kept = entries.filter((entry: MatcherEntry) => {
-        if (!Array.isArray(entry?.hooks)) {
-          return true;
-        }
-        const remaining = entry.hooks.filter(
-          (item: HookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
-        );
-        entry.hooks = remaining;
-        return remaining.length > 0;
-      });
-      // undefined instead of delete (lint: no-dynamic-delete) — JSON.stringify omits it.
-      hooks[CODEX_EVENT] = kept.length > 0 ? kept : undefined;
-    }
-    if (Object.values(hooks).every((value) => value === undefined)) {
-      config.hooks = undefined;
-    }
-  }
+  pruneOurCommands(config, [CODEX_EVENT]);
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
