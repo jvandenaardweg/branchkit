@@ -150,7 +150,10 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
       </div>
       {expanded ? (
         <div className="min-h-0 flex-1 overflow-auto bg-background">
-          <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm">
+          {/* role=grid (the ARIA pattern for interactive tables): rows here are selectable,
+              and aria-selected is only valid on rows inside a grid, not a plain table. */}
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
+          <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm" role="grid">
             <thead>
               <tr className="text-left text-muted-foreground text-xs">
                 <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
