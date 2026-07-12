@@ -39,7 +39,18 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
   return latest;
 }
 
-export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: ActivityEntry[]; onClear: () => void }) {
+export function ActivityLog({
+  busy,
+  events,
+  onCancel,
+  onClear,
+}: {
+  busy: boolean;
+  events: ActivityEntry[];
+  /** Aborts the streaming run — shown as a Cancel button while busy. */
+  onCancel?: () => void;
+  onClear: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   // Drives the "jump to latest" pill: false while the user has scrolled up from the end.
   const [atBottom, setAtBottom] = useState(true);
@@ -91,6 +102,11 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
         ) : (
           <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
         )}
+        {busy && onCancel ? (
+          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
         {events.length > 0 ? (
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear
@@ -110,6 +126,11 @@ export function ActivityLog({ busy, events, onClear }: { busy: boolean; events: 
         <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
           Activity <span className="font-normal text-faint text-xs">· {events.length} event(s)</span>
         </span>
+        {busy && onCancel ? (
+          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
         {events.length > 0 ? (
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear
