@@ -11,7 +11,7 @@ import { CheckIcon, CopyIcon } from "../icons";
 
 // Row spacing comes from the wrapping Card's flex gap, so rows carry no padding.
 // `title` lets callers supply the truncation-reveal text for a ReactNode value (a string value uses itself).
-export function Field({ label, value, mono, title }: { label: string; mono?: boolean; title?: string; value: ReactNode }) {
+export function DetailRow({ label, value, mono, title }: { label: string; mono?: boolean; title?: string; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
