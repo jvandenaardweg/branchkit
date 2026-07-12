@@ -62,8 +62,13 @@ function createWindow(): BrowserWindow {
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
     webPreferences: {
       // The renderer runs sandboxed (Electron default): the preload builds to plain
-      // CJS using only contextBridge/ipcRenderer, which the sandbox permits.
+      // CJS using only contextBridge/ipcRenderer, which the sandbox permits. These are
+      // Electron's secure defaults, asserted explicitly so an unrelated webPreferences
+      // edit or a major-version default change can't silently regress the process boundary.
       preload: join(import.meta.dirname, "../preload/index.js"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
     },
   });
 
