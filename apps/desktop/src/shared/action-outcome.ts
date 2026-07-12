@@ -20,16 +20,27 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
   switch (kind) {
     case "promote":
       return exit === 0
-        ? { title: "Promote complete", body: "The worktree database is now the base." }
+        ? {
+            title: "Promote complete",
+            body: "The worktree database is now the base. The previous base was saved as a backup (see the base node's Backups).",
+          }
         : { title: "Promote failed", body: "The base may be partially replaced — check the backups." };
     case "restoreBackup":
       return exit === 0
         ? { title: "Restore complete", body: "The base and snapshot were restored from the backup." }
         : { title: "Restore failed", body: "The base may be partially replaced — check the backups." };
     case "refresh":
-      return exit === 0 ? { title: "Snapshot refreshed", body: "The snapshot now matches the base database." } : null;
+      // Failure copy is mandatory: without it a failed refresh is only visible on the
+      // snapshot node's failed badge, and only if the user happens to look there.
+      return exit === 0
+        ? { title: "Snapshot refreshed", body: "The snapshot now matches the base database." }
+        : { title: "Refresh failed", body: "The snapshot was not rebuilt and may be stale." };
     case "backup":
-      return exit === 0 ? { title: "Backup ready", body: "A timestamped backup of the base database was created." } : null;
+      // Failure copy is mandatory: users run a backup precisely before risky work, and a
+      // silent failure lets them walk away believing the backup exists.
+      return exit === 0
+        ? { title: "Backup ready", body: "A timestamped backup of the base database was created." }
+        : { title: "Backup failed", body: "No backup was created." };
     case "repairCollation":
       // Explicit on BOTH outcomes: the default case is silent on success, but a
       // repair that finished (or didn't) is exactly what the user is waiting on.

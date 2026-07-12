@@ -6,7 +6,7 @@ describe("notificationFor", () => {
   it("messages promote on both outcomes", () => {
     expect(notificationFor("promote", 0)).toEqual({
       title: "Promote complete",
-      body: "The worktree database is now the base.",
+      body: "The worktree database is now the base. The previous base was saved as a backup (see the base node's Backups).",
     });
     expect(notificationFor("promote", 1)).toEqual({
       title: "Promote failed",
@@ -25,20 +25,26 @@ describe("notificationFor", () => {
     });
   });
 
-  it("messages refresh only on success", () => {
+  it("messages refresh on both outcomes", () => {
     expect(notificationFor("refresh", 0)).toEqual({
       title: "Snapshot refreshed",
       body: "The snapshot now matches the base database.",
     });
-    expect(notificationFor("refresh", 1)).toBeNull();
+    expect(notificationFor("refresh", 1)).toEqual({
+      title: "Refresh failed",
+      body: "The snapshot was not rebuilt and may be stale.",
+    });
   });
 
-  it("messages backup only on success", () => {
+  it("messages backup on both outcomes", () => {
     expect(notificationFor("backup", 0)).toEqual({
       title: "Backup ready",
       body: "A timestamped backup of the base database was created.",
     });
-    expect(notificationFor("backup", 1)).toBeNull();
+    expect(notificationFor("backup", 1)).toEqual({
+      title: "Backup failed",
+      body: "No backup was created.",
+    });
   });
 
   it("messages repairCollation on both outcomes", () => {
