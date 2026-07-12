@@ -165,8 +165,11 @@ export function SetupWizard({
       {/* Keeps the frameless mac window draggable; content stays padded away (py-14).
           Omitted on framed (Linux) windows, where the overlay would swallow clicks. */}
       {isMac ? <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" /> : null}
-      <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">
-        <div className="flex w-full max-w-md flex-col gap-10">
+      {/* my-auto (not items-center): flex centering on an overflow container clips the
+          overflow ABOVE center when content is taller than the viewport — auto margins
+          center when there's room and degrade to normal scroll when there isn't. */}
+      <div className="relative z-10 flex flex-1 justify-center overflow-y-auto px-8 py-14">
+        <div className="my-auto flex w-full max-w-md flex-col gap-10">
           {/* Match the card's px-8 so the rail's pips align with the card content below. */}
           <div className="px-8">
             <StepIndicator current={step} steps={stepperSteps} />
