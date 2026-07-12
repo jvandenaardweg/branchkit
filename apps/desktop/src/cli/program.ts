@@ -14,6 +14,7 @@ import {
   hookSnippet,
   runClaudeCreate,
   runClaudeRemove,
+  runCodexSetup,
   runCreate,
   runDrop,
   runEnsure,
@@ -236,7 +237,7 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
   program
     .command("hook")
     .description("print the hook config snippet for a tool")
-    .argument("<tool>", "claude, cursor, or conductor")
+    .argument("<tool>", "claude, codex, cursor, or conductor")
     .action((tool) => {
       print(hookSnippet(tool));
     });
@@ -253,6 +254,13 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
     .description("Claude Code WorktreeRemove hook body (JSON on stdin; never fails)")
     .action(async () => {
       await runClaudeRemove(await deps.readStdin(), deps);
+    });
+
+  program
+    .command("codex-setup")
+    .description("Codex SessionStart hook body (JSON on stdin; provisions this worktree's database, never blocks a session)")
+    .action(async () => {
+      await runCodexSetup(await deps.readStdin(), deps);
     });
 
   return program;

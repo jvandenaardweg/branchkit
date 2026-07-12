@@ -43,8 +43,11 @@ jobs:
       - name: Type-check
         run: pnpm turbo run type-check
 
-      - name: Test
-        run: pnpm turbo run test
+      # test:coverage enforces the 95% statement/branch/function/line thresholds
+      # declared in each package's vitest config (turbo skips packages without the
+      # script). Plain `test` stays for local iteration.
+      - name: Test (with coverage thresholds)
+        run: pnpm turbo run test:coverage
 
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor

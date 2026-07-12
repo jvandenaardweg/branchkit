@@ -17,9 +17,10 @@ import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import { getBranchForPath } from "../main/git";
-import { mergeClaude, mergeCursor } from "../main/integration-config";
+import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
 import { availablePgMajorsAt } from "../main/pg-tool-runner";
+import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
 import { confirmDestructive, RefusedError } from "./output";
 import { pgRootDirForCli } from "./pg-root";
@@ -43,7 +44,7 @@ export interface CommandDeps {
   pathExists(path: string): boolean;
   /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
   pgToolsAvailable(): boolean;
-  /** Entire stdin as a string (the Claude Code hook payloads arrive there). */
+  /** Entire stdin as a string (the Claude Code / Codex hook payloads arrive there). */
   readStdin(): Promise<string>;
 }
 
@@ -559,18 +560,103 @@ export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT
 }
 
 // ---------------------------------------------------------------------------
+// Codex hook wrapper (JSON on stdin; see developers.openai.com/codex/hooks)
+// ---------------------------------------------------------------------------
+
+interface CodexSessionStartPayload {
+  cwd?: unknown;
+}
+
+/** Tolerant parse — a malformed payload degrades to the cwd fallback instead of breaking the session. */
+function parseCodexPayload(stdin: string): CodexSessionStartPayload {
+  try {
+    const parsed: unknown = JSON.parse(stdin);
+    return typeof parsed === "object" && parsed !== null ? (parsed as CodexSessionStartPayload) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Codex `SessionStart` hook body. Codex fires it for EVERY session — the primary
+ * checkout, its own detached-HEAD managed worktrees, repos branchkit doesn't
+ * manage — its stdout becomes model context, and a non-zero exit surfaces inside
+ * the session. So: stdout stays empty and NOTHING here may fail the session —
+ * every non-provisionable target and even a genuine provisioning failure is a
+ * stderr note + exit 0 (matching claude-create's "a broken database must never
+ * block the agent" stance). Codex runs hooks with the session cwd as working
+ * directory, so `process.cwd()` is the correct payload fallback — but that cwd
+ * can be any SUBDIRECTORY of a checkout, so it is normalized to the worktree
+ * root before the primary-checkout comparison and provisioning (the env file
+ * must land at the root, and a subdir of the primary must still count as the
+ * primary). The context (connection, adapters) is only built once the target is
+ * known to be a provisionable non-primary worktree.
+ */
+export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
+  const payload = parseCodexPayload(stdin);
+  const cwd = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
+
+  let worktree: string;
+  let branch: string;
+  try {
+    worktree = resolve((await deps.git(["-C", cwd, "rev-parse", "--show-toplevel"])).trim());
+    branch = await deps.getBranchForPath(worktree);
+  } catch {
+    note(`${cwd} is not inside a git worktree — skipping database provisioning`);
+    return;
+  }
+  if (branch === "HEAD") {
+    note(
+      `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit ensure --worktree" after checking out a branch to provision manually)`
+    );
+    return;
+  }
+
+  // The primary checkout runs on the base database — never give it a worktree DB.
+  // The first porcelain block of `git worktree list` is always the primary.
+  try {
+    const porcelain = await deps.git(["-C", worktree, "worktree", "list", "--porcelain"]);
+    const mainRoot = porcelain.split("\n")[0]?.replace(/^worktree /, "") ?? "";
+    if (safeRealpath(worktree) === safeRealpath(resolve(mainRoot))) {
+      note("this is the primary checkout — leaving the base database alone");
+      return;
+    }
+  } catch {
+    note(`could not resolve the primary checkout for ${worktree} — skipping database provisioning`);
+    return;
+  }
+
+  let cli: CliContext;
+  try {
+    cli = await deps.buildCliContext(worktree);
+  } catch (error) {
+    note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
+    return;
+  }
+
+  try {
+    await provision({ worktree, json: false }, deps, note, false, { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) });
+  } catch (error) {
+    note(`warning: database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Hook config snippets
 // ---------------------------------------------------------------------------
 
 /**
- * The claude/cursor snippets are the app's own merge output on an empty file, so
- * a followed snippet is byte-identical to what the Integrations UI writes — and
- * therefore always detects as "configured" (integration-config matches exactly).
+ * The claude/codex/cursor snippets are the app's own merge output on an empty
+ * file, so a followed snippet is byte-identical to what the Integrations UI
+ * writes — and therefore always detects as "configured" (integration-config
+ * matches exactly).
  */
 export function hookSnippet(tool: string): string {
   switch (tool) {
     case "claude":
       return `Merge into .claude/settings.json:\n${mergeClaude(null).trimEnd()}`;
+    case "codex":
+      return `Merge into .codex/hooks.json (trust it once via /hooks in Codex):\n${mergeCodex(null).trimEnd()}`;
     case "cursor":
       return `Merge into .cursor/worktrees.json (runs inside the new worktree):\n${mergeCursor(null).trimEnd()}`;
     case "conductor":
@@ -581,6 +667,6 @@ export function hookSnippet(tool: string): string {
         `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
       ].join("\n");
     default:
-      throw new Error(`unknown tool "${tool}" — expected claude, cursor, or conductor`);
+      throw new Error(`unknown tool "${tool}" — expected claude, codex, cursor, or conductor`);
   }
 }

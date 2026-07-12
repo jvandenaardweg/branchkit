@@ -1,16 +1,17 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { describe, expect, it, vi } from "vitest";
 
-import { mergeClaude, mergeCursor } from "../main/integration-config";
+import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import {
   DEFAULT_DEPS,
   hookSnippet,
   runClaudeCreate,
   runClaudeRemove,
+  runCodexSetup,
   runCreate,
   runDrop,
   runEnsure,
@@ -21,6 +22,7 @@ import {
   runStatus,
   worktreeDirFor,
 } from "./commands";
+import type { CliContext } from "./context";
 import { collectPrint, entry, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
 async function tmpWorktree(): Promise<string> {
@@ -243,6 +245,162 @@ describe("runList", () => {
   });
 });
 
+describe("status --data / promote data line", () => {
+  /**
+   * Answers core's data-diff SQL over a fixed two-database fixture, falling back
+   * to the FakePg for catalog SQL: `settings` identical, `users` differing with
+   * no usable PK (counts-only), `orders` differing by one changed row (PK
+   * row-hashes), `events` only in the worktree, `legacy` only in base.
+   */
+  function withDataDiffTables(context: CliContext): CliContext {
+    const inner = context.ctx.connector;
+    const FP: Record<string, Record<string, { fp: string; n: string }>> = {
+      app_dev: {
+        legacy: { n: "3", fp: "0" },
+        old_stats: { n: "1", fp: "0" },
+        orders: { n: "1", fp: "x" },
+        settings: { n: "2", fp: "s" },
+        users: { n: "3", fp: "a" },
+      },
+      app_wt_feature_foo: {
+        audit_log: { n: "2", fp: "0" },
+        events: { n: "1", fp: "0" },
+        orders: { n: "1", fp: "y" },
+        settings: { n: "2", fp: "s" },
+        users: { n: "4", fp: "b" },
+      },
+    };
+    const ROW_HASHES: Record<string, Array<{ h: string; k0: string }>> = {
+      app_dev: [{ k0: "1", h: "hash-base" }],
+      app_wt_feature_foo: [{ k0: "1", h: "hash-worktree" }],
+    };
+    const schemaOf = (table: string): string => (table === "audit_log" ? "audit" : "public");
+    const tableIn = (sql: string, values?: unknown[]): string =>
+      sql.match(/"\w+"\."(\w+)"/)?.[1] ?? String(values?.[0] ?? "").match(/"\w+"\."(\w+)"/)?.[1] ?? "";
+    const connector: PgConnector = {
+      withClient: (database, fn) =>
+        fn({
+          query: async <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
+            const answer = (rows: unknown[]): { rows: R[] } => ({ rows: rows as R[] });
+            if (text.startsWith("SET ")) {
+              return answer([]);
+            }
+            if (text.includes("nspname AS schema")) {
+              return answer(Object.keys(FP[database] ?? {}).map((name) => ({ schema: schemaOf(name), name })));
+            }
+            if (text.includes("indisprimary")) {
+              return answer(tableIn(text, values) === "users" ? [] : [{ name: "id" }]);
+            }
+            if (text.includes("attisdropped")) {
+              return answer([{ name: "id" }, { name: "email" }]);
+            }
+            if (text.startsWith("SELECT count(")) {
+              return answer([FP[database]?.[tableIn(text)] ?? { n: "0", fp: "0" }]);
+            }
+            if (text.includes("md5(")) {
+              return answer(ROW_HASHES[database] ?? []);
+            }
+            return inner.withClient(database, (client) => client.query<R>(text, values));
+          },
+        }),
+    };
+    return { ...context, ctx: { ...context.ctx, connector } };
+  }
+
+  async function dataDeps(options: Parameters<typeof fakeDeps>[0] = {}) {
+    const { deps, pg, calls } = fakeDeps(options);
+    seedServer(pg);
+    seedWorktreeDb(pg);
+    const context = withDataDiffTables(await deps.buildCliContext("/seed"));
+    deps.buildCliContext = () => Promise.resolve(context);
+    return { calls, deps, pg };
+  }
+
+  /** Temporarily fake a TTY stdin (promoteDataDiffLine only scans when a human reads the prompt). */
+  async function onTty(body: () => Promise<void>): Promise<void> {
+    const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    try {
+      await body();
+    } finally {
+      if (desc) {
+        Object.defineProperty(process.stdin, "isTTY", desc);
+      } else {
+        Reflect.deleteProperty(process.stdin, "isTTY");
+      }
+    }
+  }
+
+  it("status --data emits the diff summary in the JSON payload", async () => {
+    const { deps } = await dataDeps();
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: true, data: true }, deps, print);
+
+    const payload = JSON.parse(lines[0]);
+    expect(payload.dataDiff.tables.map((t: { ref: { table: string }; status: string }) => [t.ref.table, t.status])).toEqual([
+      ["audit_log", "new"],
+      ["events", "new"],
+      ["legacy", "dropped"],
+      ["old_stats", "dropped"],
+      ["orders", "differs"],
+      ["users", "differs"],
+      ["settings", "identical"],
+    ]);
+  });
+
+  it("status --data prints per-table lines, skipping identical tables", async () => {
+    const { deps } = await dataDeps();
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: false, data: true }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("events: new table, 1 row");
+    expect(text).toContain("audit.audit_log: new table, 2 rows");
+    expect(text).toContain("legacy: only in base, 3 rows (lost on promote)");
+    expect(text).toContain("old_stats: only in base, 1 row (lost on promote)");
+    expect(text).toContain("orders: +0 ~1 -0");
+    expect(text).toContain("users: counts only: 3 -> 4 rows");
+    expect(text).not.toContain("settings:");
+  });
+
+  it("status --data degrades to an error note when the comparison fails", async () => {
+    // Plain FakePg: the engine's first session GUC is unhandled SQL and throws.
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: false, data: true }, deps, print);
+    expect(lines.join("\n")).toContain("data:      comparison failed — fake: unhandled SQL");
+
+    const { print: printJson, lines: jsonLines } = collectPrint();
+    await runStatus({ worktree: "/wt", json: true, data: true }, deps, printJson);
+    expect(JSON.parse(jsonLines[0]).dataDiffError).toContain("unhandled SQL");
+  });
+
+  it("appends the advisory data line to promote's confirmation on a TTY", async () => {
+    const { calls, deps } = await dataDeps({ confirmAnswer: false });
+
+    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining("Data:"), false]);
+  });
+
+  it("omits the data line when the diff fails — it never gates a promote", async () => {
+    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+    seedServer(pg);
+    seedWorktreeDb(pg);
+
+    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+
+    const [, prompt] = calls.find(([name]) => name === "confirm") ?? [];
+    expect(prompt).toContain("This OVERWRITES");
+    expect(prompt).not.toContain("Data:");
+  });
+});
+
 describe("runClaudeCreate", () => {
   const payload = JSON.stringify({ worktree_request: { isolation_name: "fix-bug", base_path: "/repo" } });
 
@@ -335,6 +493,126 @@ describe("runClaudeRemove", () => {
   });
 });
 
+describe("runCodexSetup", () => {
+  /** Scripted git for a session inside `toplevel`, with `mainRoot` as the primary checkout. */
+  const gitFor = (toplevel: string, mainRoot = "/repo") => ({
+    "--show-toplevel": `${toplevel}\n`,
+    "worktree list": `worktree ${mainRoot}\nHEAD abc123\n\nworktree ${toplevel}\nHEAD def456\n`,
+  });
+
+  it("provisions the payload's cwd like ensure (env file included)", async () => {
+    const wt = await tmpWorktree();
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ session_id: "s1", cwd: wt, hook_event_name: "SessionStart", source: "startup" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=postgres://u@h/app_wt_feature_foo");
+  });
+
+  it("normalizes a subdirectory cwd to the worktree root, so the env file lands at the root", async () => {
+    const wt = await tmpWorktree();
+    const sub = join(wt, "packages", "api");
+    await mkdir(sub, { recursive: true });
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: sub }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=");
+  });
+
+  it("skips a subdirectory of the primary checkout (the guard compares toplevels)", async () => {
+    const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/repo/src/nested" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("falls back to process.cwd() on empty, garbage, or cwd-less payloads", async () => {
+    // Scripting the toplevel as process.cwd()'s primary makes the fallback observable:
+    // the git call targets cwd, the primary guard skips, nothing is provisioned.
+    const cwd = resolve(process.cwd());
+    for (const stdin of ["", "not json", "null", JSON.stringify({ cwd: 42 })]) {
+      const { deps, pg, calls } = fakeDeps({ gitResults: gitFor(cwd, cwd) });
+      seedServer(pg);
+
+      await runCodexSetup(stdin, deps);
+
+      expect(calls).toContainEqual(["git", `-C ${cwd} rev-parse --show-toplevel`]);
+      expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    }
+  });
+
+  it("skips a detached HEAD worktree before even building a context", async () => {
+    const { deps, pg, calls } = fakeDeps({ branch: "HEAD", gitResults: gitFor("/wt") });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("skips quietly when the target is not inside a git worktree", async () => {
+    const { deps, pg, calls } = fakeDeps({ gitResults: { "--show-toplevel": new Error("fatal: not a git repository") } });
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/elsewhere" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("skips quietly when the primary checkout cannot be resolved", async () => {
+    const { deps, pg } = fakeDeps({ gitResults: { "--show-toplevel": "/wt\n", "worktree list": new Error("boom") } });
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+  });
+
+  it("skips quietly when no branchkit context resolves (unmanaged repo)", async () => {
+    const { deps, pg } = fakeDeps({ gitResults: gitFor("/wt") });
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection exercises the String(error) arm of the note
+    deps.buildCliContext = () => Promise.reject("no connection string found — pass --url");
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+  });
+
+  it("leaves the primary checkout alone", async () => {
+    const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/repo" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("notes a warning instead of failing when provisioning errors (never blocks a session)", async () => {
+    // Empty server: the snapshot to clone from doesn't exist.
+    const wt = await tmpWorktree();
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: wt }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("database provisioning failed"));
+    stderr.mockRestore();
+  });
+});
+
 describe("DEFAULT_DEPS", () => {
   it("git shells out to the real git binary and returns its stdout", async () => {
     // `git --version` reads no repo, network, or filesystem state — it just exercises
@@ -345,16 +623,18 @@ describe("DEFAULT_DEPS", () => {
 
 describe("hookSnippet", () => {
   it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
-    for (const tool of ["claude", "cursor", "conductor"]) {
+    for (const tool of ["claude", "codex", "cursor", "conductor"]) {
       expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit");
     }
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
+    expect(hookSnippet("codex")).toContain("SessionStart");
     expect(hookSnippet("cursor")).toContain("setup-worktree");
     expect(() => hookSnippet("zed")).toThrow(/unknown tool/);
   });
 
-  it("claude/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
+  it("claude/codex/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
     expect(hookSnippet("claude")).toContain(mergeClaude(null).trimEnd());
+    expect(hookSnippet("codex")).toContain(mergeCodex(null).trimEnd());
     expect(hookSnippet("cursor")).toContain(mergeCursor(null).trimEnd());
   });
 });

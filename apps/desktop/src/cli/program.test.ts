@@ -176,6 +176,10 @@ describe("command routing", () => {
     expect(code).toBe(0);
     expect(out.join("\n")).toContain(".claude/settings.json");
 
+    const codex = await invoke(["hook", "codex"]);
+    expect(codex.code).toBe(0);
+    expect(codex.out.join("\n")).toContain(".codex/hooks.json");
+
     const { code: badCode, err } = await invoke(["hook", "zed"]);
     expect(badCode).toBe(1);
     expect(err.join("")).toContain("unknown tool");
@@ -219,6 +223,35 @@ describe("hook-facing commands through the program", () => {
     const { deps } = fakeDeps({ stdin: "not json" });
     const { io, out } = fakeIo();
     expect(await runCli(["claude-remove"], deps, io)).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  it("routes codex-setup: provisions the payload's cwd and keeps stdout EMPTY (it becomes model context)", async () => {
+    const wt = await tmpWorktree();
+    const { deps, pg } = fakeDeps({
+      stdin: JSON.stringify({ session_id: "s1", cwd: wt, source: "startup" }),
+      gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
+    });
+    seedServer(pg);
+    const { io, out } = fakeIo();
+
+    const code = await runCli(["codex-setup"], deps, io);
+
+    expect(code).toBe(0);
+    expect(out).toEqual([]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+  });
+
+  it("codex-setup stays exit 0 on a provisioning failure — a broken database never blocks a session", async () => {
+    const wt = await tmpWorktree();
+    // Empty fake server: the snapshot to clone from doesn't exist.
+    const { deps } = fakeDeps({
+      stdin: JSON.stringify({ cwd: wt }),
+      gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
+    });
+    const { io, out } = fakeIo();
+
+    expect(await runCli(["codex-setup"], deps, io)).toBe(0);
     expect(out).toEqual([]);
   });
 

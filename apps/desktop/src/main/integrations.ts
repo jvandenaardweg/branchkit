@@ -42,7 +42,7 @@ function statusFor(repoDir: string, tool: IntegrationTool): IntegrationStatus {
     description: template.description,
     docsUrl: template.docsUrl,
     relativePath: template.relativePath,
-    // "detected" = the repo already has this tool's config dir (.claude / .cursor), so
+    // "detected" = the repo already has this tool's config dir (.claude / .codex / .cursor), so
     // the wizard can badge it and offer it first. Derived from the containment-guarded
     // filePath (dirname of a fixed relativePath), never from renderer input.
     detected: existsSync(dirname(filePath)),
@@ -91,8 +91,8 @@ export function removeIntegrationConfig(repoDir: string, tool: IntegrationTool):
 }
 
 export function assertIntegrationTool(value: unknown): IntegrationTool {
-  if (value === "claude" || value === "cursor") {
-    return value;
+  if (typeof value === "string" && (INTEGRATION_TOOLS as readonly string[]).includes(value)) {
+    return value as IntegrationTool;
   }
   throw new Error(`unknown integration tool: ${String(value)}`);
 }
