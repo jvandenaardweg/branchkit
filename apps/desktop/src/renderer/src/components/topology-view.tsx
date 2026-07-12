@@ -1,6 +1,7 @@
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -62,6 +63,8 @@ const DETAIL_DEFAULT = 380;
 export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
+  // Canvas filter: false hides DB-less worktrees (the default), true shows every worktree.
+  const [showAll, setShowAll] = useState(false);
   const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
   const handleSetProtected = useSetProtectedHandler(project.id);
@@ -81,9 +84,10 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
       run,
       selectedId,
       setSelectedId,
-      showAll: false,
+      setShowAll,
+      showAll,
     }),
-    [busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId]
+    [busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId, showAll]
   );
 
   return (
@@ -118,8 +122,23 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
-  const { busy, busyRequest, cancel, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } =
-    useTopologyView();
+  const {
+    busy,
+    busyRequest,
+    cancel,
+    clear,
+    error,
+    events,
+    graph,
+    loading,
+    project,
+    refresh,
+    run,
+    selectedId,
+    setSelectedId,
+    setShowAll,
+    showAll,
+  } = useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -197,7 +216,12 @@ export function TopologyPanes({
       <div className="flex min-h-0 flex-1 flex-col" ref={splitRef}>
         <div className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden" ref={topPaneRef} style={{ flexBasis: `${topFraction * 100}%` }}>
           <div className="relative min-w-0 flex-1">
-            <CanvasChrome down={!reachable} />
+            <CanvasChrome
+              down={!reachable}
+              noDbCount={graph ? graph.worktrees.filter((wt) => !wt.dbExists).length : 0}
+              onShowAllChange={setShowAll}
+              showAll={showAll}
+            />
             {graph ? (
               <TopologyCanvas
                 baseName={project.naming.baseDbName}
@@ -434,13 +458,37 @@ function ProvisioningHint({
   );
 }
 
-function CanvasChrome({ down }: { down: boolean }) {
+function CanvasChrome({
+  down,
+  noDbCount,
+  onShowAllChange,
+  showAll,
+}: {
+  down: boolean;
+  /** How many worktrees have no database — the "All" option's reason to exist. */
+  noDbCount: number;
+  onShowAllChange: (value: boolean) => void;
+  showAll: boolean;
+}) {
   return (
     <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-2">
       <Badge tone={down ? "red" : "green"}>
         <StatusToneIcon className="size-3" tone={down ? "red" : "green"} />
         {down ? "Postgres unreachable" : "Connected"}
       </Badge>
+      {/* Only offered when it changes anything (stays while showAll is on so it can be turned off). */}
+      {noDbCount > 0 || showAll ? (
+        <SegmentedControl
+          className="pointer-events-auto bg-card"
+          leading="Show"
+          onValueChange={(value) => onShowAllChange(value === "all")}
+          options={[
+            { label: "With DB", value: "db" },
+            { label: `All (+${noDbCount})`, value: "all" },
+          ]}
+          value={showAll ? "all" : "db"}
+        />
+      ) : null}
     </div>
   );
 }
