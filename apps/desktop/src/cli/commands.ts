@@ -530,7 +530,7 @@ export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT
     .git(["-C", basePath, "rev-parse", "--verify", "--quiet", `refs/heads/${name}`])
     .then(() => true)
     .catch(() => false);
-  const addArgs = branchExists ? ["worktree", "add", dir, name] : ["worktree", "add", "-b", name, dir];
+  const addArgs = branchExists ? ["worktree", "add", "--", dir, name] : ["worktree", "add", "-b", name, "--", dir];
   const gitOutput = await deps.git(["-C", basePath, ...addArgs]);
   if (gitOutput.trim()) {
     note(gitOutput.trim());

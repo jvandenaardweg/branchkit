@@ -4,6 +4,12 @@
  * names and policies as the app. The connection secret is deliberately absent —
  * the CLI resolves it from --url / DATABASE_URL / the repo's .env, never from here.
  *
+ * SECURITY-SENSITIVE FILE: a project's `injection.command` is executed via `sh -c`
+ * on the next provisioning/hook run (see core's env-injection runInjectionCommand).
+ * Write access to this file (or to $BRANCHKIT_CONFIG) is therefore a code-execution
+ * boundary — same trust level as a repo's git hooks. Only the app writes it, under
+ * <userData>, which the OS scopes to the user.
+ *
  * Rewritten on every app startup and project mutation, so staleness is bounded by
  * "the app ran since you changed settings".
  */

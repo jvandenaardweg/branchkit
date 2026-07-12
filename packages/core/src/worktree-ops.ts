@@ -130,6 +130,36 @@ export interface DbMeta {
   worktreeRemovedAt?: string;
 }
 
+/** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
+ * anything else so a foreign comment can't inject unexpected types readers trust. */
+const DB_META_KEYS = [
+  "clonedAt",
+  "clonedFrom",
+  "lastPromotedAt",
+  "promotedAt",
+  "promotedFrom",
+  "protectedAt",
+  "restoredAt",
+  "restoredFrom",
+  "shadowOf",
+  "snapshotAt",
+  "worktreeRemovedAt",
+] as const satisfies readonly (keyof DbMeta)[];
+
+/** Copy only the known DbMeta keys whose value is a string. Provenance is read back as
+ * authoritative, so a hand-edited or foreign comment must not slip non-string fields
+ * (e.g. an object where a name is expected) past the type into the readers. */
+function sanitizeDbMeta(parsed: Record<string, unknown>): DbMeta {
+  const meta: DbMeta = {};
+  for (const key of DB_META_KEYS) {
+    const value = parsed[key];
+    if (typeof value === "string") {
+      meta[key] = value;
+    }
+  }
+  return meta;
+}
+
 /**
  * Parse a database's JSON comment back into {@link DbMeta}. Tolerant of absent,
  * non-JSON, or non-object comments (all yield {}) so a hand-edited or foreign
@@ -142,7 +172,7 @@ export function parseDbMeta(comment: string | null): DbMeta {
   }
   try {
     const parsed = JSON.parse(comment);
-    return typeof parsed === "object" && parsed !== null ? (parsed as DbMeta) : {};
+    return typeof parsed === "object" && parsed !== null ? sanitizeDbMeta(parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
