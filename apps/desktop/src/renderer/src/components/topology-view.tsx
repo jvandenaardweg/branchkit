@@ -214,12 +214,14 @@ export function TopologyPanes({
           </div>
 
           <div
+            aria-label="Resize details panel"
             aria-orientation="vertical"
             aria-valuemax={DETAIL_MAX}
             aria-valuemin={DETAIL_MIN}
             aria-valuenow={Math.round(detailWidth)}
+            aria-valuetext={`${Math.round(detailWidth)} pixels`}
             className={cn(
-              "group relative z-10 w-px shrink-0 cursor-col-resize transition-colors",
+              "group relative z-10 w-px shrink-0 cursor-col-resize outline-none transition-colors focus-visible:bg-ring",
               detailDragging ? "bg-ring" : "bg-border hover:bg-border-strong"
             )}
             onDoubleClick={() => setDetailWidth(DETAIL_DEFAULT)}
@@ -275,12 +277,14 @@ export function TopologyPanes({
         </div>
 
         <div
+          aria-label="Resize activity log"
           aria-orientation="horizontal"
           aria-valuemax={85}
           aria-valuemin={25}
           aria-valuenow={Math.round(topFraction * 100)}
+          aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
           className={cn(
-            "group relative z-10 h-px shrink-0 cursor-row-resize transition-colors",
+            "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
             dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
           )}
           onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}

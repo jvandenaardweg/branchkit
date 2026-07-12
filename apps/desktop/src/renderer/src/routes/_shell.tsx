@@ -83,11 +83,13 @@ function Shell() {
       />
 
       <div
+        aria-label="Resize sidebar"
         aria-orientation="vertical"
         aria-valuemax={SIDEBAR_MAX}
         aria-valuemin={SIDEBAR_MIN}
         aria-valuenow={Math.round(sidebarWidth)}
-        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center"
+        aria-valuetext={`${Math.round(sidebarWidth)} pixels`}
+        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center outline-none"
         onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -112,7 +114,12 @@ function Shell() {
         style={{ left: sidebarWidth }}
         tabIndex={0}
       >
-        <div className={cn("w-px transition-colors", dragging ? "bg-ring" : "bg-transparent group-hover:bg-border-strong")} />
+        <div
+          className={cn(
+            "w-px transition-colors",
+            dragging ? "bg-ring" : "bg-transparent group-focus-visible:bg-ring group-hover:bg-border-strong"
+          )}
+        />
       </div>
 
       <main className="min-w-0 flex-1">
