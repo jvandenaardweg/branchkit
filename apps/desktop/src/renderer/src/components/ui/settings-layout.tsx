@@ -132,13 +132,14 @@ interface SettingRowProps {
 export function SettingRow({ label, description, control, footer, layout = "inline" }: SettingRowProps) {
   const uid = useId();
   const controlId = `${uid}-control`;
+  const labelId = `${uid}-label`;
   const descriptionId = `${uid}-description`;
   const labelBlock =
     label || description ? (
       <div className="min-w-0">
         {/* A real <label htmlFor> so clicking the label focuses the control the row wraps (via FieldControlProvider). */}
         {label ? (
-          <label className="block font-medium text-foreground text-sm" htmlFor={controlId}>
+          <label className="block font-medium text-foreground text-sm" htmlFor={controlId} id={labelId}>
             {label}
           </label>
         ) : null}
@@ -152,7 +153,9 @@ export function SettingRow({ label, description, control, footer, layout = "inli
 
   return (
     <div className="border-border border-b py-5 last:border-b-0">
-      <FieldControlProvider value={{ controlId, describedBy: description ? descriptionId : undefined, invalid: false }}>
+      <FieldControlProvider
+        value={{ controlId, describedBy: description ? descriptionId : undefined, invalid: false, labelId: label ? labelId : undefined }}
+      >
         {layout === "inline" ? (
           <div className="flex items-center justify-between gap-8">
             {labelBlock}
