@@ -54,7 +54,13 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   } else {
     lines.push(assignment);
   }
-  writeFileSync(filePath, `${lines.join("\n")}\n`);
+  const next = `${lines.join("\n")}\n`;
+  // Skip byte-identical rewrites: ensure runs on every worktree hook, and an
+  // unnecessary mtime bump makes env-file watchers restart dev servers.
+  if (next === original) {
+    return;
+  }
+  writeFileSync(filePath, next);
 }
 
 /**
