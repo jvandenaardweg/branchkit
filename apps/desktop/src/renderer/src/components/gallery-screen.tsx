@@ -232,8 +232,11 @@ function BadgesSection() {
       <Notice tone="red">Red notice (sm) — errors and blocked states.</Notice>
       <Notice tone="amber">Amber notice (sm) — warnings and overwrite advisories.</Notice>
       <Notice tone="green">Green notice (sm) — success confirmations.</Notice>
-      <Notice size="md" tone="red">
-        Red notice (md) — screen-level banner, e.g. Postgres unreachable.
+      <Notice size="md" tone="amber">
+        Amber notice (md) — upstream Alert density for standalone callouts.
+      </Notice>
+      <Notice size="lg" tone="red">
+        Red notice (lg) — screen-level banner, e.g. Postgres unreachable.
       </Notice>
     </Card>
   );

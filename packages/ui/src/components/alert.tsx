@@ -6,7 +6,8 @@ import type * as React from "react";
  * shadcn (base-nova) alert with app customizations — do NOT `shadcn add
  * --overwrite` blindly:
  *   - tone variants (amber/green/red) added for the app's Notice callouts.
- *   - a size axis added (padding/rounding/text pulled out of the upstream base).
+ *   - a size axis added (padding/rounding/text pulled out of the upstream base):
+ *     sm dense callout, md upstream default density, lg screen-level banner.
  */
 
 const alertVariants = cva(
@@ -22,14 +23,14 @@ const alertVariants = cva(
         red: "border-red/30 bg-red-soft text-red-bright",
       },
       size: {
-        default: "rounded-lg px-2.5 py-2 text-sm",
         sm: "rounded-lg px-3 py-2 text-xs",
-        md: "rounded-xl px-4 py-2.5 text-sm",
+        md: "rounded-lg px-2.5 py-2 text-sm",
+        lg: "rounded-xl px-4 py-2.5 text-sm",
       },
     },
     defaultVariants: {
       variant: "default",
-      size: "default",
+      size: "md",
     },
   }
 );
