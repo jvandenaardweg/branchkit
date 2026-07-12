@@ -1,3 +1,4 @@
+import { Alert, AlertDescription, AlertTitle } from "@branchkit/ui/components/alert";
 import { Badge, DOT_TONES, TONES, type Tone } from "@branchkit/ui/components/badge";
 import { BUTTON_VARIANT_KEYS, Button } from "@branchkit/ui/components/button";
 import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "@branchkit/ui/components/button-group";
@@ -25,11 +26,16 @@ import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Field } from "@branchkit/ui/components/labeled-field";
+import { Label } from "@branchkit/ui/components/label";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { Select } from "@branchkit/ui/components/select-simple";
+import { Separator } from "@branchkit/ui/components/separator";
 import { Switch } from "@branchkit/ui/components/switch";
+import { Textarea } from "@branchkit/ui/components/textarea";
+import { Toggle } from "@branchkit/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { IntegrationStatus } from "@shared/api";
 import type { MigrationSqlSummary } from "@shared/domain";
@@ -98,6 +104,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <CheckboxSection />
       <SwitchSection />
       <SegmentedSection />
+      <ToggleSection />
       <MenuSection />
       <PopoverSection />
       <CollapsibleSection />
@@ -256,6 +263,14 @@ function BadgesSection() {
       <Notice size="lg" tone="red">
         Red notice (lg) — screen-level banner, e.g. Postgres unreachable.
       </Notice>
+      <Alert>
+        <AlertTitle>Raw Alert (default)</AlertTitle>
+        <AlertDescription>Neutral card-toned callout; the app normally reaches Alert through Notice.</AlertDescription>
+      </Alert>
+      <Alert variant="destructive">
+        <AlertTitle>Raw Alert (destructive)</AlertTitle>
+        <AlertDescription>Upstream destructive variant, kept for shadcn parity.</AlertDescription>
+      </Alert>
     </Card>
   );
 }
@@ -468,6 +483,14 @@ function FormSection() {
           </InputGroupAddon>
         </InputGroup>
       </Field>
+      <Field hint="Multi-line prose; border-only focus like Input." label="Textarea">
+        <Textarea placeholder="Notes…" />
+      </Field>
+      <div className="flex items-center gap-2">
+        <Label htmlFor="gallery-raw-label">Raw Label</Label>
+        <Checkbox id="gallery-raw-label" />
+        <span className="text-faint text-xs">bare Label + control association; prefer Field for full rows</span>
+      </div>
     </Card>
   );
 }
@@ -626,6 +649,37 @@ function SegmentedSection() {
         ]}
         value={show}
       />
+    </Card>
+  );
+}
+
+function ToggleSection() {
+  const [pressed, setPressed] = useState(false);
+  const [group, setGroup] = useState<string[]>(["one"]);
+  return (
+    <Card>
+      <SectionTitle>Toggle, ToggleGroup, Separator</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Toggle aria-label="Toggle example" onPressedChange={setPressed} pressed={pressed}>
+          Toggle
+        </Toggle>
+        <Toggle aria-label="Outline toggle" variant="outline">
+          Outline
+        </Toggle>
+        <ToggleGroup onValueChange={setGroup} value={group}>
+          <ToggleGroupItem value="one">One</ToggleGroupItem>
+          <ToggleGroupItem value="two">Two</ToggleGroupItem>
+          <ToggleGroupItem value="three">Three</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <p className="text-faint text-xs">SegmentedControl wraps ToggleGroup for single-select; these are the raw parts.</p>
+      <div className="flex h-6 items-center gap-3 text-muted-foreground text-xs">
+        <span>above</span>
+        <Separator orientation="vertical" />
+        <span>beside</span>
+      </div>
+      <Separator />
+      <p className="text-faint text-xs">Separator — horizontal (above) and vertical (inline).</p>
     </Card>
   );
 }
