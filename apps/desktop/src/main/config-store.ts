@@ -94,6 +94,15 @@ export class ConfigStore {
   private readonly persistence: ProjectsPersistence;
   private readonly secrets: SecretBox;
   private readonly makeId: IdFactory;
+  /**
+   * Parsed project list. The topology poll and every tray render read the store,
+   * and electron-store re-reads + re-parses the file per access — so cache it here.
+   * Every write flows through this class and refreshes the cache; an externally
+   * edited store file is picked up on the next launch.
+   */
+  private projectsCache: StoredProject[] | null = null;
+  /** Decrypted secrets keyed by ciphertext (safeStorage decryption is synchronous). */
+  private readonly decryptCache = new Map<string, string>();
 
   constructor(persistence: ProjectsPersistence, secrets: SecretBox, makeId: IdFactory) {
     this.persistence = persistence;
@@ -101,13 +110,32 @@ export class ConfigStore {
     this.makeId = makeId;
   }
 
+  private readAll(): StoredProject[] {
+    this.projectsCache ??= this.persistence.read();
+    return this.projectsCache;
+  }
+
+  private writeAll(projects: StoredProject[]): void {
+    this.persistence.write(projects);
+    this.projectsCache = projects;
+  }
+
+  private decrypt(cipher: string): string {
+    let plain = this.decryptCache.get(cipher);
+    if (plain === undefined) {
+      plain = this.secrets.decrypt(cipher);
+      this.decryptCache.set(cipher, plain);
+    }
+    return plain;
+  }
+
   list(): ProjectSummary[] {
-    return this.persistence.read().map(toSummary);
+    return this.readAll().map(toSummary);
   }
 
   /** Full config including the decrypted secret — main-process only. */
   get(id: string): ProjectConfig | null {
-    const stored = this.persistence.read().find((p) => p.id === id);
+    const stored = this.readAll().find((p) => p.id === id);
     if (!stored) {
       return null;
     }
@@ -119,7 +147,7 @@ export class ConfigStore {
       migration: stored.migration,
       injection: stored.injection,
       provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
-      baseConnectionString: stored.encryptedConnection ? this.secrets.decrypt(stored.encryptedConnection) : "",
+      baseConnectionString: stored.encryptedConnection ? this.decrypt(stored.encryptedConnection) : "",
     };
   }
 
@@ -127,14 +155,12 @@ export class ConfigStore {
     const naming = this.resolveNaming(input);
     validate({ ...input, naming });
     const stored = buildStored(input, naming, input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null, this.makeId());
-    const projects = this.persistence.read();
-    projects.push(stored);
-    this.persistence.write(projects);
+    this.writeAll([...this.readAll(), stored]);
     return toSummary(stored);
   }
 
   update(id: string, input: ProjectInput): ProjectSummary {
-    const projects = this.persistence.read();
+    const projects = [...this.readAll()];
     const index = projects.findIndex((p) => p.id === id);
     if (index === -1) {
       throw new Error(`project not found: ${id}`);
@@ -146,13 +172,12 @@ export class ConfigStore {
     const encryptedConnection = input.baseConnectionString ? this.encrypt(input.baseConnectionString) : existing.encryptedConnection;
     const updated = buildStored(input, naming, encryptedConnection, id);
     projects[index] = updated;
-    this.persistence.write(projects);
+    this.writeAll(projects);
     return toSummary(updated);
   }
 
   remove(id: string): void {
-    const projects = this.persistence.read().filter((p) => p.id !== id);
-    this.persistence.write(projects);
+    this.writeAll(this.readAll().filter((p) => p.id !== id));
   }
 
   /** The last-viewed project id (restored across launches); null when unset/unsupported. */
@@ -189,8 +214,7 @@ export class ConfigStore {
    * connection to derive from (validate() rejects a connection without a db name).
    */
   private resolveNaming(input: ProjectInput, existing?: StoredProject): NamingSettings {
-    const connection =
-      input.baseConnectionString || (existing?.encryptedConnection ? this.secrets.decrypt(existing.encryptedConnection) : "");
+    const connection = input.baseConnectionString || (existing?.encryptedConnection ? this.decrypt(existing.encryptedConnection) : "");
     const derived = connection ? dbNameFromConnectionString(connection) : null;
     return derived ? { ...input.naming, baseDbName: derived } : input.naming;
   }
