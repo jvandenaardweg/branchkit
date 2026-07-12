@@ -6,12 +6,12 @@
 
 **Git-style database branching for your local Postgres — free, offline, no Docker.**
 
-[![Latest release](https://img.shields.io/github/v/release/jvandenaardweg/pg-worktrees)](https://github.com/jvandenaardweg/pg-worktrees/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/jvandenaardweg/pg-worktrees/total)](https://github.com/jvandenaardweg/pg-worktrees/releases)
-[![License](https://img.shields.io/github/license/jvandenaardweg/pg-worktrees)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/jvandenaardweg/branchkit)](https://github.com/jvandenaardweg/branchkit/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/jvandenaardweg/branchkit/total)](https://github.com/jvandenaardweg/branchkit/releases)
+[![License](https://img.shields.io/github/license/jvandenaardweg/branchkit)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-blue)
 
-[Download](https://github.com/jvandenaardweg/pg-worktrees/releases/latest) • [Report an issue](https://github.com/jvandenaardweg/pg-worktrees/issues) • [Contributing](CONTRIBUTING.md)
+[Download](https://github.com/jvandenaardweg/branchkit/releases/latest) • [Report an issue](https://github.com/jvandenaardweg/branchkit/issues) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -70,7 +70,7 @@ every branch fights over.
 
 Branchkit ships for **macOS** (Apple Silicon + Intel) and **Linux** (x64).
 
-1. Download from [Releases](https://github.com/jvandenaardweg/pg-worktrees/releases/latest):
+1. Download from [Releases](https://github.com/jvandenaardweg/branchkit/releases/latest):
    the `…-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel mac), or the `…-x64.AppImage`
    on Linux.
 2. macOS: drag **Branchkit** into Applications and launch it. Linux: make the AppImage
@@ -208,7 +208,7 @@ The app can also poll for new/removed worktrees as a backstop. Everything automa
 | Zero-click via agent/worktree hooks | ⚠️ CI per-PR, not local | ✗ manual CLI | ✓ self-provisions on worktree create/remove |
 
 Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
-[open an issue](https://github.com/jvandenaardweg/pg-worktrees/issues).
+[open an issue](https://github.com/jvandenaardweg/branchkit/issues).
 
 ## Scope & limitations
 
@@ -224,7 +224,7 @@ Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
 
 Building from source and the repo layout live in [CONTRIBUTING.md](CONTRIBUTING.md).
 Bugs and feature requests go through
-[GitHub issues](https://github.com/jvandenaardweg/pg-worktrees/issues).
+[GitHub issues](https://github.com/jvandenaardweg/branchkit/issues).
 
 ## License
 
