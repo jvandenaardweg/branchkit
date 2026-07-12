@@ -324,6 +324,16 @@ describe("createPollingConnector", () => {
     await connector.end();
     expect(pg.poolEnd).toHaveBeenCalledTimes(1);
   });
+
+  it("defaults the pool to a parked 30s connection that holds the event loop", () => {
+    createPollingConnector("postgres://u:p@localhost:5432/base");
+    expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, idleTimeoutMillis: 30_000, max: 1 });
+  });
+
+  it("passes the ops-flow pool options through (CLI: exit on idle, shorter park)", () => {
+    createPollingConnector("postgres://u:p@localhost:5432/base", { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
+    expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: true, idleTimeoutMillis: 10_000, max: 1 });
+  });
 });
 
 describe("serverMajorVersion", () => {

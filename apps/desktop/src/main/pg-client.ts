@@ -53,6 +53,14 @@ export function connectionStringForDb(connectionString: string, database: string
 }
 
 export interface ConnectorOptions {
+  /**
+   * Pool option (createPollingConnector only): let the process exit while the
+   * maintenance connection idles — for the CLI, whose invocation must not be
+   * held open by a parked connection.
+   */
+  allowExitOnIdle?: boolean;
+  /** Pool option (createPollingConnector only): idle teardown; default 30s. */
+  idleTimeoutMillis?: number;
   /** Per-query timeout in ms; omit for unbounded (clone/restore SQL). */
   queryTimeoutMs?: number;
 }
@@ -110,18 +118,22 @@ export function isConnectionDropped(error: unknown): boolean {
 }
 
 /**
- * A {@link PgConnector} for the topology poll that pools ONLY the `postgres`
- * maintenance connection — the one made every tick, to the one database ops never
- * terminate or FORCE-drop. Other databases delegate to the per-call connector: a
- * pooled connection parked on a worktree/base DB would take 57P01 kills from every
- * op and inflate the user-visible `connections` count. A query that fails because
- * the parked connection died is retried once on a fresh connection.
+ * A {@link PgConnector} that pools ONLY the `postgres` maintenance connection —
+ * the one database ops never terminate or FORCE-drop. Other databases delegate
+ * to the per-call connector: a pooled connection parked on a worktree/base DB
+ * would take 57P01 kills from every op and inflate the user-visible
+ * `connections` count. A query that fails because the parked connection died is
+ * retried once on a fresh connection. Serves both the topology poll (a
+ * maintenance query every tick) and ops flows (CLI invocations, app action
+ * runs), whose maintenance-DB micro-steps would otherwise each pay a fresh
+ * connect/auth cycle.
  */
 export function createPollingConnector(connectionString: string, options: ConnectorOptions = {}): DisposableConnector {
   const pool = new Pool({
     ...clientConfigFor(connectionString, "postgres", options.queryTimeoutMs),
     max: 1,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
+    allowExitOnIdle: options.allowExitOnIdle ?? false,
   });
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.
