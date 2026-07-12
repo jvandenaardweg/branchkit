@@ -52,7 +52,7 @@
    * (--border-strong) but dimmer than --ring, so selection reads without competing
    * with focus rings. */
   --border-selected: oklch(1 0 0 / 25%);
-  --faint: oklch(0.556 0 0); /* third text level; == --ring by design */
+  --faint: oklch(0.63 0 0); /* third text level; lightest value that clears 4.5:1 (AA) on every surface up to --surface-2 */
 
   /* Status tones (exact oklch of the previous hex palette). Status colors only —
    * never used for focus states, which stay neutral (--ring). */
