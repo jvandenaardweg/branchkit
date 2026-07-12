@@ -13,7 +13,14 @@ import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@branchkit/core/worktree-ops";
+import {
+  dropWorktreeDb,
+  listWorktreeDbsWithMeta,
+  markWorktreeRemoved,
+  promoteWorktreeDb,
+  readDbMeta,
+  readDbMetas,
+} from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import { getBranchForPath } from "../main/git";
@@ -348,13 +355,14 @@ export async function runStatus(
   print: Print = console.log
 ): Promise<void> {
   const { branch, cli, dbName, worktree } = await worktreeTarget(args, deps);
-  const dbExists = (await listWorktreeDbs(cli.ctx.connector, cli.entry.naming)).includes(dbName);
-  const meta = dbExists ? await readDbMeta(cli.ctx.connector, dbName) : {};
+  // One catalog probe answers both "exists" and the meta, then the applied
+  // read joins the on-disk reads in a single parallel batch.
+  const metas = await readDbMetas(cli.ctx.connector, [dbName]);
+  const dbExists = metas.has(dbName);
+  const meta = metas.get(dbName) ?? {};
   const guarded = cli.ctx.migrations.guardsPromote;
-  const applied = dbExists
-    ? await cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot])
-    : null;
-  const [mainOnDisk, worktreeOnDisk] = await Promise.all([
+  const [applied, mainOnDisk, worktreeOnDisk] = await Promise.all([
+    dbExists ? cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot]) : null,
     cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
     cli.ctx.migrations.listOnDiskMigrations(worktree),
   ]);
@@ -508,13 +516,8 @@ export interface ListArgs {
 export async function runList(args: ListArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const startDir = resolve(args.repo ?? args.worktree ?? process.cwd());
   const cli = await deps.buildCliContext(startDir, args.url, args.onEvent);
-  const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
-  const rows = await Promise.all(
-    names.map(async (name) => {
-      const meta = await readDbMeta(cli.ctx.connector, name);
-      return { name, meta };
-    })
-  );
+  // One catalog query — names + provenance — instead of one connection per DB.
+  const rows = await listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming);
   if (args.json) {
     print(JSON.stringify(rows));
     return;

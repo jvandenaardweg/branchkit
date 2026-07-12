@@ -13,7 +13,7 @@ import {
   dropBackupDb,
   listManagedDbs,
   listWorktreeDbs,
-  readDbMeta,
+  readDbMetas,
   refreshSnapshot,
   restoreBackupDb,
   sweepOrphanDbs,
@@ -116,9 +116,9 @@ async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promi
 
 export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const { cli, orphans } = await computeOrphans(args, deps);
-  const rows = await Promise.all(
-    orphans.map(async (name) => ({ name, protected: Boolean((await readDbMeta(cli.ctx.connector, name)).protectedAt) }))
-  );
+  // One batched pin read instead of one connection per orphan.
+  const metas = await readDbMetas(cli.ctx.connector, orphans);
+  const rows = orphans.map((name) => ({ name, protected: Boolean(metas.get(name)?.protectedAt) }));
   if (args.json) {
     print(JSON.stringify(rows));
     return;
