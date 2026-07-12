@@ -125,6 +125,14 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+      <p className="text-muted-foreground text-xs">loading — the one busy-button pattern (spinner + aria-busy + disabled)</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {BUTTON_VARIANT_KEYS.map((variant) => (
+          <Button key={variant} loading variant={variant}>
+            {variant}
+          </Button>
+        ))}
+      </div>
       <p className="text-muted-foreground text-xs">square (icon-only)</p>
       {BUTTON_SIZES.map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={`square-${size}`}>
