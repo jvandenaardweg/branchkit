@@ -5,12 +5,13 @@ import { join, resolve } from "node:path";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { describe, expect, it, vi } from "vitest";
 
-import { mergeClaude, mergeCursor } from "../main/integration-config";
+import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import {
   DEFAULT_DEPS,
   hookSnippet,
   runClaudeCreate,
   runClaudeRemove,
+  runCodexSetup,
   runCreate,
   runDrop,
   runEnsure,
@@ -335,6 +336,82 @@ describe("runClaudeRemove", () => {
   });
 });
 
+describe("runCodexSetup", () => {
+  it("provisions the payload's cwd like ensure (env file included)", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
+
+    await runCodexSetup(JSON.stringify({ session_id: "s1", cwd: wt, hook_event_name: "SessionStart", source: "startup" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=postgres://u@h/app_wt_feature_foo");
+  });
+
+  it("falls back to process.cwd() on empty, garbage, or cwd-less payloads", async () => {
+    // repoDir = process.cwd() makes the fallback observable via the primary-checkout
+    // skip: the context is built for cwd, then nothing is provisioned.
+    for (const stdin of ["", "not json", "null", JSON.stringify({ cwd: 42 })]) {
+      const { deps, pg, calls } = fakeDeps({ entry: entry({ repoDir: process.cwd() }) });
+      seedServer(pg);
+
+      await runCodexSetup(stdin, deps);
+
+      expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
+      expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    }
+  });
+
+  it("skips a detached HEAD worktree before even building a context", async () => {
+    const { deps, pg, calls } = fakeDeps({ branch: "HEAD" });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("skips quietly when the target is not a git worktree", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    deps.getBranchForPath = () => Promise.reject(new Error("fatal: not a git repository"));
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/elsewhere" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
+  it("skips quietly when no branchkit context resolves (unmanaged repo)", async () => {
+    const { deps, pg } = fakeDeps();
+    // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection exercises the String(error) arm of the note
+    deps.buildCliContext = () => Promise.reject("no connection string found — pass --url");
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+  });
+
+  it("leaves the primary checkout alone", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/repo" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+  });
+
+  it("propagates a genuine provisioning failure for a valid branch worktree", async () => {
+    // Empty server: the snapshot to clone from doesn't exist.
+    const { deps } = fakeDeps();
+    const wt = await tmpWorktree();
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: wt }), deps)).rejects.toThrow();
+  });
+});
+
 describe("DEFAULT_DEPS", () => {
   it("git shells out to the real git binary and returns its stdout", async () => {
     // `git --version` reads no repo, network, or filesystem state — it just exercises
@@ -345,16 +422,18 @@ describe("DEFAULT_DEPS", () => {
 
 describe("hookSnippet", () => {
   it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
-    for (const tool of ["claude", "cursor", "conductor"]) {
+    for (const tool of ["claude", "codex", "cursor", "conductor"]) {
       expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit");
     }
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
+    expect(hookSnippet("codex")).toContain("SessionStart");
     expect(hookSnippet("cursor")).toContain("setup-worktree");
     expect(() => hookSnippet("zed")).toThrow(/unknown tool/);
   });
 
-  it("claude/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
+  it("claude/codex/cursor snippets are byte-identical to the app's merge output (always detects configured)", () => {
     expect(hookSnippet("claude")).toContain(mergeClaude(null).trimEnd());
+    expect(hookSnippet("codex")).toContain(mergeCodex(null).trimEnd());
     expect(hookSnippet("cursor")).toContain(mergeCursor(null).trimEnd());
   });
 });
