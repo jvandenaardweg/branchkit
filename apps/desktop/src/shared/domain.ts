@@ -86,6 +86,22 @@ export interface TestConnectionResult {
 // Topology (ported from apps/worktree-ui/lib/types.ts)
 // ---------------------------------------------------------------------------
 
+// Data-diff types are owned by @branchkit/core/data-diff (the engine runs in main,
+// shared with the CLI); type-only, so no runtime from the engine module reaches the
+// renderer bundle. The pure dataDiffSummaryLine helper the renderer consumes lives
+// in @branchkit/core/promote-presentation, the renderer-safe presentation module.
+import type {
+  DataDiff,
+  DataDiffProgress,
+  DataDiffRowPage,
+  DataDiffTableRef,
+  RowDiff,
+  RowDiffBucket,
+  TableDataDiff,
+  TableDiffMode,
+  TableDiffStatus,
+  TableRowCounts,
+} from "@branchkit/core/data-diff";
 import type {
   MigrationDiff,
   MigrationDiffCounts,
@@ -106,6 +122,10 @@ import type { DbMeta, ManagedDb } from "@branchkit/core/worktree-ops";
 
 export type {
   CollationMismatch,
+  DataDiff,
+  DataDiffProgress,
+  DataDiffRowPage,
+  DataDiffTableRef,
   DbMeta,
   MigrationDiff,
   MigrationDiffCounts,
@@ -114,9 +134,15 @@ export type {
   MigrationState,
   MigrationStatus,
   NamingSettings,
+  RowDiff,
+  RowDiffBucket,
   SnapshotDrift,
   SqlSeverity,
   SqlStatement,
+  TableDataDiff,
+  TableDiffMode,
+  TableDiffStatus,
+  TableRowCounts,
 };
 
 export interface BaseLikeNode {

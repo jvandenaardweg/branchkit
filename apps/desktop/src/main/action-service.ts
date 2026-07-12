@@ -8,6 +8,7 @@ import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-port
 
 import { type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
+import { invalidateDataDiffCache } from "./data-diff";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "./git";
 import { buildMigrationAdapter } from "./migration-factory";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
@@ -80,6 +81,12 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   const controller = new AbortController();
   runControllers.set(runId, controller);
 
+  // Pre-abort any running data-diff compute: a promote/drop terminates its
+  // connections mid-query, and an early abort reads as a clean cancellation
+  // instead of a raw server error. The finally below clears the cache again
+  // because the action just changed what the diff was computed against.
+  invalidateDataDiffCache(projectId);
+
   // Snapshot-rebuilding actions drop + recreate the snapshot DB; record the run so
   // every topology consumer renders a truthful pending/failed snapshot (the catalog
   // alone would show it as missing mid-rebuild), and re-push immediately — the poll
@@ -149,6 +156,7 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     return result;
   } finally {
     runControllers.delete(runId);
+    invalidateDataDiffCache(projectId);
     if (rebuildKind) {
       topologyService.refreshNow();
     }

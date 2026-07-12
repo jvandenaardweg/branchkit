@@ -1,16 +1,19 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 
-import { DiffLoading, MigrationDiffScreen } from "../../../../components/migration-diff-screen";
+import { DiffLoading, ReviewChangesScreen, type ReviewChangesView } from "../../../../components/review-changes-screen";
 import { useTopologyView } from "../../../../components/topology-view-context";
 
 // Exported so the generated route tree can name this route's search type (TS4023 otherwise).
 export interface DiffSearch {
+  /** Which view the screen opens on; the segmented control writes it back. */
+  view?: ReviewChangesView;
   /** Absolute worktree path — the unique key (branch slugs collide, and detach nulls the branch). */
   wt?: string;
 }
 
 export const Route = createFileRoute("/_shell/projects/$projectId/_topology/diff")({
   validateSearch: (search: Record<string, unknown>): DiffSearch => ({
+    view: search.view === "data" ? "data" : undefined,
     wt: typeof search.wt === "string" ? search.wt : undefined,
   }),
   component: DiffRoute,
@@ -18,7 +21,7 @@ export const Route = createFileRoute("/_shell/projects/$projectId/_topology/diff
 
 function DiffRoute() {
   const { projectId } = Route.useParams();
-  const { wt } = Route.useSearch();
+  const { view, wt } = Route.useSearch();
   const navigate = useNavigate();
   const { graph, loading, project } = useTopologyView();
 
@@ -40,9 +43,18 @@ function DiffRoute() {
   }
 
   return (
-    <MigrationDiffScreen
+    <ReviewChangesScreen
       onBack={() => navigate({ to: "/projects/$projectId", params: { projectId }, replace: true })}
+      onViewChange={(next) =>
+        navigate({
+          to: "/projects/$projectId/diff",
+          params: { projectId },
+          replace: true,
+          search: { view: next === "data" ? next : undefined, wt },
+        })
+      }
       projectId={project.id}
+      view={view ?? "schema"}
       worktree={worktree}
     />
   );

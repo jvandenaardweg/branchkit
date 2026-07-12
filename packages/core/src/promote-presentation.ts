@@ -6,6 +6,7 @@
  * UI derives the *same* promote-safety story from the same data — a renderer must
  * never re-derive whether a promote is safe. No React, no Node imports.
  */
+import type { DataDiff } from "./data-diff";
 import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
 import type { MigrationAssessment } from "./worktree-migrations";
 
@@ -55,6 +56,32 @@ function plural(n: number): string {
 /** Tone for a single statement's severity: destructive→red, warn→amber, info→muted. */
 export function severityTone(severity: SqlSeverity): StatusTone {
   return severity === "destructive" ? "red" : severity === "warn" ? "amber" : "muted";
+}
+
+export interface DataDiffSummaryLine {
+  lostRows: number;
+  text: string;
+  tone: "green" | "amber" | "red";
+}
+
+/**
+ * The one-line story of a data diff that every surface (promote dialog, detail
+ * panel, Data view, CLI) renders verbatim. Lives here — not in ./data-diff —
+ * because this module is the renderer-safe home for presentation helpers; the
+ * type-only DataDiff import keeps the engine out of the renderer bundle.
+ */
+export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
+  const differing = diff.totals.tablesDiffering;
+  const lost = diff.totals.baseRowsLost;
+  if (differing === 0) {
+    return { lostRows: 0, text: "Data: identical to base", tone: "green" };
+  }
+  const tables = `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
+  if (lost === 0) {
+    return { lostRows: 0, text: `Data: ${tables}`, tone: "amber" };
+  }
+  const rows = `${lost.toLocaleString("en-US")} base row${plural(lost)} will be lost`;
+  return { lostRows: lost, text: `Data: ${tables} · ${rows}`, tone: "red" };
 }
 
 /**
