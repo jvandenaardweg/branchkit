@@ -34,6 +34,8 @@ export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 interface ProjectFormProps {
   /** The project being edited (creation goes through the setup wizard). */
   initial: ProjectSummary;
+  /** Leaves the settings screen (back to the project's topology). */
+  onClose?: () => void;
   onDelete?: (id: string) => Promise<void>;
   onSectionChange: (section: ProjectSection) => void;
   /** Persists a normalized input (autosaved; no navigation). */
@@ -190,7 +192,7 @@ function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPrevie
   );
 }
 
-export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
+export function ProjectForm({ initial, section, onClose, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
   const { control, handleSubmit, watch, setValue, setError, getValues, formState } = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: fromSummary(initial),
@@ -513,6 +515,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
       active={section}
       description={activeMeta.description}
       nav={nav}
+      onClose={onClose}
       onNavigate={(value) => onSectionChange(value as ProjectSection)}
       status={saveState}
       title={activeMeta.label}

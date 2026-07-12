@@ -1,3 +1,4 @@
+import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -38,6 +39,7 @@ function EditProject() {
         await remove(id);
         await navigate({ to: "/" });
       }}
+      onClose={() => navigate({ to: "/projects/$projectId", params: { projectId } })}
       onSectionChange={(next) =>
         navigate({ to: "/projects/$projectId/edit", params: { projectId }, replace: true, search: { section: next } })
       }
@@ -56,15 +58,15 @@ function EditProject() {
 function ProjectNotFound() {
   const navigate = useNavigate();
   useEffect(() => {
-    const timer = setTimeout(() => navigate({ replace: true, to: "/" }), 2000);
+    const timer = setTimeout(() => navigate({ replace: true, to: "/" }), 3000);
     return () => clearTimeout(timer);
   }, [navigate]);
   return (
-    <EmptyState
-      className="h-full"
-      description="It may have been removed. Returning to the dashboard…"
-      title="Project not found"
-      tone="red"
-    />
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <EmptyState description="It may have been removed. Taking you back…" title="Project not found" tone="red" />
+      <Button onClick={() => navigate({ replace: true, to: "/" })} size="sm" variant="outline">
+        Go back now
+      </Button>
+    </div>
   );
 }
