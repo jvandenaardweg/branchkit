@@ -47,7 +47,7 @@ export function ProjectIntegrationsSection({ project }: { project: ProjectSummar
       ) : null}
 
       <p className="text-faint text-xs">
-        Cursor has no removal hook — databases of deleted worktrees are swept from here (or enable{" "}
+        Cursor and Codex have no removal hook — databases of deleted worktrees are swept from here (or enable{" "}
         <Link
           className="underline hover:text-foreground"
           params={{ projectId: project.id }}
@@ -56,7 +56,7 @@ export function ProjectIntegrationsSection({ project }: { project: ProjectSummar
         >
           auto-drop
         </Link>{" "}
-        in Provisioning).
+        in Provisioning). Codex skips its own app-managed worktrees (detached HEAD) and asks you to trust the hook once via /hooks.
       </p>
 
       {error ? <Notice tone="red">{error}</Notice> : null}
