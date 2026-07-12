@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
 import { DataDiffView } from "./data-diff-view";
-import { CopyIcon, RefreshIcon } from "./icons";
+import { ArrowLeftIcon, CopyIcon, RefreshIcon } from "./icons";
 import { StatusToneIcon } from "./status-pill";
 import { useToast } from "./ui/toast";
 
@@ -76,7 +76,8 @@ export function ReviewChangesScreen({
       <div className="flex items-center justify-between gap-3 border-border border-b px-6 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <Button onClick={onBack} size="sm" variant="ghost">
-            ← Back
+            <ArrowLeftIcon data-icon="inline-start" />
+            Back
           </Button>
           <h2 className="min-w-0 truncate font-medium text-foreground text-sm" title={worktree.branch ?? worktree.dbName}>
             Review changes — {worktree.branch ?? worktree.dbName} vs base

@@ -50,7 +50,8 @@ export function SettingsLayout({ nav, active, onClose, onNavigate, title, descri
           <div className="flex max-w-2xl flex-col gap-6 p-8">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
+                {/* text-lg: the same screen-title scale as SectionHeader, so settings doesn't read as a different app tier. */}
+                <h1 className="font-semibold text-foreground text-lg">{title}</h1>
                 {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-3">
