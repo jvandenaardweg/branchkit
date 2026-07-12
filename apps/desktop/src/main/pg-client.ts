@@ -199,6 +199,16 @@ export function escapeLikePattern(value: string): string {
 }
 
 /**
+ * The PG-15 collation-column probe, cached per connector: the server version
+ * can't change without a restart, which drops the pooled connection and swaps
+ * nothing here — worst case a just-upgraded server serves one stale tick and
+ * the poll self-heals. Keyed weakly so a swapped connection string (new
+ * connector) never reads another server's version.
+ */
+const serverVersionNumCache = new WeakMap<PgConnector, { at: number; value: number }>();
+const SERVER_VERSION_TTL_MS = 5 * 60_000;
+
+/**
  * All non-template databases with size, JSON comment, and active connection count.
  * With `naming`, the query is restricted to the project's namespace so
  * pg_database_size() + the pg_stat_activity subquery don't run for every unrelated
@@ -221,9 +231,15 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     // The parser rejects an unknown column/function outright (a CASE can't hide it),
     // so the SQL is built conditionally — an unguarded reference would fail the whole
     // poll on PG 13/14 and read as "unreachable".
-    const { rows: versionRows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+    const cached = serverVersionNumCache.get(connector);
+    let versionNum = cached && Date.now() - cached.at < SERVER_VERSION_TTL_MS ? cached.value : null;
+    if (versionNum === null) {
+      const { rows: versionRows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+      versionNum = Number(versionRows[0]?.server_version_num);
+      serverVersionNumCache.set(connector, { at: Date.now(), value: versionNum });
+    }
     const collationColumns =
-      Number(versionRows[0]?.server_version_num) >= 150_000
+      versionNum >= 150_000
         ? "d.datcollversion AS recorded_collversion,\n         pg_database_collation_actual_version(d.oid) AS actual_collversion,"
         : "NULL AS recorded_collversion,\n         NULL AS actual_collversion,";
     const { rows } = await client.query<{
