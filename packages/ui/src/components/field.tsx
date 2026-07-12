@@ -89,7 +89,7 @@ function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn("flex w-fit items-center gap-2 font-medium text-sm group-data-[disabled=true]/field:opacity-50", className)}
-      data-slot="field-label"
+      data-slot="field-title"
       {...props}
     />
   );
