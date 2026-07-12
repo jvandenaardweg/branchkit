@@ -447,7 +447,7 @@ describe("runClaudeCreate", () => {
     await runClaudeCreate(payload, deps, print);
 
     const dir = worktreeDirFor("/repo", "fix-bug");
-    expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug ${dir}`]);
+    expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug -- ${dir}`]);
     // The DB derives from the branch the hook just created — no git lookup.
     expect(pg.dbs.has("app_wt_fix_bug")).toBe(true);
     expect(calls.some(([name, args]) => name === "git" && String(args).includes("rev-parse --abbrev-ref"))).toBe(false);
@@ -459,7 +459,7 @@ describe("runClaudeCreate", () => {
     seedServer(pg);
     await runClaudeCreate(payload, deps, () => {});
     const dir = worktreeDirFor("/repo", "fix-bug");
-    expect(calls).toContainEqual(["git", `-C /repo worktree add ${dir} fix-bug`]);
+    expect(calls).toContainEqual(["git", `-C /repo worktree add -- ${dir} fix-bug`]);
   });
 
   it("relays git worktree-add output to stderr without polluting stdout", async () => {

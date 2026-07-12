@@ -274,7 +274,7 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
   }
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, path]);
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, "--", path]);
     const entries = stdout
       .trim()
       .split("\n")

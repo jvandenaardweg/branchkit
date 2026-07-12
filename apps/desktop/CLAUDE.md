@@ -30,7 +30,10 @@ which reaches main exclusively through the typed `window.api` bridge
   process-wide singleton) validating via core's `project-schema`; `repo-inspect.ts`
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.
 - **Zero-click provisioning**: `cli-config.ts` exports non-secret settings to
-  `<userData>/cli-projects.json` for the standalone CLI; `cli-install[-model].ts` writes
+  `<userData>/cli-projects.json` for the standalone CLI (**security-sensitive file**: a
+  project's `injection.command` is later run via `sh -c`, so write access to it — or to
+  `$BRANCHKIT_CONFIG` — is a code-execution boundary, like a repo's git hooks);
+  `cli-install[-model].ts` writes
   the `~/.local/bin/branchkit` shim; `integration-templates.ts` /
   `integration-config.ts` / `integrations.ts` detect + merge hook config
   (`.claude/settings.json`, `.cursor/worktrees.json`, `.codex/hooks.json`) into the
