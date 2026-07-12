@@ -332,6 +332,12 @@ describe("parseDbMeta", () => {
     expect(parseDbMeta("not json")).toEqual({});
     expect(parseDbMeta('"a string"')).toEqual({});
   });
+
+  it("drops non-string and unknown fields from a foreign comment", () => {
+    expect(parseDbMeta('{"shadowOf":123,"protectedAt":{"x":1},"clonedFrom":"app_snap","extra":"nope"}')).toEqual({
+      clonedFrom: "app_snap",
+    });
+  });
 });
 
 describe("setWorktreeDbProtected", () => {

@@ -173,7 +173,7 @@ describe("listTreeDirectories", () => {
     const entries = await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
 
     expect(entries).toEqual(["20240101_init", "20240202_more"]);
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "--", "prisma/migrations/"]);
   });
 
   it("passes a tree path that already ends with a trailing slash through unchanged", async () => {
@@ -188,7 +188,7 @@ describe("listTreeDirectories", () => {
     });
 
     expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations/")).toEqual([]);
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "prisma/migrations/"]);
+    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "--", "prisma/migrations/"]);
   });
 
   it("returns [] for a non-existent path (empty output, zero exit)", async () => {
