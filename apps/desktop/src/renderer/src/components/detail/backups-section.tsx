@@ -97,7 +97,9 @@ export function BackupsSection({
           confirm ? (
             <>
               <span className="font-mono">{confirm.name}</span>
-              {confirm.mode === "restore" ? " — overwrites base and snapshot; the current base is saved as a new backup first." : null}
+              {confirm.mode === "restore"
+                ? " — overwrites base and snapshot; the current base is saved as a new backup first."
+                : " and all its data will be permanently deleted."}
             </>
           ) : undefined
         }
