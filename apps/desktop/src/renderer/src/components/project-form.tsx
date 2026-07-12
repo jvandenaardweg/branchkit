@@ -1,6 +1,7 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { type ProjectInput, projectInputSchema } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
+import { FieldError } from "@branchkit/ui/components/field";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Notice } from "@branchkit/ui/components/notice";
@@ -596,7 +597,9 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                       </InputGroupButton>
                     </InputGroupAddon>
                   </InputGroup>
-                  {errors.baseConnectionString?.message ? <p className="text-red text-xs">{errors.baseConnectionString.message}</p> : null}
+                  {errors.baseConnectionString?.message ? (
+                    <FieldError className="text-red text-xs">{errors.baseConnectionString.message}</FieldError>
+                  ) : null}
                   {/* role=status so the test outcome (and the "Testing…" swap above) is announced when it appears. */}
                   <div role="status">
                     {testing ? <span className="sr-only">Testing connection…</span> : null}
@@ -767,20 +770,20 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
 function TestResultBadge({ result }: { result: TestConnectionResult }) {
   if (!result.ok) {
     return (
-      <span className="text-red text-xs">
+      <Notice tone="red">
         <XIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
         {result.error}
-      </span>
+      </Notice>
     );
   }
   return (
-    <span className="text-xs">
+    <span className="flex flex-col gap-1.5 text-xs">
       <span className="text-green">
         <CircleCheckIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
         {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
         {result.isSuperuser ? " · superuser" : result.canCreateDatabase ? " · can create DB" : ""}
       </span>
-      {result.warning ? <span className="text-amber"> · {result.warning}</span> : null}
+      {result.warning ? <Notice tone="amber">{result.warning}</Notice> : null}
     </span>
   );
 }

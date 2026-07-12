@@ -1,6 +1,7 @@
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Notice } from "@branchkit/ui/components/notice";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
@@ -205,9 +206,11 @@ export function TopologyPanes({
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
       {graph && !graph.reachable ? (
-        <div className="shrink-0 border-border border-b bg-red-soft px-4 py-2.5 text-red-bright text-sm">
+        // The gallery's documented screen-level banner (Notice lg red); Notice's Alert base
+        // also carries role=alert, so the banner is announced when it appears.
+        <Notice className="shrink-0 rounded-none border-x-0 border-t-0" size="lg" tone="red">
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
-        </div>
+        </Notice>
       ) : null}
       <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
