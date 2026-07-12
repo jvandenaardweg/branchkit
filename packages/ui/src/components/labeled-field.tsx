@@ -4,14 +4,18 @@ import { createContext, type ReactNode, useContext, useId } from "react";
 
 /**
  * The label→control wiring a {@link Field} (or a SettingRow) publishes to whatever control
- * it wraps: the generated control `id` (matched by the label's `htmlFor`), the ids of any
- * hint/error text to reference via `aria-describedby`, and whether the field is invalid.
- * A control reads it with {@link useFieldControl} and spreads the result onto itself.
+ * it wraps: the generated control `id` (matched by the label's `htmlFor`), the label's own
+ * id (for `aria-labelledby` on non-labelable roots like ToggleGroup), the ids of any
+ * hint/error text to reference via `aria-describedby`, whether the field is invalid, and
+ * whether it is required. A control reads it with {@link useFieldControl} and spreads the
+ * result onto itself.
  */
 export interface FieldControlContext {
   controlId: string;
   describedBy?: string;
   invalid: boolean;
+  labelId?: string;
+  required?: boolean;
 }
 
 const FieldControlCtx = createContext<FieldControlContext | null>(null);
@@ -22,12 +26,17 @@ export function useFieldControlContext(): FieldControlContext | null {
 }
 
 /** Props a plain control spreads to associate itself with its Field's label + hint/error. */
-export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"?: true; id?: string } {
+export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"?: true; "aria-required"?: true; id?: string } {
   const ctx = useContext(FieldControlCtx);
   if (!ctx) {
     return {};
   }
-  return { "aria-describedby": ctx.describedBy, "aria-invalid": ctx.invalid || undefined, id: ctx.controlId };
+  return {
+    "aria-describedby": ctx.describedBy,
+    "aria-invalid": ctx.invalid || undefined,
+    "aria-required": ctx.required || undefined,
+    id: ctx.controlId,
+  };
 }
 
 /** Provider so a container (Field, SettingRow) can publish its wiring to a rendered-elsewhere control. */
@@ -41,7 +50,7 @@ interface FieldProps {
   error?: ReactNode;
   hint?: ReactNode;
   label: ReactNode;
-  /** Adds a required marker beside the label and (via context) drives control association only. */
+  /** Adds a required marker beside the label and puts aria-required on the wired control. */
   required?: boolean;
 }
 
@@ -54,12 +63,13 @@ interface FieldProps {
 export function Field({ children, className, error, hint, label, required }: FieldProps) {
   const uid = useId();
   const controlId = `${uid}-control`;
+  const labelId = `${uid}-label`;
   const hintId = `${uid}-hint`;
   const errorId = `${uid}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   return (
     <FieldRoot className={cn("gap-1.5", className)} data-invalid={error ? true : undefined}>
-      <FieldLabel className="font-medium text-foreground text-sm" htmlFor={controlId}>
+      <FieldLabel className="font-medium text-foreground text-sm" htmlFor={controlId} id={labelId}>
         {label}
         {required ? (
           <span aria-hidden className="text-red">
@@ -72,7 +82,9 @@ export function Field({ children, className, error, hint, label, required }: Fie
           {hint}
         </FieldDescription>
       ) : null}
-      <FieldControlProvider value={{ controlId, describedBy, invalid: Boolean(error) }}>{children}</FieldControlProvider>
+      <FieldControlProvider value={{ controlId, describedBy, invalid: Boolean(error), labelId, required: Boolean(required) }}>
+        {children}
+      </FieldControlProvider>
       {error ? (
         <FieldError className="text-red text-xs" id={errorId}>
           {error}

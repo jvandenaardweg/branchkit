@@ -3,7 +3,11 @@ import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface SegmentedControlProps<T extends string> {
+  /** Label/hint wiring (from a Field/SettingRow) — the root is a non-labelable group, so name it via aria-labelledby. */
+  "aria-describedby"?: string;
+  "aria-labelledby"?: string;
   className?: string;
+  id?: string;
   /** Rendered inside the shell before the options (e.g. a "Show" label cell). */
   leading?: ReactNode;
   onValueChange: (value: T) => void;
@@ -16,10 +20,22 @@ interface SegmentedControlProps<T extends string> {
  * an active item when clicked again — the wrapper swallows the resulting empty
  * value so consumers always hold a valid `T`.
  */
-export function SegmentedControl<T extends string>({ className, leading, onValueChange, options, value }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>({
+  "aria-describedby": ariaDescribedBy,
+  "aria-labelledby": ariaLabelledBy,
+  className,
+  id,
+  leading,
+  onValueChange,
+  options,
+  value,
+}: SegmentedControlProps<T>) {
   return (
     <ToggleGroup
+      aria-describedby={ariaDescribedBy}
+      aria-labelledby={ariaLabelledBy}
       className={cn("h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-input/30 text-xs", className)}
+      id={id}
       onValueChange={(next) => {
         const selected = next[0];
         if (selected !== undefined && selected !== value) {
