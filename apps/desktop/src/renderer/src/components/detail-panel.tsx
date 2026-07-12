@@ -119,6 +119,7 @@ export const DetailPanel = memo(function DetailPanel({
       body = (
         <WorktreeDetail
           baseCollationMismatch={graph.base?.collationMismatch ?? null}
+          baseDbName={naming.baseDbName}
           busy={busy}
           busyWorktreePath={busyWorktreePath}
           key={wt.path}
