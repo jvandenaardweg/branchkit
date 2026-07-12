@@ -6,8 +6,13 @@ import type {
   ActionEvent,
   ActionRequest,
   ActionResult,
+  DataDiff,
+  DataDiffProgress,
+  DataDiffRowPage,
+  DataDiffTableRef,
   InjectionPreview,
   MigrationDiff,
+  RowDiffBucket,
   ProjectInput,
   ProjectSummary,
   PurgePreviewEntry,
@@ -60,6 +65,14 @@ export const IPC = {
   backupsBehindMain: "backups:behindMain",
   /** Renderer -> main: one worktree's full schema diff (classified migration SQL), for the diff screen. */
   migrationsDiff: "migrations:diff",
+  /** Renderer -> main: one worktree's data diff vs the current base (cached in main). */
+  dataDiff: "data:diff",
+  /** Renderer -> main: one drill-down page of differing rows for a table in the cached diff. */
+  dataDiffRows: "data:diffRows",
+  /** Renderer -> main: abort a running data-diff compute by runId. */
+  dataDiffCancel: "data:diffCancel",
+  /** main -> renderer: progress events for a data-diff compute. */
+  dataDiffEventChannel: (runId: string) => `data:diff:event:${runId}`,
   /** Renderer -> main: native folder picker + git/prisma inspection (first-run setup). */
   setupPickRepoDir: "setup:pickRepoDir",
   /** Renderer -> main: plain native folder picker for the settings path fields (no inspection). */
@@ -201,6 +214,22 @@ export interface PickDirectoryOptions {
   relativeTo?: string;
 }
 
+/** Transport shape of a data-diff reply — the summary plus cache freshness. */
+export interface DataDiffPayload {
+  /** Epoch ms of the computation ("computed Xm ago" + Refresh). */
+  computedAtMs: number;
+  /** True when served from main's cache without recomputing. */
+  fromCache: boolean;
+  summary: DataDiff;
+}
+
+/** Live handle for a running data-diff compute. */
+export interface DataDiffHandle {
+  /** Abort the compute (a cache hit resolves before this can matter). */
+  cancel(): void;
+  done: Promise<DataDiffPayload>;
+}
+
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
 export interface ActionHandle {
   /** Request cancellation (aborts the in-process op / kills spawned tools). */
@@ -235,6 +264,29 @@ export interface Api {
    * Resolves true only when the clipboard actually holds the text after the write.
    */
   copyText(text: string): Promise<boolean>;
+  /**
+   * One worktree's data diff vs the CURRENT base — which tables differ, by how
+   * many rows, and what a promote would discard. Computed on demand and cached
+   * in main (deliberately not part of the polled graph: it scans both databases);
+   * `refresh` recomputes, `onProgress` streams per-table progress.
+   */
+  dataDiff(
+    projectId: string,
+    worktreePath: string,
+    opts?: { onProgress?: (progress: DataDiffProgress) => void; refresh?: boolean }
+  ): DataDiffHandle;
+  /**
+   * One drill-down page of differing rows for a table in the cached data diff.
+   * Requires a live cache entry (main errors with "expired" after invalidation).
+   */
+  dataDiffRows(
+    projectId: string,
+    worktreePath: string,
+    ref: DataDiffTableRef,
+    bucket: RowDiffBucket,
+    offset: number,
+    limit: number
+  ): Promise<DataDiffRowPage>;
   integrations: {
     /** Merge our hooks into the tool's config file in the project's repo; returns fresh statuses. */
     apply(projectId: string, tool: IntegrationTool): Promise<IntegrationsStatus>;
