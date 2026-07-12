@@ -20,9 +20,11 @@ const h = vi.hoisted(() => ({
   getBranchForPath: vi.fn(),
   getMainWorktreeRoot: vi.fn(),
   listWorktrees: vi.fn(),
+  invalidateDataDiffCache: vi.fn(),
 }));
 
 vi.mock("./actions", () => ({ runAction: h.runAction }));
+vi.mock("./data-diff", () => ({ invalidateDataDiffCache: h.invalidateDataDiffCache }));
 vi.mock("./git", () => ({
   getBranchForPath: h.getBranchForPath,
   getMainWorktreeRoot: h.getMainWorktreeRoot,
@@ -111,6 +113,16 @@ describe("runProjectAction", () => {
     expect(h.notificationFor).toHaveBeenCalledWith("create", 0);
     expect(h.showNotification).toHaveBeenCalledWith({ title: "T", body: "B" });
     expect(isBusy()).toBe(false);
+  });
+
+  it("invalidates the project's data-diff cache at start (pre-abort) and again on completion", async () => {
+    const { promise } = run({ request: { kind: "promote", worktreePath: "/repo/wt" } });
+
+    await promise;
+
+    expect(h.invalidateDataDiffCache).toHaveBeenCalledTimes(2);
+    expect(h.invalidateDataDiffCache).toHaveBeenNthCalledWith(1, "p1");
+    expect(h.invalidateDataDiffCache).toHaveBeenNthCalledWith(2, "p1");
   });
 
   it("uses a custom notifier when provided and skips the default notificationFor", async () => {

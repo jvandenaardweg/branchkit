@@ -1,3 +1,4 @@
+import { dataDiffSummaryLine } from "@branchkit/core/data-diff";
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
@@ -9,12 +10,22 @@ import {
   DropdownMenuTrigger,
 } from "@branchkit/ui/components/dropdown-menu";
 import { Notice } from "@branchkit/ui/components/notice";
-import type { ActionKind, ActionRequest, CollationMismatch, MigrationDiffCounts, MigrationStatus, WorktreeNode } from "@shared/domain";
-import { useState } from "react";
+import { cn } from "@branchkit/ui/lib/utils";
+import type { DataDiffPayload } from "@shared/api";
+import type {
+  ActionKind,
+  ActionRequest,
+  CollationMismatch,
+  MigrationDiffCounts,
+  MigrationStatus,
+  TableDataDiff,
+  WorktreeNode,
+} from "@shared/domain";
+import { useEffect, useState } from "react";
 
 import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
-import { relativeTimeFromIso } from "../../lib/relative-time";
+import { relativeTime, relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon } from "../icons";
 import {
@@ -143,7 +154,8 @@ export function WorktreeDetail({
   baseCollationMismatch,
   busy,
   onAction,
-  onViewSchemaChanges,
+  onViewChanges,
+  projectId,
   reachable,
   snapshotReady,
   worktree,
@@ -152,8 +164,10 @@ export function WorktreeDetail({
   baseCollationMismatch: CollationMismatch | null;
   busy: ActionKind | null;
   onAction: (request: ActionRequest) => void;
-  /** Open the schema-diff screen for this worktree (by path). */
-  onViewSchemaChanges: (worktreePath: string) => void;
+  /** Open the review-changes screen for this worktree (schema by default, or the data view). */
+  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
+  /** For the on-demand data diff (cached in main per project + worktree). */
+  projectId: string;
   reachable: boolean;
   /**
    * False only while a rebuild is actively running — cloning then races the restore.
@@ -204,7 +218,7 @@ export function WorktreeDetail({
           counts={worktree.migrationDiffCounts}
           explanation={verdict.explanation}
           migrations={migrations}
-          onView={() => onViewSchemaChanges(worktree.path)}
+          onView={() => onViewChanges(worktree.path)}
         />
       ) : (
         <VerdictBlock verdict={verdict} />
@@ -227,8 +241,11 @@ export function WorktreeDetail({
               branch={worktree.branch ?? ""}
               busy={busy}
               onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
+              onReviewDiff={() => onViewChanges(worktree.path, "data")}
+              projectId={projectId}
               promoteAllowed={verdict.promoteAllowed}
               unverified={!migrations.guarded}
+              worktreePath={worktree.path}
             />
           ) : null}
 
@@ -271,6 +288,10 @@ export function WorktreeDetail({
 
       {/* Full-bleed divider (cancels the panel's p-4) so metadata reads as its own section. */}
       <div className="-mx-4 border-border border-t" />
+
+      {reachable && worktree.dbExists ? (
+        <DataVsBaseSection onViewChanges={onViewChanges} projectId={projectId} worktree={worktree} />
+      ) : null}
 
       <Collapsible label="Details">
         <CopyField label="database" value={worktree.dbName} />
@@ -381,21 +402,156 @@ function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
 // carries the standing warning), but the confirm still restates it.
 const UNVERIFIED_PROMOTE_NOTE = "No migration adapter — schema safety can't be verified, but promote is allowed.";
 
+const DIFF_TONE_TEXT = { amber: "text-amber", green: "text-green", red: "text-red" } as const;
+
+/** Shared shape for the two on-demand data-diff consumers below. */
+interface DataDiffFetch {
+  payload: DataDiffPayload | null;
+  state: "error" | "loading" | "ready";
+}
+
+/**
+ * Fetch the worktree's data diff vs base while `active` — served from main's cache
+ * when a sibling surface (diff screen, promote dialog, detail section) already
+ * computed it. Cleanup cancels this waiter; main only aborts the compute when the
+ * last interested surface leaves.
+ */
+function useDataDiff(active: boolean, projectId: string, worktreePath: string, refreshKey = 0): DataDiffFetch {
+  const [fetch, setFetch] = useState<DataDiffFetch>({ payload: null, state: "loading" });
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    let cancelled = false;
+    setFetch((prior) => ({ payload: prior.payload, state: "loading" }));
+    const handle = window.api.dataDiff(projectId, worktreePath, { refresh: refreshKey > 0 });
+    handle.done.then(
+      (result) => {
+        if (!cancelled) {
+          setFetch({ payload: result, state: "ready" });
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setFetch({ payload: null, state: "error" });
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+      handle.cancel();
+    };
+  }, [active, projectId, worktreePath, refreshKey]);
+  return fetch;
+}
+
+/** Compact `+a ~c −r` counts for one differing table (detail-pane density, no badges). */
+function TableCountsInline({ table }: { table: TableDataDiff }) {
+  if (table.status === "new") {
+    return <span className="shrink-0 text-green">new</span>;
+  }
+  if (table.status === "dropped") {
+    return <span className="shrink-0 text-red">only in base</span>;
+  }
+  if (!table.counts) {
+    return <span className="shrink-0 text-faint">counts only</span>;
+  }
+  return (
+    <span className="flex shrink-0 gap-1.5 tabular-nums">
+      {table.counts.added > 0 ? <span className="text-green">+{table.counts.added.toLocaleString("en-US")}</span> : null}
+      {table.counts.changed > 0 ? <span className="text-amber">~{table.counts.changed.toLocaleString("en-US")}</span> : null}
+      {table.counts.removed > 0 ? <span className="text-red">−{table.counts.removed.toLocaleString("en-US")}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * Lazy "Data vs base" disclosure: nothing is computed until first expand (the diff
+ * scans both databases), then the summary line, the top differing tables, and the
+ * entry point into the full Data view.
+ */
+function DataVsBaseSection({
+  onViewChanges,
+  projectId,
+  worktree,
+}: {
+  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
+  projectId: string;
+  worktree: WorktreeNode;
+}) {
+  const now = useNow(30_000);
+  const [opened, setOpened] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { payload, state } = useDataDiff(opened, projectId, worktree.path, refreshKey);
+  const line = payload ? dataDiffSummaryLine(payload.summary) : null;
+  const topTables = payload ? payload.summary.tables.filter((table) => table.status !== "identical").slice(0, 5) : [];
+  return (
+    <Collapsible label="Data vs base" onOpenChange={(open) => setOpened((prior) => prior || open)}>
+      {state === "loading" ? <p className="text-faint text-xs">Comparing with base…</p> : null}
+      {state === "error" ? <p className="text-faint text-xs">Data comparison unavailable.</p> : null}
+      {payload && line ? (
+        <>
+          <p className={cn("text-xs", DIFF_TONE_TEXT[line.tone])}>{line.text}</p>
+          {topTables.length > 0 ? (
+            <div className="flex flex-col gap-1 text-xs">
+              {topTables.map((table) => (
+                <div className="flex items-center justify-between gap-2" key={`${table.ref.schema}.${table.ref.table}`}>
+                  <span className="min-w-0 truncate font-mono text-muted-foreground" title={table.ref.table}>
+                    {table.ref.table}
+                  </span>
+                  <TableCountsInline table={table} />
+                </div>
+              ))}
+              {payload.summary.totals.tablesDiffering > topTables.length ? (
+                <span className="text-faint">…{payload.summary.totals.tablesDiffering - topTables.length} more</span>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="text-faint text-xs" title={new Date(payload.computedAtMs).toLocaleString()}>
+            computed {relativeTime(payload.computedAtMs, now)} ·{" "}
+            <button
+              className="cursor-pointer underline hover:text-muted-foreground"
+              onClick={() => setRefreshKey((key) => key + 1)}
+              type="button"
+            >
+              refresh
+            </button>
+          </p>
+          <Button className="self-start" onClick={() => onViewChanges(worktree.path, "data")} size="sm" variant="outline">
+            Open full diff
+          </Button>
+        </>
+      ) : null}
+    </Collapsible>
+  );
+}
+
 function PromoteControl({
   branch,
   busy,
   onConfirm,
+  onReviewDiff,
+  projectId,
   promoteAllowed,
   unverified,
+  worktreePath,
 }: {
   branch: string;
   busy: ActionKind | null;
   onConfirm: () => void;
+  /** Close the dialog and open the review-changes screen on the Data view. */
+  onReviewDiff: () => void;
+  projectId: string;
   /** From the verdict — false ⇒ the button stays visible but disabled (the verdict is the reason). */
   promoteAllowed: boolean;
   unverified?: boolean;
+  worktreePath: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Computed (or served from main's cache) while the dialog is open. Advisory only:
+  // it never gates the confirm button — the automatic backup is the safety net.
+  const { payload, state } = useDataDiff(open, projectId, worktreePath);
+  const line = payload ? dataDiffSummaryLine(payload.summary) : null;
   return (
     <>
       <Button disabled={busy !== null || !promoteAllowed} onClick={() => setOpen(true)} variant="snapshot">
@@ -419,7 +575,36 @@ function PromoteControl({
         title="Promote to base?"
         tone="snapshot"
       >
-        {unverified ? <Notice tone="amber">{UNVERIFIED_PROMOTE_NOTE}</Notice> : null}
+        <div className="flex flex-col items-start gap-2">
+          {state === "loading" ? <p className="text-faint text-xs">Comparing data with base…</p> : null}
+          {state === "error" ? <p className="text-faint text-xs">Data comparison unavailable.</p> : null}
+          {line ? (
+            line.lostRows > 0 ? (
+              <Notice className="w-full" tone="red">
+                {line.text}
+              </Notice>
+            ) : (
+              <p className={cn("text-xs", DIFF_TONE_TEXT[line.tone])}>{line.text}</p>
+            )
+          ) : null}
+          {line ? (
+            <Button
+              onClick={() => {
+                setOpen(false);
+                onReviewDiff();
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Review data diff
+            </Button>
+          ) : null}
+          {unverified ? (
+            <Notice className="w-full" tone="amber">
+              {UNVERIFIED_PROMOTE_NOTE}
+            </Notice>
+          ) : null}
+        </div>
       </ConfirmDialog>
     </>
   );

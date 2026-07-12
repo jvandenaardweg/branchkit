@@ -8,12 +8,13 @@ import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@branc
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
 import { IPC, type PickDirectoryOptions } from "../shared/api";
-import type { ActionRequest, InjectionPreview, ProjectInput } from "../shared/domain";
+import type { ActionRequest, DataDiffTableRef, InjectionPreview, ProjectInput, RowDiffBucket } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
+import { type DataDiffDeps, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
 import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, originRemoteUrl, pruneWorktrees, toExternalGitUrl } from "./git";
 import { getProjectAvatar } from "./github-avatar";
 import {
@@ -145,6 +146,67 @@ export function registerIpc(): void {
       worktreePath
     );
   });
+  // One worktree's data diff vs the current base — on demand + cached in
+  // data-diff.ts (any action run invalidates via action-service). Progress streams
+  // on a per-runId channel like actionRun; cancel aborts by runId. The path is
+  // validated against the project's own git worktree list inside worktreeDataDiff.
+  const dataDiffControllers = new Map<string, AbortController>();
+  const dataDiffDeps = (projectId: string): DataDiffDeps => {
+    const project = store.get(projectId);
+    if (!project) {
+      throw new Error(`project not found: ${projectId}`);
+    }
+    return {
+      connector: createConnector(project.baseConnectionString),
+      listWorktrees: () => listWorktrees(project.repoDir),
+      naming: project.naming,
+      projectId,
+    };
+  };
+  handle(IPC.dataDiff, async (event, payload: { projectId: string; refresh?: boolean; runId: string; worktreePath: string }) => {
+    if (typeof payload?.worktreePath !== "string" || typeof payload.runId !== "string") {
+      throw new Error("worktreePath and runId are required");
+    }
+    const channel = IPC.dataDiffEventChannel(payload.runId);
+    const controller = new AbortController();
+    dataDiffControllers.set(payload.runId, controller);
+    try {
+      return await worktreeDataDiff(dataDiffDeps(payload.projectId), payload.worktreePath, {
+        onProgress: (progress) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(channel, progress);
+          }
+        },
+        refresh: payload.refresh === true,
+        signal: controller.signal,
+      });
+    } finally {
+      dataDiffControllers.delete(payload.runId);
+    }
+  });
+  on(IPC.dataDiffCancel, (_event, runId: string) => {
+    dataDiffControllers.get(runId)?.abort();
+  });
+  handle(
+    IPC.dataDiffRows,
+    (
+      _event,
+      payload: { bucket: RowDiffBucket; limit: number; offset: number; projectId: string; ref: DataDiffTableRef; worktreePath: string }
+    ) => {
+      if (typeof payload?.worktreePath !== "string" || typeof payload.ref?.schema !== "string" || typeof payload.ref?.table !== "string") {
+        throw new Error("worktreePath and table ref are required");
+      }
+      return worktreeDataDiffRows(
+        dataDiffDeps(payload.projectId),
+        payload.worktreePath,
+        { schema: payload.ref.schema, table: payload.ref.table },
+        payload.bucket,
+        payload.offset,
+        payload.limit
+      );
+    }
+  );
+
   // The project the user is now viewing: persist it (restored across launches) and repoint
   // the single topology poll so the tray + window agree on which project is live. A same-id
   // echo (notably the renderer's launch seed) is skipped so it can never clobber the

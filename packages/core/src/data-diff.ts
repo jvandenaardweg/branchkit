@@ -1,0 +1,554 @@
+/**
+ * Exact data diff between two databases on the same local server — the worktree
+ * clone vs the CURRENT base — powering the pre-promote review ("which tables
+ * differ, which rows, and what would promote discard"). Postgres cannot join
+ * across databases, so the engine holds one session per database and compares
+ * in memory: a cheap order-independent aggregate fingerprint short-circuits
+ * identical tables, and only differing tables with a usable primary key get the
+ * exact PK-matched row diff (keyset-paginated, capped). Advisory only — promote
+ * is never gated on this result (the pre-promote backup is the safety net).
+ *
+ * All SQL goes through the injected {@link PgConnector} so the module stays
+ * electron-free (CLI-bundleable) and testable without a live server. Database
+ * names are re-asserted here; table/column names come from the server's own
+ * catalog but are still defensively quoted via {@link quoteIdent}.
+ */
+import type { PgConnector, SqlClient } from "./pg-ports";
+import { assertSafeIdentifier } from "./worktree-naming";
+
+/** Keyset page size for the row-hash scan (a progress/abort checkpoint per page). */
+export const KEYSET_BATCH_SIZE = 20_000;
+/** Above this many rows on either side, skip the row diff (`mode: "too-large"`). */
+export const ROW_DIFF_CAP = 500_000;
+/** Max PKs kept per bucket for the drill-down (`truncated` marks the overflow). */
+export const PK_LIST_CAP = 5000;
+/**
+ * Migration bookkeeping tables, excluded in any schema: their drift is the schema
+ * diff's story (and promote is already guarded on it), so their rows would only
+ * pollute the "base rows will be lost" headline.
+ */
+export const EXCLUDED_TABLE_NAMES = new Set(["_prisma_migrations", "__drizzle_migrations"]);
+
+export const DATA_DIFF_CANCELLED = "data diff cancelled";
+
+export interface DataDiffTableRef {
+  schema: string;
+  table: string;
+}
+
+export type TableDiffStatus = "identical" | "differs" | "new" | "dropped";
+/**
+ * "rows": exact per-row buckets were computed. "counts-only": no usable primary
+ * key (or none shared between the two shapes), so only counts are known.
+ * "too-large": row diff skipped because a side exceeds {@link ROW_DIFF_CAP}.
+ */
+export type TableDiffMode = "rows" | "counts-only" | "too-large";
+
+export interface TableRowCounts {
+  /** Rows only in the worktree (gained by promote). */
+  added: number;
+  /** Rows present in both whose content differs. */
+  changed: number;
+  /** Rows only in base (LOST by promote). */
+  removed: number;
+}
+
+export interface TableDataDiff {
+  /** Column drift between the two shapes (e.g. a pending migration added one). */
+  columnsOnlyInBase: string[];
+  columnsOnlyInWorktree: string[];
+  /** Per-row buckets; null unless `mode` is "rows". */
+  counts: TableRowCounts | null;
+  mode: TableDiffMode;
+  /** Primary key used for row matching; null when no usable PK. */
+  pk: string[] | null;
+  ref: DataDiffTableRef;
+  /** Exact row counts; null on the side where the table does not exist. */
+  rowCount: { base: number | null; worktree: number | null };
+  status: TableDiffStatus;
+  /** True when a drill-down bucket overflowed {@link PK_LIST_CAP}. */
+  truncated: boolean;
+}
+
+export interface DataDiffTotals {
+  addedRows: number;
+  /** Rows that exist in base but not in the worktree — discarded by a promote. */
+  baseRowsLost: number;
+  changedRows: number;
+  removedRows: number;
+  tablesDiffering: number;
+}
+
+export interface DataDiff {
+  /** ISO timestamp of the computation. */
+  computedAt: string;
+  /** Differing tables first, then identical; alphabetical within each group. */
+  tables: TableDataDiff[];
+  totals: DataDiffTotals;
+}
+
+export interface DataDiffProgress {
+  phase: "enumerate" | "fingerprint" | "rows";
+  table?: string;
+  tablesDone: number;
+  tablesTotal: number;
+}
+
+/** Drill-down backing for one table: which PK tuples landed in each bucket (capped). */
+export interface TableDiffDetail {
+  added: string[][];
+  changed: string[][];
+  pkColumns: string[];
+  ref: DataDiffTableRef;
+  removed: string[][];
+  sharedColumns: string[];
+}
+
+/** Keyed by {@link tableKey}. Stays in the main process — never crosses IPC. */
+export type DataDiffDetail = Record<string, TableDiffDetail>;
+
+export interface DataDiffResult {
+  detail: DataDiffDetail;
+  summary: DataDiff;
+}
+
+export interface DataDiffOptions {
+  /** Keyset page size override (tests exercise multi-batch pagination with a tiny value). */
+  batchSize?: number;
+  onProgress?: (progress: DataDiffProgress) => void;
+  pkListCap?: number;
+  rowDiffCap?: number;
+  signal?: AbortSignal;
+}
+
+export type RowDiffBucket = "added" | "changed" | "removed";
+
+/** One differing row, all values pre-rendered as text by the pinned session. */
+export interface RowDiff {
+  /** Non-PK values in base; null for the "added" bucket. */
+  base: Record<string, string | null> | null;
+  pk: Record<string, string>;
+  /** Non-PK values in the worktree; null for the "removed" bucket. */
+  worktree: Record<string, string | null> | null;
+}
+
+export interface DataDiffRowPage {
+  rows: RowDiff[];
+}
+
+export interface RowPageRequest {
+  bucket: RowDiffBucket;
+  pkColumns: string[];
+  /** The page's PK tuples (a slice of a {@link TableDiffDetail} bucket). */
+  pks: string[][];
+  ref: DataDiffTableRef;
+  sharedColumns: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers (unit-tested without a server)
+// ---------------------------------------------------------------------------
+
+/** Defensive double-quoting for catalog-sourced table/column names. */
+export function quoteIdent(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+export function tableKey(ref: DataDiffTableRef): string {
+  return JSON.stringify([ref.schema, ref.table]);
+}
+
+function qualifiedName(ref: DataDiffTableRef): string {
+  return `${quoteIdent(ref.schema)}.${quoteIdent(ref.table)}`;
+}
+
+/** Columns present in both shapes, in the base shape's order (feeds the row hash). */
+export function sharedColumns(baseColumns: string[], worktreeColumns: string[]): string[] {
+  const inWorktree = new Set(worktreeColumns);
+  return baseColumns.filter((column) => inWorktree.has(column));
+}
+
+/**
+ * Exact row count + order-independent 64-bit content fingerprint. Equal pairs
+ * short-circuit the row diff. Probabilistic: a collision could only mask a diff
+ * as "identical" — astronomically unlikely, acceptable for an inform-only surface.
+ */
+export function fingerprintSql(ref: DataDiffTableRef, shared: string[]): string {
+  if (shared.length === 0) {
+    return `SELECT count(*)::text AS n, '0' AS fp FROM ${qualifiedName(ref)}`;
+  }
+  const row = `ROW(${shared.map(quoteIdent).join(", ")})`;
+  const fp = `coalesce(sum(('x' || substr(md5(${row}::text), 1, 16))::bit(64)::bigint), 0)::text`;
+  return `SELECT count(*)::text AS n, ${fp} AS fp FROM ${qualifiedName(ref)}`;
+}
+
+/**
+ * One keyset page of `pk columns (as text) + row hash`, ordered by PK. The cursor
+ * parameters are the previous page's last PK texts; Postgres infers their types
+ * from the columns, so text-format params compare in the column's native type.
+ */
+export function keysetPageSql(ref: DataDiffTableRef, pkColumns: string[], shared: string[], withCursor: boolean, limit: number): string {
+  const select = pkColumns.map((column, i) => `${quoteIdent(column)}::text AS k${i}`).join(", ");
+  const row = `ROW(${shared.map(quoteIdent).join(", ")})`;
+  const pkList = pkColumns.map(quoteIdent).join(", ");
+  const cursor = withCursor ? ` WHERE (${pkList}) > (${pkColumns.map((_, i) => `$${i + 1}`).join(", ")})` : "";
+  return `SELECT ${select}, md5(${row}::text) AS h FROM ${qualifiedName(ref)}${cursor} ORDER BY ${pkList} LIMIT ${Math.floor(limit)}`;
+}
+
+/** Fetch the actual rows for a page of PK tuples — fully parameterized, no value interpolation. */
+export function rowPageSql(ref: DataDiffTableRef, pkColumns: string[], valueColumns: string[], tupleCount: number): string {
+  const select = [
+    ...pkColumns.map((column, i) => `${quoteIdent(column)}::text AS k${i}`),
+    ...valueColumns.map((column, i) => `${quoteIdent(column)}::text AS v${i}`),
+  ].join(", ");
+  const pkList = pkColumns.map(quoteIdent).join(", ");
+  let param = 0;
+  const tuples = Array.from({ length: tupleCount }, () => `(${pkColumns.map(() => `$${++param}`).join(", ")})`).join(", ");
+  return `SELECT ${select} FROM ${qualifiedName(ref)} WHERE (${pkList}) IN (${tuples}) ORDER BY ${pkList}`;
+}
+
+/** Bucket two PK→hash maps into added / changed / removed PK keys (insertion = PK order). */
+export function bucketRowHashes(
+  base: Map<string, string>,
+  worktree: Map<string, string>
+): { added: string[]; changed: string[]; removed: string[] } {
+  const added: string[] = [];
+  const changed: string[] = [];
+  const removed: string[] = [];
+  for (const [key, hash] of worktree) {
+    const baseHash = base.get(key);
+    if (baseHash === undefined) {
+      added.push(key);
+    } else if (baseHash !== hash) {
+      changed.push(key);
+    }
+  }
+  for (const key of base.keys()) {
+    if (!worktree.has(key)) {
+      removed.push(key);
+    }
+  }
+  return { added, changed, removed };
+}
+
+export function rollupTotals(tables: TableDataDiff[]): DataDiffTotals {
+  const totals: DataDiffTotals = { addedRows: 0, baseRowsLost: 0, changedRows: 0, removedRows: 0, tablesDiffering: 0 };
+  for (const table of tables) {
+    if (table.status !== "identical") {
+      totals.tablesDiffering += 1;
+    }
+    if (table.counts) {
+      totals.addedRows += table.counts.added;
+      totals.changedRows += table.counts.changed;
+      totals.removedRows += table.counts.removed;
+      totals.baseRowsLost += table.counts.removed;
+    } else if (table.status === "dropped") {
+      // A base-only table's every row is discarded by promote.
+      totals.baseRowsLost += table.rowCount.base ?? 0;
+    }
+  }
+  return totals;
+}
+
+export interface DataDiffSummaryLine {
+  lostRows: number;
+  text: string;
+  tone: "green" | "amber" | "red";
+}
+
+/** The one-line story every surface (dialog, detail panel, CLI) renders verbatim. */
+export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
+  const differing = diff.totals.tablesDiffering;
+  const lost = diff.totals.baseRowsLost;
+  if (differing === 0) {
+    return { lostRows: 0, text: "Data: identical to base", tone: "green" };
+  }
+  const tables = `${differing} table${differing === 1 ? "" : "s"} differ${differing === 1 ? "s" : ""}`;
+  if (lost === 0) {
+    return { lostRows: 0, text: `Data: ${tables}`, tone: "amber" };
+  }
+  const rows = `${lost.toLocaleString("en-US")} base row${lost === 1 ? "" : "s"} will be lost`;
+  return { lostRows: lost, text: `Data: ${tables} · ${rows}`, tone: "red" };
+}
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+
+/**
+ * Text renderings of `row(...)::text` depend on these GUCs, so both sessions pin
+ * them — otherwise identical rows could hash differently across the two
+ * connections. `extra_float_digits=3` makes float text round-trippable and
+ * `bytea_output='hex'` normalizes bytea.
+ */
+const SESSION_GUCS = [
+  "SET TimeZone = 'UTC'",
+  "SET DateStyle = 'ISO, MDY'",
+  "SET IntervalStyle = 'postgres'",
+  "SET extra_float_digits = 3",
+  "SET bytea_output = 'hex'",
+];
+
+// `pg\_%` (escaped underscore) also covers pg_catalog, pg_toast, and pg_temp schemas.
+const LIST_TABLES_SQL = [
+  "SELECT n.nspname AS schema, c.relname AS name",
+  "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace",
+  "WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition",
+  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+  "ORDER BY n.nspname, c.relname",
+].join("\n");
+
+const LIST_COLUMNS_SQL = [
+  "SELECT a.attname AS name FROM pg_attribute a",
+  "WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped",
+  "ORDER BY a.attnum",
+].join("\n");
+
+const LIST_PK_SQL = [
+  "SELECT a.attname AS name FROM pg_index i",
+  "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)",
+  "WHERE i.indrelid = $1::regclass AND i.indisprimary",
+  "ORDER BY array_position(i.indkey, a.attnum)",
+].join("\n");
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new Error(DATA_DIFF_CANCELLED);
+  }
+}
+
+async function pinSession(client: SqlClient): Promise<void> {
+  for (const statement of SESSION_GUCS) {
+    await client.query(statement);
+  }
+}
+
+async function listTables(client: SqlClient): Promise<DataDiffTableRef[]> {
+  const { rows } = await client.query<{ name: string; schema: string }>(LIST_TABLES_SQL);
+  return rows.filter((row) => !EXCLUDED_TABLE_NAMES.has(row.name)).map((row) => ({ schema: row.schema, table: row.name }));
+}
+
+async function listNames(client: SqlClient, sql: string, ref: DataDiffTableRef): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(sql, [qualifiedName(ref)]);
+  return rows.map((row) => row.name);
+}
+
+async function fingerprint(client: SqlClient, ref: DataDiffTableRef, shared: string[]): Promise<{ count: number; fp: string }> {
+  const { rows } = await client.query<{ fp: string; n: string }>(fingerprintSql(ref, shared));
+  return { count: Number(rows[0]?.n ?? 0), fp: rows[0]?.fp ?? "0" };
+}
+
+/** Scan one side's PK texts + row hashes into a map (insertion order = PK order). */
+async function scanRowHashes(
+  client: SqlClient,
+  ref: DataDiffTableRef,
+  pkColumns: string[],
+  shared: string[],
+  batchSize: number,
+  signal?: AbortSignal
+): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  let cursor: string[] | null = null;
+  for (;;) {
+    throwIfAborted(signal);
+    const sql = keysetPageSql(ref, pkColumns, shared, cursor !== null, batchSize);
+    const { rows } = await client.query<Record<string, string>>(sql, cursor ?? undefined);
+    for (const row of rows) {
+      const pk: string[] = pkColumns.map((_, i) => row[`k${i}`]);
+      hashes.set(JSON.stringify(pk), row.h);
+      cursor = pk;
+    }
+    if (rows.length < batchSize) {
+      return hashes;
+    }
+  }
+}
+
+function cap(keys: string[], limit: number): string[][] {
+  return keys.slice(0, limit).map((key) => JSON.parse(key) as string[]);
+}
+
+function sortTables(tables: TableDataDiff[]): TableDataDiff[] {
+  const byName = (a: TableDataDiff, b: TableDataDiff) => a.ref.schema.localeCompare(b.ref.schema) || a.ref.table.localeCompare(b.ref.table);
+  return [
+    ...tables.filter((table) => table.status !== "identical").sort(byName),
+    ...tables.filter((table) => table.status === "identical").sort(byName),
+  ];
+}
+
+/**
+ * Compute the full diff of `worktreeDb` against `baseDb`. Holds one session per
+ * database for the whole run. Aborting via `opts.signal` throws
+ * {@link DATA_DIFF_CANCELLED} between tables and between keyset pages.
+ */
+export async function computeDataDiff(
+  connector: PgConnector,
+  baseDb: string,
+  worktreeDb: string,
+  opts: DataDiffOptions = {}
+): Promise<DataDiffResult> {
+  assertSafeIdentifier("baseDbName", baseDb);
+  assertSafeIdentifier("worktreeDbName", worktreeDb);
+  const batchSize = opts.batchSize ?? KEYSET_BATCH_SIZE;
+  const rowDiffCap = opts.rowDiffCap ?? ROW_DIFF_CAP;
+  const pkListCap = opts.pkListCap ?? PK_LIST_CAP;
+
+  return connector.withClient(baseDb, (base) =>
+    connector.withClient(worktreeDb, async (worktree) => {
+      await pinSession(base);
+      await pinSession(worktree);
+
+      opts.onProgress?.({ phase: "enumerate", tablesDone: 0, tablesTotal: 0 });
+      const [baseTables, worktreeTables] = await Promise.all([listTables(base), listTables(worktree)]);
+      const baseKeys = new Set(baseTables.map(tableKey));
+      const worktreeKeys = new Set(worktreeTables.map(tableKey));
+      const commonTables = baseTables.filter((ref) => worktreeKeys.has(tableKey(ref)));
+      const newTables = worktreeTables.filter((ref) => !baseKeys.has(tableKey(ref)));
+      const droppedTables = baseTables.filter((ref) => !worktreeKeys.has(tableKey(ref)));
+      const tablesTotal = commonTables.length + newTables.length + droppedTables.length;
+      let tablesDone = 0;
+
+      const tables: TableDataDiff[] = [];
+      const detail: DataDiffDetail = {};
+
+      // Tables that exist on only one side: exact count on that side, no row diff.
+      for (const { refs, side } of [
+        { refs: newTables, side: "new" as const },
+        { refs: droppedTables, side: "dropped" as const },
+      ]) {
+        for (const ref of refs) {
+          throwIfAborted(opts.signal);
+          opts.onProgress?.({ phase: "fingerprint", table: ref.table, tablesDone, tablesTotal });
+          const { count } = await fingerprint(side === "new" ? worktree : base, ref, []);
+          tables.push({
+            columnsOnlyInBase: [],
+            columnsOnlyInWorktree: [],
+            counts: side === "new" ? { added: count, changed: 0, removed: 0 } : null,
+            mode: "counts-only",
+            pk: null,
+            ref,
+            rowCount: side === "new" ? { base: null, worktree: count } : { base: count, worktree: null },
+            status: side,
+            truncated: false,
+          });
+          tablesDone += 1;
+        }
+      }
+
+      for (const ref of commonTables) {
+        throwIfAborted(opts.signal);
+        opts.onProgress?.({ phase: "fingerprint", table: ref.table, tablesDone, tablesTotal });
+
+        const [baseColumns, worktreeColumns, basePk, worktreePk] = await Promise.all([
+          listNames(base, LIST_COLUMNS_SQL, ref),
+          listNames(worktree, LIST_COLUMNS_SQL, ref),
+          listNames(base, LIST_PK_SQL, ref),
+          listNames(worktree, LIST_PK_SQL, ref),
+        ]);
+        const shared = sharedColumns(baseColumns, worktreeColumns);
+        const worktreeSet = new Set(worktreeColumns);
+        const baseSet = new Set(baseColumns);
+        const columnsOnlyInBase = baseColumns.filter((column) => !worktreeSet.has(column));
+        const columnsOnlyInWorktree = worktreeColumns.filter((column) => !baseSet.has(column));
+
+        const [baseFp, worktreeFp] = await Promise.all([fingerprint(base, ref, shared), fingerprint(worktree, ref, shared)]);
+        const rowCount = { base: baseFp.count, worktree: worktreeFp.count };
+        // With zero shared columns the fingerprint degrades to a bare count, so
+        // equality proves nothing about content — never report "identical" from it.
+        const identical = shared.length > 0 && baseFp.count === worktreeFp.count && baseFp.fp === worktreeFp.fp;
+
+        const pkUsable = basePk.length > 0 && basePk.length === worktreePk.length && basePk.every((column, i) => column === worktreePk[i]);
+        const common: TableDataDiff = {
+          columnsOnlyInBase,
+          columnsOnlyInWorktree,
+          counts: null,
+          mode: "counts-only",
+          pk: pkUsable ? basePk : null,
+          ref,
+          rowCount,
+          status: identical ? "identical" : "differs",
+          truncated: false,
+        };
+
+        if (!identical && pkUsable && shared.length > 0) {
+          if (baseFp.count > rowDiffCap || worktreeFp.count > rowDiffCap) {
+            common.mode = "too-large";
+          } else {
+            opts.onProgress?.({ phase: "rows", table: ref.table, tablesDone, tablesTotal });
+            const baseHashes = await scanRowHashes(base, ref, basePk, shared, batchSize, opts.signal);
+            const worktreeHashes = await scanRowHashes(worktree, ref, basePk, shared, batchSize, opts.signal);
+            const buckets = bucketRowHashes(baseHashes, worktreeHashes);
+            common.mode = "rows";
+            common.counts = { added: buckets.added.length, changed: buckets.changed.length, removed: buckets.removed.length };
+            common.truncated = buckets.added.length > pkListCap || buckets.changed.length > pkListCap || buckets.removed.length > pkListCap;
+            detail[tableKey(ref)] = {
+              added: cap(buckets.added, pkListCap),
+              changed: cap(buckets.changed, pkListCap),
+              pkColumns: basePk,
+              ref,
+              removed: cap(buckets.removed, pkListCap),
+              sharedColumns: shared,
+            };
+          }
+        }
+        tables.push(common);
+        tablesDone += 1;
+      }
+
+      const sorted = sortTables(tables);
+      return {
+        detail,
+        summary: { computedAt: new Date().toISOString(), tables: sorted, totals: rollupTotals(sorted) },
+      };
+    })
+  );
+}
+
+/**
+ * Fetch the actual rows behind one drill-down page. `added` reads the worktree,
+ * `removed` reads base, `changed` reads both and matches by PK. Values arrive
+ * pre-rendered as text by the same pinned session the hashes used.
+ */
+export async function fetchRowDiffPage(
+  connector: PgConnector,
+  baseDb: string,
+  worktreeDb: string,
+  request: RowPageRequest
+): Promise<DataDiffRowPage> {
+  assertSafeIdentifier("baseDbName", baseDb);
+  assertSafeIdentifier("worktreeDbName", worktreeDb);
+  const { bucket, pkColumns, pks, ref } = request;
+  if (pks.length === 0) {
+    return { rows: [] };
+  }
+  const valueColumns = request.sharedColumns.filter((column) => !pkColumns.includes(column));
+
+  const fetchSide = (database: string): Promise<Map<string, Record<string, string | null>>> =>
+    connector.withClient(database, async (client) => {
+      await pinSession(client);
+      const sql = rowPageSql(ref, pkColumns, valueColumns, pks.length);
+      const { rows } = await client.query<Record<string, string | null>>(sql, pks.flat());
+      const byPk = new Map<string, Record<string, string | null>>();
+      for (const row of rows) {
+        const pk = pkColumns.map((_, i) => String(row[`k${i}`]));
+        byPk.set(JSON.stringify(pk), Object.fromEntries(valueColumns.map((column, i) => [column, row[`v${i}`]])));
+      }
+      return byPk;
+    });
+
+  const baseRows = bucket === "added" ? null : await fetchSide(baseDb);
+  const worktreeRows = bucket === "removed" ? null : await fetchSide(worktreeDb);
+
+  const rows: RowDiff[] = [];
+  for (const pk of pks) {
+    const key = JSON.stringify(pk);
+    const baseRow = baseRows?.get(key) ?? null;
+    const worktreeRow = worktreeRows?.get(key) ?? null;
+    // A row can vanish between compute and fetch (the DBs are live) — skip it.
+    if (!baseRow && !worktreeRow) {
+      continue;
+    }
+    rows.push({ base: baseRow, pk: Object.fromEntries(pkColumns.map((column, i) => [column, pk[i]])), worktree: worktreeRow });
+  }
+  return { rows };
+}
