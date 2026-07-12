@@ -20,7 +20,7 @@ export function FlickeringGrid({
   squareSize = 4,
   gridGap = 6,
   flickerChance = 0.15,
-  color = "#9b9ba4",
+  color = "var(--muted-foreground)",
   width,
   height,
   className,
@@ -37,6 +37,7 @@ export function FlickeringGrid({
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
 
   // Resolve any CSS color to an `rgba(r, g, b,` prefix once via a 1px canvas.
+  // var() references resolve against :root first — a detached canvas has no CSS scope.
   const memoizedColor = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1;
@@ -45,7 +46,8 @@ export function FlickeringGrid({
     if (!ctx) {
       return "rgba(255, 0, 0,";
     }
-    ctx.fillStyle = color;
+    const varName = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+    ctx.fillStyle = varName ? getComputedStyle(document.documentElement).getPropertyValue(varName).trim() : color;
     ctx.fillRect(0, 0, 1, 1);
     const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data];
     return `rgba(${r}, ${g}, ${b},`;
