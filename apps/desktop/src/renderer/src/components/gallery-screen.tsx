@@ -6,6 +6,15 @@ import { Checkbox } from "@branchkit/ui/components/checkbox";
 import { CheckboxField } from "@branchkit/ui/components/checkbox-field";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@branchkit/ui/components/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -101,6 +110,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <TooltipSection />
       <ToastSection />
       <ConfirmDialogSection />
+      <DialogSection />
       <SwatchSection />
     </Page>
   );
@@ -956,6 +966,33 @@ function ConfirmDialogSection() {
         title="Promote branch?"
         tone="snapshot"
       />
+    </Card>
+  );
+}
+
+function DialogSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <SectionTitle>Dialog (plain, informational)</SectionTitle>
+      <p className="text-faint text-xs">
+        Non-alert modal for read-only content (e.g. the changelog viewer): light-dismiss via Esc/outside click, role="dialog". Confirms
+        stay on ConfirmDialog/AlertDialog.
+      </p>
+      <Button onClick={() => setOpen(true)} variant="outline">
+        Open dialog
+      </Button>
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Informational dialog</DialogTitle>
+            <DialogDescription>Read-only content; Esc or a click outside closes it.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose>Close</DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
