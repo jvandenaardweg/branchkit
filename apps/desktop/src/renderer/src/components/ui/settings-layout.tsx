@@ -1,10 +1,11 @@
 import { Badge, DOT_TONES } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
 import { FieldControlProvider } from "@branchkit/ui/components/labeled-field";
 import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentType, type ReactNode, type SVGProps, useId } from "react";
 
 import { isMac } from "../../lib/platform";
-import { CheckIcon } from "../icons";
+import { CheckIcon, XIcon } from "../icons";
 
 export type SaveState = "error" | "idle" | "saved" | "saving";
 
@@ -22,6 +23,8 @@ interface SettingsLayoutProps {
   children: ReactNode;
   description?: ReactNode;
   nav: SettingsNavItem[];
+  /** Leaves the settings screen — without it the only way out is re-clicking a sidebar row. */
+  onClose?: () => void;
   onNavigate: (value: string) => void;
   status?: SaveState;
   title: ReactNode;
@@ -30,9 +33,10 @@ interface SettingsLayoutProps {
 /**
  * Two-column settings shell (sub-nav + content pane) that sits beside the app's
  * project sidebar. The pane shows one section at a time, left-aligned and capped for
- * line length; the header carries the title, description, and an autosave status pill.
+ * line length; the header carries the title, description, an autosave status pill,
+ * and a close button back to where the user came from.
  */
-export function SettingsLayout({ nav, active, onNavigate, title, description, status, children }: SettingsLayoutProps) {
+export function SettingsLayout({ nav, active, onClose, onNavigate, title, description, status, children }: SettingsLayoutProps) {
   return (
     <div className="flex h-full min-h-0">
       <div className="w-60 shrink-0 overflow-y-auto border-border border-r p-3">
@@ -49,7 +53,14 @@ export function SettingsLayout({ nav, active, onNavigate, title, description, st
                 <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
                 {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
               </div>
-              {status ? <SaveStatus state={status} /> : null}
+              <div className="flex shrink-0 items-center gap-3">
+                {status ? <SaveStatus state={status} /> : null}
+                {onClose ? (
+                  <Button aria-label="Close settings" onClick={onClose} size="sm" square variant="ghost">
+                    <XIcon />
+                  </Button>
+                ) : null}
+              </div>
             </div>
             {children}
           </div>

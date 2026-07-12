@@ -37,13 +37,22 @@ export const APP_SECTIONS = ["general", "cli"] as const;
 export type AppSection = (typeof APP_SECTIONS)[number];
 
 /** The active section is driven by the route's `?section=` search param (deep-linkable). */
-export function AppSettings({ section, onSectionChange }: { section: AppSection; onSectionChange: (section: AppSection) => void }) {
+export function AppSettings({
+  onClose,
+  onSectionChange,
+  section,
+}: {
+  onClose: () => void;
+  onSectionChange: (section: AppSection) => void;
+  section: AppSection;
+}) {
   const activeMeta = SECTIONS.find((s) => s.value === section) ?? SECTIONS[0];
   return (
     <SettingsLayout
       active={section}
       description={activeMeta.description}
       nav={NAV}
+      onClose={onClose}
       onNavigate={(value) => onSectionChange(value as AppSection)}
       title={activeMeta.label}
     >
