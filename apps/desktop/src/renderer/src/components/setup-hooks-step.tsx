@@ -37,7 +37,7 @@ export function SetupHooksStep({
       <div className="mt-4 text-center">
         <h2 className="font-semibold text-foreground text-xl">Connect your agent</h2>
         <p className="mt-1 text-muted-foreground text-sm">
-          When your agent creates a worktree, the hook clones it a database branch and writes its env file — zero clicks.
+          When your agent creates a worktree, the hook clones a database branch for it and writes its env file — zero clicks.
         </p>
       </div>
       <div className="mt-8 flex flex-col gap-3">

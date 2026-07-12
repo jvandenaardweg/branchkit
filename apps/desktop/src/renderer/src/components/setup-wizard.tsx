@@ -143,6 +143,9 @@ export function SetupWizard({
     : [];
   const cliActionable =
     created != null && step === "cli" && (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
+  // Drives the hooks step's single advance button: "Skip for now" reads honestly only
+  // while nothing is configured; once a tool is set up, moving on is a plain Continue.
+  const anyToolConfigured = orderedTools.some((tool) => tool.state === "configured");
 
   // Cancel on the form BEFORE anything was created just leaves; after a Back the project
   // (and its background build) already exist, so "Cancel" must not silently keep them —
@@ -232,12 +235,17 @@ export function SetupWizard({
                         <ChevronLeftIcon />
                       </Button>
                       <div className="ml-auto flex gap-2">
+                        {/* One advance button per step — two differently-worded buttons doing the
+                            same thing read as a choice that isn't one. */}
                         {step === "hooks" ? (
-                          <Button disabled={cliBusy} onClick={advance} variant="outline">
-                            Skip for now
-                          </Button>
-                        ) : null}
-                        {cliActionable ? (
+                          anyToolConfigured ? (
+                            <Button onClick={advance}>Continue</Button>
+                          ) : (
+                            <Button onClick={advance} variant="outline">
+                              Skip for now
+                            </Button>
+                          )
+                        ) : cliActionable ? (
                           <Button loading={cliBusy} onClick={installCli}>
                             {cliBusy
                               ? "Installing…"
@@ -336,6 +344,9 @@ function DoneStep({ projectName, onOpen }: { projectName: string; onOpen: () => 
           Create a worktree in {projectName} from your agent or with <span className="font-mono">git worktree add</span> — its database
           branch appears here, already cloned and wired into its env file.
         </p>
+        {/* The build was kicked fire-and-forget on Continue — say so, or the promise above
+            reads as already-delivered while the first clone may still be waiting on it. */}
+        <p className="mt-2 text-faint text-xs">The first snapshot is building in the background — progress shows in the menu bar.</p>
       </div>
       <div className="mt-8 flex">
         <Button className="mx-auto" onClick={onOpen}>
