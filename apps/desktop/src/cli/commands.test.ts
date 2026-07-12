@@ -285,14 +285,24 @@ describe("status --data / promote data line", () => {
             if (text.startsWith("SET ")) {
               return answer([]);
             }
+            // Batched metadata (all tables per side): PK key-columns or columns.
+            if (text.includes("relname AS tbl")) {
+              const tables = Object.keys(FP[database] ?? {});
+              const pkQuery = text.includes("indisprimary");
+              return answer(
+                tables.flatMap((table) => {
+                  if (pkQuery) {
+                    return table === "users" ? [] : [{ name: "id", schema: schemaOf(table), tbl: table }];
+                  }
+                  return [
+                    { name: "id", schema: schemaOf(table), tbl: table },
+                    { name: "email", schema: schemaOf(table), tbl: table },
+                  ];
+                })
+              );
+            }
             if (text.includes("nspname AS schema")) {
               return answer(Object.keys(FP[database] ?? {}).map((name) => ({ schema: schemaOf(name), name })));
-            }
-            if (text.includes("indisprimary")) {
-              return answer(tableIn(text, values) === "users" ? [] : [{ name: "id" }]);
-            }
-            if (text.includes("attisdropped")) {
-              return answer([{ name: "id" }, { name: "email" }]);
             }
             if (text.startsWith("SELECT count(")) {
               return answer([FP[database]?.[tableIn(text)] ?? { n: "0", fp: "0" }]);
