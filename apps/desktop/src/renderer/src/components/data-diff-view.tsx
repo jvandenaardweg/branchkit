@@ -417,8 +417,9 @@ function CellValue({ value }: { value: string | null }) {
   if (value === null) {
     return <NullValue />;
   }
+  // Always set title: truncation is by pixel width (max-w-64), so short-but-wide values clip too.
   return (
-    <span className="inline-block max-w-64 truncate align-bottom" title={value.length > 40 ? value : undefined}>
+    <span className="inline-block max-w-64 truncate align-bottom" title={value}>
       {value}
     </span>
   );

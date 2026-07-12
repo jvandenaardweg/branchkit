@@ -213,7 +213,8 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                     </td>
                     <td
                       className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums"
-                      title={wt.lastCommitSubject ?? undefined}
+                      // Absolute time on hover, like every other relative timestamp (the subject has its own column).
+                      title={wt.lastCommitAt === null ? undefined : new Date(wt.lastCommitAt * 1000).toLocaleString()}
                     >
                       {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
                     </td>
