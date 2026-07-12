@@ -38,7 +38,7 @@ const DETAIL_DEFAULT = 380;
 export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
-  const { busy, clear, events, run } = useActionRunner(project.id, refresh);
+  const { busy, busyRequest, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
   // Fire-and-forget pin toggle for the header's orphans popover (mirrors the detail pane's
   // handler); main re-polls and pushes a fresh graph, so the new state lands via the normal update.
@@ -50,8 +50,8 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
   );
 
   const contextValue = useMemo<TopologyViewContextValue>(
-    () => ({ busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
-    [busy, clear, error, events, graph, loading, project, refresh, run, selectedId]
+    () => ({ busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
+    [busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId]
   );
 
   return (
@@ -86,7 +86,8 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
-  const { busy, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } = useTopologyView();
+  const { busy, busyRequest, clear, error, events, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } =
+    useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -226,6 +227,7 @@ export function TopologyPanes({
           {graph ? (
             <DetailPanel
               busy={busy}
+              busyWorktreePath={busyRequest?.worktreePath ?? null}
               events={events}
               graph={graph}
               naming={project.naming}
