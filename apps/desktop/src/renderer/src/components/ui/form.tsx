@@ -52,7 +52,11 @@ function useControlAria(hasError: boolean): {
   const ctx = useFieldControlContext();
   const errorId = useId();
   const describedBy = [ctx?.describedBy, hasError ? errorId : null].filter(Boolean).join(" ") || undefined;
-  return { aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId }, errorId, labelId: ctx?.labelId };
+  return {
+    aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId },
+    errorId,
+    labelId: ctx?.labelId,
+  };
 }
 
 /** Validation message shown directly under a bare control, matching the {@link Field} error style. */

@@ -25,8 +25,8 @@ import {
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
 import { Label } from "@branchkit/ui/components/label";
+import { Field } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
@@ -1030,8 +1030,8 @@ function DialogSection() {
     <Card>
       <SectionTitle>Dialog (plain, informational)</SectionTitle>
       <p className="text-faint text-xs">
-        Non-alert modal for read-only content (e.g. the changelog viewer): light-dismiss via Esc/outside click, role="dialog". Confirms
-        stay on ConfirmDialog/AlertDialog.
+        Non-alert modal for read-only content (e.g. the changelog viewer): light-dismiss via Esc/outside click, role="dialog". Confirms stay
+        on ConfirmDialog/AlertDialog.
       </p>
       <Button onClick={() => setOpen(true)} variant="outline">
         Open dialog

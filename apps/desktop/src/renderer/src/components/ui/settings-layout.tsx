@@ -3,6 +3,7 @@ import { FieldControlProvider } from "@branchkit/ui/components/labeled-field";
 import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentType, type ReactNode, type SVGProps, useId } from "react";
 
+import { isMac } from "../../lib/platform";
 import { CheckIcon } from "../icons";
 
 export type SaveState = "error" | "idle" | "saved" | "saving";
@@ -37,16 +38,21 @@ export function SettingsLayout({ nav, active, onNavigate, title, description, st
       <div className="w-60 shrink-0 overflow-y-auto border-border border-r p-3">
         <SettingsNav active={active} items={nav} onNavigate={onNavigate} />
       </div>
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="flex max-w-2xl flex-col gap-6 p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
-              {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Frameless-mac drag strip: settings has no h-10 header like the topology screen,
+            so without this the window can't be dragged right of the sidebar. */}
+        {isMac ? <div className="app-drag h-10 shrink-0" /> : null}
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="flex max-w-2xl flex-col gap-6 p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
+                {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
+              </div>
+              {status ? <SaveStatus state={status} /> : null}
             </div>
-            {status ? <SaveStatus state={status} /> : null}
+            {children}
           </div>
-          {children}
         </div>
       </div>
     </div>

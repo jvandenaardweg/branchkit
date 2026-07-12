@@ -54,7 +54,8 @@ export function OrmCards({
   // arrows move+select), named by the enclosing Field's label when there is one.
   const fieldCtx = useFieldControlContext();
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const offset = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const offset =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
     if (offset === 0) {
       return;
     }
@@ -65,7 +66,12 @@ export function OrmCards({
     event.currentTarget.closest('[role="radiogroup"]')?.querySelector<HTMLButtonElement>(`[data-orm="${next.type}"]`)?.focus();
   };
   return (
-    <div aria-label={fieldCtx?.labelId ? undefined : "ORM"} aria-labelledby={fieldCtx?.labelId} className="grid grid-cols-3 gap-2" role="radiogroup">
+    <div
+      aria-label={fieldCtx?.labelId ? undefined : "ORM"}
+      aria-labelledby={fieldCtx?.labelId}
+      className="grid grid-cols-3 gap-2"
+      role="radiogroup"
+    >
       {CARDS.map(({ type, label, Icon }) => {
         const selected = value === type;
         return (
