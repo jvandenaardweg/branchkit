@@ -34,16 +34,12 @@ function AheadBehind({ ahead, behind }: { ahead: number | null; behind: number |
   );
 }
 
+// Muted, not amber: uncommitted files are routine git dirtiness, not a warning state.
 function Changes({ count }: { count: number }) {
   if (count === 0) {
     return <span className="text-faint text-xs">—</span>;
   }
-  return (
-    <span className="inline-flex items-center gap-1 text-amber text-xs">
-      <span className="inline-block size-1.5 rounded-full bg-amber" />
-      {count}
-    </span>
-  );
+  return <span className="font-mono text-muted-foreground text-xs tabular-nums">{count}</span>;
 }
 
 // Header cells stay pinned while rows scroll; the inset shadow stands in for a border,
@@ -161,7 +157,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                 <th className={HEADER_CELL} scope="col">
                   branch vs main
                 </th>
-                <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
+                <SortHeader label="Uncommitted" onSort={onSort} sort={sort} sortKey="changes" />
                 <th className={HEADER_CELL} scope="col">
                   Database
                 </th>

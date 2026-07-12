@@ -47,7 +47,7 @@ interface CreatedState {
 const STEP_LABELS: Record<WizardStep, string> = {
   project: "Project",
   cli: "CLI",
-  hooks: "Agent",
+  hooks: "AI Agents",
   done: "Done",
 };
 

@@ -484,7 +484,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     },
     {
       value: "integrations",
-      label: "AI Harnesses",
+      label: "AI Agents",
       icon: BotIcon,
       description: `Let coding tools provision a database branch for every worktree they create in ${initial.name}.`,
     },
@@ -583,7 +583,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                       autoCorrect="off"
                       name="baseConnectionString"
                       onChange={(event) => setValue("baseConnectionString", event.target.value, { shouldValidate: true })}
-                      placeholder="postgres://postgres:postgres@localhost:5432/postgres"
+                      placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
                       spellCheck={false}
                       value={connection ?? ""}
                     />
@@ -679,7 +679,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
           <SettingsSection>
             <SettingRow
               control={<FormSelect control={control} name="injection.mode" options={INJECTION_OPTIONS} selectClassName="w-[180px]" />}
-              description="How the per-worktree connection string reaches your app after create."
+              description="Write it into the worktree's env file, hand it to a command, or only display it in the app."
               label="Mode"
             />
             {injectionMode === "file" ? (
@@ -691,7 +691,12 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   }
                   label="Target file"
                 />
-                <SettingRow control={<FormInput control={control} name="injection.key" />} label="Key" layout="stacked" />
+                <SettingRow
+                  control={<FormInput control={control} name="injection.key" placeholder="DATABASE_URL" />}
+                  description="The variable name written to the env file."
+                  label="Key"
+                  layout="stacked"
+                />
                 {injectionAutoDetect ? <InjectionPreviewCallout envKey={injectionKey ?? ""} preview={injectionPreview} /> : null}
                 {targetChoice === TARGET_CUSTOM ? (
                   <SettingRow

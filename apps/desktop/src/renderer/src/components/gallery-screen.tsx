@@ -388,7 +388,7 @@ const HOOK_ROW_FIXTURE: Omit<IntegrationStatus, "label" | "state" | "tool" | "de
 function HookToolRowSection() {
   return (
     <Card>
-      <SectionTitle>HookToolRow (wizard agent step + settings' AI Harnesses)</SectionTitle>
+      <SectionTitle>HookToolRow (wizard AI Agents step + settings' AI Agents)</SectionTitle>
       <div className="max-w-md">
         <Card padding="none">
           <div className="divide-y divide-border">
@@ -1001,7 +1001,7 @@ function ConfirmDialogSection() {
         title="Restore backup?"
         tone="snapshot"
       >
-        <Notice tone="amber">2 migration(s) behind the main checkout — run your migrations after restoring.</Notice>
+        <Notice tone="amber">2 migrations behind the main checkout — run your migrations after restoring.</Notice>
       </ConfirmDialog>
       <ConfirmDialog
         busy={busy}
