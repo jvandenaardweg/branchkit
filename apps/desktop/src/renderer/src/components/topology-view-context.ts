@@ -20,6 +20,7 @@ export interface TopologyViewContextValue {
   run: (request: ActionRequest) => Promise<ActionResult | null>;
   selectedId: SelectionId;
   setSelectedId: (id: SelectionId) => void;
+  setShowAll: (value: boolean) => void;
   showAll: boolean;
 }
 
