@@ -8,7 +8,9 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import type { OnEvent } from "@branchkit/core/pg-ports";
+import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
+import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
+import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb, readDbMeta } from "@branchkit/core/worktree-ops";
@@ -194,6 +196,42 @@ export async function runDrop(
   print(args.json ? JSON.stringify({ dropped: dbName }) : `dropped ${dbName} (if it existed)`);
 }
 
+/** Hard time budget for the advisory data diff inside promote's confirmation. */
+const PROMOTE_DIFF_BUDGET_MS = 10_000;
+
+/**
+ * The advisory data-vs-base line appended to promote's confirmation — what a
+ * promote would change/discard. Best-effort: on any failure or after the time
+ * budget the confirmation simply omits it (the diff never gates a promote).
+ * Computed only when a human will actually read the prompt: off a TTY,
+ * confirmDestructive refuses instantly, so a guaranteed refusal must not first
+ * pay a two-database scan.
+ */
+async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    return "";
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROMOTE_DIFF_BUDGET_MS);
+  // The abort signal is only observed between queries, so one long statement must
+  // cancel itself server-side — pin statement_timeout on every session the diff opens.
+  const budgeted: PgConnector = {
+    withClient: (database, fn) =>
+      cli.ctx.connector.withClient(database, async (client) => {
+        await client.query(`SET statement_timeout = ${PROMOTE_DIFF_BUDGET_MS}`);
+        return fn(client);
+      }),
+  };
+  try {
+    const result = await computeDataDiff(budgeted, cli.entry.naming.baseDbName, dbName, { signal: controller.signal });
+    return `\n  ${dataDiffSummaryLine(result.summary).text}`;
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Promote this branch's database into base (+ snapshot). Dump/restore based, so
  * it needs the bundled pg tools; migration safety is guarded in core against the
@@ -207,9 +245,12 @@ export async function runPromote(
   assertPgToolsAvailable(deps, "promote");
   const { cli, dbName, worktree } = await worktreeTarget(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
+  // Only when someone is actually reading the prompt — `--yes` callers shouldn't
+  // pay for a scan of both databases.
+  const dataLine = args.yes ? "" : await promoteDataDiffLine(cli, dbName);
   if (
     !(await deps.confirm(
-      `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).`,
+      `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).${dataLine}`,
       args.yes
     ))
   ) {
@@ -220,12 +261,37 @@ export async function runPromote(
   print(args.json ? JSON.stringify({ promoted: dbName }) : `promoted ${dbName} into ${baseDbName}`);
 }
 
+/** Human rendering of `status --data`: the shared summary line + per-table counts. */
+function printDataDiff(print: Print, diff: DataDiff): void {
+  print(`data:      ${dataDiffSummaryLine(diff).text.replace(/^Data: /, "")}`);
+  for (const table of diff.tables) {
+    if (table.status === "identical") {
+      continue;
+    }
+    const name = table.ref.schema === "public" ? table.ref.table : `${table.ref.schema}.${table.ref.table}`;
+    const detail =
+      table.status === "new"
+        ? `new table, ${table.rowCount.worktree ?? 0} row${(table.rowCount.worktree ?? 0) === 1 ? "" : "s"}`
+        : table.status === "dropped"
+          ? `only in base, ${table.rowCount.base ?? 0} row${(table.rowCount.base ?? 0) === 1 ? "" : "s"} (lost on promote)`
+          : table.counts
+            ? `+${table.counts.added} ~${table.counts.changed} -${table.counts.removed}`
+            : `counts only: ${table.rowCount.base ?? "?"} -> ${table.rowCount.worktree ?? "?"} rows`;
+    print(`  ${name}: ${detail}`);
+  }
+}
+
 /**
  * One worktree's database + migration story: existence, provenance, and the same
  * promote-safety verdict the app renders (assessMigrationStatus against the
- * primary worktree — never re-derived).
+ * primary worktree — never re-derived). `--data` additionally compares every
+ * table's content against the current base (scans both databases).
  */
-export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
+export async function runStatus(
+  args: WorktreeCommandArgs & { data?: boolean },
+  deps: CommandDeps = DEFAULT_DEPS,
+  print: Print = console.log
+): Promise<void> {
   const { branch, cli, dbName, worktree } = await worktreeTarget(args, deps);
   const dbExists = (await listWorktreeDbs(cli.ctx.connector, cli.entry.naming)).includes(dbName);
   const meta = dbExists ? await readDbMeta(cli.ctx.connector, dbName) : {};
@@ -238,9 +304,32 @@ export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = D
     cli.ctx.migrations.listOnDiskMigrations(worktree),
   ]);
   const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, worktreeOnDisk });
+  // The data comparison must never take the rest of the status down with it: a
+  // single unreadable/huge table (permissions, statement timeout, dropped
+  // connection) degrades to an error note while everything else still prints.
+  let dataDiff: DataDiff | null = null;
+  let dataDiffError: string | null = null;
+  if (args.data && dbExists) {
+    try {
+      dataDiff = (await computeDataDiff(cli.ctx.connector, cli.entry.naming.baseDbName, dbName)).summary;
+    } catch (error) {
+      dataDiffError = error instanceof Error ? error.message : String(error);
+    }
+  }
 
   if (args.json) {
-    print(JSON.stringify({ branch, dbName, exists: dbExists, guarded, meta, migrations: assessment }));
+    print(
+      JSON.stringify({
+        branch,
+        dbName,
+        exists: dbExists,
+        guarded,
+        meta,
+        migrations: assessment,
+        ...(dataDiff ? { dataDiff } : {}),
+        ...(dataDiffError ? { dataDiffError } : {}),
+      })
+    );
     return;
   }
   print(`branch:    ${branch}`);
@@ -254,22 +343,27 @@ export async function runStatus(args: WorktreeCommandArgs, deps: CommandDeps = D
   if (meta.lastPromotedAt) {
     print(`promoted:  ${meta.lastPromotedAt}`);
   }
-  if (!guarded) {
-    print("migrations: unverified (no migration adapter configured)");
-    return;
-  }
-  print(`migrations: ${assessment.state}${assessment.promotable ? " — safe to promote" : ""}`);
-  for (const [label, names] of [
-    ["ahead (applied here, missing on main)", assessment.ahead],
-    ["behind (on main, missing here)", assessment.behind],
-    ["pending (on disk, not applied)", assessment.pending],
-  ] as const) {
-    if (names.length > 0) {
-      print(`  ${label}:`);
-      for (const name of names) {
-        print(`    ${name}`);
+  if (guarded) {
+    print(`migrations: ${assessment.state}${assessment.promotable ? " — safe to promote" : ""}`);
+    for (const [label, names] of [
+      ["ahead (applied here, missing on main)", assessment.ahead],
+      ["behind (on main, missing here)", assessment.behind],
+      ["pending (on disk, not applied)", assessment.pending],
+    ] as const) {
+      if (names.length > 0) {
+        print(`  ${label}:`);
+        for (const name of names) {
+          print(`    ${name}`);
+        }
       }
     }
+  } else {
+    print("migrations: unverified (no migration adapter configured)");
+  }
+  if (dataDiff) {
+    printDataDiff(print, dataDiff);
+  } else if (dataDiffError) {
+    print(`data:      comparison failed — ${dataDiffError}`);
   }
 }
 

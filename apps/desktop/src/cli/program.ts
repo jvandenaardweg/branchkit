@@ -140,9 +140,14 @@ export function buildProgram(deps: CommandDeps = DEFAULT_DEPS, io: CliIo = defau
 
   worktreeArgs(program.command("status"), false)
     .description("this worktree's database + migration drift (same verdict the app shows)")
+    .option("--data", "also compare table data against base (scans both databases)", false)
     .action((branch, opts) =>
       act(io, async (renderer) => {
-        await runStatus({ branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, deps, print);
+        await runStatus(
+          { branch, data: opts.data, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree },
+          deps,
+          print
+        );
       })()
     );
 

@@ -12,7 +12,9 @@ function TopologyIndex() {
   return (
     <TopologyPanes
       onOpenIntegrations={() => navigate({ to: "/projects/$projectId/edit", params: { projectId }, search: { section: "integrations" } })}
-      onViewSchemaChanges={(wt) => navigate({ to: "/projects/$projectId/diff", params: { projectId }, search: { wt } })}
+      onViewChanges={(wt, view) =>
+        navigate({ to: "/projects/$projectId/diff", params: { projectId }, search: { view: view === "data" ? view : undefined, wt } })
+      }
     />
   );
 }

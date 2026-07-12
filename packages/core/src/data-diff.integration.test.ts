@@ -1,0 +1,223 @@
+/**
+ * Integration tests running {@link ./data-diff} against a REAL Postgres server via
+ * testcontainers — this is where the catalog queries, `ROW(...)::text` hashing
+ * stability across two pinned sessions, keyset pagination SQL, and the
+ * parameterized row-page fetch are actually proven. Docker required; the suite
+ * is skipped without it (the FakeDataPg unit tests remain the coverage floor).
+ */
+import { execFileSync } from "node:child_process";
+
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, tableKey } from "./data-diff";
+import type { PgConnector, SqlClient } from "./pg-ports";
+
+function hasDocker(): boolean {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TIMEOUT = 60_000;
+const BASE = "itest_dd_base";
+const WT = "itest_dd_wt";
+
+const suite = hasDocker() ? describe : describe.skip;
+
+suite("data-diff against a real Postgres (testcontainers)", () => {
+  let container: StartedPostgreSqlContainer;
+  let connector: PgConnector;
+  let result: DataDiffResult;
+
+  async function run(db: string, sql: string): Promise<Record<string, unknown>[]> {
+    return connector.withClient(db, async (client) => (await client.query(sql)).rows);
+  }
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:16").start();
+    const baseUri = container.getConnectionUri();
+    const uriFor = (db: string): string => {
+      const url = new URL(baseUri);
+      url.pathname = `/${db}`;
+      return url.toString();
+    };
+    connector = {
+      async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+        const client = new Client({ connectionString: uriFor(database) });
+        await client.connect();
+        try {
+          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
+          return await fn(sql);
+        } finally {
+          await client.end();
+        }
+      },
+    };
+
+    // Shared shape on both sides; content diverges below.
+    const schema = `
+      CREATE TABLE users (id int PRIMARY KEY, email text, name text);
+      CREATE TABLE same (id int PRIMARY KEY, v text);
+      CREATE TABLE composite (a int, b int, v text, PRIMARY KEY (a, b));
+      CREATE TABLE nopk (v text);
+      CREATE TABLE types (
+        id int PRIMARY KEY, ts timestamptz, num numeric, f float8, by bytea, j jsonb, arr text[], maybe text
+      );
+      CREATE TABLE _prisma_migrations (id int PRIMARY KEY, migration_name text);
+      CREATE TABLE paged (id int PRIMARY KEY, v text);
+      CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
+    `;
+    const typesRows = `
+      INSERT INTO types VALUES
+        (1, '2026-01-02 03:04:05.678+02', 1234.5000, 0.1, '\\xdeadbeef', '{"a": [1, {"b": null}]}', ARRAY['x','y'], NULL),
+        (2, NULL, -0.00042, 1e300, '', '[]', ARRAY[]::text[], 'set');
+    `;
+    for (const db of [BASE, WT]) {
+      await run("postgres", `CREATE DATABASE "${db}"`);
+      await run(db, schema);
+      await run(db, "INSERT INTO same VALUES (1, 'a'), (2, 'b')");
+      await run(db, typesRows);
+      await run(db, "INSERT INTO paged SELECT g, 'v' || g FROM generate_series(1, 5) g");
+    }
+
+    // users: 1 unchanged, 2 changed, 3 only in base (lost), 4 only in worktree.
+    await run(BASE, "INSERT INTO users VALUES (1, 'a@x.com', 'A'), (2, 'b@x.com', 'Bob'), (3, 'c@x.com', 'C')");
+    await run(WT, "INSERT INTO users VALUES (1, 'a@x.com', 'A'), (2, 'b@x.com', 'Robert'), (4, 'd@x.com', 'D')");
+    // composite: one changed row under a two-column PK.
+    await run(BASE, "INSERT INTO composite VALUES (1, 1, 'keep'), (1, 2, 'old')");
+    await run(WT, "INSERT INTO composite VALUES (1, 1, 'keep'), (1, 2, 'new')");
+    // nopk: counts differ, content unmatchable.
+    await run(BASE, "INSERT INTO nopk VALUES ('x'), ('y')");
+    await run(WT, "INSERT INTO nopk VALUES ('x')");
+    // paged: one changed row to force the keyset scan to actually find something.
+    await run(WT, "UPDATE paged SET v = 'changed' WHERE id = 3");
+    // incl: the INCLUDE column differs but the KEY (id) matches — must read as
+    // one CHANGED row, not added+removed (regression: indkey carries INCLUDE columns).
+    await run(BASE, "INSERT INTO incl VALUES (1, '2026-01-01T00:00:00Z', 'a')");
+    await run(WT, "INSERT INTO incl VALUES (1, '2026-02-02T00:00:00Z', 'a')");
+    // Bookkeeping rows differ wildly — must not show up at all.
+    await run(BASE, "INSERT INTO _prisma_migrations VALUES (1, '20260101_init')");
+    // Column drift: the worktree gained a nullable column (a pending migration).
+    await run(WT, "ALTER TABLE users ADD COLUMN avatar_id int");
+    // Table drift: one side each.
+    await run(WT, "CREATE TABLE avatars (id int PRIMARY KEY, url text); INSERT INTO avatars VALUES (1, 'u1'), (2, 'u2')");
+    await run(BASE, "CREATE TABLE audit_log (id int PRIMARY KEY); INSERT INTO audit_log SELECT g FROM generate_series(1, 3) g");
+
+    // Tiny batch size so `paged` (5 rows) exercises multi-page keyset scans.
+    result = await computeDataDiff(connector, BASE, WT, { batchSize: 2 });
+  }, 120_000);
+
+  afterAll(async () => {
+    await container?.stop();
+  });
+
+  function table(name: string) {
+    const found = result.summary.tables.find((t) => t.ref.table === name);
+    if (!found) {
+      throw new Error(`table ${name} missing from summary`);
+    }
+    return found;
+  }
+
+  it("buckets added/changed/removed rows and reports column drift on users", () => {
+    expect(table("users")).toMatchObject({
+      columnsOnlyInBase: [],
+      columnsOnlyInWorktree: ["avatar_id"],
+      counts: { added: 1, changed: 1, removed: 1 },
+      mode: "rows",
+      pk: ["id"],
+      rowCount: { base: 3, worktree: 3 },
+      status: "differs",
+    });
+  });
+
+  it("short-circuits identical tables, including tricky types under pinned GUCs", () => {
+    expect(table("same")).toMatchObject({ mode: "counts-only", status: "identical" });
+    // timestamptz/numeric/float8/bytea/jsonb/arrays/NULLs hash identically across
+    // the two sessions — a GUC divergence would flag every row as changed.
+    expect(table("types")).toMatchObject({ mode: "counts-only", status: "identical" });
+  });
+
+  it("keeps PRIMARY KEY ... INCLUDE covering columns out of the row identity", () => {
+    expect(table("incl")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, pk: ["id"], status: "differs" });
+  });
+
+  it("diffs composite primary keys row-wise", () => {
+    expect(table("composite")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, pk: ["a", "b"], status: "differs" });
+    expect(result.detail[tableKey({ schema: "public", table: "composite" })]?.changed).toEqual([["1", "2"]]);
+  });
+
+  it("falls back to counts-only without a primary key", () => {
+    expect(table("nopk")).toMatchObject({
+      counts: null,
+      mode: "counts-only",
+      pk: null,
+      rowCount: { base: 2, worktree: 1 },
+      status: "differs",
+    });
+  });
+
+  it("detects new and dropped tables and counts dropped rows as lost", () => {
+    expect(table("avatars")).toMatchObject({
+      counts: { added: 2, changed: 0, removed: 0 },
+      rowCount: { base: null, worktree: 2 },
+      status: "new",
+    });
+    expect(table("audit_log")).toMatchObject({ rowCount: { base: 3, worktree: null }, status: "dropped" });
+    // users removed (1) + audit_log dropped (3).
+    expect(result.summary.totals.baseRowsLost).toBe(4);
+  });
+
+  it("excludes migration bookkeeping tables", () => {
+    expect(result.summary.tables.map((t) => t.ref.table)).not.toContain("_prisma_migrations");
+  });
+
+  it("survives multi-page keyset scans (batchSize < row count)", () => {
+    expect(table("paged")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, status: "differs" });
+    expect(result.detail[tableKey({ schema: "public", table: "paged" })]?.changed).toEqual([["3"]]);
+  });
+
+  it(
+    "fetchRowDiffPage returns the actual old → new values, parameterized by PK",
+    async () => {
+      const detail = result.detail[tableKey({ schema: "public", table: "users" })];
+      if (!detail) {
+        throw new Error("users detail missing");
+      }
+      const changed = await fetchRowDiffPage(connector, BASE, WT, {
+        bucket: "changed",
+        pkColumns: detail.pkColumns,
+        pks: detail.changed,
+        ref: detail.ref,
+        sharedColumns: detail.sharedColumns,
+      });
+      expect(changed.rows).toEqual([
+        { base: { email: "b@x.com", name: "Bob" }, pk: { id: "2" }, worktree: { email: "b@x.com", name: "Robert" } },
+      ]);
+      const removed = await fetchRowDiffPage(connector, BASE, WT, {
+        bucket: "removed",
+        pkColumns: detail.pkColumns,
+        pks: detail.removed,
+        ref: detail.ref,
+        sharedColumns: detail.sharedColumns,
+      });
+      expect(removed.rows).toEqual([{ base: { email: "c@x.com", name: "C" }, pk: { id: "3" }, worktree: null }]);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "cancels cleanly mid-run via the abort signal",
+    async () => {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(computeDataDiff(connector, BASE, WT, { signal: controller.signal })).rejects.toThrow("cancelled");
+    },
+    TIMEOUT
+  );
+});
