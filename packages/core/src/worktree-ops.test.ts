@@ -16,6 +16,7 @@ import {
   ensureShadowDb,
   ensureWorktreeDb,
   listManagedDbs,
+  listWorktreeDbsWithMeta,
   listWorktreeDbs,
   markWorktreeRemoved,
   parseDbMeta,
@@ -431,6 +432,23 @@ describe("readDbMetas", () => {
     const pg = new FakePg();
     expect(await readDbMetas(pg, [])).toEqual(new Map());
     expect(pg.sqlLog).toEqual([]);
+  });
+});
+
+describe("listWorktreeDbsWithMeta", () => {
+  it("returns dev-prefixed databases with parsed provenance in one query", async () => {
+    const pg = new FakePg();
+    for (const n of ["app_dev", "app_snap", "app_dev_wt_a", "app_dev_wt_b", "unrelated"]) {
+      pg.dbs.add(n);
+    }
+    pg.comments.set("app_dev_wt_a", { clonedFrom: "app_snap", protectedAt: "2026-01-01T00:00:00.000Z" });
+
+    const rows = await listWorktreeDbsWithMeta(pg, NAMING);
+
+    expect(rows.map((r) => r.name)).toEqual(["app_dev_wt_a", "app_dev_wt_b"]);
+    expect(rows[0].meta).toMatchObject({ clonedFrom: "app_snap" });
+    expect(rows[1].meta).toEqual({});
+    expect(pg.sqlLog).toHaveLength(1);
   });
 });
 

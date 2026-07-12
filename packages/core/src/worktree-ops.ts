@@ -738,6 +738,26 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
   });
 }
 
+/**
+ * All per-worktree clone databases WITH parsed provenance — one catalog query,
+ * where {@link listWorktreeDbs} + a per-name {@link readDbMeta} would open one
+ * connection per database.
+ */
+export async function listWorktreeDbsWithMeta(
+  connector: PgConnector,
+  naming: NamingConfig
+): Promise<Array<{ meta: DbMeta; name: string }>> {
+  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null; name: string }>(
+      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+       WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
+      [`${escapedPrefix}%`]
+    );
+    return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
+  });
+}
+
 /** A database this tool manages for a project. */
 export interface ManagedDb {
   name: string;
