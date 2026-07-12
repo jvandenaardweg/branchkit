@@ -75,26 +75,24 @@ export function UpdateBanner() {
 
   return (
     <>
-      {/* Sits at the very top of the window; on mac (hiddenInset titlebar) clear the traffic lights on the left. */}
-      <div className={`flex items-center gap-3 border-b py-2 pr-4 ${isMac ? "pl-20" : "pl-4"} text-sm ${TONE_STRIP[model.tone]}`}>
+      {/* Sits at the very top of the window; on mac (hiddenInset titlebar) clear the traffic
+          lights on the left and keep the strip draggable — it displaces the usual titlebar
+          grab area, so without app-drag the window can't be moved while it shows. */}
+      <div className={`${isMac ? "app-drag pl-20" : "pl-4"} flex items-center gap-3 border-b py-2 pr-4 text-sm ${TONE_STRIP[model.tone]}`}>
         <Icon aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate font-medium">{model.headline}</span>
-        {model.releaseNotes ? (
-          <Button className="shrink-0" onClick={() => setChangelogOpen(true)} size="sm" variant="link">
-            View changelog
-          </Button>
-        ) : null}
-        {model.action && model.buttonLabel ? (
-          <Button
-            className="shrink-0"
-            disabled={busy}
-            onClick={runAction}
-            size="sm"
-            variant={model.action === "retry" ? "outline" : "default"}
-          >
-            {model.buttonLabel}
-          </Button>
-        ) : null}
+        <div className="app-no-drag flex shrink-0 items-center gap-3">
+          {model.releaseNotes ? (
+            <Button onClick={() => setChangelogOpen(true)} size="sm" variant="link">
+              View changelog
+            </Button>
+          ) : null}
+          {model.action && model.buttonLabel ? (
+            <Button disabled={busy} onClick={runAction} size="sm" variant={model.action === "retry" ? "outline" : "default"}>
+              {model.buttonLabel}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <ChangelogDialog onOpenChange={setChangelogOpen} open={changelogOpen} releaseNotes={model.releaseNotes} version={model.version} />
     </>

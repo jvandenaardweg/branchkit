@@ -1,5 +1,5 @@
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@branchkit/ui/components/dialog";
 import { Button } from "@branchkit/ui/components/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@branchkit/ui/components/dialog";
 import ReactMarkdown, { type Components } from "react-markdown";
 
 interface ChangelogDialogProps {

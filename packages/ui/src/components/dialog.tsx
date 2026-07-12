@@ -108,8 +108,24 @@ function DialogClose({
   ...props
 }: DialogPrimitive.Close.Props & Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <DialogPrimitive.Close className={cn(className)} data-slot="dialog-close" render={<Button size={size} variant={variant} />} {...props} />
+    <DialogPrimitive.Close
+      className={cn(className)}
+      data-slot="dialog-close"
+      render={<Button size={size} variant={variant} />}
+      {...props}
+    />
   );
 }
 
-export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger };
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+};
