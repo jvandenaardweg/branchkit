@@ -20,6 +20,29 @@ import { PruneButton } from "./prune-button";
 import { StatusToneIcon } from "./status-pill";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
+import { useToast } from "./ui/toast";
+
+/**
+ * Fire-and-forget pin toggle shared by the header's orphans popover and the detail pane.
+ * Main re-polls and pushes a fresh graph after the write, so success lands via the normal
+ * topology update — but a FAILURE must not be silent: the user believes the database is
+ * protected while a later sweep would still drop it.
+ */
+function useSetProtectedHandler(projectId: string) {
+  const toast = useToast();
+  return useCallback(
+    (dbName: string, value: boolean) => {
+      window.api.setDbProtected(projectId, dbName, value).catch((err: unknown) => {
+        toast({
+          description: `${dbName}: ${err instanceof Error ? err.message : "unknown error"}`,
+          title: value ? "Could not protect database" : "Could not unprotect database",
+          type: "error",
+        });
+      });
+    },
+    [projectId, toast]
+  );
+}
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
@@ -40,14 +63,7 @@ export function TopologyView({ project, children }: { project: ProjectSummary; c
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
   const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
-  // Fire-and-forget pin toggle for the header's orphans popover (mirrors the detail pane's
-  // handler); main re-polls and pushes a fresh graph, so the new state lands via the normal update.
-  const handleSetProtected = useCallback(
-    (dbName: string, value: boolean) => {
-      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
-    },
-    [project.id]
-  );
+  const handleSetProtected = useSetProtectedHandler(project.id);
 
   const contextValue = useMemo<TopologyViewContextValue>(
     () => ({
@@ -126,15 +142,7 @@ export function TopologyPanes({
   const reachable = graph?.reachable ?? !error;
   const handleCloseDetail = useCallback(() => setSelectedId(null), [setSelectedId]);
 
-  // Fire-and-forget: main re-polls and pushes a fresh graph after the write, so the pin
-  // state lands via the normal topology update. A failure leaves the graph unchanged, which
-  // is the truthful UI. Local to the panes (its only consumer) — no need to sit in context.
-  const handleSetProtected = useCallback(
-    (dbName: string, value: boolean) => {
-      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
-    },
-    [project.id]
-  );
+  const handleSetProtected = useSetProtectedHandler(project.id);
 
   // During the drag the DOM is mutated directly (flexBasis + aria-valuenow) — one
   // setState + one localStorage write per drag instead of per move. Safe against
