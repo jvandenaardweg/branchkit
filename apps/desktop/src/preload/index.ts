@@ -69,7 +69,12 @@ const api: Api = {
       runId,
       worktreePath,
     }) as Promise<DataDiffPayload>;
-    done.finally(() => ipcRenderer.removeListener(channel, listener));
+    // Unlike actionRun (whose invoke never rejects), this invoke rejects routinely —
+    // cancellation, guard refusals, server errors. `.then(fn, fn)` handles both
+    // settlements so the derived cleanup promise can never become an unhandled
+    // rejection; the caller still observes the outcome via the returned `done`.
+    const removeChannelListener = () => ipcRenderer.removeListener(channel, listener);
+    done.then(removeChannelListener, removeChannelListener);
     return { cancel: () => ipcRenderer.send(IPC.dataDiffCancel, runId), done };
   },
   dataDiffRows: (projectId, worktreePath, ref, bucket, offset, limit) =>

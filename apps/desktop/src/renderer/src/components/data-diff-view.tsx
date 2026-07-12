@@ -1,4 +1,4 @@
-import { dataDiffSummaryLine } from "@branchkit/core/data-diff";
+import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
@@ -161,7 +161,13 @@ function DataDiffBody({
         </p>
         <div className="divide-y divide-border border-border border-t border-b">
           {differing.map((table) => (
-            <DiffTableRow key={`${table.ref.schema}.${table.ref.table}`} projectId={projectId} table={table} worktreePath={worktree.path} />
+            <DiffTableRow
+              key={`${table.ref.schema}.${table.ref.table}`}
+              onStale={onRetry}
+              projectId={projectId}
+              table={table}
+              worktreePath={worktree.path}
+            />
           ))}
         </div>
         {identicalCount > 0 ? (
@@ -213,7 +219,17 @@ function countsOnlyReason(table: TableDataDiff): string | null {
   return null;
 }
 
-function DiffTableRow({ projectId, table, worktreePath }: { projectId: string; table: TableDataDiff; worktreePath: string }) {
+function DiffTableRow({
+  onStale,
+  projectId,
+  table,
+  worktreePath,
+}: {
+  onStale: () => void;
+  projectId: string;
+  table: TableDataDiff;
+  worktreePath: string;
+}) {
   const name = table.ref.schema === "public" ? table.ref.table : `${table.ref.schema}.${table.ref.table}`;
   const reason = countsOnlyReason(table);
   const drift =
@@ -247,7 +263,7 @@ function DiffTableRow({ projectId, table, worktreePath }: { projectId: string; t
       {expandable ? (
         <Collapsible label={label}>
           {drift ? <p className="text-faint text-xs">{drift}</p> : null}
-          <TableRowDiff projectId={projectId} table={table} worktreePath={worktreePath} />
+          <TableRowDiff onStale={onStale} projectId={projectId} table={table} worktreePath={worktreePath} />
         </Collapsible>
       ) : (
         <div className="flex flex-col gap-1">
@@ -265,7 +281,18 @@ const BUCKETS: Array<{ bucket: RowDiffBucket; heading: string; tone: "amber" | "
   { bucket: "changed", heading: "Changed", tone: "amber" },
 ];
 
-function TableRowDiff({ projectId, table, worktreePath }: { projectId: string; table: TableDataDiff; worktreePath: string }) {
+function TableRowDiff({
+  onStale,
+  projectId,
+  table,
+  worktreePath,
+}: {
+  /** Main's cached PK lists were invalidated (an action ran) — recompute the whole view. */
+  onStale: () => void;
+  projectId: string;
+  table: TableDataDiff;
+  worktreePath: string;
+}) {
   const counts = table.counts;
   if (!counts) {
     return null;
@@ -277,6 +304,7 @@ function TableRowDiff({ projectId, table, worktreePath }: { projectId: string; t
           bucket={bucket}
           heading={heading}
           key={bucket}
+          onStale={onStale}
           projectId={projectId}
           tableRef={table.ref}
           tone={tone}
@@ -292,6 +320,7 @@ function TableRowDiff({ projectId, table, worktreePath }: { projectId: string; t
 function BucketRows({
   bucket,
   heading,
+  onStale,
   projectId,
   tableRef,
   tone,
@@ -300,6 +329,7 @@ function BucketRows({
 }: {
   bucket: RowDiffBucket;
   heading: string;
+  onStale: () => void;
   projectId: string;
   tableRef: DataDiffTableRef;
   tone: "amber" | "green" | "red";
@@ -307,22 +337,33 @@ function BucketRows({
   worktreePath: string;
 }) {
   const [rows, setRows] = useState<RowDiff[]>([]);
+  // PKs consumed so far — NOT rows.length: rows can vanish from the live databases
+  // between compute and fetch, and a shrunken page must not skew later offsets.
+  const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // The server's PK lists are capped, so a full page shorter than requested means done.
+  // End of data = the server's PK slice (not the row result) came back short.
   const [exhausted, setExhausted] = useState(false);
 
-  const loadPage = (offset: number) => {
+  const loadPage = (from: number) => {
     setLoading(true);
     setError(null);
-    window.api.dataDiffRows(projectId, worktreePath, tableRef, bucket, offset, ROW_PAGE).then(
+    window.api.dataDiffRows(projectId, worktreePath, tableRef, bucket, from, ROW_PAGE).then(
       (page) => {
         setRows((prior) => [...prior, ...page.rows]);
-        setExhausted(page.rows.length < ROW_PAGE);
+        setOffset(from + page.pksInPage);
+        setExhausted(page.pksInPage < ROW_PAGE);
         setLoading(false);
       },
       (err: unknown) => {
-        setError(err instanceof Error ? err.message : "Could not load rows.");
+        const message = err instanceof Error ? err.message : "Could not load rows.";
+        // An action invalidated main's cached PK lists mid-browse; recompute the whole
+        // view instead of stranding a summary whose drill-down is gone.
+        if (message.includes("data diff expired")) {
+          onStale();
+          return;
+        }
+        setError(message);
         setLoading(false);
       }
     );
@@ -330,13 +371,14 @@ function BucketRows({
 
   useEffect(() => {
     setRows([]);
+    setOffset(0);
     setExhausted(false);
     loadPage(0);
     // The ref/bucket identify the fetch; loadPage is stable per identity by construction.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, worktreePath, tableRef.schema, tableRef.table, bucket]);
 
-  const hasMore = !exhausted && rows.length < total;
+  const hasMore = !exhausted && offset < total;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -351,7 +393,7 @@ function BucketRows({
           <span>
             Showing {formatCount(rows.length)} of {formatCount(total)}
           </span>
-          <Button onClick={() => loadPage(rows.length)} size="sm" variant="ghost">
+          <Button onClick={() => loadPage(offset)} size="sm" variant="ghost">
             Load more
           </Button>
         </div>

@@ -1,4 +1,4 @@
-import { dataDiffSummaryLine } from "@branchkit/core/data-diff";
+import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
@@ -27,7 +27,7 @@ import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
 import { relativeTime, relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
-import { EllipsisIcon } from "../icons";
+import { EllipsisIcon, RefreshIcon } from "../icons";
 import {
   connectionsActiveLabel,
   InlineStatus,
@@ -507,15 +507,17 @@ function DataVsBaseSection({
               ) : null}
             </div>
           ) : null}
-          <p className="text-faint text-xs" title={new Date(payload.computedAtMs).toLocaleString()}>
-            computed {relativeTime(payload.computedAtMs, now)} ·{" "}
-            <button
-              className="cursor-pointer underline hover:text-muted-foreground"
+          <p className="flex items-center gap-1 text-faint text-xs" title={new Date(payload.computedAtMs).toLocaleString()}>
+            computed {relativeTime(payload.computedAtMs, now)}
+            <Button
+              aria-label="Refresh data comparison"
+              disabled={state === "loading"}
               onClick={() => setRefreshKey((key) => key + 1)}
-              type="button"
+              size="icon-xs"
+              variant="ghost"
             >
-              refresh
-            </button>
+              <RefreshIcon aria-hidden />
+            </Button>
           </p>
           <Button className="self-start" onClick={() => onViewChanges(worktree.path, "data")} size="sm" variant="outline">
             Open full diff

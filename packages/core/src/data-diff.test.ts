@@ -6,7 +6,6 @@ import {
   DATA_DIFF_CANCELLED,
   type DataDiffProgress,
   type DataDiffTableRef,
-  dataDiffSummaryLine,
   fetchRowDiffPage,
   fingerprintSql,
   keysetPageSql,
@@ -18,6 +17,7 @@ import {
   tableKey,
 } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
+import { dataDiffSummaryLine } from "./promote-presentation";
 
 // ---------------------------------------------------------------------------
 // Fake: a two-database server that answers exactly the SQL the engine emits.
@@ -461,10 +461,13 @@ describe("fetchRowDiffPage", () => {
     ]);
   });
 
-  it("returns nothing for an empty page and skips vanished rows", async () => {
+  it("returns nothing for an empty page and skips vanished rows, still reporting the PKs consumed", async () => {
     const empty = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [] });
-    expect(empty.rows).toEqual([]);
-    const vanished = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [["99"]] });
-    expect(vanished.rows).toEqual([]);
+    expect(empty).toEqual({ pksInPage: 0, rows: [] });
+    // A vanished row shrinks `rows` but NOT pksInPage — pagination advances by PKs,
+    // so a short page never masks the rest of the bucket.
+    const vanished = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [["99"], ["2"]] });
+    expect(vanished.pksInPage).toBe(2);
+    expect(vanished.rows).toHaveLength(1);
   });
 });
