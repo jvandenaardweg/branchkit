@@ -55,10 +55,17 @@ function createLazyToolRunner(connectionString: string, connector: PgConnector):
 
 /**
  * `startDir` is any directory inside the managed repo (a worktree, or the repo
- * itself via --repo); the primary checkout is resolved from it via git.
+ * itself via --repo); the primary checkout is resolved from it via git — unless
+ * the caller already parsed a `git worktree list --porcelain` for this run and
+ * hands the root in via `precomputed`, saving the duplicate spawn.
  */
-export async function buildCliContext(startDir: string, urlFlag?: string, onEvent: OnEvent = stderrEvents()): Promise<CliContext> {
-  const mainWorktreeRoot = await getMainWorktreeRoot(startDir);
+export async function buildCliContext(
+  startDir: string,
+  urlFlag?: string,
+  onEvent: OnEvent = stderrEvents(),
+  precomputed?: { mainWorktreeRoot?: string }
+): Promise<CliContext> {
+  const mainWorktreeRoot = precomputed?.mainWorktreeRoot ?? (await getMainWorktreeRoot(startDir));
   const connectionString = resolveConnectionString(mainWorktreeRoot, urlFlag);
   const exportPath = cliProjectsPath();
   const exported = resolveProjectEntry(readCliProjects(exportPath), mainWorktreeRoot);

@@ -223,7 +223,8 @@ describe("hook-facing commands through the program", () => {
 
     expect(code).toBe(0);
     expect(out).toEqual(["/repo-worktrees/fix-bug"]);
-    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    // The DB derives from the branch the hook just created — no git lookup.
+    expect(pg.dbs.has("app_wt_fix_bug")).toBe(true);
   });
 
   it("routes claude-remove and never fails on garbage stdin", async () => {

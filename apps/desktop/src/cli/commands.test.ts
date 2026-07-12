@@ -74,6 +74,31 @@ describe("runEnsure", () => {
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
 
+  it("resolves the branch from the single porcelain listing (no per-target lookup)", async () => {
+    const wt = await tmpWorktree();
+    // The porcelain names a DIFFERENT branch than the fake branch resolver —
+    // the listing must win, proving no second git process resolved the branch.
+    const { deps, pg } = fakeDeps({
+      branch: "wrong-branch",
+      gitResults: {
+        "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${wt}\nbranch refs/heads/from-porcelain\n\n`,
+      },
+    });
+    seedServer(pg);
+
+    await runEnsure({ worktree: wt, json: false }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_from_porcelain")).toBe(true);
+  });
+
+  it("refuses a worktree the porcelain lists as detached", async () => {
+    const wt = await tmpWorktree();
+    const { deps } = fakeDeps({
+      gitResults: { "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${wt}\nHEAD abc\n\n` },
+    });
+    await expect(runEnsure({ worktree: wt, json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
+  });
+
   it("prints only the database name when injection is display-only (no env file written)", async () => {
     const { deps, pg } = fakeDeps({ entry: entry({ injection: { mode: "display" } }) });
     seedServer(pg);
@@ -423,7 +448,9 @@ describe("runClaudeCreate", () => {
 
     const dir = worktreeDirFor("/repo", "fix-bug");
     expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug ${dir}`]);
-    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true); // fake branch resolver reports feature/foo
+    // The DB derives from the branch the hook just created — no git lookup.
+    expect(pg.dbs.has("app_wt_fix_bug")).toBe(true);
+    expect(calls.some(([name, args]) => name === "git" && String(args).includes("rev-parse --abbrev-ref"))).toBe(false);
     expect(lines).toEqual([dir]);
   });
 
