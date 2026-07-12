@@ -361,6 +361,9 @@ function selectionCrumb(selectedId: SelectionId, graph: TopologyGraph | null): s
   if (selectedId === "orphans") {
     return "orphans";
   }
+  if (selectedId.startsWith("orphan:")) {
+    return selectedId.slice("orphan:".length);
+  }
   if (selectedId.startsWith("wt:")) {
     const wt = graph?.worktrees.find((w) => `wt:${w.path}` === selectedId);
     return wt?.dbName ?? null;

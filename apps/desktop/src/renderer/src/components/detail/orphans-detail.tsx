@@ -14,12 +14,15 @@ import { SectionTitle } from "../ui/section-header";
 
 export function OrphansDetail({
   busy,
+  highlightedName = null,
   onAction,
   onSetProtected,
   orphans,
   reachable,
 }: {
   busy: ActionKind | null;
+  /** The specific orphan the user clicked (dashboard row) — its card is scrolled to and emphasized. */
+  highlightedName?: string | null;
   onAction: (request: ActionRequest) => void;
   onSetProtected: (dbName: string, value: boolean) => void;
   orphans: OrphanNode[];
@@ -61,8 +64,15 @@ export function OrphansDetail({
           ) : null}
           {orphans.map((orphan) => {
             const pinned = Boolean(orphan.meta.protectedAt);
+            const highlighted = orphan.name === highlightedName;
             return (
-              <Card key={orphan.name} variant="inset">
+              <Card
+                className={highlighted ? "ring-1 ring-border-selected" : undefined}
+                key={orphan.name}
+                // Callback ref: scrolls the clicked orphan's card into view when the pane opens.
+                ref={highlighted ? (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                variant="inset"
+              >
                 <div className="truncate font-mono text-foreground text-xs">{orphan.name}</div>
                 <div className="flex items-center justify-between text-faint text-xs">
                   {orphan.meta.clonedAt ? (

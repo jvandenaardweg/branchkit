@@ -100,8 +100,17 @@ export const DetailPanel = memo(function DetailPanel({
         variant="snapshot"
       />
     );
-  } else if (selectedId === "orphans") {
-    body = <OrphansDetail busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />;
+  } else if (selectedId === "orphans" || selectedId?.startsWith("orphan:")) {
+    body = (
+      <OrphansDetail
+        busy={busy}
+        highlightedName={selectedId.startsWith("orphan:") ? selectedId.slice("orphan:".length) : null}
+        onAction={onAction}
+        onSetProtected={onSetProtected}
+        orphans={graph.orphans}
+        reachable={reachable}
+      />
+    );
   } else if (selectedId?.startsWith("wt:")) {
     const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
     if (wt) {

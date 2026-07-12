@@ -274,19 +274,26 @@ function OrphansSection({
   orphans: OrphanNode[];
   selectedId: SelectionId;
 }) {
-  // Selecting any orphan opens the shared orphans detail pane, so the whole group is the
-  // selection — highlight the section header, not the individual rows (which all share the
-  // "orphans" id and would otherwise light up together).
+  // Each row selects its own orphan (`orphan:<name>`), which the detail pane scrolls to
+  // and highlights; the section header stands for the group node (canvas "orphans").
   return (
     <div className="border-border border-t">
-      <div className={cn("relative px-4 py-2.5 font-medium text-foreground text-sm", selectedId === "orphans" && "bg-surface-3/80")}>
+      <div
+        className={cn(
+          "relative px-4 py-2.5 font-medium text-foreground text-sm",
+          (selectedId === "orphans" || selectedId?.startsWith("orphan:")) && "bg-surface-3/80"
+        )}
+      >
         Orphaned databases ({orphans.length})
       </div>
       {orphans.map((orphan) => (
         <button
-          className="flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            selectedId === `orphan:${orphan.name}` ? "bg-surface-3/80" : "hover:bg-surface-2"
+          )}
           key={orphan.name}
-          onClick={() => onSelect("orphans")}
+          onClick={() => onSelect(`orphan:${orphan.name}`)}
           type="button"
         >
           <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{orphan.name}</span>
