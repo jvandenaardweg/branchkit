@@ -74,7 +74,12 @@ vi.mock("electron", () => ({
   shell: { openPath: h.openPath },
 }));
 vi.mock("node:fs", () => ({ existsSync: h.existsSync, statSync: h.statSync }));
-vi.mock("@branchkit/core/worktree-naming", () => ({ isBackupDbName: h.isBackupDbName }));
+// Partial: only isBackupDbName is scripted — the unmocked ./data-diff module needs the
+// real devDbNameForBranch/assertSafeIdentifier (and core's data-diff engine runs for real).
+vi.mock("@branchkit/core/worktree-naming", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@branchkit/core/worktree-naming")>()),
+  isBackupDbName: h.isBackupDbName,
+}));
 vi.mock("@branchkit/core/env-injection", () => ({ detectInjectionTarget: h.detectInjectionTarget }));
 vi.mock("@branchkit/core/worktree-ops", () => ({
   backupBehindMain: h.backupBehindMain,
@@ -111,6 +116,7 @@ vi.mock("./action-service", () => ({ runProjectAction: h.runProjectAction, cance
 vi.mock("./topology-service", () => ({ ensure: h.ensure, refreshNow: h.refreshNow, setActiveProject: h.setActiveProject }));
 
 import { IPC } from "../shared/api";
+import { invalidateDataDiffCache } from "./data-diff";
 import { registerIpc } from "./ipc";
 
 const PROJECT = {
@@ -580,5 +586,81 @@ describe("integrations channels", () => {
     h.applyIntegration.mockReturnValue({ tools: [] });
     expect(call(IPC.integrationsApply, "p1", "cursor")).toEqual({ tools: [] });
     expect(h.applyIntegration).toHaveBeenCalledWith("/repo", "cursor");
+  });
+});
+
+describe("data diff channels", () => {
+  const WORKTREES = [
+    { branch: "main", head: "aaa", isMain: true, path: "/repo" },
+    { branch: "feature", head: "bbb", isMain: false, path: "/repo/wt" },
+  ];
+  /** Answers just enough of the engine's SQL for an empty two-database diff. */
+  const emptyDiffConnector = {
+    withClient: (_db: string, fn: (client: { query: (text: string) => Promise<{ rows: never[] }> }) => unknown) =>
+      fn({
+        query: (text: string) =>
+          text.startsWith("SET ") || text.includes("nspname AS schema")
+            ? Promise.resolve({ rows: [] })
+            : Promise.reject(new Error(`unexpected SQL: ${text}`)),
+      }),
+  };
+
+  beforeEach(() => {
+    invalidateDataDiffCache();
+    h.listWorktrees.mockResolvedValue(WORKTREES);
+    h.createConnector.mockReturnValue(emptyDiffConnector);
+  });
+
+  it("rejects malformed dataDiff and dataDiffRows payloads", async () => {
+    await expect(call(IPC.dataDiff, { runId: "r1" })).rejects.toThrow(/worktreePath and runId are required/);
+    await expect(call(IPC.dataDiff, { worktreePath: "/repo/wt" })).rejects.toThrow(/worktreePath and runId are required/);
+    // The rows handler validates synchronously, before any async work.
+    expect(() => call(IPC.dataDiffRows, { ref: { schema: "public", table: "users" } })).toThrow(/are required/);
+    expect(() => call(IPC.dataDiffRows, { worktreePath: "/repo/wt", ref: { table: "users" } })).toThrow(/are required/);
+    expect(() => call(IPC.dataDiffRows, { worktreePath: "/repo/wt", ref: { schema: "public" } })).toThrow(/are required/);
+  });
+
+  it("throws for an unknown project", async () => {
+    store.get.mockReturnValue(undefined);
+    await expect(call(IPC.dataDiff, { projectId: "nope", runId: "r1", worktreePath: "/repo/wt" })).rejects.toThrow(/project not found/);
+  });
+
+  it("computes via the project's connector and streams progress on the run channel", async () => {
+    const event = trustedEvent();
+    const fn = handlers.get(IPC.dataDiff);
+    const result = (await fn?.(event, { projectId: "p1", runId: "r9", worktreePath: "/repo/wt" })) as { summary: { tables: unknown[] } };
+
+    expect(result.summary.tables).toEqual([]);
+    expect(event.sender.send).toHaveBeenCalledWith(IPC.dataDiffEventChannel("r9"), expect.objectContaining({ phase: "enumerate" }));
+  });
+
+  it("skips progress sends once the sender is destroyed", async () => {
+    const event = trustedEvent();
+    event.sender.isDestroyed = () => true;
+    const fn = handlers.get(IPC.dataDiff);
+
+    await fn?.(event, { projectId: "p1", refresh: true, runId: "r10", worktreePath: "/repo/wt" });
+
+    expect(event.sender.send).not.toHaveBeenCalled();
+  });
+
+  it("dataDiffRows answers against the cached diff (empty diff has no row detail)", async () => {
+    await call(IPC.dataDiff, { projectId: "p1", runId: "r1", worktreePath: "/repo/wt" });
+
+    await expect(
+      call(IPC.dataDiffRows, {
+        projectId: "p1",
+        worktreePath: "/repo/wt",
+        ref: { schema: "public", table: "users" },
+        bucket: "added",
+        offset: 0,
+        limit: 50,
+      })
+    ).rejects.toThrow(/no row diff available/);
+  });
+
+  it("dataDiffCancel ignores unknown run ids", () => {
+    const cancel = onHandlers().get(IPC.dataDiffCancel);
+    expect(() => cancel?.(trustedEvent(), "unknown-run")).not.toThrow();
   });
 });
