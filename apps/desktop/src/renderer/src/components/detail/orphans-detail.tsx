@@ -108,7 +108,7 @@ export function OrphansDetail({
           <ConfirmDialog
             confirmDisabled={disabled}
             confirmLabel="Confirm sweep"
-            description={`Drop ${sweepable.length} orphaned database${sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
+            description={`These ${sweepable.length === 1 ? "databases and their" : `${sweepable.length} databases and their`} data will be permanently deleted. Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
             onConfirm={() => {
               onAction({ kind: "sweepOrphans" });
               setConfirmSweep(false);
@@ -117,11 +117,26 @@ export function OrphansDetail({
             open={confirmSweep}
             title="Sweep orphaned databases?"
             tone="destructive"
-          />
+          >
+            {/* Name exactly what gets dropped — a bare count hides the blast radius (prune/purge already list names). */}
+            <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-surface-2 px-2 py-1.5 font-mono text-foreground text-xs">
+              {sweepable.map((orphan) => (
+                <li className="truncate" key={orphan.name} title={orphan.name}>
+                  {orphan.name}
+                </li>
+              ))}
+            </ul>
+          </ConfirmDialog>
           <ConfirmDialog
             confirmDisabled={disabled}
             confirmLabel="Confirm drop"
-            description={deleteTarget ? <span className="font-mono">{deleteTarget.name}</span> : undefined}
+            description={
+              deleteTarget ? (
+                <>
+                  <span className="font-mono">{deleteTarget.name}</span> and all its data will be permanently deleted.
+                </>
+              ) : undefined
+            }
             onConfirm={() => {
               if (deleteTarget) {
                 onAction({ dbName: deleteTarget.name, kind: "dropOrphan" });
