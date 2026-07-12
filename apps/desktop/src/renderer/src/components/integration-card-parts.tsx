@@ -66,7 +66,7 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
     }
   };
   return (
-    <Notice className="flex items-start justify-between gap-3" size="md" tone="amber">
+    <Notice className="flex items-start justify-between gap-3" size="lg" tone="amber">
       <span className="text-xs">
         {unavailable
           ? "The command-line tool isn't available in this build, so hooks can't run. (Development build without `pnpm build:cli`.)"

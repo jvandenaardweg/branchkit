@@ -2,7 +2,7 @@ import { Alert } from "@branchkit/ui/components/alert";
 import type * as React from "react";
 
 export type NoticeTone = "amber" | "green" | "red";
-type Size = "md" | "sm";
+type Size = "sm" | "md" | "lg";
 
 interface NoticeProps extends React.ComponentProps<"div"> {
   size?: Size;
