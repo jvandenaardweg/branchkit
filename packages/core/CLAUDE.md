@@ -17,6 +17,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   `migrationsBehind`, `basePendingMigrations`) that decides promote-safety.
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
   classifier + per-worktree diff assembly from an assessment.
+- `data-diff.ts` — exact data diff of a worktree DB vs the current base (per-table
+  fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
+  in the app and CLI. Advisory only — it never gates promote.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
