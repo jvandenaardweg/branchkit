@@ -355,10 +355,7 @@ export function SetupProjectStep({
           <Notice className="flex items-center justify-between gap-3" tone="red">
             <span>{rootError.message}</span>
             {rootError.type === "connection" ? (
-              <Button disabled={checkingConnection} onClick={retryConnection} size="sm" type="button" variant="outline">
-                {checkingConnection ? (
-                  <RefreshIcon aria-hidden className="animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                ) : null}
+              <Button loading={checkingConnection} onClick={retryConnection} size="sm" type="button" variant="outline">
                 Check again
               </Button>
             ) : null}
@@ -370,15 +367,8 @@ export function SetupProjectStep({
               Cancel
             </Button>
           ) : null}
-          <Button className="flex-1" disabled={!canContinue} type="submit">
-            {formState.isSubmitting ? (
-              <>
-                <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                {existingProjectId ? "Saving…" : "Creating…"}
-              </>
-            ) : (
-              "Continue"
-            )}
+          <Button className="flex-1" disabled={!canContinue} loading={formState.isSubmitting} type="submit">
+            {formState.isSubmitting ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
           </Button>
         </div>
       </div>

@@ -210,9 +210,9 @@ export function SetupWizard({
                           </Button>
                         ) : null}
                         {cliActionable ? (
-                          <Button disabled={cliBusy} onClick={installCli}>
+                          <Button loading={cliBusy} onClick={installCli}>
                             {cliBusy
-                              ? "installing…"
+                              ? "Installing…"
                               : created.integrations.cli.state === "stale"
                                 ? "Update & continue"
                                 : "Install & continue"}

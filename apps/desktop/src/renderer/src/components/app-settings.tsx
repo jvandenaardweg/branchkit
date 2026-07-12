@@ -6,7 +6,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useCachedIpcValue } from "../hooks/use-cached-ipc-value";
 import { CliDemoTerminal } from "./cli-demo-terminal";
-import { RefreshIcon, SettingsIcon, TerminalIcon } from "./icons";
+import { SettingsIcon, TerminalIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
 
@@ -258,28 +258,18 @@ function CliToolSection() {
         control={
           <span className="flex shrink-0 items-center gap-2">
             {canUninstall ? (
-              <Button disabled={busy} onClick={() => run("uninstall")} size="sm" variant="ghost">
-                {pending === "uninstall" ? (
-                  <>
-                    <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                    Uninstalling…
-                  </>
-                ) : (
-                  "Uninstall"
-                )}
+              <Button disabled={busy} loading={pending === "uninstall"} onClick={() => run("uninstall")} size="sm" variant="ghost">
+                {pending === "uninstall" ? "Uninstalling…" : "Uninstall"}
               </Button>
             ) : null}
-            <Button disabled={!status || status.state === "unavailable" || busy} onClick={() => run("install")} size="sm" variant="outline">
-              {pending === "install" ? (
-                <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                  Installing…
-                </>
-              ) : status?.state === "installed" ? (
-                "Reinstall"
-              ) : (
-                "Install"
-              )}
+            <Button
+              disabled={!status || status.state === "unavailable" || busy}
+              loading={pending === "install"}
+              onClick={() => run("install")}
+              size="sm"
+              variant="outline"
+            >
+              {pending === "install" ? "Installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
             </Button>
           </span>
         }
