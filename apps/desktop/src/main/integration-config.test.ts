@@ -272,9 +272,9 @@ describe("codex — detect", () => {
 });
 
 describe("codex — merge", () => {
-  it("creates the full structure from nothing, under the startup matcher", () => {
+  it("creates the full structure from nothing, with no matcher (fires on every session source)", () => {
     const merged = JSON.parse(mergeCodex(null));
-    expect(merged.hooks.SessionStart).toEqual([{ matcher: "startup", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }]);
+    expect(merged.hooks.SessionStart).toEqual([{ hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }]);
   });
 
   it("preserves unrelated keys, other events, and foreign SessionStart hooks", () => {
@@ -290,7 +290,7 @@ describe("codex — merge", () => {
     expect(merged.hooks.Stop).toHaveLength(1);
     expect(merged.hooks.SessionStart).toHaveLength(2);
     expect(merged.hooks.SessionStart[0].hooks[0].command).toBe("./my-own-setup.sh");
-    expect(merged.hooks.SessionStart[1]).toEqual({ matcher: "startup", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] });
+    expect(merged.hooks.SessionStart[1]).toEqual({ hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] });
   });
 
   it("replaces a stale command in place, preserving the user's matcher grouping", () => {
