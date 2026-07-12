@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   runAction: vi.fn(),
   getConfigStoreGet: vi.fn(),
-  createConnector: vi.fn(),
+  createPollingConnector: vi.fn(),
+  connectorEnd: vi.fn(),
+  clearAppliedMigrationsCache: vi.fn(),
   serverMajorVersion: vi.fn(),
   connectionStringForDb: vi.fn(),
   createPgToolRunner: vi.fn(),
@@ -24,6 +26,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("./actions", () => ({ runAction: h.runAction }));
+vi.mock("./applied-migrations-cache", () => ({ clearAppliedMigrationsCache: h.clearAppliedMigrationsCache }));
 vi.mock("./data-diff", () => ({ invalidateDataDiffCache: h.invalidateDataDiffCache }));
 vi.mock("./git", () => ({
   getBranchForPath: h.getBranchForPath,
@@ -33,7 +36,7 @@ vi.mock("./git", () => ({
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notificationFor: h.notificationFor, showNotification: h.showNotification }));
 vi.mock("./pg-client", () => ({
-  createConnector: h.createConnector,
+  createPollingConnector: h.createPollingConnector,
   serverMajorVersion: h.serverMajorVersion,
   connectionStringForDb: h.connectionStringForDb,
 }));
@@ -75,7 +78,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.getConfigStoreGet.mockReturnValue(PROJECT);
   queryFn = vi.fn().mockResolvedValue({ rows: [{ "?column?": 1 }] });
-  h.createConnector.mockReturnValue({ withClient: vi.fn(async (_db: string, fn: (c: unknown) => unknown) => fn({ query: queryFn })) });
+  h.connectorEnd.mockResolvedValue(undefined);
+  h.createPollingConnector.mockReturnValue({
+    end: h.connectorEnd,
+    withClient: vi.fn(async (_db: string, fn: (c: unknown) => unknown) => fn({ query: queryFn })),
+  });
   h.serverMajorVersion.mockResolvedValue(16);
   h.connectionStringForDb.mockImplementation((cs: string, db: string) => `${cs}/${db}`);
   h.buildMigrationAdapter.mockReturnValue({});
@@ -107,7 +114,11 @@ describe("runProjectAction", () => {
     const result = await promise;
 
     expect(result).toEqual({ code: 0 });
-    expect(h.createConnector).toHaveBeenCalledWith(BASE_CONN);
+    expect(h.createPollingConnector).toHaveBeenCalledWith(BASE_CONN, { idleTimeoutMillis: 5000 });
+    // The run-scoped pool is torn down so nothing stays parked between actions,
+    // and the poll's applied-migrations cache is dropped on completion.
+    expect(h.connectorEnd).toHaveBeenCalledTimes(1);
+    expect(h.clearAppliedMigrationsCache).toHaveBeenCalledTimes(1);
     expect(queryFn).toHaveBeenCalledWith("SELECT 1;");
     expect(h.runAction).toHaveBeenCalledTimes(1);
     expect(h.notificationFor).toHaveBeenCalledWith("create", 0);
