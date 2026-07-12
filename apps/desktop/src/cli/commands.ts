@@ -4,7 +4,7 @@
  * backups, orphans) live in ./commands-server.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -15,7 +15,7 @@ import { dropWorktreeDb, listWorktreeDbs, markWorktreeRemoved, promoteWorktreeDb
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 
 import { getBranchForPath } from "../main/git";
-import { mergeClaude, mergeCursor } from "../main/integration-config";
+import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
 import { availablePgMajorsAt } from "../main/pg-tool-runner";
 import { buildCliContext, type CliContext } from "./context";
@@ -41,7 +41,7 @@ export interface CommandDeps {
   pathExists(path: string): boolean;
   /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
   pgToolsAvailable(): boolean;
-  /** Entire stdin as a string (the Claude Code hook payloads arrive there). */
+  /** Entire stdin as a string (the Claude Code / Codex hook payloads arrive there). */
   readStdin(): Promise<string>;
 }
 
@@ -465,18 +465,89 @@ export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT
 }
 
 // ---------------------------------------------------------------------------
+// Codex hook wrapper (JSON on stdin; see developers.openai.com/codex/hooks)
+// ---------------------------------------------------------------------------
+
+interface CodexSessionStartPayload {
+  cwd?: unknown;
+}
+
+/** Tolerant parse — a malformed payload degrades to the cwd fallback instead of breaking the session. */
+function parseCodexPayload(stdin: string): CodexSessionStartPayload {
+  try {
+    const parsed: unknown = JSON.parse(stdin);
+    return typeof parsed === "object" && parsed !== null ? (parsed as CodexSessionStartPayload) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** realpath when the path exists (macOS /tmp → /private/tmp), the resolved path otherwise. */
+function canonical(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Codex `SessionStart` hook body. Codex fires it for EVERY session — the primary
+ * checkout, its own detached-HEAD managed worktrees, repos branchkit doesn't
+ * manage — its stdout becomes model context, and a non-zero exit surfaces inside
+ * the session. So: stdout stays empty, every non-provisionable target is a
+ * quiet stderr note + exit 0, and only a genuine provisioning failure for a
+ * real branch worktree may exit non-zero. Codex runs hooks with the session cwd
+ * as working directory, so `process.cwd()` is the correct payload fallback.
+ */
+export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
+  const payload = parseCodexPayload(stdin);
+  const worktree = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
+
+  let branch: string;
+  try {
+    branch = await deps.getBranchForPath(worktree);
+  } catch {
+    note(`${worktree} is not a git worktree — skipping database provisioning`);
+    return;
+  }
+  if (branch === "HEAD") {
+    note(`${worktree} is in detached HEAD state (Codex-managed worktree) — skipping database provisioning`);
+    return;
+  }
+
+  let cli: CliContext;
+  try {
+    cli = await deps.buildCliContext(worktree);
+  } catch (error) {
+    note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
+    return;
+  }
+  // The primary checkout runs on the base database — never give it a worktree DB.
+  if (canonical(worktree) === canonical(cli.mainWorktreeRoot)) {
+    note("this is the primary checkout — leaving the base database alone");
+    return;
+  }
+
+  await provision({ worktree, json: false }, deps, note, false, { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) });
+}
+
+// ---------------------------------------------------------------------------
 // Hook config snippets
 // ---------------------------------------------------------------------------
 
 /**
- * The claude/cursor snippets are the app's own merge output on an empty file, so
- * a followed snippet is byte-identical to what the Integrations UI writes — and
- * therefore always detects as "configured" (integration-config matches exactly).
+ * The claude/codex/cursor snippets are the app's own merge output on an empty
+ * file, so a followed snippet is byte-identical to what the Integrations UI
+ * writes — and therefore always detects as "configured" (integration-config
+ * matches exactly).
  */
 export function hookSnippet(tool: string): string {
   switch (tool) {
     case "claude":
       return `Merge into .claude/settings.json:\n${mergeClaude(null).trimEnd()}`;
+    case "codex":
+      return `Merge into .codex/hooks.json (trust it once via /hooks in Codex):\n${mergeCodex(null).trimEnd()}`;
     case "cursor":
       return `Merge into .cursor/worktrees.json (runs inside the new worktree):\n${mergeCursor(null).trimEnd()}`;
     case "conductor":
@@ -487,6 +558,6 @@ export function hookSnippet(tool: string): string {
         `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
       ].join("\n");
     default:
-      throw new Error(`unknown tool "${tool}" — expected claude, cursor, or conductor`);
+      throw new Error(`unknown tool "${tool}" — expected claude, codex, cursor, or conductor`);
   }
 }
