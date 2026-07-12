@@ -6,6 +6,8 @@ import type { SelectionId } from "./topology-canvas";
 
 export interface TopologyViewContextValue {
   busy: ActionKind | null;
+  /** The whole in-flight request (kind + target worktree), for target-scoped busy labels. */
+  busyRequest: ActionRequest | null;
   clear: () => void;
   error: string | null;
   events: ActivityEntry[];

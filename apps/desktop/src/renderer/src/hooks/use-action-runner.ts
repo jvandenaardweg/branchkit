@@ -12,6 +12,8 @@ export interface ActivityEntry extends ActionEvent {
 
 interface ActionRunnerState {
   busy: ActionKind | null;
+  /** The whole in-flight request (kind + target), so views can scope busy labels to the acted-on worktree. */
+  busyRequest: ActionRequest | null;
   cancel: () => void;
   clear: () => void;
   events: ActivityEntry[];
@@ -20,7 +22,7 @@ interface ActionRunnerState {
 }
 
 export function useActionRunner(projectId: string | null, onComplete: () => void): ActionRunnerState {
-  const [busy, setBusy] = useState<ActionKind | null>(null);
+  const [busyRequest, setBusyRequest] = useState<ActionRequest | null>(null);
   const [events, setEvents] = useState<ActivityEntry[]>([]);
   // Monotonic across runs; captured synchronously so batched updates can't reuse an id.
   const nextId = useRef(0);
@@ -29,10 +31,10 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
 
   const run = useCallback(
     async (request: ActionRequest): Promise<ActionResult | null> => {
-      if (busy || !projectId) {
+      if (busyRequest || !projectId) {
         return null;
       }
-      setBusy(request.kind);
+      setBusyRequest(request);
       let sawExit = false;
       const append = (event: ActionEvent) => {
         sawExit ||= event.type === "exit";
@@ -72,15 +74,15 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         return { code: 1, error: message };
       } finally {
         cancelRef.current = null;
-        setBusy(null);
+        setBusyRequest(null);
         onComplete();
       }
     },
-    [busy, projectId, onComplete, toast]
+    [busyRequest, projectId, onComplete, toast]
   );
 
   const cancel = useCallback(() => cancelRef.current?.(), []);
   const clear = useCallback(() => setEvents([]), []);
 
-  return { busy, cancel, clear, events, run };
+  return { busy: busyRequest?.kind ?? null, busyRequest, cancel, clear, events, run };
 }

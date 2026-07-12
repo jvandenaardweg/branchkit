@@ -13,6 +13,8 @@ import type { SelectionId } from "./topology-canvas";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
+  /** The in-flight action's target worktree (if any), so busy labels only show on the acted-on worktree. */
+  busyWorktreePath: string | null;
   /** This window's streamed action log — the snapshot detail tails it while it owns the rebuild. */
   events: ActivityEntry[];
   graph: TopologyGraph;
@@ -48,6 +50,7 @@ function HeaderName({ name }: { name: string }) {
  */
 export const DetailPanel = memo(function DetailPanel({
   busy,
+  busyWorktreePath,
   events,
   graph,
   naming,
@@ -117,6 +120,7 @@ export const DetailPanel = memo(function DetailPanel({
         <WorktreeDetail
           baseCollationMismatch={graph.base?.collationMismatch ?? null}
           busy={busy}
+          busyWorktreePath={busyWorktreePath}
           key={wt.path}
           onAction={onAction}
           onViewChanges={onViewChanges}

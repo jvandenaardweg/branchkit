@@ -153,6 +153,7 @@ export function WorktreeHeaderActions({
 export function WorktreeDetail({
   baseCollationMismatch,
   busy,
+  busyWorktreePath,
   onAction,
   onViewChanges,
   projectId,
@@ -163,6 +164,8 @@ export function WorktreeDetail({
   /** Base's collation mismatch (if any) — promote is blocked until it is repaired. */
   baseCollationMismatch: CollationMismatch | null;
   busy: ActionKind | null;
+  /** The in-flight action's target worktree (if any) — busy labels only show when it is THIS worktree. */
+  busyWorktreePath: string | null;
   onAction: (request: ActionRequest) => void;
   /** Open the review-changes screen for this worktree (schema by default, or the data view). */
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
@@ -180,6 +183,8 @@ export function WorktreeDetail({
   const now = useNow();
   const [confirmReclone, setConfirmReclone] = useState(false);
   const disabled = busy !== null;
+  // Another worktree's run still disables the buttons, but must not claim to be running HERE.
+  const busyHere = busyWorktreePath === worktree.path;
   const { meta, migrations } = worktree;
   const pinned = Boolean(meta.protectedAt);
   const verdict = worktreeVerdict({
@@ -240,6 +245,7 @@ export function WorktreeDetail({
             <PromoteControl
               branch={worktree.branch ?? ""}
               busy={busy}
+              busyHere={busyHere}
               onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
               onReviewDiff={() => onViewChanges(worktree.path, "data")}
               projectId={projectId}
@@ -256,7 +262,7 @@ export function WorktreeDetail({
             // one filled button competes. Without a DB, create *is* the primary action.
             variant={worktree.dbExists ? "outline" : "snapshot"}
           >
-            {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+            {busy === "create" && busyHere ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
           </Button>
           {snapshotReady ? null : (
             <p className="text-faint text-xs">
@@ -531,6 +537,7 @@ function DataVsBaseSection({
 function PromoteControl({
   branch,
   busy,
+  busyHere,
   onConfirm,
   onReviewDiff,
   projectId,
@@ -540,6 +547,8 @@ function PromoteControl({
 }: {
   branch: string;
   busy: ActionKind | null;
+  /** True when the in-flight action targets THIS worktree — gates the "promoting…" label. */
+  busyHere: boolean;
   onConfirm: () => void;
   /** Close the dialog and open the review-changes screen on the Data view. */
   onReviewDiff: () => void;
@@ -557,7 +566,7 @@ function PromoteControl({
   return (
     <>
       <Button disabled={busy !== null || !promoteAllowed} onClick={() => setOpen(true)} variant="snapshot">
-        {busy === "promote" ? "promoting…" : "Promote to base"}
+        {busy === "promote" && busyHere ? "promoting…" : "Promote to base"}
       </Button>
       <ConfirmDialog
         confirmDisabled={busy !== null}
