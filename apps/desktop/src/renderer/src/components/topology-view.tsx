@@ -12,6 +12,7 @@ import { isMac } from "../lib/platform";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
+import { ErrorBoundary } from "./error-boundary";
 import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
 import { OrphansButton } from "./orphans-button";
 import { ProjectAvatar } from "./project-sidebar";
@@ -248,22 +249,26 @@ export function TopologyPanes({
           </div>
 
           {graph ? (
-            <DetailPanel
-              busy={busy}
-              busyWorktreePath={busyRequest?.worktreePath ?? null}
-              events={events}
-              graph={graph}
-              naming={project.naming}
-              onAction={run}
-              onClose={handleCloseDetail}
-              onSetProtected={handleSetProtected}
-              onViewChanges={onViewChanges}
-              projectId={project.id}
-              reachable={reachable}
-              ref={detailPaneRef}
-              selectedId={selectedId}
-              width={detailWidth}
-            />
+            // Panel-scoped boundary: a render crash in a detail component must not drop
+            // the whole window mid-operation (the action keeps running in main).
+            <ErrorBoundary variant="panel">
+              <DetailPanel
+                busy={busy}
+                busyWorktreePath={busyRequest?.worktreePath ?? null}
+                events={events}
+                graph={graph}
+                naming={project.naming}
+                onAction={run}
+                onClose={handleCloseDetail}
+                onSetProtected={handleSetProtected}
+                onViewChanges={onViewChanges}
+                projectId={project.id}
+                reachable={reachable}
+                ref={detailPaneRef}
+                selectedId={selectedId}
+                width={detailWidth}
+              />
+            </ErrorBoundary>
           ) : (
             <DetailPanelPlaceholder error={error} loading={loading} ref={detailPaneRef} width={detailWidth} />
           )}
