@@ -22,6 +22,7 @@ import {
   runStatus,
   worktreeDirFor,
 } from "./commands";
+import type { CliContext } from "./context";
 import { collectPrint, entry, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
 async function tmpWorktree(): Promise<string> {
@@ -241,6 +242,162 @@ describe("runList", () => {
     await runList({ json: false }, deps, () => {});
 
     expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
+  });
+});
+
+describe("status --data / promote data line", () => {
+  /**
+   * Answers core's data-diff SQL over a fixed two-database fixture, falling back
+   * to the FakePg for catalog SQL: `settings` identical, `users` differing with
+   * no usable PK (counts-only), `orders` differing by one changed row (PK
+   * row-hashes), `events` only in the worktree, `legacy` only in base.
+   */
+  function withDataDiffTables(context: CliContext): CliContext {
+    const inner = context.ctx.connector;
+    const FP: Record<string, Record<string, { fp: string; n: string }>> = {
+      app_dev: {
+        legacy: { n: "3", fp: "0" },
+        old_stats: { n: "1", fp: "0" },
+        orders: { n: "1", fp: "x" },
+        settings: { n: "2", fp: "s" },
+        users: { n: "3", fp: "a" },
+      },
+      app_wt_feature_foo: {
+        audit_log: { n: "2", fp: "0" },
+        events: { n: "1", fp: "0" },
+        orders: { n: "1", fp: "y" },
+        settings: { n: "2", fp: "s" },
+        users: { n: "4", fp: "b" },
+      },
+    };
+    const ROW_HASHES: Record<string, Array<{ h: string; k0: string }>> = {
+      app_dev: [{ k0: "1", h: "hash-base" }],
+      app_wt_feature_foo: [{ k0: "1", h: "hash-worktree" }],
+    };
+    const schemaOf = (table: string): string => (table === "audit_log" ? "audit" : "public");
+    const tableIn = (sql: string, values?: unknown[]): string =>
+      sql.match(/"\w+"\."(\w+)"/)?.[1] ?? String(values?.[0] ?? "").match(/"\w+"\."(\w+)"/)?.[1] ?? "";
+    const connector: PgConnector = {
+      withClient: (database, fn) =>
+        fn({
+          query: async <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
+            const answer = (rows: unknown[]): { rows: R[] } => ({ rows: rows as R[] });
+            if (text.startsWith("SET ")) {
+              return answer([]);
+            }
+            if (text.includes("nspname AS schema")) {
+              return answer(Object.keys(FP[database] ?? {}).map((name) => ({ schema: schemaOf(name), name })));
+            }
+            if (text.includes("indisprimary")) {
+              return answer(tableIn(text, values) === "users" ? [] : [{ name: "id" }]);
+            }
+            if (text.includes("attisdropped")) {
+              return answer([{ name: "id" }, { name: "email" }]);
+            }
+            if (text.startsWith("SELECT count(")) {
+              return answer([FP[database]?.[tableIn(text)] ?? { n: "0", fp: "0" }]);
+            }
+            if (text.includes("md5(")) {
+              return answer(ROW_HASHES[database] ?? []);
+            }
+            return inner.withClient(database, (client) => client.query<R>(text, values));
+          },
+        }),
+    };
+    return { ...context, ctx: { ...context.ctx, connector } };
+  }
+
+  async function dataDeps(options: Parameters<typeof fakeDeps>[0] = {}) {
+    const { deps, pg, calls } = fakeDeps(options);
+    seedServer(pg);
+    seedWorktreeDb(pg);
+    const context = withDataDiffTables(await deps.buildCliContext("/seed"));
+    deps.buildCliContext = () => Promise.resolve(context);
+    return { calls, deps, pg };
+  }
+
+  /** Temporarily fake a TTY stdin (promoteDataDiffLine only scans when a human reads the prompt). */
+  async function onTty(body: () => Promise<void>): Promise<void> {
+    const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    try {
+      await body();
+    } finally {
+      if (desc) {
+        Object.defineProperty(process.stdin, "isTTY", desc);
+      } else {
+        Reflect.deleteProperty(process.stdin, "isTTY");
+      }
+    }
+  }
+
+  it("status --data emits the diff summary in the JSON payload", async () => {
+    const { deps } = await dataDeps();
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: true, data: true }, deps, print);
+
+    const payload = JSON.parse(lines[0]);
+    expect(payload.dataDiff.tables.map((t: { ref: { table: string }; status: string }) => [t.ref.table, t.status])).toEqual([
+      ["audit_log", "new"],
+      ["events", "new"],
+      ["legacy", "dropped"],
+      ["old_stats", "dropped"],
+      ["orders", "differs"],
+      ["users", "differs"],
+      ["settings", "identical"],
+    ]);
+  });
+
+  it("status --data prints per-table lines, skipping identical tables", async () => {
+    const { deps } = await dataDeps();
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: false, data: true }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("events: new table, 1 row");
+    expect(text).toContain("audit.audit_log: new table, 2 rows");
+    expect(text).toContain("legacy: only in base, 3 rows (lost on promote)");
+    expect(text).toContain("old_stats: only in base, 1 row (lost on promote)");
+    expect(text).toContain("orders: +0 ~1 -0");
+    expect(text).toContain("users: counts only: 3 -> 4 rows");
+    expect(text).not.toContain("settings:");
+  });
+
+  it("status --data degrades to an error note when the comparison fails", async () => {
+    // Plain FakePg: the engine's first session GUC is unhandled SQL and throws.
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ worktree: "/wt", json: false, data: true }, deps, print);
+    expect(lines.join("\n")).toContain("data:      comparison failed — fake: unhandled SQL");
+
+    const { print: printJson, lines: jsonLines } = collectPrint();
+    await runStatus({ worktree: "/wt", json: true, data: true }, deps, printJson);
+    expect(JSON.parse(jsonLines[0]).dataDiffError).toContain("unhandled SQL");
+  });
+
+  it("appends the advisory data line to promote's confirmation on a TTY", async () => {
+    const { calls, deps } = await dataDeps({ confirmAnswer: false });
+
+    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining("Data:"), false]);
+  });
+
+  it("omits the data line when the diff fails — it never gates a promote", async () => {
+    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+    seedServer(pg);
+    seedWorktreeDb(pg);
+
+    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+
+    const [, prompt] = calls.find(([name]) => name === "confirm") ?? [];
+    expect(prompt).toContain("This OVERWRITES");
+    expect(prompt).not.toContain("Data:");
   });
 });
 
