@@ -200,7 +200,7 @@ export function TopologyPanes({
                 snapshotName={project.naming.snapshotDbName}
               />
             ) : (
-              <CanvasFallback error={error} loading={loading} />
+              <CanvasFallback error={error} loading={loading} onRetry={refresh} />
             )}
           </div>
 
@@ -449,6 +449,16 @@ function DetailPanelPlaceholder({
   );
 }
 
-function CanvasFallback({ error, loading }: { error: string | null; loading: boolean }) {
-  return <EmptyState className="h-full" title={loading ? "loading topology…" : (error ?? "no data")} tone={loading ? "muted" : "red"} />;
+function CanvasFallback({ error, loading, onRetry }: { error: string | null; loading: boolean; onRetry: () => void }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <EmptyState title={loading ? "loading topology…" : (error ?? "no data")} tone={loading ? "muted" : "red"} />
+      {loading ? null : (
+        <Button onClick={onRetry} size="sm" variant="outline">
+          <RefreshIcon data-icon="inline-start" />
+          Retry
+        </Button>
+      )}
+    </div>
+  );
 }
