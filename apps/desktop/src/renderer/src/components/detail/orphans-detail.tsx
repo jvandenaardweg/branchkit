@@ -86,7 +86,11 @@ export function OrphansDetail({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {pinned ? <Badge tone="green">protected</Badge> : null}
-                  {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} active connection(s)</Badge> : null}
+                  {orphan.connections > 0 ? (
+                    <Badge tone="amber">
+                      {orphan.connections} active connection{orphan.connections === 1 ? "" : "s"}
+                    </Badge>
+                  ) : null}
                 </div>
                 <ConnectionField value={orphan.connectionString} />
                 <div className="flex gap-2">
@@ -118,7 +122,7 @@ export function OrphansDetail({
           <ConfirmDialog
             confirmDisabled={disabled}
             confirmLabel="Confirm sweep"
-            description={`These ${sweepable.length === 1 ? "databases and their" : `${sweepable.length} databases and their`} data will be permanently deleted. Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
+            description={`${sweepable.length === 1 ? "This database and its" : `These ${sweepable.length} databases and their`} data will be permanently deleted. Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection${sweepConnections === 1 ? "" : "s"} will be terminated.` : ""}`}
             onConfirm={() => {
               onAction({ kind: "sweepOrphans" });
               setConfirmSweep(false);
@@ -159,7 +163,9 @@ export function OrphansDetail({
             tone="destructive"
           >
             {deleteTarget && deleteTarget.connections > 0 ? (
-              <Notice tone="amber">{deleteTarget.connections} active connection(s) will be terminated.</Notice>
+              <Notice tone="amber">
+                {deleteTarget.connections} active connection{deleteTarget.connections === 1 ? "" : "s"} will be terminated.
+              </Notice>
             ) : null}
           </ConfirmDialog>
         </>

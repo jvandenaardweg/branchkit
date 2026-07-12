@@ -121,7 +121,7 @@ export function BackupsSection({
           ) : behindMain.length ? (
             <MigrationList
               items={behindMain}
-              title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+              title={`${behindMain.length} migration${behindMain.length === 1 ? "" : "s"} behind the main checkout — run your migrations after restoring`}
               tone="amber"
             />
           ) : null

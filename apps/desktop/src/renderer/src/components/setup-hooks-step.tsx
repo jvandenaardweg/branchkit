@@ -1,7 +1,7 @@
 /**
  * Step 3 of the onboarding wizard: connect the agent(s). Renders the shared
  * `HookToolRow` list (one compact row per tool, in the plan's detected-first order)
- * inside a single list card — the same element as project settings' AI Harnesses
+ * inside a single list card — the same element as project settings' AI Agents
  * section. When the CLI shim is missing the rows are disabled behind a CliBanner
  * whose install re-enables them.
  */
@@ -51,7 +51,7 @@ export function SetupHooksStep({
           </div>
         </Card>
 
-        <p className="text-faint text-xs">You can revisit this anytime in the project's Integrations tab.</p>
+        <p className="text-faint text-xs">You can revisit this anytime in the project's AI Agents settings.</p>
       </div>
     </div>
   );

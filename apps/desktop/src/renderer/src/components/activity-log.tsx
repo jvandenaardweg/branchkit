@@ -136,7 +136,10 @@ export function ActivityLog({
           {busy ? "Action running." : ""}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
-          Activity <span className="font-normal text-faint text-xs">· {events.length} event(s)</span>
+          Activity{" "}
+          <span className="font-normal text-faint text-xs">
+            · {events.length} event{events.length === 1 ? "" : "s"}
+          </span>
         </span>
         {busy && onCancel ? (
           <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
