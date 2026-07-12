@@ -56,7 +56,9 @@ function GeneralSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
+  const [autoUpdateError, setAutoUpdateError] = useState<string | null>(null);
   const [refreshIntervalBusy, setRefreshIntervalBusy] = useState(false);
+  const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -108,8 +110,10 @@ function GeneralSection() {
     setRefreshIntervalBusy(true);
     try {
       setRefreshInterval(await window.api.settings.setRefreshInterval(Number(value)));
+      setRefreshIntervalError(null);
     } catch (err) {
       console.error("settings.setRefreshInterval failed:", err);
+      setRefreshIntervalError("Couldn't update the refresh interval.");
     } finally {
       setRefreshIntervalBusy(false);
     }
@@ -119,8 +123,10 @@ function GeneralSection() {
     setAutoUpdateBusy(true);
     try {
       setAutoUpdate(await window.api.update.setAutoUpdate(enabled));
+      setAutoUpdateError(null);
     } catch (err) {
       console.error("update.setAutoUpdate failed:", err);
+      setAutoUpdateError("Couldn't update the automatic-updates setting.");
     } finally {
       setAutoUpdateBusy(false);
     }
@@ -169,7 +175,12 @@ function GeneralSection() {
         control={
           <Switch checked={autoUpdate ?? false} disabled={autoUpdate === null || autoUpdateBusy} onCheckedChange={toggleAutoUpdate} />
         }
-        description="Download updates in the background and install them when the app restarts."
+        description={
+          <span className="flex flex-col gap-1">
+            <span>Download updates in the background and install them when the app restarts.</span>
+            {autoUpdateError ? <span className="text-red">{autoUpdateError}</span> : null}
+          </span>
+        }
         label="Automatic updates"
       />
       <SettingRow
@@ -182,7 +193,12 @@ function GeneralSection() {
             value={String(refreshInterval ?? DEFAULT_REFRESH_INTERVAL_MS)}
           />
         }
-        description="How often the window and menu bar re-read git and Postgres. Polling slows automatically while no window is visible."
+        description={
+          <span className="flex flex-col gap-1">
+            <span>How often the window and menu bar re-read git and Postgres. Polling slows automatically while no window is visible.</span>
+            {refreshIntervalError ? <span className="text-red">{refreshIntervalError}</span> : null}
+          </span>
+        }
         label="Refresh interval"
       />
     </SettingsSection>
@@ -223,7 +239,7 @@ function CliToolSection() {
 
   const stateLabel =
     status === null
-      ? "…"
+      ? "Checking…"
       : status.state === "installed"
         ? "Installed"
         : status.state === "stale"
