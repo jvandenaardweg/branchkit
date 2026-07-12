@@ -4,7 +4,7 @@
  * backups, orphans) live in ./commands-server.
  */
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -18,6 +18,7 @@ import { getBranchForPath } from "../main/git";
 import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import { PORTABLE_SHIM } from "../main/integration-templates";
 import { availablePgMajorsAt } from "../main/pg-tool-runner";
+import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
 import { confirmDestructive, RefusedError } from "./output";
 import { pgRootDirForCli } from "./pg-root";
@@ -482,37 +483,52 @@ function parseCodexPayload(stdin: string): CodexSessionStartPayload {
   }
 }
 
-/** realpath when the path exists (macOS /tmp → /private/tmp), the resolved path otherwise. */
-function canonical(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
 /**
  * Codex `SessionStart` hook body. Codex fires it for EVERY session — the primary
  * checkout, its own detached-HEAD managed worktrees, repos branchkit doesn't
  * manage — its stdout becomes model context, and a non-zero exit surfaces inside
- * the session. So: stdout stays empty, every non-provisionable target is a
- * quiet stderr note + exit 0, and only a genuine provisioning failure for a
- * real branch worktree may exit non-zero. Codex runs hooks with the session cwd
- * as working directory, so `process.cwd()` is the correct payload fallback.
+ * the session. So: stdout stays empty and NOTHING here may fail the session —
+ * every non-provisionable target and even a genuine provisioning failure is a
+ * stderr note + exit 0 (matching claude-create's "a broken database must never
+ * block the agent" stance). Codex runs hooks with the session cwd as working
+ * directory, so `process.cwd()` is the correct payload fallback — but that cwd
+ * can be any SUBDIRECTORY of a checkout, so it is normalized to the worktree
+ * root before the primary-checkout comparison and provisioning (the env file
+ * must land at the root, and a subdir of the primary must still count as the
+ * primary). The context (connection, adapters) is only built once the target is
+ * known to be a provisionable non-primary worktree.
  */
 export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
   const payload = parseCodexPayload(stdin);
-  const worktree = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
+  const cwd = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
 
+  let worktree: string;
   let branch: string;
   try {
+    worktree = resolve((await deps.git(["-C", cwd, "rev-parse", "--show-toplevel"])).trim());
     branch = await deps.getBranchForPath(worktree);
   } catch {
-    note(`${worktree} is not a git worktree — skipping database provisioning`);
+    note(`${cwd} is not inside a git worktree — skipping database provisioning`);
     return;
   }
   if (branch === "HEAD") {
-    note(`${worktree} is in detached HEAD state (Codex-managed worktree) — skipping database provisioning`);
+    note(
+      `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit ensure --worktree" after checking out a branch to provision manually)`
+    );
+    return;
+  }
+
+  // The primary checkout runs on the base database — never give it a worktree DB.
+  // The first porcelain block of `git worktree list` is always the primary.
+  try {
+    const porcelain = await deps.git(["-C", worktree, "worktree", "list", "--porcelain"]);
+    const mainRoot = porcelain.split("\n")[0]?.replace(/^worktree /, "") ?? "";
+    if (safeRealpath(worktree) === safeRealpath(resolve(mainRoot))) {
+      note("this is the primary checkout — leaving the base database alone");
+      return;
+    }
+  } catch {
+    note(`could not resolve the primary checkout for ${worktree} — skipping database provisioning`);
     return;
   }
 
@@ -523,13 +539,12 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
     note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
     return;
   }
-  // The primary checkout runs on the base database — never give it a worktree DB.
-  if (canonical(worktree) === canonical(cli.mainWorktreeRoot)) {
-    note("this is the primary checkout — leaving the base database alone");
-    return;
-  }
 
-  await provision({ worktree, json: false }, deps, note, false, { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) });
+  try {
+    await provision({ worktree, json: false }, deps, note, false, { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) });
+  } catch (error) {
+    note(`warning: database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

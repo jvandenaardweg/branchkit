@@ -228,7 +228,10 @@ describe("hook-facing commands through the program", () => {
 
   it("routes codex-setup: provisions the payload's cwd and keeps stdout EMPTY (it becomes model context)", async () => {
     const wt = await tmpWorktree();
-    const { deps, pg } = fakeDeps({ stdin: JSON.stringify({ session_id: "s1", cwd: wt, source: "startup" }) });
+    const { deps, pg } = fakeDeps({
+      stdin: JSON.stringify({ session_id: "s1", cwd: wt, source: "startup" }),
+      gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
+    });
     seedServer(pg);
     const { io, out } = fakeIo();
 
@@ -239,15 +242,17 @@ describe("hook-facing commands through the program", () => {
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
   });
 
-  it("codex-setup exits 1 on a genuine provisioning failure", async () => {
+  it("codex-setup stays exit 0 on a provisioning failure — a broken database never blocks a session", async () => {
     const wt = await tmpWorktree();
     // Empty fake server: the snapshot to clone from doesn't exist.
-    const { deps } = fakeDeps({ stdin: JSON.stringify({ cwd: wt }) });
-    const { io, err, out } = fakeIo();
+    const { deps } = fakeDeps({
+      stdin: JSON.stringify({ cwd: wt }),
+      gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
+    });
+    const { io, out } = fakeIo();
 
-    expect(await runCli(["codex-setup"], deps, io)).toBe(1);
+    expect(await runCli(["codex-setup"], deps, io)).toBe(0);
     expect(out).toEqual([]);
-    expect(err.join("")).toContain("branchkit: ");
   });
 
   it("stringifies non-Error throws in the crash report", async () => {

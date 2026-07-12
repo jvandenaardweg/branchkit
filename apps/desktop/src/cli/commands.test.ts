@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -337,10 +337,16 @@ describe("runClaudeRemove", () => {
 });
 
 describe("runCodexSetup", () => {
+  /** Scripted git for a session inside `toplevel`, with `mainRoot` as the primary checkout. */
+  const gitFor = (toplevel: string, mainRoot = "/repo") => ({
+    "--show-toplevel": `${toplevel}\n`,
+    "worktree list": `worktree ${mainRoot}\nHEAD abc123\n\nworktree ${toplevel}\nHEAD def456\n`,
+  });
+
   it("provisions the payload's cwd like ensure (env file included)", async () => {
-    const { deps, pg } = fakeDeps();
-    seedServer(pg);
     const wt = await tmpWorktree();
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ session_id: "s1", cwd: wt, hook_event_name: "SessionStart", source: "startup" }), deps);
 
@@ -348,22 +354,46 @@ describe("runCodexSetup", () => {
     expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=postgres://u@h/app_wt_feature_foo");
   });
 
+  it("normalizes a subdirectory cwd to the worktree root, so the env file lands at the root", async () => {
+    const wt = await tmpWorktree();
+    const sub = join(wt, "packages", "api");
+    await mkdir(sub, { recursive: true });
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: sub }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(await readFile(join(wt, ".env.local"), "utf8")).toContain("DATABASE_URL=");
+  });
+
+  it("skips a subdirectory of the primary checkout (the guard compares toplevels)", async () => {
+    const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
+    seedServer(pg);
+
+    await runCodexSetup(JSON.stringify({ cwd: "/repo/src/nested" }), deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
+  });
+
   it("falls back to process.cwd() on empty, garbage, or cwd-less payloads", async () => {
-    // repoDir = process.cwd() makes the fallback observable via the primary-checkout
-    // skip: the context is built for cwd, then nothing is provisioned.
+    // Scripting the toplevel as process.cwd()'s primary makes the fallback observable:
+    // the git call targets cwd, the primary guard skips, nothing is provisioned.
+    const cwd = resolve(process.cwd());
     for (const stdin of ["", "not json", "null", JSON.stringify({ cwd: 42 })]) {
-      const { deps, pg, calls } = fakeDeps({ entry: entry({ repoDir: process.cwd() }) });
+      const { deps, pg, calls } = fakeDeps({ gitResults: gitFor(cwd, cwd) });
       seedServer(pg);
 
       await runCodexSetup(stdin, deps);
 
-      expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
+      expect(calls).toContainEqual(["git", `-C ${cwd} rev-parse --show-toplevel`]);
       expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
     }
   });
 
   it("skips a detached HEAD worktree before even building a context", async () => {
-    const { deps, pg, calls } = fakeDeps({ branch: "HEAD" });
+    const { deps, pg, calls } = fakeDeps({ branch: "HEAD", gitResults: gitFor("/wt") });
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);
@@ -372,9 +402,8 @@ describe("runCodexSetup", () => {
     expect(calls.some(([name]) => name === "context")).toBe(false);
   });
 
-  it("skips quietly when the target is not a git worktree", async () => {
-    const { deps, pg, calls } = fakeDeps();
-    deps.getBranchForPath = () => Promise.reject(new Error("fatal: not a git repository"));
+  it("skips quietly when the target is not inside a git worktree", async () => {
+    const { deps, pg, calls } = fakeDeps({ gitResults: { "--show-toplevel": new Error("fatal: not a git repository") } });
     seedServer(pg);
 
     await expect(runCodexSetup(JSON.stringify({ cwd: "/elsewhere" }), deps)).resolves.toBeUndefined();
@@ -383,8 +412,17 @@ describe("runCodexSetup", () => {
     expect(calls.some(([name]) => name === "context")).toBe(false);
   });
 
+  it("skips quietly when the primary checkout cannot be resolved", async () => {
+    const { deps, pg } = fakeDeps({ gitResults: { "--show-toplevel": "/wt\n", "worktree list": new Error("boom") } });
+    seedServer(pg);
+
+    await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+  });
+
   it("skips quietly when no branchkit context resolves (unmanaged repo)", async () => {
-    const { deps, pg } = fakeDeps();
+    const { deps, pg } = fakeDeps({ gitResults: gitFor("/wt") });
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection exercises the String(error) arm of the note
     deps.buildCliContext = () => Promise.reject("no connection string found — pass --url");
     seedServer(pg);
@@ -395,20 +433,26 @@ describe("runCodexSetup", () => {
   });
 
   it("leaves the primary checkout alone", async () => {
-    const { deps, pg } = fakeDeps();
+    const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/repo" }), deps);
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(calls.some(([name]) => name === "context")).toBe(false);
   });
 
-  it("propagates a genuine provisioning failure for a valid branch worktree", async () => {
+  it("notes a warning instead of failing when provisioning errors (never blocks a session)", async () => {
     // Empty server: the snapshot to clone from doesn't exist.
-    const { deps } = fakeDeps();
     const wt = await tmpWorktree();
+    const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 
-    await expect(runCodexSetup(JSON.stringify({ cwd: wt }), deps)).rejects.toThrow();
+    await expect(runCodexSetup(JSON.stringify({ cwd: wt }), deps)).resolves.toBeUndefined();
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("database provisioning failed"));
+    stderr.mockRestore();
   });
 });
 

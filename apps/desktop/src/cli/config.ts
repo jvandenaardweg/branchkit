@@ -72,7 +72,8 @@ export function readCliProjects(path: string | null = cliProjectsPath()): CliPro
   }
 }
 
-function safeRealpath(path: string): string {
+/** realpath when the path exists (macOS /tmp → /private/tmp), the path unchanged otherwise. */
+export function safeRealpath(path: string): string {
   try {
     return realpathSync(path);
   } catch {
