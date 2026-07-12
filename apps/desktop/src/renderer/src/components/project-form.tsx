@@ -597,7 +597,11 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                     </InputGroupAddon>
                   </InputGroup>
                   {errors.baseConnectionString?.message ? <p className="text-red text-xs">{errors.baseConnectionString.message}</p> : null}
-                  {testResult ? <TestResultBadge result={testResult} /> : null}
+                  {/* role=status so the test outcome (and the "Testing…" swap above) is announced when it appears. */}
+                  <div role="status">
+                    {testing ? <span className="sr-only">Testing connection…</span> : null}
+                    {!testing && testResult ? <TestResultBadge result={testResult} /> : null}
+                  </div>
                 </div>
               }
               description="The base Postgres connection. The role must be able to CREATE DATABASE."
