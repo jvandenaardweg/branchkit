@@ -47,6 +47,25 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: this.dbs.has(name) ? [{ one: 1 }] : [] };
     }
 
+    // databasesExist: batched existence probe.
+    if (text.startsWith("SELECT datname FROM pg_database WHERE datname = ANY($1)")) {
+      const names = (values?.[0] as string[]) ?? [];
+      return { rows: names.filter((n) => this.dbs.has(n)).map((datname) => ({ datname })) };
+    }
+
+    // readDbMetas: comments for a batch of names in one query.
+    if (text.startsWith("SELECT d.datname AS name, shobj_description")) {
+      const names = (values?.[0] as string[]) ?? [];
+      return {
+        rows: names
+          .filter((n) => this.dbs.has(n))
+          .map((name) => {
+            const meta = this.comments.get(name);
+            return { comment: meta ? JSON.stringify(meta) : null, name };
+          }),
+      };
+    }
+
     if (text.startsWith("SELECT shobj_description")) {
       const name = String(values?.[0]);
       if (!this.dbs.has(name)) {
