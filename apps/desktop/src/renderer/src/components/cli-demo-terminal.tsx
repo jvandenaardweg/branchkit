@@ -67,8 +67,28 @@ export function CliDemoTerminal() {
     if (!animate) {
       return;
     }
-    const id = setInterval(() => setTick((t) => (t + 1) % LOOP_TICKS), TICK_MS);
-    return () => clearInterval(id);
+    // ~16 renders/sec — pause while the document is hidden (Chromium only
+    // throttles background timers when the window is fully hidden, and even
+    // then this animation has no audience).
+    let id: ReturnType<typeof setInterval> | null = null;
+    const sync = () => {
+      if (document.hidden) {
+        if (id !== null) {
+          clearInterval(id);
+          id = null;
+        }
+      } else {
+        id ??= setInterval(() => setTick((t) => (t + 1) % LOOP_TICKS), TICK_MS);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      if (id !== null) {
+        clearInterval(id);
+      }
+    };
   }, [animate]);
 
   const cursorVisible = animate && tick < STEP1_START && Math.floor(tick / 5) % 2 === 0;

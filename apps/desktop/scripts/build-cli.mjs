@@ -33,11 +33,18 @@ await build({
   // electron's export (a path string outside Electron).
   external: ["electron", "pg-native"],
   define: { __BRANCHKIT_VERSION__: JSON.stringify(pkg.version) },
+  // Minified: node re-parses this bundle on every hook invocation, so size is
+  // startup time. keepNames preserves error/class names in CLI output.
+  minify: true,
+  keepNames: true,
   sourcemap: false,
   logLevel: "info",
 });
 
-// Smoke: loading the bundle exercises the full module graph — a stray electron
-// import (or any other packaging break) fails the build, not a user's hook.
+// Smoke: `help` exercises the router; `hook claude` additionally forces the
+// lazily-required command graph (commands -> context -> pg, integration
+// templates) — a stray electron import (or any other packaging break) fails
+// the build, not a user's hook. No DB access; stdout is ignored.
 execFileSync(process.execPath, [outfile, "help"], { stdio: "ignore" });
+execFileSync(process.execPath, [outfile, "hook", "claude"], { stdio: "ignore" });
 console.log("smoke ok: bundle loads and runs under plain node");

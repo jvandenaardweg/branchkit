@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // git.ts wraps execFile in promisify at module load. A plain callback-style mock works
 // under promisify as long as the callback's success value is the { stdout } object
@@ -45,6 +45,10 @@ function gitCalls(): string[][] {
 beforeEach(() => {
   execFileMock.mockReset();
   clearGitCaches();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("parseGithubOwner", () => {
@@ -223,6 +227,28 @@ describe("listTreeDirectories", () => {
     expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(2);
   });
 
+  it("replaces the cache entry when the ref moves instead of retaining old-SHA entries", async () => {
+    let sha = "abc123";
+    mockGit((args) => {
+      if (args.includes("rev-parse")) {
+        return `${sha}\n`;
+      }
+      if (args.includes("ls-tree")) {
+        return `prisma/migrations/20240101_init_${sha}\n`;
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
+    sha = "def456";
+    await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
+    // Moving BACK to the first SHA must re-run ls-tree: the entry was overwritten,
+    // not kept alongside — one entry per path, so entries can't pile up per commit.
+    sha = "abc123";
+    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
+    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(3);
+  });
+
   it("logs and returns [] on a genuine git failure (bad ref)", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mockGit(() => {
@@ -391,39 +417,43 @@ describe("getWorktreeGitInfo", () => {
     expect(statusCall).toEqual(["-C", "/wt", "--no-optional-locks", "status", "--porcelain"]);
   });
 
-  it("serves dirty count and last commit from the short TTL cache; rev-list stays fresh", async () => {
+  it("serves dirty count, last commit, AND ahead/behind from the short TTL cache", async () => {
     mockGit(worktreeHandler(new Set(["main"])));
 
     const first = await getWorktreeGitInfo("/wt", null);
     const second = await getWorktreeGitInfo("/wt", null);
     expect(second).toEqual(first);
-    // The expensive status scan and the show ran once; only rev-list repeats.
+    // All three per-worktree signals ran once — nothing repeats inside the TTL.
     expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(1);
     expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(1);
-    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBeGreaterThan(1);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(1);
 
     clearGitCaches();
     await getWorktreeGitInfo("/wt", null);
     expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(2);
     expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(2);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(2);
   });
 
-  it("caches the winning ahead/behind candidate but re-runs its rev-list every call", async () => {
+  it("caches the winning ahead/behind candidate: post-TTL refresh runs one rev-list, not the candidate walk", async () => {
+    vi.useFakeTimers();
     const working = new Set(["master"]);
     mockGit(worktreeHandler(working));
 
     // First call walks the candidates: main ✗, origin/main ✗, master ✓.
     const first = await getWorktreeGitInfo("/wt", null);
     expect(first).toMatchObject({ ahead: 2, behind: 1, dirtyCount: 1, lastCommitAt: 1_700_000_000, lastCommitSubject: "subject line" });
-    const revListCallsAfterFirst = gitCalls().filter((args) => args.includes("rev-list")).length;
-    expect(revListCallsAfterFirst).toBe(3);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(3);
 
-    // Second call goes straight to the cached winner — exactly one more rev-list.
+    // Past the counts TTL (but inside the winner's longer TTL): the refresh goes
+    // straight to the cached winner — exactly one more rev-list.
+    vi.advanceTimersByTime(31_000);
     await getWorktreeGitInfo("/wt", null);
-    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBe(4);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(4);
   });
 
   it("falls back to the full candidate loop when the cached winner starts failing", async () => {
+    vi.useFakeTimers();
     const working = new Set(["master"]);
     mockGit(worktreeHandler(working));
 
@@ -431,25 +461,30 @@ describe("getWorktreeGitInfo", () => {
 
     working.delete("master");
     working.add("main");
+    vi.advanceTimersByTime(31_000); // expire the cached counts, keep the winner
     const info = await getWorktreeGitInfo("/wt", null);
     expect(info).toMatchObject({ ahead: 2, behind: 1 }); // recovered via main
 
-    // And the new winner is cached: one more rev-list only.
+    // And the new winner is cached: one more rev-list only on the next refresh.
+    vi.advanceTimersByTime(31_000);
     const before = gitCalls().filter((args) => args.includes("rev-list")).length;
     await getWorktreeGitInfo("/wt", null);
-    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBe(before + 1);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(before + 1);
   });
 
   it("returns null ahead/behind when no candidate resolves (and does not cache a winner)", async () => {
+    vi.useFakeTimers();
     mockGit(worktreeHandler(new Set()));
 
     const info = await getWorktreeGitInfo("/wt", "origin/develop");
     expect(info).toMatchObject({ ahead: null, behind: null });
 
-    // No winner cached — the next call walks the candidates again.
+    // The null result rides the counts TTL; past it, no winner was cached, so the
+    // next refresh walks the candidates again.
+    vi.advanceTimersByTime(31_000);
     const before = gitCalls().filter((args) => args.includes("rev-list")).length;
     await getWorktreeGitInfo("/wt", "origin/develop");
-    expect(gitCalls().filter((args) => args.includes("rev-list")).length).toBe(before * 2);
+    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(before * 2);
   });
 
   it("falls back to null commit info and zero dirty count when git fails for those signals", async () => {

@@ -38,10 +38,11 @@ function repoArgs(repoDir: string): string[] {
 const GIT_CACHE_TTL_MS = 5 * 60_000;
 
 /**
- * Deliberately much shorter than {@link GIT_CACHE_TTL_MS}: dirty state and the last
- * commit are user-visible and change with normal work, so up to ~30s of lag is the
- * accepted tradeoff for not running a working-tree-sized `git status` scan (plus a
- * `git show`) per worktree on every 8s poll tick.
+ * Deliberately much shorter than {@link GIT_CACHE_TTL_MS}: dirty state, the last
+ * commit, and ahead/behind divergence are user-visible and change with normal work,
+ * so up to ~30s of lag is the accepted tradeoff for not running a working-tree-sized
+ * `git status` scan (plus a `git show` and a `rev-list` walk) per worktree on every
+ * 8s poll tick.
  */
 const WORKTREE_INFO_TTL_MS = 30_000;
 
@@ -50,16 +51,24 @@ interface CacheEntry<T> {
   value: T;
 }
 
+/** A value valid for one commit SHA: overwritten when the ref moves, so old-SHA entries never accumulate. */
+interface ShaCacheEntry<T> {
+  sha: string;
+  value: T;
+}
+
 /** Per worktreePath; negative (null) results are cached too — a repo without an origin/HEAD stays that way. */
 const defaultBranchRefCache = new Map<string, CacheEntry<string | null>>();
 /** Per repoDir origin remote URL; null (no origin / not a repo) is cached too. */
 const originRemoteUrlCache = new Map<string, CacheEntry<string | null>>();
-/** `worktreePath\0baseRef` -> the candidate ref that last won. Only the NAME is cached; its rev-list still runs every tick. */
+/** `worktreePath\0baseRef` -> the candidate ref that last won the fallback scan. */
 const aheadBehindWinnerCache = new Map<string, CacheEntry<string>>();
-/** `repoDir\0sha\0treePath` -> ls-tree basenames. SHA-keyed, so entries are immutable; the TTL only bounds memory. */
-const treeDirectoriesCache = new Map<string, CacheEntry<string[]>>();
-/** `repoDir\0sha\0filePath` -> file content at that SHA (null = missing on the ref, cached too — immutable per SHA). */
-const treeFileCache = new Map<string, CacheEntry<string | null>>();
+/** `worktreePath\0baseRef` divergence counts, on the short {@link WORKTREE_INFO_TTL_MS}. */
+const aheadBehindCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "ahead" | "behind">>>();
+/** `repoDir\0treePath` -> ls-tree basenames at one SHA (one entry per path — no per-commit growth). */
+const treeDirectoriesCache = new Map<string, ShaCacheEntry<string[]>>();
+/** `repoDir\0filePath` -> file content at one SHA (null = missing on the ref, cached too). */
+const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();
 /** Per worktreePath uncommitted-change count, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const dirtyCountCache = new Map<string, CacheEntry<number>>();
 /** Per worktreePath HEAD commit info, on the short {@link WORKTREE_INFO_TTL_MS}. */
@@ -77,6 +86,7 @@ function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number
 export function clearGitCaches(): void {
   defaultBranchRefCache.clear();
   aheadBehindWinnerCache.clear();
+  aheadBehindCache.clear();
   originRemoteUrlCache.clear();
   treeDirectoriesCache.clear();
   treeFileCache.clear();
@@ -255,10 +265,10 @@ async function resolveRefSha(repoDir: string, ref: string): Promise<string | nul
  */
 export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
   const sha = await resolveRefSha(repoDir, ref);
-  const key = sha === null ? null : `${repoDir}\0${sha}\0${treePath}`;
-  if (key !== null) {
-    const cached = cacheGet(treeDirectoriesCache, key);
-    if (cached) {
+  const key = `${repoDir}\0${treePath}`;
+  if (sha !== null) {
+    const cached = treeDirectoriesCache.get(key);
+    if (cached?.sha === sha) {
       return cached.value;
     }
   }
@@ -270,8 +280,8 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
       .split("\n")
       .filter(Boolean)
       .map((entry) => entry.split("/").pop() ?? entry);
-    if (key !== null) {
-      treeDirectoriesCache.set(key, { at: Date.now(), value: entries });
+    if (sha !== null) {
+      treeDirectoriesCache.set(key, { sha, value: entries });
     }
     return entries;
   } catch (error) {
@@ -291,10 +301,10 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
  */
 export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
   const sha = await resolveRefSha(repoDir, ref);
-  const key = sha === null ? null : `${repoDir}\0${sha}\0${filePath}`;
-  if (key !== null) {
-    const cached = cacheGet(treeFileCache, key);
-    if (cached) {
+  const key = `${repoDir}\0${filePath}`;
+  if (sha !== null) {
+    const cached = treeFileCache.get(key);
+    if (cached?.sha === sha) {
       return cached.value;
     }
   }
@@ -305,8 +315,8 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
   } catch {
     value = null;
   }
-  if (key !== null) {
-    treeFileCache.set(key, { at: Date.now(), value });
+  if (sha !== null) {
+    treeFileCache.set(key, { sha, value });
   }
   return value;
 }
@@ -318,10 +328,28 @@ async function revListCounts(worktreePath: string, base: string): Promise<Pick<W
 }
 
 async function aheadBehind(worktreePath: string, baseRef: string | null): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
-  // The winning candidate is cached (which ref exists doesn't change tick to tick),
-  // but its rev-list still runs every call so the counts stay fresh. If the cached
-  // winner starts failing (ref deleted), fall through to the full loop.
+  // Counts ride the short worktree-info TTL (like dirtyCount/lastCommit): a rev-list
+  // walk per worktree per 8s tick is steady background CPU for a signal that only
+  // changes when someone commits or fetches — ≤30s of lag is the accepted tradeoff,
+  // and it moves in step with lastCommit which shares the same TTL.
   const cacheKey = `${worktreePath}\0${baseRef ?? ""}`;
+  const cached = cacheGet(aheadBehindCache, cacheKey, WORKTREE_INFO_TTL_MS);
+  if (cached) {
+    return cached.value;
+  }
+  const counts = await computeAheadBehind(worktreePath, baseRef, cacheKey);
+  aheadBehindCache.set(cacheKey, { at: Date.now(), value: counts });
+  return counts;
+}
+
+async function computeAheadBehind(
+  worktreePath: string,
+  baseRef: string | null,
+  cacheKey: string
+): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
+  // The winning candidate is cached separately (which ref exists doesn't change tick
+  // to tick). If the cached winner starts failing (ref deleted), fall through to the
+  // full loop.
   const winner = cacheGet(aheadBehindWinnerCache, cacheKey);
   if (winner) {
     try {

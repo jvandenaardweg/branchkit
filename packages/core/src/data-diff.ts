@@ -287,21 +287,32 @@ const LIST_TABLES_SQL = [
   "ORDER BY n.nspname, c.relname",
 ].join("\n");
 
-const LIST_COLUMNS_SQL = [
-  "SELECT a.attname AS name FROM pg_attribute a",
-  "WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped",
-  "ORDER BY a.attnum",
+// Columns and PK key-columns for ALL user tables in one pass per side (vs one
+// round trip per table per side), grouped client-side by tableKey.
+const LIST_ALL_COLUMNS_SQL = [
+  "SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name",
+  "FROM pg_attribute a",
+  "JOIN pg_class c ON c.oid = a.attrelid",
+  "JOIN pg_namespace n ON n.oid = c.relnamespace",
+  "WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition",
+  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+  "  AND a.attnum > 0 AND NOT a.attisdropped",
+  "ORDER BY n.nspname, c.relname, a.attnum",
 ].join("\n");
 
 // Only the first indnkeyatts entries of indkey are KEY columns — the rest are
 // PRIMARY KEY ... INCLUDE covering columns, which must not join the row identity
 // (array_position over int2vector is 0-based, hence `<`).
-const LIST_PK_SQL = [
-  "SELECT a.attname AS name FROM pg_index i",
+const LIST_ALL_PKS_SQL = [
+  "SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name",
+  "FROM pg_index i",
+  "JOIN pg_class c ON c.oid = i.indrelid",
+  "JOIN pg_namespace n ON n.oid = c.relnamespace",
   "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)",
-  "WHERE i.indrelid = $1::regclass AND i.indisprimary",
+  "WHERE i.indisprimary AND c.relkind IN ('r', 'p') AND NOT c.relispartition",
+  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
   "  AND array_position(i.indkey, a.attnum) < i.indnkeyatts",
-  "ORDER BY array_position(i.indkey, a.attnum)",
+  "ORDER BY n.nspname, c.relname, array_position(i.indkey, a.attnum)",
 ].join("\n");
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -311,9 +322,9 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 async function pinSession(client: SqlClient): Promise<void> {
-  for (const statement of SESSION_GUCS) {
-    await client.query(statement);
-  }
+  // One multi-statement round trip (no params, so the simple query protocol
+  // accepts it; every result is discarded anyway).
+  await client.query(SESSION_GUCS.join("; "));
 }
 
 async function listTables(client: SqlClient): Promise<DataDiffTableRef[]> {
@@ -321,9 +332,20 @@ async function listTables(client: SqlClient): Promise<DataDiffTableRef[]> {
   return rows.filter((row) => !EXCLUDED_TABLE_NAMES.has(row.name)).map((row) => ({ schema: row.schema, table: row.name }));
 }
 
-async function listNames(client: SqlClient, sql: string, ref: DataDiffTableRef): Promise<string[]> {
-  const { rows } = await client.query<{ name: string }>(sql, [qualifiedName(ref)]);
-  return rows.map((row) => row.name);
+/** One side's per-table name lists (columns or PK columns), keyed by {@link tableKey}. */
+async function listAllNames(client: SqlClient, sql: string): Promise<Map<string, string[]>> {
+  const { rows } = await client.query<{ name: string; schema: string; tbl: string }>(sql);
+  const byTable = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = tableKey({ schema: row.schema, table: row.tbl });
+    const names = byTable.get(key);
+    if (names) {
+      names.push(row.name);
+    } else {
+      byTable.set(key, [row.name]);
+    }
+  }
+  return byTable;
 }
 
 async function fingerprint(client: SqlClient, ref: DataDiffTableRef, shared: string[]): Promise<{ count: number; fp: string }> {
@@ -388,11 +410,18 @@ export async function computeDataDiff(
 
   return connector.withClient(baseDb, (base) =>
     connector.withClient(worktreeDb, async (worktree) => {
-      await pinSession(base);
-      await pinSession(worktree);
+      await Promise.all([pinSession(base), pinSession(worktree)]);
 
       opts.onProgress?.({ phase: "enumerate", tablesDone: 0, tablesTotal: 0 });
-      const [baseTables, worktreeTables] = await Promise.all([listTables(base), listTables(worktree)]);
+      // Queries on one session serialize, so this is 3 round trips per side, sides in parallel.
+      const [baseTables, worktreeTables, baseColumnsByTable, worktreeColumnsByTable, basePkByTable, worktreePkByTable] = await Promise.all([
+        listTables(base),
+        listTables(worktree),
+        listAllNames(base, LIST_ALL_COLUMNS_SQL),
+        listAllNames(worktree, LIST_ALL_COLUMNS_SQL),
+        listAllNames(base, LIST_ALL_PKS_SQL),
+        listAllNames(worktree, LIST_ALL_PKS_SQL),
+      ]);
       const baseKeys = new Set(baseTables.map(tableKey));
       const worktreeKeys = new Set(worktreeTables.map(tableKey));
       const commonTables = baseTables.filter((ref) => worktreeKeys.has(tableKey(ref)));
@@ -432,12 +461,11 @@ export async function computeDataDiff(
         throwIfAborted(opts.signal);
         opts.onProgress?.({ phase: "fingerprint", table: ref.table, tablesDone, tablesTotal });
 
-        const [baseColumns, worktreeColumns, basePk, worktreePk] = await Promise.all([
-          listNames(base, LIST_COLUMNS_SQL, ref),
-          listNames(worktree, LIST_COLUMNS_SQL, ref),
-          listNames(base, LIST_PK_SQL, ref),
-          listNames(worktree, LIST_PK_SQL, ref),
-        ]);
+        const key = tableKey(ref);
+        const baseColumns = baseColumnsByTable.get(key) ?? [];
+        const worktreeColumns = worktreeColumnsByTable.get(key) ?? [];
+        const basePk = basePkByTable.get(key) ?? [];
+        const worktreePk = worktreePkByTable.get(key) ?? [];
         const shared = sharedColumns(baseColumns, worktreeColumns);
         const worktreeSet = new Set(worktreeColumns);
         const baseSet = new Set(baseColumns);
@@ -468,8 +496,11 @@ export async function computeDataDiff(
             common.mode = "too-large";
           } else {
             opts.onProgress?.({ phase: "rows", table: ref.table, tablesDone, tablesTotal });
-            const baseHashes = await scanRowHashes(base, ref, basePk, shared, batchSize, opts.signal);
-            const worktreeHashes = await scanRowHashes(worktree, ref, basePk, shared, batchSize, opts.signal);
+            // Two independent sessions, so both sides scan concurrently.
+            const [baseHashes, worktreeHashes] = await Promise.all([
+              scanRowHashes(base, ref, basePk, shared, batchSize, opts.signal),
+              scanRowHashes(worktree, ref, basePk, shared, batchSize, opts.signal),
+            ]);
             const buckets = bucketRowHashes(baseHashes, worktreeHashes);
             common.mode = "rows";
             common.counts = { added: buckets.added.length, changed: buckets.changed.length, removed: buckets.removed.length };
@@ -529,8 +560,10 @@ export async function fetchRowDiffPage(
       return byPk;
     });
 
-  const baseRows = bucket === "added" ? null : await fetchSide(baseDb);
-  const worktreeRows = bucket === "removed" ? null : await fetchSide(worktreeDb);
+  const [baseRows, worktreeRows] = await Promise.all([
+    bucket === "added" ? null : fetchSide(baseDb),
+    bucket === "removed" ? null : fetchSide(worktreeDb),
+  ]);
 
   const rows: RowDiff[] = [];
   for (const pk of pks) {
