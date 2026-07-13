@@ -55,7 +55,7 @@ export function SetupProjectStep({
 }) {
   const { watch, setValue, handleSubmit, setError, clearErrors, trigger, formState, control } = useForm<SetupProjectValues>({
     resolver: zodResolver(setupProjectSchema),
-    defaultValues: { name: "", repo: null, connection: "", orm: "none" },
+    defaultValues: { name: "", repo: null, connection: "", orm: null },
     mode: "onTouched",
   });
   const name = watch("name");
@@ -146,11 +146,19 @@ export function SetupProjectStep({
       : repo?.drizzleMigrationsPath || connectionCheck?.detectedMigration === "drizzle"
         ? "drizzle"
         : null;
+  // Falling back to "Other" only makes sense once both signals are in — before a repo is picked
+  // and the probe has settled, "nothing detected" means "not looked yet", so the picker stays
+  // blank rather than claiming this project has no ORM.
   useEffect(() => {
-    if (!ormPicked.current) {
-      setValue("orm", detectedOrm ?? "none");
+    if (ormPicked.current) {
+      return;
     }
-  }, [detectedOrm, setValue]);
+    if (detectedOrm) {
+      setValue("orm", detectedOrm, { shouldValidate: true });
+    } else if (repo && connectionCheck && !checkingConnection) {
+      setValue("orm", "none", { shouldValidate: true });
+    }
+  }, [detectedOrm, repo, connectionCheck, checkingConnection, setValue]);
 
   const browse = async () => {
     const pick = await window.api.pickRepoDir();
@@ -174,8 +182,8 @@ export function SetupProjectStep({
   };
 
   const create = async (values: SetupProjectValues) => {
-    // Guarded by the schema (Continue is disabled until both are set); the checks satisfy TS.
-    if (!(values.repo && naming)) {
+    // Guarded by the schema (Continue is disabled until all three are set); the checks satisfy TS.
+    if (!(values.repo && naming && values.orm)) {
       return;
     }
     // Enter can submit even while the button is disabled — re-block a duplicate directory here.
@@ -333,7 +341,7 @@ export function SetupProjectStep({
               detected={detectedOrm}
               onSelect={(type) => {
                 ormPicked.current = true;
-                setValue("orm", type);
+                setValue("orm", type, { shouldValidate: true });
               }}
               value={orm}
             />
@@ -346,8 +354,10 @@ export function SetupProjectStep({
                 <>
                   Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? "drizzle"}</span>.
                 </>
+              ) : orm === "none" ? (
+                "Raw SQL or another ORM — migration status isn't tracked."
               ) : (
-                "Raw SQL, another ORM, or no migrations — migration status isn't tracked."
+                "ORM is detected automatically from your repo folder"
               )}
             </p>
           </div>

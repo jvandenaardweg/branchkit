@@ -5,6 +5,7 @@
  * pre-selects a card and marks it with a "Detected" badge; clicking another card
  * overrides it — the parent owns that state and the selected type's consequences
  * (migrations path, promote guards), this component only renders and reports clicks.
+ * A null `value` renders the group with nothing selected (the wizard, pre-detection).
  *
  * The Prisma/Drizzle brand marks are inlined here (from simple-icons) rather than in
  * icons.tsx, which is reserved for lucide re-exports; they render in currentColor so
@@ -45,7 +46,8 @@ export function OrmCards({
   detected = null,
   onSelect,
 }: {
-  value: MigrationType;
+  /** The selected type, or null when nothing is selected yet (the wizard, before detection has run). */
+  value: MigrationType | null;
   /** The auto-detected type, if any — gets the "Detected" badge (independent of selection). */
   detected?: MigrationType | null;
   onSelect: (type: MigrationType) => void;
@@ -53,6 +55,7 @@ export function OrmCards({
   // The cards are one exclusive choice → radiogroup with roving focus (one tab stop,
   // arrows move+select), named by the enclosing Field's label when there is one.
   const fieldCtx = useFieldControlContext();
+  const selectedIndex = CARDS.findIndex((card) => card.type === value);
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const offset =
       event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
@@ -60,8 +63,9 @@ export function OrmCards({
       return;
     }
     event.preventDefault();
-    const index = CARDS.findIndex((card) => card.type === value);
-    const next = CARDS[(index + offset + CARDS.length) % CARDS.length];
+    // With nothing selected the arrows select the end of the group they move toward.
+    const next =
+      selectedIndex === -1 ? CARDS[offset > 0 ? 0 : CARDS.length - 1] : CARDS[(selectedIndex + offset + CARDS.length) % CARDS.length];
     onSelect(next.type);
     event.currentTarget.closest('[role="radiogroup"]')?.querySelector<HTMLButtonElement>(`[data-orm="${next.type}"]`)?.focus();
   };
@@ -72,13 +76,13 @@ export function OrmCards({
       className="grid grid-cols-3 gap-2"
       role="radiogroup"
     >
-      {CARDS.map(({ type, label, Icon }) => {
+      {CARDS.map(({ type, label, Icon }, index) => {
         const selected = value === type;
         return (
           <button
             aria-checked={selected}
             className={cn(
-              "relative flex flex-col items-center gap-2 rounded-lg border bg-surface-2 px-2 py-4 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "relative flex cursor-pointer select-none flex-col items-center gap-2 rounded-lg border bg-surface-2 px-2 py-4 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
               selected ? "border-primary text-foreground" : "border-border text-muted-foreground hover:bg-surface-3"
             )}
             data-orm={type}
@@ -86,7 +90,8 @@ export function OrmCards({
             onClick={() => onSelect(type)}
             onKeyDown={handleKeyDown}
             role="radio"
-            tabIndex={selected ? 0 : -1}
+            // Roving tab stop; with nothing selected the group is still reachable via the first card.
+            tabIndex={selectedIndex === -1 ? (index === 0 ? 0 : -1) : selected ? 0 : -1}
             type="button"
           >
             {/* Straddles the top border, centered — the top-right corner belongs to the
