@@ -17,6 +17,8 @@ const MAX_ACTIVITY_ENTRIES = 1000;
 
 interface ActionRunnerState {
   busy: ActionKind | null;
+  /** The whole in-flight request (kind + target), so views can scope busy labels to the acted-on worktree. */
+  busyRequest: ActionRequest | null;
   cancel: () => void;
   clear: () => void;
   events: ActivityEntry[];
@@ -25,7 +27,7 @@ interface ActionRunnerState {
 }
 
 export function useActionRunner(projectId: string | null, onComplete: () => void): ActionRunnerState {
-  const [busy, setBusy] = useState<ActionKind | null>(null);
+  const [busyRequest, setBusyRequest] = useState<ActionRequest | null>(null);
   const [events, setEvents] = useState<ActivityEntry[]>([]);
   // Monotonic across runs; captured synchronously so batched updates can't reuse an id.
   const nextId = useRef(0);
@@ -34,10 +36,10 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
 
   const run = useCallback(
     async (request: ActionRequest): Promise<ActionResult | null> => {
-      if (busy || !projectId) {
+      if (busyRequest || !projectId) {
         return null;
       }
-      setBusy(request.kind);
+      setBusyRequest(request);
       let sawExit = false;
       const append = (event: ActionEvent) => {
         sawExit ||= event.type === "exit";
@@ -55,11 +57,13 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         });
       };
       // Same copy as main's native notifications — the toast is the in-window
-      // confirmation for runs started here.
-      const announce = (code: number) => {
-        const spec = notificationFor(request.kind, code === 0 ? 0 : 1);
+      // confirmation for runs started here. Failures append the actual error so
+      // the cause is readable without digging through the activity log.
+      const announce = (result: ActionResult) => {
+        const spec = notificationFor(request.kind, result.code === 0 ? 0 : 1);
         if (spec) {
-          toast({ description: spec.body, title: spec.title, type: code === 0 ? "success" : "error" });
+          const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
+          toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
         }
       };
 
@@ -75,24 +79,24 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
           }
           append({ type: "exit", data: "1" });
         }
-        announce(result.code);
+        announce(result);
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "action failed";
         append({ type: "error", data: message });
-        announce(1);
+        announce({ code: 1, error: message });
         return { code: 1, error: message };
       } finally {
         cancelRef.current = null;
-        setBusy(null);
+        setBusyRequest(null);
         onComplete();
       }
     },
-    [busy, projectId, onComplete, toast]
+    [busyRequest, projectId, onComplete, toast]
   );
 
   const cancel = useCallback(() => cancelRef.current?.(), []);
   const clear = useCallback(() => setEvents([]), []);
 
-  return { busy, cancel, clear, events, run };
+  return { busy: busyRequest?.kind ?? null, busyRequest, cancel, clear, events, run };
 }

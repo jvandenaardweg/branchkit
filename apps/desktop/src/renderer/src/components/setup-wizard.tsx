@@ -33,6 +33,7 @@ import { BotIcon, CheckIcon, ChevronLeftIcon } from "./icons";
 import { SetupHooksStep } from "./setup-hooks-step";
 import { SetupProjectStep } from "./setup-project-step";
 import { SetupStepIcon } from "./setup-step-icon";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { StepIndicator } from "./ui/step-indicator";
 
 /** Set once the project is created; the wizard then walks created.plan.steps by index. */
@@ -46,7 +47,7 @@ interface CreatedState {
 const STEP_LABELS: Record<WizardStep, string> = {
   project: "Project",
   cli: "CLI",
-  hooks: "Agent",
+  hooks: "AI Agents",
   done: "Done",
 };
 
@@ -79,15 +80,20 @@ export function SetupWizard({
   const [created, setCreated] = useState<CreatedState | null>(null);
   const [cliBusy, setCliBusy] = useState(false);
   const [cliError, setCliError] = useState<string | null>(null);
-  const buildKicked = useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  // The connection string the last snapshot build was kicked for — keyed (not a boolean)
+  // so a Back → change-connection → re-Continue rebuilds for the NEW base instead of
+  // finishing the wizard with a snapshot of the old one.
+  const buildKickedFor = useRef<string | null>(null);
 
-  const handleCreated = useCallback(async (projectId: string, projectName: string) => {
-    // Kick the first snapshot build ONCE (ref-guarded so a Back → re-Continue can't re-run it),
-    // in the background: it's registered in main's action-service (tray + topology surface it,
-    // including failures), so the wizard neither awaits nor displays it. Swallow the handle's
-    // done rejection so a background failure isn't an unhandled rejection here.
-    if (!buildKicked.current) {
-      buildKicked.current = true;
+  const handleCreated = useCallback(async (projectId: string, projectName: string, connection: string) => {
+    // Kick the first snapshot build in the background (guarded per connection, so a plain
+    // Back → re-Continue can't re-run it): it's registered in main's action-service (tray +
+    // topology surface it, including failures), so the wizard neither awaits nor displays it.
+    // Swallow the handle's done rejection so a background failure isn't an unhandled rejection here.
+    if (buildKickedFor.current !== connection) {
+      buildKickedFor.current = connection;
       window.api.runAction(projectId, { kind: "refresh" }, () => {}).done.catch(() => {});
     }
     const integrations = await window.api.integrations.status(projectId).catch(() => null);
@@ -137,6 +143,28 @@ export function SetupWizard({
     : [];
   const cliActionable =
     created != null && step === "cli" && (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
+  // Drives the hooks step's single advance button: "Skip for now" reads honestly only
+  // while nothing is configured; once a tool is set up, moving on is a plain Continue.
+  const anyToolConfigured = orderedTools.some((tool) => tool.state === "configured");
+
+  // Cancel on the form BEFORE anything was created just leaves; after a Back the project
+  // (and its background build) already exist, so "Cancel" must not silently keep them —
+  // confirm whether to discard the project or return to the wizard with it kept.
+  const handleCancel = onCancel ? () => (created ? setConfirmDiscard(true) : onCancel()) : undefined;
+
+  const discardProject = async () => {
+    if (!created) {
+      return;
+    }
+    setDiscarding(true);
+    try {
+      await window.api.projects.remove(created.projectId);
+    } finally {
+      setDiscarding(false);
+      setConfirmDiscard(false);
+      onCancel?.();
+    }
+  };
 
   const installCli = async () => {
     if (!created) {
@@ -165,19 +193,22 @@ export function SetupWizard({
       {/* Keeps the frameless mac window draggable; content stays padded away (py-14).
           Omitted on framed (Linux) windows, where the overlay would swallow clicks. */}
       {isMac ? <div className="app-drag absolute inset-x-0 top-0 z-10 h-14" /> : null}
-      <div className="relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-8 py-14">
-        <div className="flex w-full max-w-md flex-col gap-10">
+      {/* my-auto (not items-center): flex centering on an overflow container clips the
+          overflow ABOVE center when content is taller than the viewport — auto margins
+          center when there's room and degrade to normal scroll when there isn't. */}
+      <div className="relative z-10 flex flex-1 justify-center overflow-y-auto px-8 py-14">
+        <div className="my-auto flex w-full max-w-md flex-col gap-10">
           {/* Match the card's px-8 so the rail's pips align with the card content below. */}
           <div className="px-8">
             <StepIndicator current={step} steps={stepperSteps} />
           </div>
-          <Card className="w-full p-8 shadow-[0_8px_50px_0_rgba(0,0,0,0.3)]" variant="shell">
+          <Card className="w-full p-8 shadow-[0_8px_50px_0] shadow-black/30" variant="shell">
             {/* The project form stays mounted (hidden past step 1) so stepping Back preserves
                 its input; existingProjectId makes a re-Continue update rather than re-create. */}
             <div className={index === 0 ? "" : "hidden"}>
               <SetupProjectStep
                 existingProjectId={created?.projectId ?? null}
-                onCancel={onCancel}
+                onCancel={handleCancel}
                 onCreated={handleCreated}
                 title={title}
               />
@@ -204,15 +235,20 @@ export function SetupWizard({
                         <ChevronLeftIcon />
                       </Button>
                       <div className="ml-auto flex gap-2">
+                        {/* One advance button per step — two differently-worded buttons doing the
+                            same thing read as a choice that isn't one. */}
                         {step === "hooks" ? (
-                          <Button disabled={cliBusy} onClick={advance} variant="outline">
-                            Skip for now
-                          </Button>
-                        ) : null}
-                        {cliActionable ? (
-                          <Button disabled={cliBusy} onClick={installCli}>
+                          anyToolConfigured ? (
+                            <Button onClick={advance}>Continue</Button>
+                          ) : (
+                            <Button onClick={advance} variant="outline">
+                              Skip for now
+                            </Button>
+                          )
+                        ) : cliActionable ? (
+                          <Button loading={cliBusy} onClick={installCli}>
                             {cliBusy
-                              ? "installing…"
+                              ? "Installing…"
                               : created.integrations.cli.state === "stale"
                                 ? "Update & continue"
                                 : "Install & continue"}
@@ -229,6 +265,24 @@ export function SetupWizard({
           </Card>
         </div>
       </div>
+      <ConfirmDialog
+        busy={discarding}
+        busyLabel="Discarding…"
+        confirmLabel="Discard project"
+        description={
+          created ? (
+            <>
+              “{created.projectName}” was already created when you continued. Discard removes it from the app; Cancel returns to the wizard
+              with it kept.
+            </>
+          ) : undefined
+        }
+        onConfirm={() => void discardProject()}
+        onOpenChange={setConfirmDiscard}
+        open={confirmDiscard}
+        title="Discard new project?"
+        tone="destructive"
+      />
     </div>
   );
 }
@@ -290,6 +344,9 @@ function DoneStep({ projectName, onOpen }: { projectName: string; onOpen: () => 
           Create a worktree in {projectName} from your agent or with <span className="font-mono">git worktree add</span> — its database
           branch appears here, already cloned and wired into its env file.
         </p>
+        {/* The build was kicked fire-and-forget on Continue — say so, or the promise above
+            reads as already-delivered while the first clone may still be waiting on it. */}
+        <p className="mt-2 text-faint text-xs">The first snapshot is building in the background — progress shows in the menu bar.</p>
       </div>
       <div className="mt-8 flex">
         <Button className="mx-auto" onClick={onOpen}>

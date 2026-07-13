@@ -56,7 +56,11 @@ export function ProjectIntegrationsSection({ project }: { project: ProjectSummar
         >
           auto-drop
         </Link>{" "}
-        in Provisioning). Codex skips its own app-managed worktrees (detached HEAD) and asks you to trust the hook once via /hooks.
+        in Provisioning).
+      </p>
+      <p className="text-faint text-xs">
+        Codex: run <span className="font-mono">/hooks</span> inside Codex once to trust the hook. Worktrees the Codex app manages itself
+        (they check out a detached HEAD) are skipped.
       </p>
 
       {error ? <Notice tone="red">{error}</Notice> : null}

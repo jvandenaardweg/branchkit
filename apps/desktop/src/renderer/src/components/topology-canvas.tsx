@@ -68,7 +68,6 @@ interface TopologyCanvasProps {
   onRefresh: () => void;
   onSelect: (id: SelectionId) => void;
   selectedId: SelectionId;
-  showAll: boolean;
   /** Naming-derived snapshot DB name — the node's title while the DB doesn't exist yet (first build / mid-promote drop). */
   snapshotName: string;
 }
@@ -88,7 +87,7 @@ export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvas
   );
 });
 
-function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId, showAll, snapshotName }: TopologyCanvasProps) {
+function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId, snapshotName }: TopologyCanvasProps) {
   const reactFlow = useReactFlow();
   // Reduced-motion: the dashed promote edges use React Flow's JS-driven dashdraw (not a CSS
   // animation the global stylesheet can suppress), so gate it here and fall back to a static edge.
@@ -99,7 +98,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  // The last (showAll, node-count) we animated a fit for. Idempotent by design: a
+  // The last node-count we animated a fit for. Idempotent by design: a
   // one-shot "skip first" boolean is unsafe because StrictMode double-invokes the
   // mount effect — the first run would consume the skip and the second would fire an
   // animated fit while the viewport is still at its top-left origin (nodes aren't
@@ -112,12 +111,13 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     const lineage = lineageFor(selectedId);
     const dim = (id: string): number => (lineage && !lineage.has(id) ? 0.35 : 1);
 
+    // The canvas shows only DB-backed worktrees; the table below lists every worktree.
     const withDbCount = graph.worktrees.filter((wt) => wt.dbExists).length;
     const noDbCount = graph.worktrees.length - withDbCount;
-    const visibleWorktrees = showAll ? graph.worktrees : graph.worktrees.filter((wt) => wt.dbExists);
+    const visibleWorktrees = graph.worktrees.filter((wt) => wt.dbExists);
     // The summary collapses several base-sharing worktrees into one aggregate node. A
     // lone no-DB worktree isn't worth a placeholder — it already shows in the table below.
-    const showSummary = graph.reachable && !showAll && withDbCount === 0 && noDbCount > 1;
+    const showSummary = graph.reachable && withDbCount === 0 && noDbCount > 1;
 
     const rowItems = Math.max(visibleWorktrees.length + (showSummary ? 1 : 0), 1);
     const rowWidth = rowItems * (NODE_W + GAP) - GAP;
@@ -308,7 +308,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
         pathOptions: { offset: PROMOTE_EDGE_OFFSET },
         style: { stroke: gold ? "var(--amber)" : EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
-        labelStyle: { fill: gold ? "#000" : "var(--muted-foreground)", fontSize: 9, fontWeight: 600 },
+        // --primary-foreground is the token for text on a filled tone (pure black), matching the snapshot button.
+        labelStyle: { fill: gold ? "var(--primary-foreground)" : "var(--muted-foreground)", fontSize: 10, fontWeight: 600 },
         labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
@@ -333,24 +334,24 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     return { nodes: flowNodes, edges: flowEdges };
     // `now` only feeds the snapshot's relative label — one ~10-node rebuild per minute.
-  }, [graph, selectedId, showAll, now, baseName, snapshotName, reducedMotion]);
+  }, [graph, selectedId, now, baseName, snapshotName, reducedMotion]);
 
   useEffect(() => {
     if (nodes.length === 0) {
       return;
     }
-    const signature = `${showAll}:${nodes.length}`;
+    const signature = `${nodes.length}`;
     const previous = lastFitSignature.current;
     lastFitSignature.current = signature;
     // The first framing with nodes present is left to the instant `fitView` prop, so
     // the graph never slides in from the top-left on load. Only reframe with an
-    // animation once the signature actually changes (a `showAll` toggle or a worktree
-    // appearing/disappearing). Re-running the effect with an unchanged signature (e.g.
-    // StrictMode's second mount invocation) is a no-op.
+    // animation once the signature actually changes (a worktree appearing/disappearing).
+    // Re-running the effect with an unchanged signature (e.g. StrictMode's second mount
+    // invocation) is a no-op.
     if (previous !== null && previous !== signature) {
       reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 280 });
     }
-  }, [showAll, nodes.length, reactFlow]);
+  }, [nodes.length, reactFlow]);
 
   // Reframe when the pane resizes (window or split divider), so the graph scales to fit.
   // The first observation fires on mount, which the initial fitView already covers.
@@ -385,7 +386,12 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
   // React Flow makes each node's wrapper the tab stop (nodesFocusable); Enter/Space on the
   // focused node selects it, mirroring a click. The summary node stays inert, like onNodeClick.
+  // Escape deselects — the keyboard counterpart of the pane-click deselect.
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      onSelect(null);
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") {
       return;
     }
@@ -482,7 +488,7 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     ...(label
       ? {
           label,
-          labelStyle: { fill: "var(--muted-foreground)", fontSize: 9, opacity },
+          labelStyle: { fill: "var(--muted-foreground)", fontSize: 10, opacity },
           labelBgStyle: { fill: "var(--surface-3)", fillOpacity: 1, opacity },
           labelBgPadding: [6, 3] as [number, number],
           labelBgBorderRadius: 9,

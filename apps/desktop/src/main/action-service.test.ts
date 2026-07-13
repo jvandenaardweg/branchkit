@@ -212,6 +212,45 @@ describe("runProjectAction", () => {
     it("cancel is a no-op for an unknown runId", () => {
       expect(() => cancel("does-not-exist")).not.toThrow();
     });
+
+    it("refuses a second concurrent action on the same project without touching its state", async () => {
+      let resolveRun: () => void = () => {};
+      h.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
+
+      const first = run({ runId: "run-a", request: { kind: "refresh" } });
+      await vi.waitFor(() => expect(h.runAction).toHaveBeenCalled());
+
+      const second = run({ runId: "run-b", request: { kind: "promote", worktreePath: "/repo/wt" } });
+      const result = await second.promise;
+
+      expect(result).toEqual({ code: 1, error: "another action (refresh) is already running for this project — wait for it to finish" });
+      expect(second.events).toContainEqual({ type: "exit", data: "1" });
+      // The refused run never registered, started a snapshot run, or ran the action.
+      expect(h.runAction).toHaveBeenCalledTimes(1);
+      expect(h.snapStart).toHaveBeenCalledTimes(1);
+
+      resolveRun();
+      await first.promise;
+      expect(isBusy()).toBe(false);
+    });
+
+    it("allows concurrent actions on different projects", async () => {
+      let resolveRun: () => void = () => {};
+      h.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
+
+      const first = run({ projectId: "p1", runId: "run-a", request: { kind: "refresh" } });
+      await vi.waitFor(() => expect(h.runAction).toHaveBeenCalled());
+
+      const second = run({ projectId: "p2", runId: "run-b", request: { kind: "backup" } });
+      const result = await second.promise;
+
+      expect(result).toEqual({ code: 0 });
+      expect(h.runAction).toHaveBeenCalledTimes(2);
+
+      resolveRun();
+      await first.promise;
+      expect(isBusy()).toBe(false);
+    });
   });
 
   describe("snapshot-rebuilding kinds", () => {

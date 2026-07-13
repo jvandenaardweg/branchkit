@@ -97,7 +97,9 @@ export function BackupsSection({
           confirm ? (
             <>
               <span className="font-mono">{confirm.name}</span>
-              {confirm.mode === "restore" ? " — overwrites base and snapshot; the current base is saved as a new backup first." : null}
+              {confirm.mode === "restore"
+                ? " — overwrites base and snapshot; the current base is saved as a new backup first."
+                : " and all its data will be permanently deleted."}
             </>
           ) : undefined
         }
@@ -119,7 +121,7 @@ export function BackupsSection({
           ) : behindMain.length ? (
             <MigrationList
               items={behindMain}
-              title={`${behindMain.length} migration(s) behind the main checkout — run your migrations after restoring`}
+              title={`${behindMain.length} migration${behindMain.length === 1 ? "" : "s"} behind the main checkout — run your migrations after restoring`}
               tone="amber"
             />
           ) : null

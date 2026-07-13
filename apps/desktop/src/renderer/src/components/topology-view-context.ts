@@ -6,6 +6,10 @@ import type { SelectionId } from "./topology-canvas";
 
 export interface TopologyViewContextValue {
   busy: ActionKind | null;
+  /** The whole in-flight request (kind + target worktree), for target-scoped busy labels. */
+  busyRequest: ActionRequest | null;
+  /** Aborts the window's in-flight action run (no-op when idle). */
+  cancel: () => void;
   clear: () => void;
   error: string | null;
   graph: TopologyGraph | null;
@@ -15,7 +19,6 @@ export interface TopologyViewContextValue {
   run: (request: ActionRequest) => Promise<ActionResult | null>;
   selectedId: SelectionId;
   setSelectedId: (id: SelectionId) => void;
-  showAll: boolean;
 }
 
 export const TopologyViewContext = createContext<TopologyViewContextValue | null>(null);

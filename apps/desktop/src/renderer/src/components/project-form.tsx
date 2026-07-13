@@ -1,6 +1,7 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { type ProjectInput, projectInputSchema } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
+import { FieldError } from "@branchkit/ui/components/field";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Notice } from "@branchkit/ui/components/notice";
@@ -33,6 +34,8 @@ export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 interface ProjectFormProps {
   /** The project being edited (creation goes through the setup wizard). */
   initial: ProjectSummary;
+  /** Leaves the settings screen (back to the project's topology). */
+  onClose?: () => void;
   onDelete?: (id: string) => Promise<void>;
   onSectionChange: (section: ProjectSection) => void;
   /** Persists a normalized input (autosaved; no navigation). */
@@ -189,7 +192,7 @@ function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPrevie
   );
 }
 
-export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
+export function ProjectForm({ initial, section, onClose, onSectionChange, onSubmit, onDelete }: ProjectFormProps) {
   const { control, handleSubmit, watch, setValue, setError, getValues, formState } = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: fromSummary(initial),
@@ -481,7 +484,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
     },
     {
       value: "integrations",
-      label: "AI Harnesses",
+      label: "AI Agents",
       icon: BotIcon,
       description: `Let coding tools provision a database branch for every worktree they create in ${initial.name}.`,
     },
@@ -512,6 +515,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
       active={section}
       description={activeMeta.description}
       nav={nav}
+      onClose={onClose}
       onNavigate={(value) => onSectionChange(value as ProjectSection)}
       status={saveState}
       title={activeMeta.label}
@@ -579,25 +583,24 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                       autoCorrect="off"
                       name="baseConnectionString"
                       onChange={(event) => setValue("baseConnectionString", event.target.value, { shouldValidate: true })}
-                      placeholder="postgres://postgres:postgres@localhost:5432/postgres"
+                      placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"
                       spellCheck={false}
                       value={connection ?? ""}
                     />
                     <InputGroupAddon align="inline-end">
-                      <InputGroupButton disabled={!connection || testing} onClick={test}>
-                        {testing ? (
-                          <>
-                            <RefreshIcon aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
-                            Testing…
-                          </>
-                        ) : (
-                          "Test"
-                        )}
+                      <InputGroupButton disabled={!connection} loading={testing} onClick={test}>
+                        {testing ? "Testing…" : "Test"}
                       </InputGroupButton>
                     </InputGroupAddon>
                   </InputGroup>
-                  {errors.baseConnectionString?.message ? <p className="text-red text-xs">{errors.baseConnectionString.message}</p> : null}
-                  {testResult ? <TestResultBadge result={testResult} /> : null}
+                  {errors.baseConnectionString?.message ? (
+                    <FieldError className="text-red text-xs">{errors.baseConnectionString.message}</FieldError>
+                  ) : null}
+                  {/* role=status so the test outcome (and the "Testing…" swap above) is announced when it appears. */}
+                  <div role="status">
+                    {testing ? <span className="sr-only">Testing connection…</span> : null}
+                    {!testing && testResult ? <TestResultBadge result={testResult} /> : null}
+                  </div>
                 </div>
               }
               description="The base Postgres connection. The role must be able to CREATE DATABASE."
@@ -676,7 +679,7 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
           <SettingsSection>
             <SettingRow
               control={<FormSelect control={control} name="injection.mode" options={INJECTION_OPTIONS} selectClassName="w-[180px]" />}
-              description="How the per-worktree connection string reaches your app after create."
+              description="Write it into the worktree's env file, hand it to a command, or only display it in the app."
               label="Mode"
             />
             {injectionMode === "file" ? (
@@ -688,7 +691,12 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
                   }
                   label="Target file"
                 />
-                <SettingRow control={<FormInput control={control} name="injection.key" />} label="Key" layout="stacked" />
+                <SettingRow
+                  control={<FormInput control={control} name="injection.key" placeholder="DATABASE_URL" />}
+                  description="The variable name written to the env file."
+                  label="Key"
+                  layout="stacked"
+                />
                 {injectionAutoDetect ? <InjectionPreviewCallout envKey={injectionKey ?? ""} preview={injectionPreview} /> : null}
                 {targetChoice === TARGET_CUSTOM ? (
                   <SettingRow
@@ -763,20 +771,20 @@ export function ProjectForm({ initial, section, onSectionChange, onSubmit, onDel
 function TestResultBadge({ result }: { result: TestConnectionResult }) {
   if (!result.ok) {
     return (
-      <span className="text-red text-xs">
+      <Notice tone="red">
         <XIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
         {result.error}
-      </span>
+      </Notice>
     );
   }
   return (
-    <span className="text-xs">
+    <span className="flex flex-col gap-1.5 text-xs">
       <span className="text-green">
         <CircleCheckIcon aria-hidden className="mr-1 inline size-3.5 align-middle" />
         {result.serverVersion ? `Postgres ${result.serverVersion}` : "connected"}
         {result.isSuperuser ? " · superuser" : result.canCreateDatabase ? " · can create DB" : ""}
       </span>
-      {result.warning ? <span className="text-amber"> · {result.warning}</span> : null}
+      {result.warning ? <Notice tone="amber">{result.warning}</Notice> : null}
     </span>
   );
 }

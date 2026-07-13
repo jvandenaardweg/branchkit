@@ -1,9 +1,10 @@
 import { Button } from "@branchkit/ui/components/button";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import { memo, useEffect, useRef, useState } from "react";
 
 import type { ActivityEntry } from "../hooks/use-action-runner";
-import { ChevronDownIcon, RefreshIcon } from "./icons";
+import { ChevronDownIcon } from "./icons";
 import { useActivityEvents } from "./topology-view-context";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
@@ -44,7 +45,16 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
   return latest;
 }
 
-export function ActivityLog({ busy, onClear }: { busy: boolean; onClear: () => void }) {
+export function ActivityLog({
+  busy,
+  onCancel,
+  onClear,
+}: {
+  busy: boolean;
+  /** Aborts the streaming run — shown as a Cancel button while busy. */
+  onCancel?: () => void;
+  onClear: () => void;
+}) {
   // Subscribed here (not via props) so per-event re-renders stay inside the log.
   const events = useActivityEvents();
   const [expanded, setExpanded] = useState(false);
@@ -92,12 +102,22 @@ export function ActivityLog({ busy, onClear }: { busy: boolean; onClear: () => v
   if (!expanded) {
     return (
       <div className="flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
-        {events.length > 0 ? (
-          <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
-        ) : (
-          <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
-        )}
+        {/* role=status: the latest line (and the busy spinner's presence) is the one progress
+            signal assistive tech gets for an in-flight run — announce it politely. */}
+        <span className="flex min-w-0 flex-1 items-center gap-2" role="status">
+          {busy ? <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+          {busy ? <span className="sr-only">Action running.</span> : null}
+          {events.length > 0 ? (
+            <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
+          ) : (
+            <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
+          )}
+        </span>
+        {busy && onCancel ? (
+          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
         {events.length > 0 ? (
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear
@@ -113,10 +133,21 @@ export function ActivityLog({ busy, onClear }: { busy: boolean; onClear: () => v
   return (
     <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card">
       <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
-        {busy ? <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" /> : null}
-        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
-          Activity <span className="font-normal text-faint text-xs">· {events.length} event(s)</span>
+        {busy ? <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+        <span className="sr-only" role="status">
+          {busy ? "Action running." : ""}
         </span>
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-sm">
+          Activity{" "}
+          <span className="font-normal text-faint text-xs">
+            · {events.length} event{events.length === 1 ? "" : "s"}
+          </span>
+        </span>
+        {busy && onCancel ? (
+          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
         {events.length > 0 ? (
           <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
             Clear

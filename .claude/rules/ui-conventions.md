@@ -17,7 +17,8 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
    (`labeled-field`), `Checkbox`/`CheckboxField`, `Select` (`select-simple` wrapper or the
    compositional `select` parts), `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
    (on Alert), `EmptyState` (on Empty), `Tooltip`, `Collapsible`, `DropdownMenu`,
-   `AlertDialog`, Sonner `Toaster`/`toast`. App-side: `ConfirmDialog`, `useToast` (action
+   `AlertDialog`, `Spinner` (the one loading indicator — never hand-roll a spinning icon),
+   Sonner `Toaster`/`toast`. App-side: `ConfirmDialog`, `useToast` (action
    outcomes fire automatically via `use-action-runner` + `shared/action-outcome`).
 2. **Add/upgrade shadcn components via the CLI, never by hand**:
    `pnpm dlx shadcn@latest add <name> -c packages/ui`, then

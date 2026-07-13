@@ -3,6 +3,7 @@
 export {
   Archive as ArchiveIcon,
   ArrowDown as ArrowDownIcon,
+  ArrowLeft as ArrowLeftIcon,
   ArrowUp as ArrowUpIcon,
   Ban as BlockedIcon,
   Bot as BotIcon,

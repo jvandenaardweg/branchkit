@@ -12,6 +12,8 @@ import type { SelectionId } from "./topology-canvas";
 
 interface DetailPanelProps {
   busy: ActionKind | null;
+  /** The in-flight action's target worktree (if any), so busy labels only show on the acted-on worktree. */
+  busyWorktreePath: string | null;
   graph: TopologyGraph;
   naming: NamingSettings;
   onAction: (request: ActionRequest) => void;
@@ -45,6 +47,7 @@ function HeaderName({ name }: { name: string }) {
  */
 export const DetailPanel = memo(function DetailPanel({
   busy,
+  busyWorktreePath,
   graph,
   naming,
   onAction,
@@ -93,8 +96,17 @@ export const DetailPanel = memo(function DetailPanel({
         variant="snapshot"
       />
     );
-  } else if (selectedId === "orphans") {
-    body = <OrphansDetail busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />;
+  } else if (selectedId === "orphans" || selectedId?.startsWith("orphan:")) {
+    body = (
+      <OrphansDetail
+        busy={busy}
+        highlightedName={selectedId.startsWith("orphan:") ? selectedId.slice("orphan:".length) : null}
+        onAction={onAction}
+        onSetProtected={onSetProtected}
+        orphans={graph.orphans}
+        reachable={reachable}
+      />
+    );
   } else if (selectedId?.startsWith("wt:")) {
     const wt = graph.worktrees.find((w) => `wt:${w.path}` === selectedId);
     if (wt) {
@@ -112,7 +124,9 @@ export const DetailPanel = memo(function DetailPanel({
       body = (
         <WorktreeDetail
           baseCollationMismatch={graph.base?.collationMismatch ?? null}
+          baseDbName={naming.baseDbName}
           busy={busy}
+          busyWorktreePath={busyWorktreePath}
           key={wt.path}
           onAction={onAction}
           onViewChanges={onViewChanges}

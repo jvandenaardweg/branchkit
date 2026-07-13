@@ -4,6 +4,7 @@ import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Notice } from "@branchkit/ui/components/notice";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { DataDiffPayload } from "@shared/api";
 import type { DataDiffProgress, DataDiffTableRef, RowDiff, RowDiffBucket, TableDataDiff, WorktreeNode } from "@shared/domain";
@@ -99,7 +100,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
           )}
         </div>
         <Button aria-label="Refresh" disabled={loading} onClick={refresh} size="sm" square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
+          {loading ? <Spinner aria-hidden className="size-3.5" /> : <RefreshIcon />}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-6 pt-3">
@@ -419,8 +420,9 @@ function CellValue({ value }: { value: string | null }) {
   if (value === null) {
     return <NullValue />;
   }
+  // Always set title: truncation is by pixel width (max-w-64), so short-but-wide values clip too.
   return (
-    <span className="inline-block max-w-64 truncate align-bottom" title={value.length > 40 ? value : undefined}>
+    <span className="inline-block max-w-64 truncate align-bottom" title={value}>
       {value}
     </span>
   );

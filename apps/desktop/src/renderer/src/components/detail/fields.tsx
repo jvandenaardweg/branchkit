@@ -1,3 +1,5 @@
+import { Button } from "@branchkit/ui/components/button";
+import { Notice } from "@branchkit/ui/components/notice";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
@@ -9,7 +11,7 @@ import { CheckIcon, CopyIcon } from "../icons";
 
 // Row spacing comes from the wrapping Card's flex gap, so rows carry no padding.
 // `title` lets callers supply the truncation-reveal text for a ReactNode value (a string value uses itself).
-export function Field({ label, value, mono, title }: { label: string; mono?: boolean; title?: string; value: ReactNode }) {
+export function DetailRow({ label, value, mono, title }: { label: string; mono?: boolean; title?: string; value: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
@@ -46,9 +48,9 @@ export function PathField({ label, value }: { label: string; value: string }) {
           </button>
         </Tooltip>
         <Tooltip content="Copy path">
-          <button aria-label="Copy path" className="shrink-0 cursor-pointer text-faint hover:text-foreground" onClick={copy} type="button">
+          <Button aria-label="Copy path" className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
-          </button>
+          </Button>
         </Tooltip>
       </div>
     </div>
@@ -72,14 +74,9 @@ export function CopyField({ label, value }: { label: string; value: string }) {
           {value}
         </span>
         <Tooltip content={`Copy ${label}`}>
-          <button
-            aria-label={`Copy ${label}`}
-            className="shrink-0 cursor-pointer text-faint hover:text-foreground"
-            onClick={copy}
-            type="button"
-          >
+          <Button aria-label={`Copy ${label}`} className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
             {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
-          </button>
+          </Button>
         </Tooltip>
       </div>
     </div>
@@ -87,9 +84,8 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 export function MigrationList({ items, title, tone }: { items: string[]; title: string; tone: "amber" | "red" }) {
-  const toneClass = tone === "red" ? "border-red/30 bg-red-soft text-red-bright" : "bg-amber-soft text-amber";
   return (
-    <div className={cn("flex flex-col gap-1.5 rounded-lg border border-transparent px-3 py-2 text-xs", toneClass)}>
+    <Notice className="flex flex-col gap-1.5" tone={tone}>
       <p>{title}</p>
       <ul className="flex flex-col gap-0.5 font-mono opacity-90">
         {items.map((name) => (
@@ -98,6 +94,6 @@ export function MigrationList({ items, title, tone }: { items: string[]; title: 
           </li>
         ))}
       </ul>
-    </div>
+    </Notice>
   );
 }

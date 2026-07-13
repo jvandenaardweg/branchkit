@@ -1,3 +1,4 @@
+import { Alert, AlertDescription, AlertTitle } from "@branchkit/ui/components/alert";
 import { Badge, DOT_TONES, TONES, type Tone } from "@branchkit/ui/components/badge";
 import { BUTTON_VARIANT_KEYS, Button } from "@branchkit/ui/components/button";
 import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from "@branchkit/ui/components/button-group";
@@ -5,6 +6,15 @@ import { Card } from "@branchkit/ui/components/card";
 import { Checkbox } from "@branchkit/ui/components/checkbox";
 import { CheckboxField } from "@branchkit/ui/components/checkbox-field";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@branchkit/ui/components/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,12 +25,18 @@ import {
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
+import { Label } from "@branchkit/ui/components/label";
 import { Field } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { Select } from "@branchkit/ui/components/select-simple";
+import { Separator } from "@branchkit/ui/components/separator";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { Switch } from "@branchkit/ui/components/switch";
+import { Textarea } from "@branchkit/ui/components/textarea";
+import { Toggle } from "@branchkit/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { IntegrationStatus } from "@shared/api";
 import type { MigrationSqlSummary } from "@shared/domain";
@@ -78,6 +94,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <ButtonGroupSection />
       <BadgesSection />
       <StatusIconsSection />
+      <SpinnerSection />
       <StepIndicatorSection />
       <SetupStepIconSection />
       <CliDemoTerminalSection />
@@ -89,6 +106,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <CheckboxSection />
       <SwitchSection />
       <SegmentedSection />
+      <ToggleSection />
       <MenuSection />
       <PopoverSection />
       <CollapsibleSection />
@@ -101,6 +119,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <TooltipSection />
       <ToastSection />
       <ConfirmDialogSection />
+      <DialogSection />
       <SwatchSection />
     </Page>
   );
@@ -125,6 +144,14 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+      <p className="text-muted-foreground text-xs">loading — the one busy-button pattern (spinner + aria-busy + disabled)</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {BUTTON_VARIANT_KEYS.map((variant) => (
+          <Button key={variant} loading variant={variant}>
+            {variant}
+          </Button>
+        ))}
+      </div>
       <p className="text-muted-foreground text-xs">square (icon-only)</p>
       {BUTTON_SIZES.map((size) => (
         <div className="flex flex-wrap items-center gap-2" key={`square-${size}`}>
@@ -232,9 +259,20 @@ function BadgesSection() {
       <Notice tone="red">Red notice (sm) — errors and blocked states.</Notice>
       <Notice tone="amber">Amber notice (sm) — warnings and overwrite advisories.</Notice>
       <Notice tone="green">Green notice (sm) — success confirmations.</Notice>
-      <Notice size="md" tone="red">
-        Red notice (md) — screen-level banner, e.g. Postgres unreachable.
+      <Notice size="md" tone="amber">
+        Amber notice (md) — upstream Alert density for standalone callouts.
       </Notice>
+      <Notice size="lg" tone="red">
+        Red notice (lg) — screen-level banner, e.g. Postgres unreachable.
+      </Notice>
+      <Alert>
+        <AlertTitle>Raw Alert (default)</AlertTitle>
+        <AlertDescription>Neutral card-toned callout; the app normally reaches Alert through Notice.</AlertDescription>
+      </Alert>
+      <Alert variant="destructive">
+        <AlertTitle>Raw Alert (destructive)</AlertTitle>
+        <AlertDescription>Upstream destructive variant, kept for shadcn parity.</AlertDescription>
+      </Alert>
     </Card>
   );
 }
@@ -246,6 +284,24 @@ const MIGRATION_STATES: { label: string; state: string; tone: StatusTone }[] = [
   { label: "ahead", state: "ahead", tone: "red" },
   { label: "behind", state: "behind", tone: "red" },
 ];
+
+function SpinnerSection() {
+  return (
+    <Card>
+      <SectionTitle>Spinner</SectionTitle>
+      <p className="text-faint text-xs">
+        The one loading indicator — never hand-roll a spinning icon. Sized via className; Button's `loading` renders it automatically. Pass
+        aria-hidden when adjacent text or a live region already announces the loading state.
+      </p>
+      <div className="flex items-center gap-4">
+        <Spinner className="size-3 text-muted-foreground" />
+        <Spinner className="size-3.5 text-muted-foreground" />
+        <Spinner className="text-muted-foreground" />
+        <Spinner className="size-5" />
+      </div>
+    </Card>
+  );
+}
 
 function StatusIconsSection() {
   return (
@@ -352,7 +408,7 @@ const HOOK_ROW_FIXTURE: Omit<IntegrationStatus, "label" | "state" | "tool" | "de
 function HookToolRowSection() {
   return (
     <Card>
-      <SectionTitle>HookToolRow (wizard agent step + settings' AI Harnesses)</SectionTitle>
+      <SectionTitle>HookToolRow (wizard AI Agents step + settings' AI Agents)</SectionTitle>
       <div className="max-w-md">
         <Card padding="none">
           <div className="divide-y divide-border">
@@ -447,6 +503,14 @@ function FormSection() {
           </InputGroupAddon>
         </InputGroup>
       </Field>
+      <Field hint="Multi-line prose; border-only focus like Input." label="Textarea">
+        <Textarea placeholder="Notes…" />
+      </Field>
+      <div className="flex items-center gap-2">
+        <Label htmlFor="gallery-raw-label">Raw Label</Label>
+        <Checkbox id="gallery-raw-label" />
+        <span className="text-faint text-xs">bare Label + control association; prefer Field for full rows</span>
+      </div>
     </Card>
   );
 }
@@ -605,6 +669,37 @@ function SegmentedSection() {
         ]}
         value={show}
       />
+    </Card>
+  );
+}
+
+function ToggleSection() {
+  const [pressed, setPressed] = useState(false);
+  const [group, setGroup] = useState<string[]>(["one"]);
+  return (
+    <Card>
+      <SectionTitle>Toggle, ToggleGroup, Separator</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Toggle aria-label="Toggle example" onPressedChange={setPressed} pressed={pressed}>
+          Toggle
+        </Toggle>
+        <Toggle aria-label="Outline toggle" variant="outline">
+          Outline
+        </Toggle>
+        <ToggleGroup onValueChange={setGroup} value={group}>
+          <ToggleGroupItem value="one">One</ToggleGroupItem>
+          <ToggleGroupItem value="two">Two</ToggleGroupItem>
+          <ToggleGroupItem value="three">Three</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <p className="text-faint text-xs">SegmentedControl wraps ToggleGroup for single-select; these are the raw parts.</p>
+      <div className="flex h-6 items-center gap-3 text-muted-foreground text-xs">
+        <span>above</span>
+        <Separator orientation="vertical" />
+        <span>beside</span>
+      </div>
+      <Separator />
+      <p className="text-faint text-xs">Separator — horizontal (above) and vertical (inline).</p>
     </Card>
   );
 }
@@ -926,11 +1021,11 @@ function ConfirmDialogSection() {
         title="Restore backup?"
         tone="snapshot"
       >
-        <Notice tone="amber">2 migration(s) behind the main checkout — run your migrations after restoring.</Notice>
+        <Notice tone="amber">2 migrations behind the main checkout — run your migrations after restoring.</Notice>
       </ConfirmDialog>
       <ConfirmDialog
         busy={busy}
-        busyLabel="promoting…"
+        busyLabel="Promoting…"
         confirmLabel="Promote to base"
         description="Confirm starts a 3-second fake run; both buttons lock while it's busy."
         onConfirm={() => {
@@ -945,6 +1040,33 @@ function ConfirmDialogSection() {
         title="Promote branch?"
         tone="snapshot"
       />
+    </Card>
+  );
+}
+
+function DialogSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <SectionTitle>Dialog (plain, informational)</SectionTitle>
+      <p className="text-faint text-xs">
+        Non-alert modal for read-only content (e.g. the changelog viewer): light-dismiss via Esc/outside click, role="dialog". Confirms stay
+        on ConfirmDialog/AlertDialog.
+      </p>
+      <Button onClick={() => setOpen(true)} variant="outline">
+        Open dialog
+      </Button>
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Informational dialog</DialogTitle>
+            <DialogDescription>Read-only content; Esc or a click outside closes it.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose>Close</DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

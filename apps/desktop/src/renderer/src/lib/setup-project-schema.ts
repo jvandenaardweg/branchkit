@@ -14,8 +14,12 @@ import { z } from "zod";
 
 export const setupProjectSchema = z.object({
   name: z.string().trim().min(1),
-  /** The ORM card selection; "none" is the "Other" card (raw SQL / unsupported ORM / no migrations). */
-  orm: z.enum(["prisma", "drizzle", "none"]),
+  /**
+   * The ORM card selection; "none" is the "Other" card (raw SQL / unsupported ORM / no migrations).
+   * Null until the user picks a card or detection settles on one — the picker starts blank rather
+   * than pre-selecting "Other" for a repo it hasn't looked at yet.
+   */
+  orm: z.enum(["prisma", "drizzle", "none"]).nullable().refine(Boolean, "Choose the migration tool this project uses."),
   repo: z.custom<RepoDirPick | null>().refine((repo) => Boolean(repo?.isGitRepo), "Choose a git repository."),
   connection: z.string().refine((value) => {
     const baseDb = dbNameFromConnectionString(value);

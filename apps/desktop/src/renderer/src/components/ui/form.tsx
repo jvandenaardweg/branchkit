@@ -39,18 +39,24 @@ type BareControlProps<T extends FieldValues> = Pick<FormControlProps<T>, "classN
  * Wires a bare control to the label + hint published by its enclosing {@link Field} /
  * SettingRow (via {@link useFieldControlContext}) and to its own error node: returns the
  * control `id`, `aria-invalid`, and an `aria-describedby` pointing at the hint(s) and — when
- * present — the {@link ControlError}, plus that error's stable id. Only controls whose
- * primitive forwards arbitrary props (Input, Switch) apply the id/aria; every adapter still
- * renders ControlError, whose `role="alert"` announces the message on appearance.
+ * present — the {@link ControlError}, plus that error's stable id and the label's id (for
+ * `aria-labelledby` on non-labelable roots like the segmented control). Every adapter
+ * applies the wiring and renders ControlError, whose `role="alert"` announces the message
+ * on appearance.
  */
 function useControlAria(hasError: boolean): {
   aria: { "aria-describedby"?: string; "aria-invalid"?: true; id?: string };
   errorId: string;
+  labelId?: string;
 } {
   const ctx = useFieldControlContext();
   const errorId = useId();
   const describedBy = [ctx?.describedBy, hasError ? errorId : null].filter(Boolean).join(" ") || undefined;
-  return { aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId }, errorId };
+  return {
+    aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId },
+    errorId,
+    labelId: ctx?.labelId,
+  };
 }
 
 /** Validation message shown directly under a bare control, matching the {@link Field} error style. */
@@ -123,10 +129,18 @@ export function FormSelect<T extends FieldValues, V extends string>({
   selectClassName,
 }: FormSelectProps<T, V>) {
   const { field, fieldState } = useController({ control, name });
+  const { aria, errorId } = useControlAria(Boolean(fieldState.error));
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Select className={selectClassName} disabled={disabled} onValueChange={field.onChange} options={options} value={field.value as V} />
-      <ControlError error={fieldState.error} />
+      <Select
+        className={selectClassName}
+        disabled={disabled}
+        onValueChange={field.onChange}
+        options={options}
+        value={field.value as V}
+        {...aria}
+      />
+      <ControlError error={fieldState.error} id={errorId} />
     </div>
   );
 }
@@ -143,10 +157,18 @@ export function FormSegmentedControl<T extends FieldValues, V extends string>({
   options,
 }: FormSegmentedControlProps<T, V>) {
   const { field, fieldState } = useController({ control, name });
+  const { aria, errorId, labelId } = useControlAria(Boolean(fieldState.error));
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <SegmentedControl onValueChange={field.onChange} options={options} value={field.value as V} />
-      <ControlError error={fieldState.error} />
+      <SegmentedControl
+        aria-describedby={aria["aria-describedby"]}
+        aria-labelledby={labelId}
+        id={aria.id}
+        onValueChange={field.onChange}
+        options={options}
+        value={field.value as V}
+      />
+      <ControlError error={fieldState.error} id={errorId} />
     </div>
   );
 }

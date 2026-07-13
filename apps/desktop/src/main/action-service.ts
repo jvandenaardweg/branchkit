@@ -6,7 +6,7 @@
  */
 import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
 
-import { type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
+import { type ActionKind, type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { invalidateDataDiffCache } from "./data-diff";
@@ -19,8 +19,16 @@ import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 
-/** Per-run AbortControllers so an action can be cancelled from either surface. */
-const runControllers = new Map<string, AbortController>();
+/** One in-flight run: its AbortController plus enough identity to detect conflicts. */
+interface RegisteredRun {
+  controller: AbortController;
+  kind: ActionKind;
+  projectId: string;
+  worktreePath?: string;
+}
+
+/** Per-run registry so an action can be cancelled from either surface and conflicting runs refused. */
+const runControllers = new Map<string, RegisteredRun>();
 
 /** True while any action is running — the tray disables destructive items while busy. */
 export function isBusy(): boolean {
@@ -28,7 +36,7 @@ export function isBusy(): boolean {
 }
 
 export function cancel(runId: string): void {
-  runControllers.get(runId)?.abort();
+  runControllers.get(runId)?.controller.abort();
 }
 
 export interface RunProjectActionArgs {
@@ -78,9 +86,23 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     return { code: 1, error };
   }
 
+  // Mutual exclusion, per project: dump/restore-based actions rewrite base/snapshot, so
+  // two concurrent runs against the same project (window + tray + auto-provision are
+  // independent entry points) could interleave destructively. Refuse — never queue — so
+  // a destructive op can't fire later than the user expects. Other projects may run.
+  const conflict = [...runControllers.values()].find((run) => run.projectId === projectId);
+  if (conflict) {
+    const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
+    onEvent({ type: "error", data: error });
+    onEvent({ type: "exit", data: "1" });
+    const result: ActionResult = { code: 1, error };
+    showNotification(notifier(result));
+    return result;
+  }
+
   const connectionString = project.baseConnectionString;
   const controller = new AbortController();
-  runControllers.set(runId, controller);
+  runControllers.set(runId, { controller, kind: request.kind, projectId, worktreePath: request.worktreePath });
 
   // Pre-abort any running data-diff compute: a promote/drop terminates its
   // connections mid-query, and an early abort reads as a clean cancellation
