@@ -34,6 +34,24 @@ function stdinPayload(payload: unknown): { readStdin: () => Promise<string> } {
   return { readStdin: () => Promise.resolve(typeof payload === "string" ? payload : JSON.stringify(payload)) };
 }
 
+/**
+ * cli() + the notes the hook commands emit. note() writes to process.stderr
+ * directly (never the CLI io — stdout is reserved for hook output), so the
+ * harness's `err` capture can't see it; spy on the stream itself.
+ */
+async function cliCapturingNotes(
+  argv: string[],
+  depsOverrides: Parameters<typeof cli>[1] = {}
+): Promise<{ code: number; notes: string; out: string[] }> {
+  const spy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  try {
+    const { code, out } = await cli(argv, depsOverrides);
+    return { code, notes: spy.mock.calls.map((call) => String(call[0])).join(""), out };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
 suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Postgres)", () => {
   const activeTools = tools;
   if (!activeTools) {
@@ -173,9 +191,9 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
       // Pinned: the drop opt-in never overrides a pin.
       await pinDb(devDb);
-      const pinned = await cli(["claude-remove"], stdinPayload({ worktree_path: wt }));
+      const pinned = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wt }));
       expect(pinned.code).toBe(0);
-      expect(pinned.err.join("")).toContain("is protected");
+      expect(pinned.notes).toContain("is protected");
       expect(await server.dbExists(devDb)).toBe(true);
       expect(await dbComment(devDb)).toContain("worktreeRemovedAt");
 
@@ -183,22 +201,22 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       const wtB = repo.addWorktree("feat-b");
       const devDbB = devDbFor("feat-b");
       await server.run("postgres", `CREATE DATABASE "${devDbB}"`);
-      const foreign = await cli(["claude-remove"], stdinPayload({ worktree_path: wtB }));
+      const foreign = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wtB }));
       expect(foreign.code).toBe(0);
-      expect(foreign.err.join("")).toContain("was not cloned by branchkit");
+      expect(foreign.notes).toContain("was not cloned by branchkit");
       expect(await server.dbExists(devDbB)).toBe(true);
       expect(await dbComment(devDbB)).toContain("worktreeRemovedAt");
     }, 120_000);
 
     it("never fails the hook: malformed stdin and a missing worktree_path are notes, exit 0", async () => {
-      const garbage = await cli(["claude-remove"], stdinPayload("not json"));
+      const garbage = await cliCapturingNotes(["claude-remove"], stdinPayload("not json"));
       expect(garbage.code).toBe(0);
-      expect(garbage.err.join("")).toContain("warning:");
+      expect(garbage.notes).toContain("warning:");
       expect(garbage.out.filter((l) => l.trim().length > 0)).toEqual([]);
 
-      const empty = await cli(["claude-remove"], stdinPayload({}));
+      const empty = await cliCapturingNotes(["claude-remove"], stdinPayload({}));
       expect(empty.code).toBe(0);
-      expect(empty.err.join("")).toContain("nothing to do");
+      expect(empty.notes).toContain("nothing to do");
       expect(empty.out.filter((l) => l.trim().length > 0)).toEqual([]);
     }, 120_000);
   });
@@ -228,29 +246,29 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       assertNotHostRepo(repo.root);
 
       // The primary checkout: its database is base, never a dev clone.
-      const primary = await cli(["codex-setup"], stdinPayload({ cwd: repo.root }));
+      const primary = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: repo.root }));
       expect(primary.code).toBe(0);
-      expect(primary.err.join("")).toContain("primary checkout");
+      expect(primary.notes).toContain("primary checkout");
       expect(await server.dbExists(devDbFor("main"))).toBe(false);
 
       // A detached-HEAD worktree: no branch to derive a database name from.
-      const detached = await cli(["codex-setup"], stdinPayload({ cwd: repo.addDetachedWorktree("detached") }));
+      const detached = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: repo.addDetachedWorktree("detached") }));
       expect(detached.code).toBe(0);
-      expect(detached.err.join("")).toContain("detached HEAD state");
+      expect(detached.notes).toContain("detached HEAD state");
 
       // Not a git worktree at all.
       const plainDir = join(tmp, "plain");
       mkdirSync(plainDir);
-      const plain = await cli(["codex-setup"], stdinPayload({ cwd: plainDir }));
+      const plain = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: plainDir }));
       expect(plain.code).toBe(0);
-      expect(plain.err.join("")).toContain("not inside a git worktree");
+      expect(plain.notes).toContain("not inside a git worktree");
 
       // A repo with no resolvable connection (no .env, $DATABASE_URL stubbed empty).
       const other = createRepo(tmp, "other");
       assertNotHostRepo(other.root);
-      const unmanaged = await cli(["codex-setup"], stdinPayload({ cwd: other.addWorktree("feat-x") }));
+      const unmanaged = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: other.addWorktree("feat-x") }));
       expect(unmanaged.code).toBe(0);
-      expect(unmanaged.err.join("")).toContain("not a branchkit-managed project");
+      expect(unmanaged.notes).toContain("not a branchkit-managed project");
 
       for (const res of [primary, detached, plain, unmanaged]) {
         expect(res.out.filter((l) => l.trim().length > 0)).toEqual([]);
@@ -267,10 +285,10 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       writeFileSync(join(repo.root, ".env"), "DATABASE_URL=postgres://user:pass@127.0.0.1:1/e2e_base\n");
       const wt = repo.addWorktree("feat-a");
 
-      const res = await cli(["codex-setup"], stdinPayload({ cwd: wt }));
+      const res = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: wt }));
       expect(res.code).toBe(0);
       expect(res.out.filter((l) => l.trim().length > 0)).toEqual([]);
-      expect(res.err.join("")).toContain("database provisioning failed");
+      expect(res.notes).toContain("database provisioning failed");
     }, 120_000);
   });
 
