@@ -32,6 +32,7 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { Select } from "@branchkit/ui/components/select-simple";
 import { Separator } from "@branchkit/ui/components/separator";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { Switch } from "@branchkit/ui/components/switch";
 import { Textarea } from "@branchkit/ui/components/textarea";
 import { Toggle } from "@branchkit/ui/components/toggle";
@@ -93,6 +94,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <ButtonGroupSection />
       <BadgesSection />
       <StatusIconsSection />
+      <SpinnerSection />
       <StepIndicatorSection />
       <SetupStepIconSection />
       <CliDemoTerminalSection />
@@ -282,6 +284,24 @@ const MIGRATION_STATES: { label: string; state: string; tone: StatusTone }[] = [
   { label: "ahead", state: "ahead", tone: "red" },
   { label: "behind", state: "behind", tone: "red" },
 ];
+
+function SpinnerSection() {
+  return (
+    <Card>
+      <SectionTitle>Spinner</SectionTitle>
+      <p className="text-faint text-xs">
+        The one loading indicator — never hand-roll a spinning icon. Sized via className; Button's `loading` renders it automatically. Pass
+        aria-hidden when adjacent text or a live region already announces the loading state.
+      </p>
+      <div className="flex items-center gap-4">
+        <Spinner className="size-3 text-muted-foreground" />
+        <Spinner className="size-3.5 text-muted-foreground" />
+        <Spinner className="text-muted-foreground" />
+        <Spinner className="size-5" />
+      </div>
+    </Card>
+  );
+}
 
 function StatusIconsSection() {
   return (
