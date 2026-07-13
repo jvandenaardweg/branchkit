@@ -13,12 +13,19 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts"],
+    include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts", "src/renderer/src/lib/**/*.test.ts"],
     coverage: {
       provider: "v8",
       // Non-UI code only: main process, standalone CLI, and the shared IPC/domain
-      // contract. The renderer is validated via the launch smoke-test, not vitest.
-      include: ["src/cli/**/*.ts", "src/main/**/*.ts", "src/shared/**/*.ts"],
+      // contract. The renderer is validated via the launch smoke-test, not vitest —
+      // except its pure logic modules, opted into the gate file-by-file below.
+      include: [
+        "src/cli/**/*.ts",
+        "src/main/**/*.ts",
+        "src/shared/**/*.ts",
+        "src/renderer/src/lib/relative-time.ts",
+        "src/renderer/src/lib/setup-project-schema.ts",
+      ],
       exclude: [
         "src/**/*.test.ts",
         // Docker-gated e2e infrastructure (harness + fixtures). Without Docker these
