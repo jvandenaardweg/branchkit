@@ -20,6 +20,8 @@ export interface GitRepo {
   commitAll(message: string): void;
   /** `git worktree add -b <branch>` into a sibling dir; returns the realpath'd dir. */
   addWorktree(branch: string): string;
+  /** `git worktree add --detach` into a sibling dir (HEAD, no branch); returns the realpath'd dir. */
+  addDetachedWorktree(alias: string): string;
   /** rm -rf the worktree dir; `pruneRecord` also runs `git worktree prune`. */
   removeWorktree(dir: string, opts?: { pruneRecord?: boolean }): void;
 }
@@ -55,6 +57,11 @@ function repoHandle(root: string): GitRepo {
     addWorktree(branch: string): string {
       const dir = join(realParent, `${name}-${dirNameForBranch(branch)}`);
       git(["worktree", "add", "-b", branch, dir]);
+      return realpathSync(dir);
+    },
+    addDetachedWorktree(alias: string): string {
+      const dir = join(realParent, `${name}-${dirNameForBranch(alias)}`);
+      git(["worktree", "add", "--detach", dir]);
       return realpathSync(dir);
     },
     removeWorktree(dir: string, opts: { pruneRecord?: boolean } = {}) {
