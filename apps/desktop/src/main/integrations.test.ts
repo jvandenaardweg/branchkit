@@ -12,7 +12,8 @@ vi.mock("electron", () => ({
   app: { isPackaged: false, getAppPath: () => "/nonexistent" },
 }));
 
-const { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration } = await import("./integrations");
+const { applyIntegration, assertIntegrationTool, getIntegrationsStatus, previewIntegration, removeIntegrationConfig } =
+  await import("./integrations");
 
 async function tmpRepo(): Promise<string> {
   return mkdtemp(join(tmpdir(), "branchkit-integrations-"));
@@ -80,6 +81,32 @@ describe("integrations FS wiring", () => {
   it("refuses a config path that escapes the repo root", () => {
     // repoDir "/" makes base+sep "//", which "/.claude/settings.json" cannot start with.
     expect(() => previewIntegration("/", "claude")).toThrow(/escapes the repo/);
+  });
+});
+
+describe("removeIntegrationConfig", () => {
+  it("strips our hooks after an apply, preserving foreign keys", async () => {
+    const repo = await tmpRepo();
+    const claudeDir = join(repo, ".claude");
+    await mkdir(claudeDir);
+    await writeFile(join(claudeDir, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } }, null, 2));
+    applyIntegration(repo, "claude");
+
+    const status = removeIntegrationConfig(repo, "claude");
+
+    expect(status.tools.find((t) => t.tool === "claude")?.state).toBe("not-configured");
+    const remaining = JSON.parse(await readFile(join(claudeDir, "settings.json"), "utf8"));
+    expect(remaining.permissions).toEqual({ allow: ["Bash(ls:*)"] });
+    expect(JSON.stringify(remaining)).not.toContain("WorktreeCreate");
+  });
+
+  it("does not create the config file when none exists", async () => {
+    const repo = await tmpRepo();
+
+    const status = removeIntegrationConfig(repo, "claude");
+
+    expect(status.tools.find((t) => t.tool === "claude")?.state).toBe("not-configured");
+    await expect(readFile(join(repo, ".claude", "settings.json"), "utf8")).rejects.toThrow();
   });
 });
 

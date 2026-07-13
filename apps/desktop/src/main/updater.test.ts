@@ -71,6 +71,7 @@ vi.mock("electron-updater", () => ({
 }));
 
 let initUpdater: () => void;
+let onUpdaterStatus: typeof import("./updater").onUpdaterStatus;
 
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   const listener = handledChannels.get(channel);
@@ -93,7 +94,7 @@ beforeEach(async () => {
   windows.length = 0;
   windows.push(fakeWin);
   // Fresh module each test so the module-level `updaterPromise`/`lastStatus` memoization is reset.
-  ({ initUpdater } = await import("./updater"));
+  ({ initUpdater, onUpdaterStatus } = await import("./updater"));
 });
 
 afterEach(() => {
@@ -263,6 +264,34 @@ describe("initUpdater", () => {
     expect(await invoke(IPC.updateGetState)).toEqual({ state: "available", version: "3.1.0", releaseNotes: "notes" });
   });
 
+  it("broadcasts to in-process subscribers, replays the last status to late ones, and unsubscribes", async () => {
+    appState.isPackaged = true;
+    initUpdater();
+    await invokeCheck();
+
+    const early = vi.fn();
+    const unsubscribe = onUpdaterStatus(early);
+    autoUpdater.emit("checking-for-update");
+    expect(early).toHaveBeenCalledWith({ state: "checking" });
+
+    // The tray subscribes after startup checks may have run — it gets the last status replayed.
+    const late = vi.fn();
+    onUpdaterStatus(late);
+    expect(late).toHaveBeenCalledWith({ state: "checking" });
+
+    unsubscribe();
+    autoUpdater.emit("update-not-available");
+    expect(early).toHaveBeenCalledTimes(1);
+  });
+
+  it("update:install returns ok:false in dev (nothing to install)", async () => {
+    initUpdater();
+
+    expect(await invoke(IPC.updateInstall)).toEqual({ ok: false });
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
   it("update:install refuses while a DB action is running", async () => {
     appState.isPackaged = true;
     busyState.busy = true;
@@ -288,6 +317,14 @@ describe("initUpdater", () => {
     expect(autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it("update:download is a no-op in dev", async () => {
+    initUpdater();
+
+    await invoke(IPC.updateDownload);
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
   it("update:setAutoUpdate persists the flag, applies it live, and downloads a known update", async () => {
     appState.isPackaged = true;
     storeState.autoUpdateEnabled = false;
@@ -302,6 +339,49 @@ describe("initUpdater", () => {
     expect(autoUpdater.autoDownload).toBe(true);
     // Flipped on with an update already available → fetch it now.
     expect(autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("update:setAutoUpdate persists the flag in dev without loading the updater", async () => {
+    storeState.autoUpdateEnabled = false;
+    initUpdater();
+
+    expect(await invoke(IPC.updateSetAuto, true)).toBe(true);
+    expect(storeState.autoUpdateEnabled).toBe(true);
+    expect(importSpy).not.toHaveBeenCalled();
+  });
+
+  it("update:setAutoUpdate(true) without a known available update does not download", async () => {
+    appState.isPackaged = true;
+    initUpdater();
+
+    await invoke(IPC.updateSetAuto, true);
+    expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it("update:setAutoUpdate swallows a failing eager download (surfaced via the error event)", async () => {
+    appState.isPackaged = true;
+    storeState.autoUpdateEnabled = false;
+    autoUpdater.downloadUpdate = vi.fn(async () => {
+      throw new Error("dl boom");
+    });
+    initUpdater();
+    await invokeCheck();
+    autoUpdater.emit("update-available", { version: "4.0.0", releaseNotes: null });
+
+    await expect(invoke(IPC.updateSetAuto, true)).resolves.toBe(true);
+
+    // The eager download is fire-and-forget; let its rejection settle — nothing may throw.
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 0));
+    expect(autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes an array of note-less releaseNotes entries to null", async () => {
+    appState.isPackaged = true;
+    initUpdater();
+    await invokeCheck();
+
+    autoUpdater.emit("update-available", { version: "2.0.0", releaseNotes: [null, { version: "2.0.0" }, { note: "" }] });
+    expect(send).toHaveBeenLastCalledWith(IPC.updateStatus, { state: "available", version: "2.0.0", releaseNotes: null });
   });
 
   it("update:getAutoUpdate reads the stored flag", async () => {

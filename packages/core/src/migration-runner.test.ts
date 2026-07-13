@@ -1,7 +1,23 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import { describe, expect, it } from "vitest";
 
 import { runMigrateCommand } from "./migration-runner";
 import type { WorktreeOpEvent } from "./pg-ports";
+
+const execFileAsync = promisify(execFile);
+
+/** Whether `pid` is still a live (non-zombie) process; false once it's gone or reaped. */
+async function isRunning(pid: number): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
+    const stat = stdout.trim();
+    return stat !== "" && !stat.startsWith("Z");
+  } catch {
+    return false;
+  }
+}
 
 /** Collect emitted events so assertions can inspect streamed log lines. */
 function recorder() {
@@ -60,5 +76,50 @@ describe("runMigrateCommand", () => {
     // Abort once the child is running (next macrotask).
     setTimeout(() => controller.abort(), 50);
     await expect(promise).rejects.toThrow(/cancelled/);
+  });
+
+  it("kills the whole process tree on abort, not just the direct child", async () => {
+    // The reason for detached+group-kill: killing only `sh` would leave the real
+    // migration process (here: the backgrounded sleep) running after the run is
+    // reported cancelled. The grandchild echoes its pid so the test can watch it die.
+    let reportPid: (pid: number) => void = () => {};
+    const grandchildPid = new Promise<number>((resolvePid) => {
+      reportPid = resolvePid;
+    });
+    const onEvent = (event: WorktreeOpEvent) => {
+      const match = event.type === "log" ? /^grandchild:(\d+)$/.exec(event.data) : null;
+      if (match) {
+        reportPid(Number(match[1]));
+      }
+    };
+    const controller = new AbortController();
+    const promise = runMigrateCommand({
+      command: 'sleep 30 & echo "grandchild:$!"; wait',
+      connectionString: CONN,
+      cwd: process.cwd(),
+      onEvent,
+      signal: controller.signal,
+    });
+
+    const pid = await grandchildPid;
+    expect(await isRunning(pid)).toBe(true);
+    controller.abort();
+
+    await expect(promise).rejects.toThrow(/cancelled/);
+    await expect.poll(() => isRunning(pid)).toBe(false);
+  });
+
+  it("rejects with a timeout when the command outlives timeoutMs", async () => {
+    const { onEvent } = recorder();
+    await expect(
+      runMigrateCommand({ command: "sleep 30", connectionString: CONN, cwd: process.cwd(), onEvent, timeoutMs: 200 })
+    ).rejects.toThrow(/timed out after 0.2s/);
+  });
+
+  it("rejects when the process cannot be spawned", async () => {
+    const { onEvent } = recorder();
+    await expect(
+      runMigrateCommand({ command: "echo hi", connectionString: CONN, cwd: "/nonexistent-branchkit-cwd", onEvent })
+    ).rejects.toThrow(/ENOENT/);
   });
 });
