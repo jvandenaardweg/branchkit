@@ -4,6 +4,7 @@ import { Collapsible } from "@branchkit/ui/components/collapsible";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Notice } from "@branchkit/ui/components/notice";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
 import { Highlight, type PrismTheme } from "prism-react-renderer";
@@ -11,7 +12,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
 import { DataDiffView } from "./data-diff-view";
-import { CopyIcon, RefreshIcon } from "./icons";
+import { ArrowLeftIcon, CopyIcon, RefreshIcon } from "./icons";
 import { StatusToneIcon } from "./status-pill";
 import { useToast } from "./ui/toast";
 
@@ -76,7 +77,8 @@ export function ReviewChangesScreen({
       <div className="flex items-center justify-between gap-3 border-border border-b px-6 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <Button onClick={onBack} size="sm" variant="ghost">
-            ← Back
+            <ArrowLeftIcon data-icon="inline-start" />
+            Back
           </Button>
           <h2 className="min-w-0 truncate font-medium text-foreground text-sm" title={worktree.branch ?? worktree.dbName}>
             Review changes — {worktree.branch ?? worktree.dbName} vs base
@@ -141,7 +143,7 @@ function SchemaDiffView({ projectId, worktree }: { projectId: string; worktree: 
       <div className="flex items-center justify-between gap-3 px-6 pt-3">
         {diff && summary.known ? <p className={cn("text-xs", TONE_TEXT[summary.tone])}>{summary.summary}</p> : <span />}
         <Button aria-label="Refresh" disabled={loading} onClick={reload} size="sm" square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
+          {loading ? <Spinner aria-hidden className="size-3.5" /> : <RefreshIcon />}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-6 pt-3">

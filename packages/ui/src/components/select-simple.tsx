@@ -4,8 +4,13 @@ import { cn } from "@branchkit/ui/lib/utils";
 type Variant = "default" | "inline";
 
 interface SelectProps<T extends string> {
+  /** Label/hint/error wiring (from a Field/SettingRow's useFieldControl) — forwarded to the trigger button. */
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
+  "aria-required"?: boolean;
   className?: string;
   disabled?: boolean;
+  id?: string;
   mono?: boolean;
   onValueChange: (value: T) => void;
   options: ReadonlyArray<{ label: string; value: T }>;
@@ -19,8 +24,12 @@ interface SelectProps<T extends string> {
  * Filters Base UI's nullable onValueChange so consumers only ever see a `T`.
  */
 export function Select<T extends string>({
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
+  "aria-required": ariaRequired,
   className,
   disabled,
+  id,
   mono = false,
   onValueChange,
   options,
@@ -39,11 +48,15 @@ export function Select<T extends string>({
       value={value}
     >
       <SelectTrigger
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-required={ariaRequired}
         className={cn(
           variant === "inline" && "border-0 bg-transparent px-3 shadow-none dark:bg-transparent dark:hover:bg-transparent",
           mono && "font-mono",
           className
         )}
+        id={id}
       >
         <SelectValue />
       </SelectTrigger>

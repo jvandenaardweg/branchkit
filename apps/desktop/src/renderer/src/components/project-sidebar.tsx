@@ -8,6 +8,8 @@ import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 
 interface ProjectSidebarProps {
   activeId: string | null;
+  /** Which non-project screen is open (settings/gallery), so its footer button shows as active. */
+  activeScreen: "gallery" | "settings" | null;
   onAdd: () => void;
   onEdit: (project: ProjectSummary) => void;
   /** Dev-only: opens the component gallery. Absent in production builds. */
@@ -18,7 +20,17 @@ interface ProjectSidebarProps {
   width: number;
 }
 
-export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onEdit, onOpenGallery, onOpenSettings }: ProjectSidebarProps) {
+export function ProjectSidebar({
+  projects,
+  activeId,
+  activeScreen,
+  width,
+  onSelect,
+  onAdd,
+  onEdit,
+  onOpenGallery,
+  onOpenSettings,
+}: ProjectSidebarProps) {
   return (
     <aside className="flex shrink-0 flex-col border-border border-r bg-sidebar" style={{ width }}>
       {/* Traffic-light clearance + drag strip for the frameless mac window; a framed
@@ -33,7 +45,8 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
               <button
                 aria-current={project.id === activeId ? "page" : undefined}
                 className={cn(
-                  "relative flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  // pr-9 while the gear is revealed, so long names truncate short of it instead of underneath it.
+                  "relative flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring group-focus-within:pr-9 group-hover:pr-9",
                   // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
                   // active project never looks merely hovered.
                   project.id === activeId
@@ -48,7 +61,7 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
                 <div className="min-w-0 flex-1 truncate font-medium">{project.name}</div>
               </button>
               <Button
-                aria-label="Edit project"
+                aria-label={`${project.name} settings`}
                 // Centered via auto-margins (inset-y-0 + my-auto), NOT a transform: the Button's
                 // own `active:translate-y-px` press nudge would otherwise replace a centering
                 // transform and drop the button ~14px out from under the cursor, eating the click.
@@ -73,12 +86,22 @@ export function ProjectSidebar({ projects, activeId, width, onSelect, onAdd, onE
           <PlusIcon className="size-4" data-icon="inline-start" />
           Add project
         </Button>
-        <Button className="w-full justify-start" onClick={onOpenSettings} variant="ghost">
+        <Button
+          aria-current={activeScreen === "settings" ? "page" : undefined}
+          className={cn("w-full justify-start", activeScreen === "settings" && "bg-surface-3 text-foreground")}
+          onClick={onOpenSettings}
+          variant="ghost"
+        >
           <SettingsIcon className="size-4" data-icon="inline-start" />
           Settings
         </Button>
         {onOpenGallery ? (
-          <Button className="w-full justify-start" onClick={onOpenGallery} variant="ghost">
+          <Button
+            aria-current={activeScreen === "gallery" ? "page" : undefined}
+            className={cn("w-full justify-start", activeScreen === "gallery" && "bg-surface-3 text-foreground")}
+            onClick={onOpenGallery}
+            variant="ghost"
+          >
             <LayersIcon className="size-4" data-icon="inline-start" />
             Components
           </Button>

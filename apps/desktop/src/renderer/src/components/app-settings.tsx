@@ -6,7 +6,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useCachedIpcValue } from "../hooks/use-cached-ipc-value";
 import { CliDemoTerminal } from "./cli-demo-terminal";
-import { RefreshIcon, SettingsIcon, TerminalIcon } from "./icons";
+import { SettingsIcon, TerminalIcon } from "./icons";
 import { SettingRow, SettingsLayout, type SettingsNavItem, SettingsSection } from "./ui/settings-layout";
 import { useToast } from "./ui/toast";
 
@@ -37,13 +37,22 @@ export const APP_SECTIONS = ["general", "cli"] as const;
 export type AppSection = (typeof APP_SECTIONS)[number];
 
 /** The active section is driven by the route's `?section=` search param (deep-linkable). */
-export function AppSettings({ section, onSectionChange }: { section: AppSection; onSectionChange: (section: AppSection) => void }) {
+export function AppSettings({
+  onClose,
+  onSectionChange,
+  section,
+}: {
+  onClose: () => void;
+  onSectionChange: (section: AppSection) => void;
+  section: AppSection;
+}) {
   const activeMeta = SECTIONS.find((s) => s.value === section) ?? SECTIONS[0];
   return (
     <SettingsLayout
       active={section}
       description={activeMeta.description}
       nav={NAV}
+      onClose={onClose}
       onNavigate={(value) => onSectionChange(value as AppSection)}
       title={activeMeta.label}
     >
@@ -56,7 +65,9 @@ function GeneralSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
+  const [autoUpdateError, setAutoUpdateError] = useState<string | null>(null);
   const [refreshIntervalBusy, setRefreshIntervalBusy] = useState(false);
+  const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -108,8 +119,10 @@ function GeneralSection() {
     setRefreshIntervalBusy(true);
     try {
       setRefreshInterval(await window.api.settings.setRefreshInterval(Number(value)));
+      setRefreshIntervalError(null);
     } catch (err) {
       console.error("settings.setRefreshInterval failed:", err);
+      setRefreshIntervalError("Couldn't update the refresh interval.");
     } finally {
       setRefreshIntervalBusy(false);
     }
@@ -119,8 +132,10 @@ function GeneralSection() {
     setAutoUpdateBusy(true);
     try {
       setAutoUpdate(await window.api.update.setAutoUpdate(enabled));
+      setAutoUpdateError(null);
     } catch (err) {
       console.error("update.setAutoUpdate failed:", err);
+      setAutoUpdateError("Couldn't update the automatic-updates setting.");
     } finally {
       setAutoUpdateBusy(false);
     }
@@ -169,7 +184,12 @@ function GeneralSection() {
         control={
           <Switch checked={autoUpdate ?? false} disabled={autoUpdate === null || autoUpdateBusy} onCheckedChange={toggleAutoUpdate} />
         }
-        description="Download updates in the background and install them when the app restarts."
+        description={
+          <span className="flex flex-col gap-1">
+            <span>Download updates in the background and install them when the app restarts.</span>
+            {autoUpdateError ? <span className="text-red">{autoUpdateError}</span> : null}
+          </span>
+        }
         label="Automatic updates"
       />
       <SettingRow
@@ -182,7 +202,12 @@ function GeneralSection() {
             value={String(refreshInterval ?? DEFAULT_REFRESH_INTERVAL_MS)}
           />
         }
-        description="How often the window and menu bar re-read git and Postgres. Polling slows automatically while no window is visible."
+        description={
+          <span className="flex flex-col gap-1">
+            <span>How often the window and menu bar re-read git and Postgres. Polling slows automatically while no window is visible.</span>
+            {refreshIntervalError ? <span className="text-red">{refreshIntervalError}</span> : null}
+          </span>
+        }
         label="Refresh interval"
       />
     </SettingsSection>
@@ -223,7 +248,7 @@ function CliToolSection() {
 
   const stateLabel =
     status === null
-      ? "…"
+      ? "Checking…"
       : status.state === "installed"
         ? "Installed"
         : status.state === "stale"
@@ -242,28 +267,18 @@ function CliToolSection() {
         control={
           <span className="flex shrink-0 items-center gap-2">
             {canUninstall ? (
-              <Button disabled={busy} onClick={() => run("uninstall")} size="sm" variant="ghost">
-                {pending === "uninstall" ? (
-                  <>
-                    <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                    Uninstalling…
-                  </>
-                ) : (
-                  "Uninstall"
-                )}
+              <Button disabled={busy} loading={pending === "uninstall"} onClick={() => run("uninstall")} size="sm" variant="ghost">
+                {pending === "uninstall" ? "Uninstalling…" : "Uninstall"}
               </Button>
             ) : null}
-            <Button disabled={!status || status.state === "unavailable" || busy} onClick={() => run("install")} size="sm" variant="outline">
-              {pending === "install" ? (
-                <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                  Installing…
-                </>
-              ) : status?.state === "installed" ? (
-                "Reinstall"
-              ) : (
-                "Install"
-              )}
+            <Button
+              disabled={!status || status.state === "unavailable" || busy}
+              loading={pending === "install"}
+              onClick={() => run("install")}
+              size="sm"
+              variant="outline"
+            >
+              {pending === "install" ? "Installing…" : status?.state === "installed" ? "Reinstall" : "Install"}
             </Button>
           </span>
         }

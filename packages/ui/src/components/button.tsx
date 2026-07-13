@@ -1,4 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -10,6 +11,8 @@ import { cva, type VariantProps } from "class-variance-authority";
  *   - `ghost` keeps the app's muted resting text.
  *   - `square` boolean maps the text sizes onto the icon sizes (icon-only buttons).
  *   - `gap-1.5` (icon↔text) on every size (stock sm/xs use gap-1).
+ *   - `loading` boolean: leading spinner + aria-busy + disabled — the one busy-button
+ *     pattern; never hand-roll a spinner inside a Button.
  */
 
 const BUTTON_VARIANTS = {
@@ -22,8 +25,7 @@ const BUTTON_VARIANTS = {
   ghost:
     "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
   // App: soft destructive treatment (data loss), not a filled red button.
-  destructive:
-    "border-red/40 bg-red-soft text-red-bright hover:bg-red/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
+  destructive: "border-red/40 bg-red-soft text-red-bright hover:bg-red/20",
   // App: amber-filled confirm for base/snapshot overwrites (ConfirmDialog tone).
   snapshot: "bg-amber text-black hover:bg-amber/90",
   link: "text-primary underline-offset-4 hover:underline",
@@ -68,11 +70,41 @@ type ButtonProps = ButtonPrimitive.Props &
   VariantProps<typeof buttonVariants> & {
     /** Render as a square, icon-only button (equal width/height, no horizontal padding) so a single glyph sits centered. */
     square?: boolean;
+    /** Busy state: shows a leading spinner, sets aria-busy, and disables the button. */
+    loading?: boolean;
   };
 
-function Button({ className, variant = "default", size = "default", square = false, ...props }: ButtonProps) {
+function Button({
+  children,
+  className,
+  disabled,
+  loading = false,
+  variant = "default",
+  size = "default",
+  square = false,
+  ...props
+}: ButtonProps) {
   const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
-  return <ButtonPrimitive className={cn(buttonVariants({ variant, size: resolvedSize, className }))} data-slot="button" {...props} />;
+  // Match the per-size icon scale explicitly: Spinner carries its own size- class, so the
+  // base `[&_svg:not([class*='size-'])]` sizing rules deliberately skip it.
+  const spinnerSize =
+    resolvedSize === "xs" || resolvedSize === "icon-xs"
+      ? "size-3"
+      : resolvedSize === "sm" || resolvedSize === "icon-sm"
+        ? "size-3.5"
+        : undefined;
+  return (
+    <ButtonPrimitive
+      aria-busy={loading || undefined}
+      className={cn(buttonVariants({ variant, size: resolvedSize, className }))}
+      data-slot="button"
+      disabled={loading || disabled}
+      {...props}
+    >
+      {loading ? <Spinner aria-hidden className={spinnerSize} data-icon="inline-start" /> : null}
+      {children}
+    </ButtonPrimitive>
+  );
 }
 
 export { BUTTON_VARIANT_KEYS, Button, buttonVariants };

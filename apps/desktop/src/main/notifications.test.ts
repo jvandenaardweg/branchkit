@@ -37,11 +37,11 @@ describe("notificationFor", () => {
     expect(notificationFor("restoreBackup", 1)?.body).toMatch(/base/i);
   });
 
-  it("notifies on refresh/backup completion but not on their (thrown) failure", () => {
+  it("notifies on refresh/backup completion AND on their failure", () => {
     expect(notificationFor("refresh", 0)?.title).toBe("Snapshot refreshed");
     expect(notificationFor("backup", 0)?.title).toBe("Backup ready");
-    expect(notificationFor("refresh", 1)).toBeNull();
-    expect(notificationFor("backup", 1)).toBeNull();
+    expect(notificationFor("refresh", 1)?.title).toBe("Refresh failed");
+    expect(notificationFor("backup", 1)?.title).toBe("Backup failed");
   });
 
   it("notifies on collation repair success and failure", () => {

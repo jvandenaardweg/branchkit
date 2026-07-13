@@ -1,5 +1,5 @@
 import { cn } from "@branchkit/ui/lib/utils";
-import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ProjectSidebar } from "../components/project-sidebar";
@@ -20,6 +20,9 @@ function Shell() {
   const { projects } = useProjectsContext();
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
   const activeId = useParams({ strict: false }).projectId ?? null;
+  // Footer buttons mirror the same current-location treatment as project rows.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const activeScreen = pathname === "/settings" ? ("settings" as const) : pathname === "/gallery" ? ("gallery" as const) : null;
 
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
     min: SIDEBAR_MIN,
@@ -71,6 +74,7 @@ function Shell() {
     <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
+        activeScreen={activeScreen}
         onAdd={() => navigate({ to: "/add" })}
         onEdit={(project) =>
           navigate({ to: "/projects/$projectId/edit", params: { projectId: project.id }, search: { section: "project" } })
@@ -83,11 +87,13 @@ function Shell() {
       />
 
       <div
+        aria-label="Resize sidebar"
         aria-orientation="vertical"
         aria-valuemax={SIDEBAR_MAX}
         aria-valuemin={SIDEBAR_MIN}
         aria-valuenow={Math.round(sidebarWidth)}
-        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center"
+        aria-valuetext={`${Math.round(sidebarWidth)} pixels`}
+        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center outline-none"
         onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -112,7 +118,12 @@ function Shell() {
         style={{ left: sidebarWidth }}
         tabIndex={0}
       >
-        <div className={cn("w-px transition-colors", dragging ? "bg-ring" : "bg-transparent group-hover:bg-border-strong")} />
+        <div
+          className={cn(
+            "w-px transition-colors",
+            dragging ? "bg-ring" : "bg-transparent group-focus-visible:bg-ring group-hover:bg-border-strong"
+          )}
+        />
       </div>
 
       <main className="min-w-0 flex-1">

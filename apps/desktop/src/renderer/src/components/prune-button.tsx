@@ -12,7 +12,6 @@ import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
 
-import { RefreshIcon } from "./icons";
 import { useToast } from "./ui/toast";
 
 /**
@@ -111,15 +110,8 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
           ) : null}
 
           <AlertDialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
-            <Button disabled={pruning || loading || nothingToPrune} onClick={confirm}>
-              {pruning ? (
-                <>
-                  <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                  Pruning…
-                </>
-              ) : (
-                "Prune stale"
-              )}
+            <Button disabled={loading || nothingToPrune} loading={pruning} onClick={confirm}>
+              {pruning ? "Pruning…" : "Prune stale"}
             </Button>
             <Button disabled={pruning} onClick={() => setOpen(false)} variant="outline">
               {nothingToPrune ? "Close" : "Cancel"}

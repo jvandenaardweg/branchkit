@@ -8,6 +8,8 @@ import { CopyIcon, RefreshIcon } from "./icons";
 
 interface Props {
   children: ReactNode;
+  /** `screen` (default) fills the window; `panel` keeps the crash inside a pane so the shell survives. */
+  variant?: "screen" | "panel";
 }
 
 interface State {
@@ -15,11 +17,13 @@ interface State {
 }
 
 /**
- * Top-level error boundary. A render-time throw anywhere below would otherwise blank the
- * window (React unmounts the whole tree on an uncaught error), so we catch it and show a
- * centered card with the failure and recovery affordances. Deliberately self-contained: it
- * wraps the app's providers (any of which could be what threw) and its own UI leans only on
- * context-free primitives, so the fallback can always render.
+ * Error boundary. A render-time throw below would otherwise blank the window (React
+ * unmounts the whole tree on an uncaught error), so we catch it and show a centered card
+ * with the failure and recovery affordances. Deliberately self-contained: the top-level
+ * instance wraps the app's providers (any of which could be what threw) and its own UI
+ * leans only on context-free primitives, so the fallback can always render. The `panel`
+ * variant scopes a crash to one pane (e.g. the detail panel) instead of dropping the
+ * whole window mid-operation.
  */
 export class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
@@ -56,8 +60,16 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children;
     }
     const details = `${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ""}`;
+    const panel = (this.props.variant ?? "screen") === "panel";
     return (
-      <div className="flex h-screen items-center justify-center bg-background p-6 text-foreground" role="alert">
+      <div
+        className={
+          panel
+            ? "flex h-full min-w-0 items-start justify-center overflow-y-auto bg-card p-4 text-foreground"
+            : "flex h-screen items-center justify-center bg-background p-6 text-foreground"
+        }
+        role="alert"
+      >
         <Card className="w-full max-w-lg" variant="default">
           <h1 className="font-semibold text-base text-foreground outline-none" ref={this.headingRef} tabIndex={-1}>
             Something went wrong

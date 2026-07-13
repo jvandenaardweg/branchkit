@@ -15,8 +15,8 @@ const STEPS: Array<{ body: string; title: string }> = [
     body: "The worktree's env file (.env.local, .envrc, …) is detected and written, so whatever runs there connects to its own database — no copy-pasting connection strings.",
   },
   {
-    title: "When the worktree disappears, the database is marked",
-    body: "Sweep orphaned databases from the app whenever you like, or enable auto-drop in the project settings.",
+    title: "When the worktree disappears, the database is marked as orphaned",
+    body: "Nothing is dropped automatically: sweep orphaned databases from the app whenever you like, or enable auto-drop in the project settings.",
   },
 ];
 

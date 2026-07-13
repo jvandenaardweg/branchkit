@@ -34,16 +34,12 @@ function AheadBehind({ ahead, behind }: { ahead: number | null; behind: number |
   );
 }
 
+// Muted, not amber: uncommitted files are routine git dirtiness, not a warning state.
 function Changes({ count }: { count: number }) {
   if (count === 0) {
     return <span className="text-faint text-xs">—</span>;
   }
-  return (
-    <span className="inline-flex items-center gap-1 text-amber text-xs">
-      <span className="inline-block size-1.5 rounded-full bg-amber" />
-      {count}
-    </span>
-  );
+  return <span className="font-mono text-muted-foreground text-xs tabular-nums">{count}</span>;
 }
 
 // Header cells stay pinned while rows scroll; the inset shadow stands in for a border,
@@ -150,7 +146,10 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
       </div>
       {expanded ? (
         <div className="min-h-0 flex-1 overflow-auto bg-background">
-          <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm">
+          {/* role=grid (the ARIA pattern for interactive tables): rows here are selectable,
+              and aria-selected is only valid on rows inside a grid, not a plain table. */}
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
+          <table aria-label="Worktrees" className="w-full min-w-[1000px] text-sm" role="grid">
             <thead>
               <tr className="text-left text-muted-foreground text-xs">
                 <SortHeader label="Branch" onSort={onSort} sort={sort} sortKey="branch" />
@@ -158,7 +157,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                 <th className={HEADER_CELL} scope="col">
                   branch vs main
                 </th>
-                <SortHeader label="Changes" onSort={onSort} sort={sort} sortKey="changes" />
+                <SortHeader label="Uncommitted" onSort={onSort} sort={sort} sortKey="changes" />
                 <th className={HEADER_CELL} scope="col">
                   Database
                 </th>
@@ -214,7 +213,8 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
                     </td>
                     <td
                       className="whitespace-nowrap px-4 py-2.5 text-muted-foreground tabular-nums"
-                      title={wt.lastCommitSubject ?? undefined}
+                      // Absolute time on hover, like every other relative timestamp (the subject has its own column).
+                      title={wt.lastCommitAt === null ? undefined : new Date(wt.lastCommitAt * 1000).toLocaleString()}
                     >
                       {wt.lastCommitAt === null ? "—" : relativeTimeFromEpochSeconds(wt.lastCommitAt, now)}
                     </td>
@@ -271,19 +271,26 @@ function OrphansSection({
   orphans: OrphanNode[];
   selectedId: SelectionId;
 }) {
-  // Selecting any orphan opens the shared orphans detail pane, so the whole group is the
-  // selection — highlight the section header, not the individual rows (which all share the
-  // "orphans" id and would otherwise light up together).
+  // Each row selects its own orphan (`orphan:<name>`), which the detail pane scrolls to
+  // and highlights; the section header stands for the group node (canvas "orphans").
   return (
     <div className="border-border border-t">
-      <div className={cn("relative px-4 py-2.5 font-medium text-foreground text-sm", selectedId === "orphans" && "bg-surface-3/80")}>
+      <div
+        className={cn(
+          "relative px-4 py-2.5 font-medium text-foreground text-sm",
+          (selectedId === "orphans" || selectedId?.startsWith("orphan:")) && "bg-surface-3/80"
+        )}
+      >
         Orphaned databases ({orphans.length})
       </div>
       {orphans.map((orphan) => (
         <button
-          className="flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-3 border-border border-t px-4 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            selectedId === `orphan:${orphan.name}` ? "bg-surface-3/80" : "hover:bg-surface-2"
+          )}
           key={orphan.name}
-          onClick={() => onSelect("orphans")}
+          onClick={() => onSelect(`orphan:${orphan.name}`)}
           type="button"
         >
           <span className="min-w-0 truncate font-mono text-muted-foreground text-xs">{orphan.name}</span>

@@ -42,7 +42,7 @@ import {
 } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
-import { CopyField, Field, PathField } from "./fields";
+import { CopyField, DetailRow, PathField } from "./fields";
 
 /** The pane header's title for a worktree: the database name (truncated) plus identity badges. */
 export function WorktreeHeaderTitle({ worktree }: { worktree: WorktreeNode }) {
@@ -132,7 +132,7 @@ export function WorktreeHeaderActions({
         confirmLabel="Confirm drop"
         description={
           <>
-            <span className="font-mono">{dbName}</span> is dropped. All branch-local data is lost.
+            <span className="font-mono">{dbName}</span> will be dropped. All branch-local data will be lost.
           </>
         }
         onConfirm={() => {
@@ -152,7 +152,9 @@ export function WorktreeHeaderActions({
 
 export function WorktreeDetail({
   baseCollationMismatch,
+  baseDbName,
   busy,
+  busyWorktreePath,
   onAction,
   onViewChanges,
   projectId,
@@ -162,7 +164,11 @@ export function WorktreeDetail({
 }: {
   /** Base's collation mismatch (if any) — promote is blocked until it is repaired. */
   baseCollationMismatch: CollationMismatch | null;
+  /** The base database's name — the promote confirm names exactly what gets overwritten. */
+  baseDbName: string;
   busy: ActionKind | null;
+  /** The in-flight action's target worktree (if any) — busy labels only show when it is THIS worktree. */
+  busyWorktreePath: string | null;
   onAction: (request: ActionRequest) => void;
   /** Open the review-changes screen for this worktree (schema by default, or the data view). */
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
@@ -180,6 +186,8 @@ export function WorktreeDetail({
   const now = useNow();
   const [confirmReclone, setConfirmReclone] = useState(false);
   const disabled = busy !== null;
+  // Another worktree's run still disables the buttons, but must not claim to be running HERE.
+  const busyHere = busyWorktreePath === worktree.path;
   const { meta, migrations } = worktree;
   const pinned = Boolean(meta.protectedAt);
   const verdict = worktreeVerdict({
@@ -198,9 +206,9 @@ export function WorktreeDetail({
     migrations.guarded &&
     (migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.pending.length > 0);
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
-  const recloneDescription = `Re-cloning drops ${worktree.dbName} and replaces it from snapshot. All branch-local data is lost.${
+  const recloneDescription = `Re-cloning will drop ${worktree.dbName} and replace it from snapshot. All branch-local data will be lost.${
     worktree.slugCollisionBranches.length > 0
-      ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data is lost too.`
+      ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data will be lost too.`
       : ""
   }`;
   // Re-clone drops the DB just like a bare drop, so the same unmerged-migration heads-up applies.
@@ -238,12 +246,15 @@ export function WorktreeDetail({
         <div className="flex flex-col gap-2">
           {worktree.dbExists ? (
             <PromoteControl
+              baseDbName={baseDbName}
               branch={worktree.branch ?? ""}
               busy={busy}
+              busyHere={busyHere}
               onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
               onReviewDiff={() => onViewChanges(worktree.path, "data")}
               projectId={projectId}
               promoteAllowed={verdict.promoteAllowed}
+              snapshotReady={snapshotReady}
               unverified={!migrations.guarded}
               worktreePath={worktree.path}
             />
@@ -251,12 +262,13 @@ export function WorktreeDetail({
 
           <Button
             disabled={disabled || pinned || !snapshotReady}
+            loading={busy === "create" && busyHere}
             onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
             // With a DB, Promote is the primary action — keep re-clone quieter so only
             // one filled button competes. Without a DB, create *is* the primary action.
             variant={worktree.dbExists ? "outline" : "snapshot"}
           >
-            {busy === "create" ? "running…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+            {busy === "create" && busyHere ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
           </Button>
           {snapshotReady ? null : (
             <p className="text-faint text-xs">
@@ -298,8 +310,8 @@ export function WorktreeDetail({
         <PathField label="path" value={worktree.path} />
         {worktree.dbExists ? (
           <>
-            <Field label="migrations" value={migrationPillLabel(migrations).text} />
-            <Field label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
+            <DetailRow label="migrations" value={migrationPillLabel(migrations).text} />
+            <DetailRow label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
           </>
         ) : null}
       </Collapsible>
@@ -307,7 +319,7 @@ export function WorktreeDetail({
       {meta.clonedFrom || meta.clonedAt || meta.lastPromotedAt ? (
         <Collapsible label="History">
           {meta.clonedFrom ? (
-            <Field
+            <DetailRow
               label="cloned from"
               value={
                 <span title={meta.clonedAt ? new Date(meta.clonedAt).toLocaleString() : undefined}>
@@ -317,13 +329,13 @@ export function WorktreeDetail({
               }
             />
           ) : meta.clonedAt ? (
-            <Field
+            <DetailRow
               label="cloned"
               value={<span title={new Date(meta.clonedAt).toLocaleString()}>{relativeTimeFromIso(meta.clonedAt, now)}</span>}
             />
           ) : null}
           {meta.lastPromotedAt ? (
-            <Field
+            <DetailRow
               label="last promoted"
               value={<span title={new Date(meta.lastPromotedAt).toLocaleString()}>{relativeTimeFromIso(meta.lastPromotedAt, now)}</span>}
             />
@@ -529,23 +541,32 @@ function DataVsBaseSection({
 }
 
 function PromoteControl({
+  baseDbName,
   branch,
   busy,
+  busyHere,
   onConfirm,
   onReviewDiff,
   projectId,
   promoteAllowed,
+  snapshotReady,
   unverified,
   worktreePath,
 }: {
+  /** Named in the confirm so the user sees exactly which database gets overwritten. */
+  baseDbName: string;
   branch: string;
   busy: ActionKind | null;
+  /** True when the in-flight action targets THIS worktree — gates the "promoting…" label. */
+  busyHere: boolean;
   onConfirm: () => void;
   /** Close the dialog and open the review-changes screen on the Data view. */
   onReviewDiff: () => void;
   projectId: string;
   /** From the verdict — false ⇒ the button stays visible but disabled (the verdict is the reason). */
   promoteAllowed: boolean;
+  /** False while any surface rebuilds the snapshot — a promote confirmed mid-rebuild races the restore (mirrors the re-clone guard). */
+  snapshotReady: boolean;
   unverified?: boolean;
   worktreePath: string;
 }) {
@@ -556,16 +577,24 @@ function PromoteControl({
   const line = payload ? dataDiffSummaryLine(payload.summary) : null;
   return (
     <>
-      <Button disabled={busy !== null || !promoteAllowed} onClick={() => setOpen(true)} variant="snapshot">
-        {busy === "promote" ? "promoting…" : "Promote to base"}
+      <Button
+        disabled={busy !== null || !promoteAllowed || !snapshotReady}
+        loading={busy === "promote" && busyHere}
+        onClick={() => setOpen(true)}
+        variant="snapshot"
+      >
+        {busy === "promote" && busyHere ? "Promoting…" : "Promote to base"}
       </Button>
       <ConfirmDialog
-        confirmDisabled={busy !== null}
+        // snapshotReady too: a tray-initiated rebuild can start while this dialog is open
+        // (local busy can't see it) — don't let the confirm race a mid-restore snapshot.
+        confirmDisabled={busy !== null || !snapshotReady}
         confirmLabel="Promote to base"
         description={
           <>
-            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} become the new base, and the
-            snapshot is rebuilt from it, so main and new branches start from them. The current base is saved as a backup first.
+            The data and schema from {branch ? <span className="font-mono">{branch}</span> : "this branch"} will overwrite the base database{" "}
+            <span className="font-mono">{baseDbName}</span>, and the snapshot will be rebuilt from it, so main and new branches start from
+            them. The current base is saved as a backup first.
           </>
         }
         onConfirm={() => {

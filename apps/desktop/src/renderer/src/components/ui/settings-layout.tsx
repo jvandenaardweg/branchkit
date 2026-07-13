@@ -1,9 +1,11 @@
 import { Badge, DOT_TONES } from "@branchkit/ui/components/badge";
+import { Button } from "@branchkit/ui/components/button";
 import { FieldControlProvider } from "@branchkit/ui/components/labeled-field";
 import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentType, type ReactNode, type SVGProps, useId } from "react";
 
-import { CheckIcon } from "../icons";
+import { isMac } from "../../lib/platform";
+import { CheckIcon, XIcon } from "../icons";
 
 export type SaveState = "error" | "idle" | "saved" | "saving";
 
@@ -21,6 +23,8 @@ interface SettingsLayoutProps {
   children: ReactNode;
   description?: ReactNode;
   nav: SettingsNavItem[];
+  /** Leaves the settings screen — without it the only way out is re-clicking a sidebar row. */
+  onClose?: () => void;
   onNavigate: (value: string) => void;
   status?: SaveState;
   title: ReactNode;
@@ -29,24 +33,38 @@ interface SettingsLayoutProps {
 /**
  * Two-column settings shell (sub-nav + content pane) that sits beside the app's
  * project sidebar. The pane shows one section at a time, left-aligned and capped for
- * line length; the header carries the title, description, and an autosave status pill.
+ * line length; the header carries the title, description, an autosave status pill,
+ * and a close button back to where the user came from.
  */
-export function SettingsLayout({ nav, active, onNavigate, title, description, status, children }: SettingsLayoutProps) {
+export function SettingsLayout({ nav, active, onClose, onNavigate, title, description, status, children }: SettingsLayoutProps) {
   return (
     <div className="flex h-full min-h-0">
       <div className="w-60 shrink-0 overflow-y-auto border-border border-r p-3">
         <SettingsNav active={active} items={nav} onNavigate={onNavigate} />
       </div>
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="flex max-w-2xl flex-col gap-6 p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="font-semibold text-2xl text-foreground">{title}</h1>
-              {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Frameless-mac drag strip: settings has no h-10 header like the topology screen,
+            so without this the window can't be dragged right of the sidebar. */}
+        {isMac ? <div className="app-drag h-10 shrink-0" /> : null}
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="flex max-w-2xl flex-col gap-6 p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                {/* text-lg: the same screen-title scale as SectionHeader, so settings doesn't read as a different app tier. */}
+                <h1 className="font-semibold text-foreground text-lg">{title}</h1>
+                {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                {status ? <SaveStatus state={status} /> : null}
+                {onClose ? (
+                  <Button aria-label="Close settings" onClick={onClose} size="sm" square variant="ghost">
+                    <XIcon />
+                  </Button>
+                ) : null}
+              </div>
             </div>
-            {status ? <SaveStatus state={status} /> : null}
+            {children}
           </div>
-          {children}
         </div>
       </div>
     </div>
@@ -132,13 +150,14 @@ interface SettingRowProps {
 export function SettingRow({ label, description, control, footer, layout = "inline" }: SettingRowProps) {
   const uid = useId();
   const controlId = `${uid}-control`;
+  const labelId = `${uid}-label`;
   const descriptionId = `${uid}-description`;
   const labelBlock =
     label || description ? (
       <div className="min-w-0">
         {/* A real <label htmlFor> so clicking the label focuses the control the row wraps (via FieldControlProvider). */}
         {label ? (
-          <label className="block font-medium text-foreground text-sm" htmlFor={controlId}>
+          <label className="block font-medium text-foreground text-sm" htmlFor={controlId} id={labelId}>
             {label}
           </label>
         ) : null}
@@ -152,7 +171,9 @@ export function SettingRow({ label, description, control, footer, layout = "inli
 
   return (
     <div className="border-border border-b py-5 last:border-b-0">
-      <FieldControlProvider value={{ controlId, describedBy: description ? descriptionId : undefined, invalid: false }}>
+      <FieldControlProvider
+        value={{ controlId, describedBy: description ? descriptionId : undefined, invalid: false, labelId: label ? labelId : undefined }}
+      >
         {layout === "inline" ? (
           <div className="flex items-center justify-between gap-8">
             {labelBlock}

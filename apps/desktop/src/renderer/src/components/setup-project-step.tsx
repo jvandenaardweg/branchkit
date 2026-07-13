@@ -5,6 +5,7 @@ import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Field } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
+import { Spinner } from "@branchkit/ui/components/spinner";
 /**
  * Step 1 of the onboarding wizard: the project-creation form (name, repo directory,
  * connection string with a Test button) plus the ORM picker — selectable Prisma / Drizzle /
@@ -34,7 +35,7 @@ import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
-import { CircleCheckIcon, RefreshIcon, XIcon } from "./icons";
+import { CircleCheckIcon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
 
@@ -44,8 +45,8 @@ export function SetupProjectStep({
   existingProjectId,
   title,
 }: {
-  /** Fired after the project exists and is active; the wizard takes it from here. */
-  onCreated: (projectId: string, projectName: string) => Promise<void> | void;
+  /** Fired after the project exists and is active (with the base connection it was saved with); the wizard takes it from here. */
+  onCreated: (projectId: string, projectName: string, connection: string) => Promise<void> | void;
   /** When present (the "Add project" flow), renders a Cancel button. */
   onCancel?: () => void;
   /** Non-null when the project already exists (the user stepped Back here) → update, not add. */
@@ -54,7 +55,7 @@ export function SetupProjectStep({
 }) {
   const { watch, setValue, handleSubmit, setError, clearErrors, trigger, formState, control } = useForm<SetupProjectValues>({
     resolver: zodResolver(setupProjectSchema),
-    defaultValues: { name: "", repo: null, connection: "", orm: "none" },
+    defaultValues: { name: "", repo: null, connection: "", orm: null },
     mode: "onTouched",
   });
   const name = watch("name");
@@ -145,11 +146,19 @@ export function SetupProjectStep({
       : repo?.drizzleMigrationsPath || connectionCheck?.detectedMigration === "drizzle"
         ? "drizzle"
         : null;
+  // Falling back to "Other" only makes sense once both signals are in — before a repo is picked
+  // and the probe has settled, "nothing detected" means "not looked yet", so the picker stays
+  // blank rather than claiming this project has no ORM.
   useEffect(() => {
-    if (!ormPicked.current) {
-      setValue("orm", detectedOrm ?? "none");
+    if (ormPicked.current) {
+      return;
     }
-  }, [detectedOrm, setValue]);
+    if (detectedOrm) {
+      setValue("orm", detectedOrm, { shouldValidate: true });
+    } else if (repo && connectionCheck && !checkingConnection) {
+      setValue("orm", "none", { shouldValidate: true });
+    }
+  }, [detectedOrm, repo, connectionCheck, checkingConnection, setValue]);
 
   const browse = async () => {
     const pick = await window.api.pickRepoDir();
@@ -173,8 +182,8 @@ export function SetupProjectStep({
   };
 
   const create = async (values: SetupProjectValues) => {
-    // Guarded by the schema (Continue is disabled until both are set); the checks satisfy TS.
-    if (!(values.repo && naming)) {
+    // Guarded by the schema (Continue is disabled until all three are set); the checks satisfy TS.
+    if (!(values.repo && naming && values.orm)) {
       return;
     }
     // Enter can submit even while the button is disabled — re-block a duplicate directory here.
@@ -218,7 +227,7 @@ export function SetupProjectStep({
         // Point the tray + topology poll at the new project (add only; on update it's already active).
         await window.api.projects.setActive(projectId).catch(() => {});
       }
-      await onCreated(projectId, trimmedName);
+      await onCreated(projectId, trimmedName, values.connection);
     } catch (err) {
       setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
     }
@@ -280,14 +289,13 @@ export function SetupProjectStep({
         </Field>
         <Field
           error={
-            connection && !naming ? (
-              "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
-            ) : connectionCheck && !connectionCheck.ok ? (
+            formState.errors.connection?.message ??
+            (connectionCheck && !connectionCheck.ok ? (
               <span className="inline-flex items-center gap-1">
                 <XIcon aria-hidden className="size-3.5 shrink-0" />
                 {connectionCheck.error}
               </span>
-            ) : undefined
+            ) : undefined)
           }
           label="Connection string"
         >
@@ -308,15 +316,23 @@ export function SetupProjectStep({
             />
             <InputGroupAddon align="inline-end">
               {checkingConnection ? (
-                <RefreshIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               ) : connectionCheck?.ok ? (
-                <CircleCheckIcon className="size-3.5 shrink-0 text-green" />
+                <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-green" />
               ) : null}
               <InputGroupButton disabled={!baseDb || checkingConnection} onClick={() => runTest()}>
                 Test
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
+          {/* Failures are announced by the FieldError (role=alert); this covers progress + success. */}
+          <span aria-live="polite" className="sr-only">
+            {checkingConnection
+              ? "Testing connection…"
+              : connectionCheck?.ok
+                ? `Connection OK${connectionCheck.serverVersion ? ` — Postgres ${connectionCheck.serverVersion}` : ""}`
+                : ""}
+          </span>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
         </Field>
         <Field label="ORM">
@@ -325,7 +341,7 @@ export function SetupProjectStep({
               detected={detectedOrm}
               onSelect={(type) => {
                 ormPicked.current = true;
-                setValue("orm", type);
+                setValue("orm", type, { shouldValidate: true });
               }}
               value={orm}
             />
@@ -338,8 +354,10 @@ export function SetupProjectStep({
                 <>
                   Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? "drizzle"}</span>.
                 </>
+              ) : orm === "none" ? (
+                "Raw SQL or another ORM — migration status isn't tracked."
               ) : (
-                "Raw SQL, another ORM, or no migrations — migration status isn't tracked."
+                "ORM is detected automatically from your repo folder"
               )}
             </p>
           </div>
@@ -348,10 +366,7 @@ export function SetupProjectStep({
           <Notice className="flex items-center justify-between gap-3" tone="red">
             <span>{rootError.message}</span>
             {rootError.type === "connection" ? (
-              <Button disabled={checkingConnection} onClick={retryConnection} size="sm" type="button" variant="outline">
-                {checkingConnection ? (
-                  <RefreshIcon aria-hidden className="animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                ) : null}
+              <Button loading={checkingConnection} onClick={retryConnection} size="sm" type="button" variant="outline">
                 Check again
               </Button>
             ) : null}
@@ -363,15 +378,8 @@ export function SetupProjectStep({
               Cancel
             </Button>
           ) : null}
-          <Button className="flex-1" disabled={!canContinue} type="submit">
-            {formState.isSubmitting ? (
-              <>
-                <RefreshIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" data-icon="inline-start" />
-                {existingProjectId ? "Saving…" : "Creating…"}
-              </>
-            ) : (
-              "Continue"
-            )}
+          <Button className="flex-1" disabled={!canContinue} loading={formState.isSubmitting} type="submit">
+            {formState.isSubmitting ? (existingProjectId ? "Saving…" : "Creating…") : "Continue"}
           </Button>
         </div>
       </div>

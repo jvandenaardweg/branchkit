@@ -1,6 +1,8 @@
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Notice } from "@branchkit/ui/components/notice";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -12,6 +14,7 @@ import { isMac } from "../lib/platform";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
+import { ErrorBoundary } from "./error-boundary";
 import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
 import { OrphansButton } from "./orphans-button";
 import { ProjectAvatar } from "./project-sidebar";
@@ -20,6 +23,29 @@ import { PruneButton } from "./prune-button";
 import { StatusToneIcon } from "./status-pill";
 import { type SelectionId, TopologyCanvas } from "./topology-canvas";
 import { ActivityLogContext, TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
+import { useToast } from "./ui/toast";
+
+/**
+ * Fire-and-forget pin toggle shared by the header's orphans popover and the detail pane.
+ * Main re-polls and pushes a fresh graph after the write, so success lands via the normal
+ * topology update — but a FAILURE must not be silent: the user believes the database is
+ * protected while a later sweep would still drop it.
+ */
+function useSetProtectedHandler(projectId: string) {
+  const toast = useToast();
+  return useCallback(
+    (dbName: string, value: boolean) => {
+      window.api.setDbProtected(projectId, dbName, value).catch((err: unknown) => {
+        toast({
+          description: `${dbName}: ${err instanceof Error ? err.message : "unknown error"}`,
+          title: value ? "Could not protect database" : "Could not unprotect database",
+          type: "error",
+        });
+      });
+    },
+    [projectId, toast]
+  );
+}
 
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
@@ -32,26 +58,19 @@ const DETAIL_DEFAULT = 380;
  * The topology layout: the project Header plus a context carrying the live graph +
  * action-runner state, wrapping the child route (`<Outlet/>` → the split panes or the
  * schema-diff screen). It stays mounted across the panes↔diff route change (keyed by
- * project), so selection, the show-all toggle, and the in-memory activity log survive a
- * round-trip to the diff view — the reason it's a pathless layout, not a sibling route.
+ * project), so selection and the in-memory activity log survive a round-trip to the
+ * diff view — the reason it's a pathless layout, not a sibling route.
  */
 export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
   const { graph, error, loading, refresh } = useTopology(project.id);
   const [selectedId, setSelectedId] = useState<SelectionId>(null);
-  const { busy, clear, events, run } = useActionRunner(project.id, refresh);
+  const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
-  // Fire-and-forget pin toggle for the header's orphans popover (mirrors the detail pane's
-  // handler); main re-polls and pushes a fresh graph, so the new state lands via the normal update.
-  const handleSetProtected = useCallback(
-    (dbName: string, value: boolean) => {
-      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
-    },
-    [project.id]
-  );
+  const handleSetProtected = useSetProtectedHandler(project.id);
 
   const contextValue = useMemo<TopologyViewContextValue>(
-    () => ({ busy, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll: false }),
-    [busy, clear, error, graph, loading, project, refresh, run, selectedId]
+    () => ({ busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId }),
+    [busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId]
   );
 
   return (
@@ -88,7 +107,7 @@ export function TopologyPanes({
   onOpenIntegrations: () => void;
   onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
 }) {
-  const { busy, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, showAll } = useTopologyView();
+  const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId } = useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -112,15 +131,7 @@ export function TopologyPanes({
   const reachable = graph?.reachable ?? !error;
   const handleCloseDetail = useCallback(() => setSelectedId(null), [setSelectedId]);
 
-  // Fire-and-forget: main re-polls and pushes a fresh graph after the write, so the pin
-  // state lands via the normal topology update. A failure leaves the graph unchanged, which
-  // is the truthful UI. Local to the panes (its only consumer) — no need to sit in context.
-  const handleSetProtected = useCallback(
-    (dbName: string, value: boolean) => {
-      window.api.setDbProtected(project.id, dbName, value).catch(() => {});
-    },
-    [project.id]
-  );
+  const handleSetProtected = useSetProtectedHandler(project.id);
 
   // During the drag the DOM is mutated directly (flexBasis + aria-valuenow) — one
   // setState + one localStorage write per drag instead of per move. Safe against
@@ -163,9 +174,11 @@ export function TopologyPanes({
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
       {graph && !graph.reachable ? (
-        <div className="shrink-0 border-border border-b bg-red-soft px-4 py-2.5 text-red-bright text-sm">
+        // The gallery's documented screen-level banner (Notice lg red); Notice's Alert base
+        // also carries role=alert, so the banner is announced when it appears.
+        <Notice className="shrink-0 rounded-none border-x-0 border-t-0" size="lg" tone="red">
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
-        </div>
+        </Notice>
       ) : null}
       <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
@@ -182,21 +195,22 @@ export function TopologyPanes({
                 onRefresh={refresh}
                 onSelect={setSelectedId}
                 selectedId={selectedId}
-                showAll={showAll}
                 snapshotName={project.naming.snapshotDbName}
               />
             ) : (
-              <CanvasFallback error={error} loading={loading} />
+              <CanvasFallback error={error} loading={loading} onRetry={refresh} />
             )}
           </div>
 
           <div
+            aria-label="Resize details panel"
             aria-orientation="vertical"
             aria-valuemax={DETAIL_MAX}
             aria-valuemin={DETAIL_MIN}
             aria-valuenow={Math.round(detailWidth)}
+            aria-valuetext={`${Math.round(detailWidth)} pixels`}
             className={cn(
-              "group relative z-10 w-px shrink-0 cursor-col-resize transition-colors",
+              "group relative z-10 w-px shrink-0 cursor-col-resize outline-none transition-colors focus-visible:bg-ring",
               detailDragging ? "bg-ring" : "bg-border hover:bg-border-strong"
             )}
             onDoubleClick={() => setDetailWidth(DETAIL_DEFAULT)}
@@ -226,32 +240,39 @@ export function TopologyPanes({
           </div>
 
           {graph ? (
-            <DetailPanel
-              busy={busy}
-              graph={graph}
-              naming={project.naming}
-              onAction={run}
-              onClose={handleCloseDetail}
-              onSetProtected={handleSetProtected}
-              onViewChanges={onViewChanges}
-              projectId={project.id}
-              reachable={reachable}
-              ref={detailPaneRef}
-              selectedId={selectedId}
-              width={detailWidth}
-            />
+            // Panel-scoped boundary: a render crash in a detail component must not drop
+            // the whole window mid-operation (the action keeps running in main).
+            <ErrorBoundary variant="panel">
+              <DetailPanel
+                busy={busy}
+                busyWorktreePath={busyRequest?.worktreePath ?? null}
+                graph={graph}
+                naming={project.naming}
+                onAction={run}
+                onClose={handleCloseDetail}
+                onSetProtected={handleSetProtected}
+                onViewChanges={onViewChanges}
+                projectId={project.id}
+                reachable={reachable}
+                ref={detailPaneRef}
+                selectedId={selectedId}
+                width={detailWidth}
+              />
+            </ErrorBoundary>
           ) : (
             <DetailPanelPlaceholder error={error} loading={loading} ref={detailPaneRef} width={detailWidth} />
           )}
         </div>
 
         <div
+          aria-label="Resize activity log"
           aria-orientation="horizontal"
           aria-valuemax={85}
           aria-valuemin={25}
           aria-valuenow={Math.round(topFraction * 100)}
+          aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
           className={cn(
-            "group relative z-10 h-px shrink-0 cursor-row-resize transition-colors",
+            "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
             dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
           )}
           onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
@@ -281,7 +302,7 @@ export function TopologyPanes({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <ActivityLog busy={busy !== null} onClear={clear} />
+          <ActivityLog busy={busy !== null} onCancel={cancel} onClear={clear} />
           {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
         </div>
       </div>
@@ -303,6 +324,9 @@ function selectionCrumb(selectedId: SelectionId, graph: TopologyGraph | null): s
   }
   if (selectedId === "orphans") {
     return "orphans";
+  }
+  if (selectedId.startsWith("orphan:")) {
+    return selectedId.slice("orphan:".length);
   }
   if (selectedId.startsWith("wt:")) {
     const wt = graph?.worktrees.find((w) => `wt:${w.path}` === selectedId);
@@ -354,7 +378,7 @@ const Header = memo(function Header({
         ) : null}
         <PruneButton onPruned={onRefresh} projectId={project.id} />
         <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
+          {loading ? <Spinner aria-hidden className="size-3" /> : <RefreshIcon />}
         </Button>
       </div>
     </div>
@@ -433,6 +457,16 @@ function DetailPanelPlaceholder({
   );
 }
 
-function CanvasFallback({ error, loading }: { error: string | null; loading: boolean }) {
-  return <EmptyState className="h-full" title={loading ? "loading topology…" : (error ?? "no data")} tone={loading ? "muted" : "red"} />;
+function CanvasFallback({ error, loading, onRetry }: { error: string | null; loading: boolean; onRetry: () => void }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3">
+      <EmptyState title={loading ? "Loading topology…" : (error ?? "No data")} tone={loading ? "muted" : "red"} />
+      {loading ? null : (
+        <Button onClick={onRetry} size="sm" variant="outline">
+          <RefreshIcon data-icon="inline-start" />
+          Retry
+        </Button>
+      )}
+    </div>
+  );
 }

@@ -14,12 +14,15 @@ import { SectionTitle } from "../ui/section-header";
 
 export function OrphansDetail({
   busy,
+  highlightedName = null,
   onAction,
   onSetProtected,
   orphans,
   reachable,
 }: {
   busy: ActionKind | null;
+  /** The specific orphan the user clicked (dashboard row) — its card is scrolled to and emphasized. */
+  highlightedName?: string | null;
   onAction: (request: ActionRequest) => void;
   onSetProtected: (dbName: string, value: boolean) => void;
   orphans: OrphanNode[];
@@ -55,14 +58,21 @@ export function OrphansDetail({
       ) : (
         <>
           {sweepable.length > 0 ? (
-            <Button disabled={disabled} onClick={() => setConfirmSweep(true)}>
-              {busy === "sweepOrphans" ? "sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
+            <Button disabled={disabled} loading={busy === "sweepOrphans"} onClick={() => setConfirmSweep(true)}>
+              {busy === "sweepOrphans" ? "Sweeping…" : `Sweep ${sweepable.length} orphan${sweepable.length === 1 ? "" : "s"}`}
             </Button>
           ) : null}
           {orphans.map((orphan) => {
             const pinned = Boolean(orphan.meta.protectedAt);
+            const highlighted = orphan.name === highlightedName;
             return (
-              <Card key={orphan.name} variant="inset">
+              <Card
+                className={highlighted ? "ring-1 ring-border-selected" : undefined}
+                key={orphan.name}
+                // Callback ref: scrolls the clicked orphan's card into view when the pane opens.
+                ref={highlighted ? (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                variant="inset"
+              >
                 <div className="truncate font-mono text-foreground text-xs">{orphan.name}</div>
                 <div className="flex items-center justify-between text-faint text-xs">
                   {orphan.meta.clonedAt ? (
@@ -76,7 +86,11 @@ export function OrphansDetail({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {pinned ? <Badge tone="green">protected</Badge> : null}
-                  {orphan.connections > 0 ? <Badge tone="amber">{orphan.connections} active connection(s)</Badge> : null}
+                  {orphan.connections > 0 ? (
+                    <Badge tone="amber">
+                      {orphan.connections} active connection{orphan.connections === 1 ? "" : "s"}
+                    </Badge>
+                  ) : null}
                 </div>
                 <ConnectionField value={orphan.connectionString} />
                 <div className="flex gap-2">
@@ -108,7 +122,7 @@ export function OrphansDetail({
           <ConfirmDialog
             confirmDisabled={disabled}
             confirmLabel="Confirm sweep"
-            description={`Drop ${sweepable.length} orphaned database${sweepable.length === 1 ? "" : "s"}? Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection(s) will be terminated.` : ""}`}
+            description={`${sweepable.length === 1 ? "This database and its" : `These ${sweepable.length} databases and their`} data will be permanently deleted. Protected databases are skipped.${sweepConnections > 0 ? ` ${sweepConnections} active connection${sweepConnections === 1 ? "" : "s"} will be terminated.` : ""}`}
             onConfirm={() => {
               onAction({ kind: "sweepOrphans" });
               setConfirmSweep(false);
@@ -117,11 +131,26 @@ export function OrphansDetail({
             open={confirmSweep}
             title="Sweep orphaned databases?"
             tone="destructive"
-          />
+          >
+            {/* Name exactly what gets dropped — a bare count hides the blast radius (prune/purge already list names). */}
+            <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-surface-2 px-2 py-1.5 font-mono text-foreground text-xs">
+              {sweepable.map((orphan) => (
+                <li className="truncate" key={orphan.name} title={orphan.name}>
+                  {orphan.name}
+                </li>
+              ))}
+            </ul>
+          </ConfirmDialog>
           <ConfirmDialog
             confirmDisabled={disabled}
             confirmLabel="Confirm drop"
-            description={deleteTarget ? <span className="font-mono">{deleteTarget.name}</span> : undefined}
+            description={
+              deleteTarget ? (
+                <>
+                  <span className="font-mono">{deleteTarget.name}</span> and all its data will be permanently deleted.
+                </>
+              ) : undefined
+            }
             onConfirm={() => {
               if (deleteTarget) {
                 onAction({ dbName: deleteTarget.name, kind: "dropOrphan" });
@@ -134,7 +163,9 @@ export function OrphansDetail({
             tone="destructive"
           >
             {deleteTarget && deleteTarget.connections > 0 ? (
-              <Notice tone="amber">{deleteTarget.connections} active connection(s) will be terminated.</Notice>
+              <Notice tone="amber">
+                {deleteTarget.connections} active connection{deleteTarget.connections === 1 ? "" : "s"} will be terminated.
+              </Notice>
             ) : null}
           </ConfirmDialog>
         </>
