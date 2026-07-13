@@ -12,8 +12,10 @@ export function runMigrateCommand(opts: {
   cwd: string;
   onEvent: OnEvent;
   signal?: AbortSignal;
+  /** Test seam — production callers rely on the default. */
+  timeoutMs?: number;
 }): Promise<void> {
-  const { command, connectionString, cwd, onEvent, signal } = opts;
+  const { command, connectionString, cwd, onEvent, signal, timeoutMs = MIGRATE_COMMAND_TIMEOUT_MS } = opts;
   const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: connectionString };
 
   return new Promise<void>((resolvePromise, reject) => {
@@ -46,7 +48,7 @@ export function runMigrateCommand(opts: {
     const timer = setTimeout(() => {
       timedOut = true;
       killTree();
-    }, MIGRATE_COMMAND_TIMEOUT_MS);
+    }, timeoutMs);
 
     // Stream stdout/stderr line-by-line to the event log. Error listeners on both the
     // streams and their readline interfaces are required: a broken pipe (e.g. after the
@@ -71,7 +73,7 @@ export function runMigrateCommand(opts: {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       if (timedOut) {
-        reject(new Error(`migration command timed out after ${MIGRATE_COMMAND_TIMEOUT_MS / 1000}s: ${command}`));
+        reject(new Error(`migration command timed out after ${timeoutMs / 1000}s: ${command}`));
       } else if (signal?.aborted) {
         reject(new Error("migration cancelled"));
       } else if (code === 0) {
