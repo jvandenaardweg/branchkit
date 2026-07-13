@@ -42,11 +42,13 @@ export default defineConfig({
       ],
       // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
       reporter: process.env.CI ? ["text"] : ["text", "html"],
+      // Ratcheted to just under the actuals (~99/97.5/98/99.5) so coverage can't
+      // silently erode, while leaving ≥1pt of headroom for normal churn.
       thresholds: {
-        statements: 95,
-        branches: 95,
-        functions: 95,
-        lines: 95,
+        statements: 98,
+        branches: 96,
+        functions: 97,
+        lines: 98,
       },
     },
   },
