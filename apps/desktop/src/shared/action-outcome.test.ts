@@ -69,6 +69,17 @@ describe("notificationFor", () => {
     });
   });
 
+  it("messages migrateBase on both outcomes", () => {
+    expect(notificationFor("migrateBase", 0)).toEqual({
+      title: "Migrations applied",
+      body: "The base database was migrated and the snapshot refreshed.",
+    });
+    expect(notificationFor("migrateBase", 1)).toEqual({
+      title: "Migration failed",
+      body: "The base database migration did not complete.",
+    });
+  });
+
   it("is silent on fast-succeeding actions but surfaces their failures", () => {
     expect(notificationFor("create", 0)).toBeNull();
     expect(notificationFor("create", 1)).toEqual({
