@@ -178,6 +178,27 @@ describe("command routing", () => {
     expect(pg.dbs.has("app_dev")).toBe(true);
   });
 
+  it("flags written after a backup subcommand reach the subcommand, not the backup parent", async () => {
+    // The parent `backup` shares --repo/--url/--json with its subcommands; without
+    // positional option parsing it consumed these flags itself and the subcommand
+    // action saw only defaults (caught live by the server-lifecycle e2e suite).
+    const { deps, pg } = fakeDeps({ confirmAnswer: false });
+    seedServer(pg);
+    pg.dbs.add("app_dev_bak_20260101000000");
+    const { io, out, err } = fakeIo();
+
+    // --json lands on `list`: the last stdout line is the JSON array, not prose.
+    expect(await runCli(["backup", "list", "--json", "--repo", "/repo"], deps, io)).toBe(0);
+    const rows = JSON.parse(out.at(-1) ?? "") as Array<{ name: string }>;
+    expect(rows.map((row) => row.name)).toEqual(["app_dev_bak_20260101000000"]);
+
+    // --yes lands on `restore`: the declining confirm is skipped, so the run
+    // reaches core and fails on the missing backup instead of printing "aborted."
+    const code = await runCli(["backup", "restore", "app_dev_bak_20990101000000", "--yes", "--repo", "/repo"], deps, io);
+    expect(code).toBe(1);
+    expect(err.join("")).toContain("nothing to restore");
+  });
+
   it("hook prints the snippet for a tool and fails on an unknown one", async () => {
     const { code, out } = await invoke(["hook", "claude"]);
     expect(code).toBe(0);

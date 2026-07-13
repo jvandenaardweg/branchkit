@@ -64,6 +64,11 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .version(VERSION, "-V, --version", "print the CLI version")
     .exitOverride()
     .showSuggestionAfterError(true)
+    // An option belongs to the command it follows. Without this, the `backup`
+    // parent (whose default action shares --repo/--url/--json with its
+    // subcommands) greedily consumes those flags out of `backup list --repo …`,
+    // and the subcommand's action sees only defaults — silently ignoring them.
+    .enablePositionalOptions()
     .configureOutput({
       writeErr: (text) => io.writeErr(text),
       writeOut: (text) => io.writeOut(text.replace(/\n$/, "")),
