@@ -5,6 +5,7 @@ import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Field } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
+import { Spinner } from "@branchkit/ui/components/spinner";
 /**
  * Step 1 of the onboarding wizard: the project-creation form (name, repo directory,
  * connection string with a Test button) plus the ORM picker — selectable Prisma / Drizzle /
@@ -34,7 +35,7 @@ import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
 import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
-import { CircleCheckIcon, RefreshIcon, XIcon } from "./icons";
+import { CircleCheckIcon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
 
@@ -307,7 +308,7 @@ export function SetupProjectStep({
             />
             <InputGroupAddon align="inline-end">
               {checkingConnection ? (
-                <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+                <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               ) : connectionCheck?.ok ? (
                 <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-green" />
               ) : null}

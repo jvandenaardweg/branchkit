@@ -1,7 +1,7 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
-import { LoaderCircleIcon } from "lucide-react";
 
 /*
  * shadcn (base-nova) button with app customizations — do NOT `shadcn add --overwrite`
@@ -85,6 +85,14 @@ function Button({
   ...props
 }: ButtonProps) {
   const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
+  // Match the per-size icon scale explicitly: Spinner carries its own size- class, so the
+  // base `[&_svg:not([class*='size-'])]` sizing rules deliberately skip it.
+  const spinnerSize =
+    resolvedSize === "xs" || resolvedSize === "icon-xs"
+      ? "size-3"
+      : resolvedSize === "sm" || resolvedSize === "icon-sm"
+        ? "size-3.5"
+        : undefined;
   return (
     <ButtonPrimitive
       aria-busy={loading || undefined}
@@ -93,7 +101,7 @@ function Button({
       disabled={loading || disabled}
       {...props}
     >
-      {loading ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" data-icon="inline-start" /> : null}
+      {loading ? <Spinner aria-hidden className={spinnerSize} data-icon="inline-start" /> : null}
       {children}
     </ButtonPrimitive>
   );

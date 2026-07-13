@@ -2,6 +2,7 @@ import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Notice } from "@branchkit/ui/components/notice";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -377,7 +378,7 @@ const Header = memo(function Header({
         ) : null}
         <PruneButton onPruned={onRefresh} projectId={project.id} />
         <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
-          <RefreshIcon className={cn(loading && "animate-spin motion-reduce:animate-none")} />
+          {loading ? <Spinner aria-hidden className="size-3" /> : <RefreshIcon />}
         </Button>
       </div>
     </div>

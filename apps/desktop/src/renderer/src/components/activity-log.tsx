@@ -1,9 +1,10 @@
 import { Button } from "@branchkit/ui/components/button";
+import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import { memo, useEffect, useRef, useState } from "react";
 
 import type { ActivityEntry } from "../hooks/use-action-runner";
-import { ChevronDownIcon, RefreshIcon } from "./icons";
+import { ChevronDownIcon } from "./icons";
 import { useActivityEvents } from "./topology-view-context";
 
 const LINE_TONE: Record<ActivityEntry["type"], string> = {
@@ -104,9 +105,7 @@ export function ActivityLog({
         {/* role=status: the latest line (and the busy spinner's presence) is the one progress
             signal assistive tech gets for an in-flight run — announce it politely. */}
         <span className="flex min-w-0 flex-1 items-center gap-2" role="status">
-          {busy ? (
-            <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
-          ) : null}
+          {busy ? <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
           {busy ? <span className="sr-only">Action running.</span> : null}
           {events.length > 0 ? (
             <ActivityLine className="min-w-0 flex-1" event={displayEvent(events)} />
@@ -134,9 +133,7 @@ export function ActivityLog({
   return (
     <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card">
       <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
-        {busy ? (
-          <RefreshIcon aria-hidden className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
-        ) : null}
+        {busy ? <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
         <span className="sr-only" role="status">
           {busy ? "Action running." : ""}
         </span>

@@ -1,6 +1,7 @@
+import { Spinner } from "@branchkit/ui/components/spinner";
 import type { NodeProps } from "@xyflow/react";
 
-import { DownloadIcon, LayersIcon, RefreshIcon } from "../icons";
+import { DownloadIcon, LayersIcon } from "../icons";
 import { collationStatus, connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
@@ -53,7 +54,7 @@ export function BaseNode({ data, selected }: NodeProps<BaseFlowNode>) {
         data.receivingPromote ? (
           <DownloadIcon className="size-3.5 animate-pulse text-amber motion-reduce:animate-none" />
         ) : data.runState?.status === "rebuilding" ? (
-          <RefreshIcon className="size-3.5 animate-spin text-muted-foreground motion-reduce:animate-none" />
+          <Spinner className="size-3.5 text-muted-foreground" />
         ) : (
           <StatusDot title={status} tone={tone} />
         )
