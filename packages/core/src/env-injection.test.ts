@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -230,6 +230,31 @@ describe("injectConnection", () => {
   });
 
   it("command mode surfaces a non-zero exit as a throw", async () => {
-    await expect(injectConnection({ mode: "command", command: "exit 3" }, "/tmp", "postgres://x/db")).rejects.toThrow();
+    await expect(injectConnection({ mode: "command", command: "exit 3" }, "/tmp", "postgres://x/db")).rejects.toThrow(/exited with code 3/);
+  });
+
+  it("command mode leaves BRANCHKIT_SHADOW_DATABASE_URL empty when no shadow is provided", async () => {
+    const dir = await tmp();
+    await injectConnection(
+      { mode: "command", command: 'printf "shadow=%s" "$BRANCHKIT_SHADOW_DATABASE_URL" > out.txt' },
+      dir,
+      "postgres://x/db"
+    );
+    expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("shadow=");
+  });
+
+  it("command mode rejects when the command cannot be spawned", async () => {
+    // A worktree path that doesn't exist makes the spawn itself fail (bad cwd),
+    // exercising the 'error' path rather than a non-zero exit.
+    await expect(
+      injectConnection({ mode: "command", command: "echo hi" }, "/nonexistent-branchkit-worktree", "postgres://x/db")
+    ).rejects.toThrow();
+  });
+
+  it("file mode with an empty target file writes nothing", async () => {
+    const dir = await tmp();
+    const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", targetFile: "" }, dir, "postgres://x/db");
+    expect(outcome).toEqual({ connectionString: "postgres://x/db" });
+    expect(await readdir(dir)).toEqual([]);
   });
 });
