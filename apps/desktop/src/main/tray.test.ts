@@ -117,6 +117,27 @@ vi.mock("./store", () => ({ getConfigStore: storeMock.getConfigStore }));
 
 vi.mock("./tray-icons", () => ({ trayStatusIcon: vi.fn((tone: string, dark: boolean) => ({ tone, dark })) }));
 
+// Capture the tray's updater-status subscription so tests can push statuses into the menu.
+const updaterMock = vi.hoisted(() => {
+  const state: { statusCb: ((status: unknown) => void) | null; installResult: { ok: boolean; reason?: "busy" } } = {
+    statusCb: null,
+    installResult: { ok: true },
+  };
+  return {
+    state,
+    onUpdaterStatus: vi.fn((cb: (status: unknown) => void) => {
+      state.statusCb = cb;
+      return () => {};
+    }),
+    installDownloadedUpdate: vi.fn(() => Promise.resolve(state.installResult)),
+  };
+});
+
+vi.mock("./updater", () => ({
+  onUpdaterStatus: updaterMock.onUpdaterStatus,
+  installDownloadedUpdate: updaterMock.installDownloadedUpdate,
+}));
+
 const { initTray } = await import("./tray");
 
 // --- fixtures -------------------------------------------------------------------------
@@ -229,6 +250,8 @@ beforeEach(() => {
   topoMock.state.activeId = null;
   actionMock.state.busy = false;
   actionMock.state.runImpl = () => Promise.resolve({});
+  updaterMock.state.statusCb = null;
+  updaterMock.state.installResult = { ok: true };
   storeMock.state.projects = [];
   electronMock.nativeTheme.shouldUseDarkColors = false;
   electronMock.BrowserWindow.getAllWindows.mockReturnValue([]);
@@ -498,6 +521,81 @@ describe("runTrayAction lifecycle and guards", () => {
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
     expect(actionMock.runProjectAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("base pending migrations", () => {
+  beforeEach(() => {
+    storeMock.state.projects = [project("p1")];
+    initTray({ showMainWindow });
+  });
+
+  it("renders the pending row and runs migrateBase behind a confirm", async () => {
+    electronMock.dialog.showMessageBoxSync.mockReturnValueOnce(1);
+    const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: "/repo/main", pending: ["m1", "m2"] } });
+    topoMock.state.activeId = "p1";
+    topoMock.state.latest = makeUpdate(g);
+    topoMock.state.subscribeCb?.(makeUpdate(g));
+
+    expect(findItem("Base: 2 pending migrations")).toBeDefined();
+    findItem("Run base migrations…")?.click?.(undefined as never, undefined as never, undefined as never);
+    await flush();
+
+    expect(electronMock.dialog.showMessageBoxSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("Apply 2 pending migrations") })
+    );
+    expect(actionMock.runProjectAction.mock.calls[0][0]).toMatchObject({
+      projectId: "p1",
+      request: { kind: "migrateBase", worktreePath: "/repo/main" },
+    });
+  });
+
+  it("singularises the row and omits the run item when no default-branch worktree exists", () => {
+    const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: null, pending: ["m1"] } });
+    topoMock.state.subscribeCb?.(makeUpdate(g));
+
+    expect(findItem("Base: 1 pending migration")).toBeDefined();
+    expect(findItem("Run base migrations…")).toBeUndefined();
+  });
+});
+
+describe("updater status row", () => {
+  beforeEach(() => {
+    storeMock.state.projects = [project("p1")];
+    initTray({ showMainWindow });
+    topoMock.state.activeId = "p1";
+    topoMock.state.latest = makeUpdate(graph());
+  });
+
+  it("shows a non-clickable hint while an update is only available", () => {
+    updaterMock.state.statusCb?.({ state: "available", version: "9.9.9", releaseNotes: null });
+
+    const row = findItem("Update available: v9.9.9");
+    expect(row).toBeDefined();
+    expect(row?.enabled).toBe(false);
+    expect(row?.click).toBeUndefined();
+  });
+
+  it("a downloaded update renders a clickable row that installs", async () => {
+    updaterMock.state.statusCb?.({ state: "downloaded", version: "9.9.9", releaseNotes: null });
+
+    findItem("Restart to update to v9.9.9")?.click?.(undefined as never, undefined as never, undefined as never);
+    await flush();
+
+    expect(updaterMock.installDownloadedUpdate).toHaveBeenCalledTimes(1);
+    expect(electronMock.dialog.showMessageBoxSync).not.toHaveBeenCalled();
+  });
+
+  it("tells the user when the install is deferred behind a running action", async () => {
+    updaterMock.state.installResult = { ok: false, reason: "busy" };
+    updaterMock.state.statusCb?.({ state: "downloaded", version: "9.9.9", releaseNotes: null });
+
+    findItem("Restart to update to v9.9.9")?.click?.(undefined as never, undefined as never, undefined as never);
+    await flush();
+
+    expect(electronMock.dialog.showMessageBoxSync).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("after the running action") })
+    );
   });
 });
 

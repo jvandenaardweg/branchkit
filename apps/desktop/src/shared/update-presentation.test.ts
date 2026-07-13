@@ -9,6 +9,10 @@ describe("updatePresentation", () => {
     expect(updatePresentation({ state: "not-available" }).visible).toBe(false);
   });
 
+  it("hides an unrecognized state (forward-compat: never crash on a status from a newer main)", () => {
+    expect(updatePresentation({ state: "brand-new-state" } as never).visible).toBe(false);
+  });
+
   it("maps an available update to a download action with both surface labels", () => {
     const p = updatePresentation({ state: "available", version: "1.2.3", releaseNotes: "notes" });
     expect(p).toMatchObject({

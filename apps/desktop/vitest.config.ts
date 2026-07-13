@@ -13,12 +13,19 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts"],
+    include: ["src/cli/**/*.test.ts", "src/main/**/*.test.ts", "src/shared/**/*.test.ts", "src/renderer/src/lib/**/*.test.ts"],
     coverage: {
       provider: "v8",
       // Non-UI code only: main process, standalone CLI, and the shared IPC/domain
-      // contract. The renderer is validated via the launch smoke-test, not vitest.
-      include: ["src/cli/**/*.ts", "src/main/**/*.ts", "src/shared/**/*.ts"],
+      // contract. The renderer is validated via the launch smoke-test, not vitest —
+      // except its pure logic modules, opted into the gate file-by-file below.
+      include: [
+        "src/cli/**/*.ts",
+        "src/main/**/*.ts",
+        "src/shared/**/*.ts",
+        "src/renderer/src/lib/relative-time.ts",
+        "src/renderer/src/lib/setup-project-schema.ts",
+      ],
       exclude: [
         "src/**/*.test.ts",
         // Docker-gated e2e infrastructure (harness + fixtures). Without Docker these
@@ -35,11 +42,13 @@ export default defineConfig({
       ],
       // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
       reporter: process.env.CI ? ["text"] : ["text", "html"],
+      // Ratcheted to just under the actuals (~99/97.5/98/99.5) so coverage can't
+      // silently erode, while leaving ≥1pt of headroom for normal churn.
       thresholds: {
-        statements: 95,
-        branches: 95,
-        functions: 95,
-        lines: 95,
+        statements: 98,
+        branches: 96,
+        functions: 97,
+        lines: 98,
       },
     },
   },
