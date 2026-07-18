@@ -4,6 +4,8 @@ import {
   blockingMigrationCount,
   collationStatus,
   detectCollationMismatch,
+  fetchAgeLabel,
+  mainCheckoutDriftStatus,
   type MigrationStatus,
   migrationPillLabel,
   migrationSqlSummary,
@@ -17,7 +19,17 @@ import {
 } from "./promote-presentation";
 
 function status(overrides: Partial<MigrationStatus>): MigrationStatus {
-  return { ahead: [], behind: [], pending: [], promotable: true, state: "in_sync", guarded: true, ...overrides };
+  return {
+    ahead: [],
+    aheadMergedUpstream: [],
+    behind: [],
+    behindOrigin: [],
+    pending: [],
+    promotable: true,
+    state: "in_sync",
+    guarded: true,
+    ...overrides,
+  };
 }
 
 /** Defaults to the healthy case: reachable, DB exists, in sync with base, no collisions. */
@@ -61,6 +73,29 @@ describe("promoteSafety", () => {
   it("is ready when in sync with main", () => {
     expect(promoteSafety(status({}), true)).toMatchObject({ label: "ready", safe: true, tone: "green" });
   });
+
+  it("advises a pull when every ahead migration is already on origin", () => {
+    expect(promoteSafety(status({ state: "ahead", ahead: ["m2"], aheadMergedUpstream: ["m2"] }), true)).toMatchObject({
+      label: "1 merged upstream",
+      safe: false,
+      tone: "red",
+    });
+  });
+
+  it("keeps the merge advice when only some ahead migrations are on origin", () => {
+    expect(promoteSafety(status({ state: "ahead", ahead: ["m2", "m3"], aheadMergedUpstream: ["m2"] }), true)).toMatchObject({
+      label: "2 ahead",
+      safe: false,
+    });
+  });
+
+  it("blocks when the main checkout is behind origin", () => {
+    expect(promoteSafety(status({ state: "behind_origin", behindOrigin: ["m2"] }), true)).toMatchObject({
+      label: "1 behind origin",
+      safe: false,
+      tone: "red",
+    });
+  });
 });
 
 describe("migrationPillLabel", () => {
@@ -73,6 +108,14 @@ describe("migrationPillLabel", () => {
     expect(migrationPillLabel(status({ state: "pending", pending: ["a"] }))).toMatchObject({ glyph: "⚠", text: "1 pending" });
     expect(migrationPillLabel(status({ state: "behind", behind: ["a"] }))).toMatchObject({ glyph: "▼", text: "1 missing" });
     expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"] }))).toMatchObject({ glyph: "▲", text: "1 not on main" });
+    expect(migrationPillLabel(status({ state: "behind_origin", behindOrigin: ["a"] }))).toMatchObject({
+      glyph: "▼",
+      text: "1 behind origin",
+    });
+    expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"], aheadMergedUpstream: ["a"] }))).toMatchObject({
+      glyph: "▲",
+      text: "1 merged upstream",
+    });
   });
 });
 
@@ -133,6 +176,17 @@ describe("migrationSummaryLine", () => {
   it("is amber for pending only", () => {
     expect(migrationSummaryLine(status({ state: "pending", pending: ["p"] }))).toEqual({ text: "1 pending", tone: "amber" });
   });
+
+  it("includes behind-origin and merged-upstream parts, red when blocked", () => {
+    expect(migrationSummaryLine(status({ state: "behind_origin", behindOrigin: ["m1", "m2"], pending: ["p"] }))).toEqual({
+      text: "2 behind origin · 1 pending",
+      tone: "red",
+    });
+    expect(migrationSummaryLine(status({ state: "ahead", ahead: ["a"], aheadMergedUpstream: ["a"] }))).toEqual({
+      text: "1 merged upstream",
+      tone: "red",
+    });
+  });
 });
 
 describe("snapshotDriftStatus", () => {
@@ -178,9 +232,10 @@ describe("detectCollationMismatch", () => {
 });
 
 describe("blockingMigrationCount", () => {
-  it("prefers ahead, then behind, then pending", () => {
+  it("prefers ahead, then behind, then behind-origin, then pending", () => {
     expect(blockingMigrationCount(status({ ahead: ["a", "b"], behind: ["c"], pending: ["d"] }))).toBe(2);
     expect(blockingMigrationCount(status({ behind: ["c"], pending: ["d", "e"] }))).toBe(1);
+    expect(blockingMigrationCount(status({ behindOrigin: ["c", "d", "e"], pending: ["d"] }))).toBe(3);
     expect(blockingMigrationCount(status({ pending: ["d", "e"] }))).toBe(2);
     expect(blockingMigrationCount(status({}))).toBe(0);
   });
@@ -246,6 +301,28 @@ describe("worktreeVerdict", () => {
       tone: "red",
       promoteAllowed: false,
     });
+  });
+
+  it("row 3 (merged upstream) — advises a pull when origin already has every ahead migration", () => {
+    const verdict = worktreeVerdict(input({ migrations: status({ state: "ahead", ahead: ["m1"], aheadMergedUpstream: ["m1"] }) }));
+    expect(verdict).toMatchObject({
+      headline: "1 migration merged upstream",
+      migrations: ["m1"],
+      tone: "red",
+      promoteAllowed: false,
+    });
+    expect(verdict.explanation).toContain("pull the main checkout");
+  });
+
+  it("row 4b — behind origin is red, lists the origin migrations, blocks promote", () => {
+    const verdict = worktreeVerdict(input({ migrations: status({ state: "behind_origin", behindOrigin: ["m9"] }) }));
+    expect(verdict).toMatchObject({
+      headline: "1 migration behind origin",
+      migrations: ["m9"],
+      tone: "red",
+      promoteAllowed: false,
+    });
+    expect(verdict.explanation).toContain("pull main");
   });
 
   it("row 5 — pending is amber, lists the pending migrations, blocks promote", () => {
@@ -347,5 +424,53 @@ describe("migrationPillLabel/summary extra branches", () => {
 
   it("includes the behind set in the summary line", () => {
     expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] })).text).toBe("2 missing");
+  });
+});
+
+describe("mainCheckoutDriftStatus", () => {
+  it("is unknown when origin state could not be resolved", () => {
+    expect(mainCheckoutDriftStatus(null)).toMatchObject({ known: false, pullNeeded: false, tone: "muted" });
+  });
+
+  it("asks for a pull when origin has migrations the checkout lacks", () => {
+    expect(mainCheckoutDriftStatus({ localOnly: [], originOnly: ["m1", "m2"] })).toEqual({
+      known: true,
+      label: "main checkout 2 migrations behind origin — pull main",
+      pullNeeded: true,
+      tone: "amber",
+    });
+  });
+
+  it("appends the local-only count when both directions drift", () => {
+    expect(mainCheckoutDriftStatus({ localOnly: ["l1"], originOnly: ["m1"] }).label).toBe(
+      "main checkout 1 migration behind origin — pull main · 1 not on origin"
+    );
+  });
+
+  it("is muted-informational for local-only drift and green when matching", () => {
+    expect(mainCheckoutDriftStatus({ localOnly: ["l1"], originOnly: [] })).toMatchObject({
+      label: "1 migration on main not on origin",
+      pullNeeded: false,
+      tone: "muted",
+    });
+    expect(mainCheckoutDriftStatus({ localOnly: [], originOnly: [] })).toMatchObject({
+      label: "main checkout matches origin",
+      tone: "green",
+    });
+  });
+});
+
+describe("fetchAgeLabel", () => {
+  const now = 1_800_000_000_000;
+
+  it("is null when the repo was never fetched", () => {
+    expect(fetchAgeLabel(null, now)).toBeNull();
+  });
+
+  it("formats minutes, hours, and days", () => {
+    expect(fetchAgeLabel(now - 30_000, now)).toBe("last fetch just now");
+    expect(fetchAgeLabel(now - 5 * 60_000, now)).toBe("last fetch 5m ago");
+    expect(fetchAgeLabel(now - 3 * 3_600_000, now)).toBe("last fetch 3h ago");
+    expect(fetchAgeLabel(now - 49 * 3_600_000, now)).toBe("last fetch 2d ago");
   });
 });

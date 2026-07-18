@@ -90,6 +90,7 @@ function deps(
     listWorktrees: () => Promise.resolve(worktrees),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     getDefaultBranchRef: () => Promise.resolve(null),
+    getLastFetchAt: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     listTreeDirectories: () => Promise.resolve([]),
@@ -389,6 +390,82 @@ describe("buildTopology", () => {
     expect(graph.baseMigrationStatus?.canMigrate).toBe(false);
     expect(graph.baseMigrationStatus?.pending).toEqual(["20260101000000_init"]);
     expect(graph.baseMigrationStatus?.defaultBranchWorktreePath).toBe("/repo");
+  });
+
+  it("computes mainCheckoutStatus: drift of the main checkout vs origin's default branch", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    // Origin has a migration the main checkout's disk lacks (stale checkout) and the
+    // checkout has one origin lacks (unpushed).
+    const adapter = new FakeAdapter(
+      { "/repo": ["20260101000000_init", "20260701000000_local"], "/repo/wt-feature": ["20260101000000_init"] },
+      { app_dev: ["20260101000000_init"], app_dev_wt_feature: ["20260101000000_init"] }
+    );
+
+    const graph = await buildTopology(
+      deps({
+        adapter,
+        databases,
+        worktrees: WORKTREES,
+        getDefaultBranchRef: () => Promise.resolve("origin/main"),
+        getLastFetchAt: () => Promise.resolve(1_752_800_000_000),
+        listTreeDirectories: () => Promise.resolve(["20260101000000_init", "20260615000000_m3"]),
+      })
+    );
+
+    expect(graph.mainCheckoutStatus).toEqual({
+      defaultBranch: "origin/main",
+      drift: { localOnly: ["20260701000000_local"], originOnly: ["20260615000000_m3"] },
+      lastFetchedAt: 1_752_800_000_000,
+    });
+    // The same origin list reclassifies the worktree: origin's m3 is missing everywhere locally.
+    expect(graph.worktrees[0].migrations.behindOrigin).toEqual(["20260615000000_m3"]);
+    expect(graph.worktrees[0].migrations.promotable).toBe(false);
+  });
+
+  it("leaves mainCheckoutStatus null and worktrees origin-unaware when origin/HEAD is unresolvable", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const adapter = new FakeAdapter(
+      { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init"] },
+      { app_dev_wt_feature: ["20260101000000_init"] }
+    );
+
+    // Default deps resolve no baseRef; listTreeDirectories would even return names,
+    // but without a ref they must never count as origin state.
+    const graph = await buildTopology(
+      deps({ adapter, databases, worktrees: WORKTREES, listTreeDirectories: () => Promise.resolve(["20260615000000_m3"]) })
+    );
+
+    expect(graph.mainCheckoutStatus).toBeNull();
+    expect(graph.worktrees[0].migrations.behindOrigin).toEqual([]);
+    expect(graph.worktrees[0].migrations.promotable).toBe(true);
+  });
+
+  it("marks a worktree's ahead migrations as merged upstream when origin already has them", async () => {
+    const databases: CatalogDb[] = [
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    ];
+    const adapter = new FakeAdapter(
+      { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init", "20260630000000_feature"] },
+      { app_dev_wt_feature: ["20260101000000_init", "20260630000000_feature"] }
+    );
+
+    const graph = await buildTopology(
+      deps({
+        adapter,
+        databases,
+        worktrees: WORKTREES,
+        getDefaultBranchRef: () => Promise.resolve("origin/main"),
+        listTreeDirectories: () => Promise.resolve(["20260101000000_init", "20260630000000_feature"]),
+      })
+    );
+
+    expect(graph.worktrees[0].migrations.state).toBe("ahead");
+    expect(graph.worktrees[0].migrations.aheadMergedUpstream).toEqual(["20260630000000_feature"]);
   });
 
   it("flags a collation version mismatch on base and snapshot when recorded and actual differ", async () => {

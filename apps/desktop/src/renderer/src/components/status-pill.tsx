@@ -1,6 +1,9 @@
 import {
   blockingMigrationCount,
   collationStatus,
+  fetchAgeLabel,
+  type MainCheckoutDriftStatus,
+  mainCheckoutDriftStatus,
   migrationPillLabel,
   migrationSqlSummary,
   migrationSummaryLine,
@@ -22,13 +25,15 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
-export type { PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
+export type { MainCheckoutDriftStatus, PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
 // core so every UI derives the same verdict from the same data. Re-exported here so
 // renderer components keep a single local import surface for status presentation.
 export {
   blockingMigrationCount,
   collationStatus,
+  fetchAgeLabel,
+  mainCheckoutDriftStatus,
   migrationPillLabel,
   migrationSqlSummary,
   migrationSummaryLine,
@@ -79,6 +84,7 @@ const STATUS_TONE_ICONS: Record<StatusTone, ComponentType<SVGProps<SVGSVGElement
 const MIGRATION_STATE_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
   ahead: ArrowUpIcon,
   behind: ArrowDownIcon,
+  behind_origin: ArrowDownIcon,
   in_sync: CheckIcon,
   pending: WarningIcon,
 };

@@ -391,12 +391,27 @@ async function listApplied(ctx: WorktreeOpsContext, dbName: string, journalDirs?
   return ctx.migrations.listAppliedMigrations(ctx.connector, dbName, journalDirs);
 }
 
+/** Origin-side context for the promote guard, resolved by callers (core has no git access). */
+interface PromoteOriginContext {
+  /** Origin's default branch (e.g. "origin/main"), for refusal copy. */
+  defaultBranch?: string | null;
+  /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
+  originMigrations?: string[] | null;
+}
+
 /**
  * Refuse promote unless the source DB's applied migrations are consistent with the
- * main checkout (no ahead/behind/pending). Skipped entirely for adapters that do
+ * main checkout (no ahead/behind/pending) and, when origin state is known, with
+ * origin's default branch (no behind-origin). Skipped entirely for adapters that do
  * not guard promote (the "none" adapter), which instead warns.
  */
-async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktreePath: string, mainWorktreePath: string): Promise<void> {
+async function assertPromoteSafe(
+  ctx: WorktreeOpsContext,
+  source: string,
+  worktreePath: string,
+  mainWorktreePath: string,
+  origin: PromoteOriginContext = {}
+): Promise<void> {
   if (!ctx.migrations.guardsPromote) {
     warn(ctx, "no migration adapter — cannot verify schema safety; promoting without a guard");
     return;
@@ -411,9 +426,21 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
     ctx.migrations.listOnDiskMigrations(mainWorktreePath),
     ctx.migrations.listOnDiskMigrations(worktreePath),
   ]);
-  const assessment = assessMigrationStatus({ applied, dbExists: true, mainOnDisk, worktreeOnDisk });
+  const assessment = assessMigrationStatus({
+    applied,
+    dbExists: true,
+    mainOnDisk,
+    originMigrations: origin.originMigrations ?? undefined,
+    worktreeOnDisk,
+  });
+  const originName = origin.defaultBranch ?? "origin";
 
   if (assessment.ahead.length > 0) {
+    if (assessment.aheadMergedUpstream.length === assessment.ahead.length) {
+      throw new RefusalError(
+        `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${assessment.ahead.join("\n")}`
+      );
+    }
     throw new RefusalError(
       `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${assessment.ahead.join("\n")}`
     );
@@ -421,6 +448,11 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
   if (assessment.behind.length > 0) {
     throw new RefusalError(
       `refusing to promote: ${assessment.behind.length} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${assessment.behind.join("\n")}`
+    );
+  }
+  if (assessment.behindOrigin.length > 0) {
+    throw new RefusalError(
+      `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${assessment.behindOrigin.length} migration(s) committed on origin but missing locally. Pull main first:\n${assessment.behindOrigin.join("\n")}`
     );
   }
   if (assessment.pending.length > 0) {
@@ -604,11 +636,18 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
  * Promote a worktree DB's contents into base (and then the snapshot), so future
  * worktrees and the main checkout start from this branch's data. The current base
  * is backed up first so the operation is reversible. Guarded by the migration
- * adapter — refuses when the source is ahead/behind/pending relative to main.
+ * adapter — refuses when the source is ahead/behind/pending relative to main, or
+ * (when the caller supplies origin state) when the main checkout is behind origin.
  */
 export async function promoteWorktreeDb(
   ctx: WorktreeOpsContext,
-  { source, worktreePath, mainWorktreePath }: { source: string; worktreePath: string; mainWorktreePath: string }
+  {
+    defaultBranch,
+    mainWorktreePath,
+    originMigrations,
+    source,
+    worktreePath,
+  }: { source: string; worktreePath: string; mainWorktreePath: string } & PromoteOriginContext
 ): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("source database", source);
@@ -621,7 +660,7 @@ export async function promoteWorktreeDb(
     throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
-  await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath);
+  await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.

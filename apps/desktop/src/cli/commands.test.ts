@@ -2,6 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { describe, expect, it } from "vitest";
 
@@ -537,6 +538,19 @@ describe("runPromote", () => {
     expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
   });
 
+  it("refuses (exit-2) when the main checkout is behind origin, with the pull advice", async () => {
+    // Everything local agrees, but origin (as fetched) carries m3 nobody pulled yet.
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+    seedServer(pg);
+    seedWorktreeDb(pg);
+
+    const run = runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {});
+    await expect(run).rejects.toThrow(/behind origin\/main.*Pull main first/s);
+    await expect(runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(isRefusalError);
+    expect(pg.dumps).toEqual([]);
+  });
+
   it("aborts on decline; emits JSON on success with --json", async () => {
     const declined = fakeDeps({ confirmAnswer: false });
     seedServer(declined.pg);
@@ -608,7 +622,49 @@ describe("runStatus", () => {
       exists: true,
       guarded: true,
       migrations: { promotable: true, state: "in_sync" },
+      // Default fake: origin unresolvable → null drift, never "known empty".
+      origin: { defaultBranch: null, lastFetchedAt: null, mainCheckoutDrift: null },
     });
+  });
+
+  it("reports behind-origin state and the main-checkout drift when origin resolves", async () => {
+    // Origin (as fetched) has m3; neither the main checkout nor the worktree has it.
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: true, worktree: "/wt" }, deps, print);
+
+    expect(JSON.parse(lines[0])).toMatchObject({
+      migrations: { promotable: false, state: "behind_origin", behindOrigin: ["m3"] },
+      origin: { defaultBranch: "origin/main", mainCheckoutDrift: { localOnly: [], originOnly: ["m3"] } },
+    });
+  });
+
+  it("prints the pull-main advice for behind-origin in human output", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
+    const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: false, worktree: "/wt" }, deps, print);
+
+    const text = lines.join("\n");
+    expect(text).toContain("behind origin (on origin, not pulled to main):");
+    expect(text).toContain("    m3");
+    expect(text).toContain("main checkout: 1 migration(s) behind origin/main — pull main");
+  });
+
+  it("labels a fully-merged-upstream ahead set with the pull advice", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1", "m2"] }, { app_wt_feature_foo: ["m1", "m2"] });
+    const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m2"] });
+    seedWorktreeDb(pg);
+    const { print, lines } = collectPrint();
+
+    await runStatus({ json: false, worktree: "/wt" }, deps, print);
+
+    expect(lines.join("\n")).toContain("ahead (already on origin — pull main):");
   });
 
   it("marks a safe-to-promote worktree and surfaces pin + promote provenance", async () => {

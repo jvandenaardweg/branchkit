@@ -5,7 +5,17 @@ import type { BaseLikeNode, ProjectSummary, TopologyGraph, WorktreeNode } from "
 import { buildTrayModel, relativeTime } from "./tray-model";
 
 function migrations(overrides: Partial<MigrationStatus> = {}): MigrationStatus {
-  return { ahead: [], behind: [], pending: [], promotable: true, state: "in_sync", guarded: true, ...overrides };
+  return {
+    ahead: [],
+    aheadMergedUpstream: [],
+    behind: [],
+    behindOrigin: [],
+    pending: [],
+    promotable: true,
+    state: "in_sync",
+    guarded: true,
+    ...overrides,
+  };
 }
 
 function worktree(overrides: Partial<WorktreeNode> = {}): WorktreeNode {
@@ -36,6 +46,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
     backups: [],
     base: null,
     baseMigrationStatus: null,
+    mainCheckoutStatus: null,
     orphans: [],
     snapshot: null,
     worktrees: [],
@@ -240,6 +251,47 @@ describe("buildTrayModel", () => {
     );
     expect(model.overallTone).toBe("amber");
     expect(model.base).toEqual({ canMigrate: true, defaultBranchWorktreePath: "/repo", pending: 2 });
+  });
+
+  it("a stale main checkout surfaces a pull-main line with fetch age and raises overallTone to amber", () => {
+    const builtAt = Date.parse("2026-07-18T12:00:00.000Z");
+    const model = buildTrayModel(
+      graph({
+        worktrees: [worktree()],
+        mainCheckoutStatus: {
+          defaultBranch: "origin/main",
+          drift: { localOnly: [], originOnly: ["m2"] },
+          lastFetchedAt: builtAt - 2 * 3_600_000,
+        },
+      }),
+      PROJECT,
+      builtAt
+    );
+    expect(model.mainCheckout).toEqual({ label: "main checkout 1 migration behind origin — pull main (last fetch 2h ago)", tone: "amber" });
+    expect(model.overallTone).toBe("amber");
+  });
+
+  it("stays quiet on in-sync or local-only main-checkout drift", () => {
+    const inSync = buildTrayModel(
+      graph({
+        worktrees: [worktree()],
+        mainCheckoutStatus: { defaultBranch: "origin/main", drift: { localOnly: [], originOnly: [] }, lastFetchedAt: null },
+      }),
+      PROJECT,
+      null
+    );
+    expect(inSync.mainCheckout).toBeNull();
+    expect(inSync.overallTone).toBe("green");
+
+    const localOnly = buildTrayModel(
+      graph({
+        worktrees: [worktree()],
+        mainCheckoutStatus: { defaultBranch: "origin/main", drift: { localOnly: ["l1"], originOnly: [] }, lastFetchedAt: null },
+      }),
+      PROJECT,
+      null
+    );
+    expect(localOnly.mainCheckout).toBeNull();
   });
 
   it("a red worktree still beats base-pending amber", () => {

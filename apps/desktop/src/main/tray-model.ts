@@ -7,6 +7,8 @@
  * `tray-model.test.ts`.
  */
 import {
+  fetchAgeLabel,
+  mainCheckoutDriftStatus,
   migrationPillLabel,
   type PromoteSafety,
   promoteSafety,
@@ -43,6 +45,8 @@ export interface TrayModel {
   /** Epoch ms of the graph build; the tray formats "updated Ns ago" at render time. */
   builtAt: number | null;
   headerLabel: string;
+  /** "Pull main" line when the main checkout is behind origin; null otherwise. */
+  mainCheckout: { label: string; tone: StatusTone } | null;
   /** Informational only — orphans never affect overallTone or attention. */
   orphans: { count: number; sweepable: number };
   /** Worst tone across the project — drives the colour of the tray icon's status dot. */
@@ -53,11 +57,11 @@ export interface TrayModel {
 }
 
 /** Worst-of tone for the status dot: red beats amber beats green; muted when nothing to rate. */
-function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null, basePending: number): StatusTone {
+function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null, basePending: number, pullNeeded = false): StatusTone {
   if (worktrees.some((w) => w.promote.tone === "red")) {
     return "red";
   }
-  if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber" || basePending > 0) {
+  if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber" || basePending > 0 || pullNeeded) {
     return "amber";
   }
   if (worktrees.some((w) => w.promote.tone === "green")) {
@@ -73,6 +77,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       headerLabel: "No project configured",
       attention: { alert: false, count: 0 },
       base: null,
+      mainCheckout: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
@@ -86,6 +91,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       headerLabel: `${project.name}: loading…`,
       attention: { alert: false, count: 0 },
       base: null,
+      mainCheckout: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "muted",
       worktrees: [],
@@ -99,6 +105,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       headerLabel: "Postgres unreachable — is the database running?",
       attention: { alert: true, count: 0 },
       base: null,
+      mainCheckout: null,
       orphans: { count: 0, sweepable: 0 },
       overallTone: "red",
       worktrees: [],
@@ -150,16 +157,25 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       }
     : null;
 
+  // Only the actionable "pull main" state earns a tray line; in-sync/local-only stay quiet.
+  const checkoutStatus = graph.mainCheckoutStatus ? mainCheckoutDriftStatus(graph.mainCheckoutStatus.drift) : null;
+  const fetchAge = graph.mainCheckoutStatus ? fetchAgeLabel(graph.mainCheckoutStatus.lastFetchedAt, builtAt ?? 0) : null;
+  const mainCheckout: TrayModel["mainCheckout"] =
+    checkoutStatus?.pullNeeded === true
+      ? { label: fetchAge ? `${checkoutStatus.label} (${fetchAge})` : checkoutStatus.label, tone: checkoutStatus.tone }
+      : null;
+
   return {
     reachable: true,
     headerLabel: "Connected",
     attention: { alert: redCount > 0, count: redCount },
     base,
+    mainCheckout,
     orphans: {
       count: graph.orphans.length,
       sweepable: graph.orphans.filter((orphan) => !orphan.meta.protectedAt).length,
     },
-    overallTone: worstTone(worktrees, snapshot?.tone ?? null, base?.pending ?? 0),
+    overallTone: worstTone(worktrees, snapshot?.tone ?? null, base?.pending ?? 0, mainCheckout !== null),
     worktrees,
     snapshot,
     builtAt,

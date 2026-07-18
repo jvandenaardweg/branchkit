@@ -74,8 +74,12 @@ template to have zero active connections and the dev server is always connected 
 - **Never guess database names or reimplement migration logic in the app.** Import from
   `@branchkit/core`. This is the single most important rule.
 - **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`: it is
-  refused when the worktree DB is `ahead`, `behind`, or has `pending` on-disk-but-unapplied
-  migrations. Promote-safety is compared against the **primary worktree**, not the process's cwd.
+  refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
+  as last fetched — has migrations missing everywhere locally; the fix is pulling the main
+  checkout), or has `pending` on-disk-but-unapplied migrations. Promote-safety is compared
+  against the **primary worktree**, not the process's cwd; origin state is resolved best-effort
+  by callers (`@branchkit/node/origin-migrations`) and its absence degrades to today's
+  local-only behavior. The tool never runs `git fetch`.
 - **DB names are string-interpolated into SQL**, so every name must pass `assertSafeIdentifier`
   / originate from `slugifyBranch`, and destructive ops must refuse the base/snapshot names.
   Preserve these guards when touching `worktree-db.ts` or `worktree-ops.ts`.

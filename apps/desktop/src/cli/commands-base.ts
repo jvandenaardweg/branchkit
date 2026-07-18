@@ -10,10 +10,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { getBranchForPath } from "@branchkit/node/git";
+import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
 
@@ -43,6 +45,8 @@ export interface CommandDeps {
   pgToolsAvailable(): boolean;
   /** Entire stdin as a string (the Claude Code / Codex hook payloads arrive there). */
   readStdin(): Promise<string>;
+  /** Origin default-branch migration state (best-effort, all-null on failure) for status + the promote guard. */
+  resolveOriginMigrations(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations>;
 }
 
 /** Concatenate a stream to a string (stdin for the hook commands; injectable in tests). */
@@ -62,6 +66,7 @@ export const DEFAULT_DEPS: CommandDeps = {
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),
+  resolveOriginMigrations,
 };
 
 /**

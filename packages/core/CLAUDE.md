@@ -21,7 +21,9 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — pure drift assessment (`assessMigrationStatus`,
-  `migrationsBehind`, `basePendingMigrations`) that decides promote-safety.
+  `migrationsBehind`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
+  promote-safety; optional `originMigrations` input adds the origin-aware verdicts
+  (`aheadMergedUpstream`, `behindOrigin`).
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
   classifier + per-worktree diff assembly from an assessment.
 - `data-diff.ts` — exact data diff of a worktree DB vs the current base (per-table

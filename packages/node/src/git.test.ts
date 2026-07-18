@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // (the real execFile's promisify custom would produce the same shape).
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
+const statMock = vi.hoisted(() => vi.fn());
+vi.mock("node:fs/promises", () => ({ stat: statMock }));
 
 import {
   clearGitCaches,
@@ -13,6 +15,7 @@ import {
   getMainWorktreeRoot,
   getWorktreeGitInfo,
   githubOwner,
+  lastFetchAt,
   listStaleWorktrees,
   listTreeDirectories,
   listWorktrees,
@@ -44,6 +47,7 @@ function gitCalls(): string[][] {
 
 beforeEach(() => {
   execFileMock.mockReset();
+  statMock.mockReset();
   clearGitCaches();
 });
 
@@ -653,5 +657,37 @@ describe("pruneWorktrees", () => {
       "Removing worktrees/wt-b",
     ]);
     expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "prune", "--verbose"]);
+  });
+});
+
+describe("lastFetchAt", () => {
+  it("stats FETCH_HEAD in the common gitdir, resolved against the repo dir", async () => {
+    mockGit((args) => {
+      if (args.includes("--git-common-dir")) {
+        return ".git\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+    statMock.mockResolvedValue({ mtimeMs: 1_752_800_000_123.7 });
+
+    expect(await lastFetchAt("/repo")).toBe(1_752_800_000_123);
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "rev-parse", "--git-common-dir"]);
+    expect(statMock).toHaveBeenCalledWith("/repo/.git/FETCH_HEAD");
+  });
+
+  it("returns null when the repo never fetched (no FETCH_HEAD)", async () => {
+    mockGit(() => ".git\n");
+    statMock.mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+
+    expect(await lastFetchAt("/repo")).toBeNull();
+  });
+
+  it("caches per repo dir (negative results too)", async () => {
+    mockGit(() => ".git\n");
+    statMock.mockRejectedValue(new Error("ENOENT"));
+
+    await lastFetchAt("/repo");
+    await lastFetchAt("/repo");
+    expect(execFileMock).toHaveBeenCalledTimes(1);
   });
 });
