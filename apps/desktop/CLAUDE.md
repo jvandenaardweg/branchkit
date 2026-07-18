@@ -19,7 +19,11 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   Settings → General, default 8s, backing off to a 30s floor when Postgres is
   unreachable) and pushes to both the renderer (IPC `topology:update`)
   and the tray so they never diverge; `snapshot-run-state.ts` merges the in-flight/failed
-  snapshot-rebuild state into every graph; `migration-scan-cache.ts` caches immutable
+  snapshot-rebuild state into every graph; `fetch-service.ts` owns the opt-in background
+  `git fetch origin` loop (fixed 15 min over every `autoFetchOrigin` project, non-interactive,
+  quiet failures) plus the manual Fetch now fetch, recording attempts in
+  `origin-fetch-state.ts`, which topology-service merges into every graph
+  (`graph.originFetch`); `migration-scan-cache.ts` caches immutable
   migration SQL scans across poll ticks; `migration-diff.ts` builds the on-demand full
   schema diff for one worktree.
 - **Actions**: `action-service.ts` is the one entry point for running an action (shared
@@ -82,7 +86,9 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
   Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
   (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
-  codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. It resolves the connection from
+  codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. `status` and `promote` take
+  `--fetch` (explicit foreground `git fetch origin` before resolving origin state;
+  fetch failure = exit 1). It resolves the connection from
   `--url` → `DATABASE_URL` → the primary checkout's `.env`, and non-secret project
   settings from `<userData>/cli-projects.json` (falling back to
   `defaultNamingForBase`-derived defaults), so CLI and app can never derive different
