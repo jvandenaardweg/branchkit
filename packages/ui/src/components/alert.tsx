@@ -8,6 +8,10 @@ import type * as React from "react";
  *   - tone variants (amber/green/red) added for the app's Notice callouts.
  *   - a size axis added (padding/rounding/text pulled out of the upstream base):
  *     sm dense callout, md upstream default density, lg screen-level banner.
+ *   - tone variants re-scope the neutral tokens (--muted-foreground, --input,
+ *     --muted) to tone-tinted values, so nested primitives (outline/ghost
+ *     Buttons, muted spans, AlertDescription) harmonize with the tint instead
+ *     of dropping to neutral gray. Focus rings stay neutral (--ring untouched).
  */
 
 const alertVariants = cva(
@@ -18,9 +22,11 @@ const alertVariants = cva(
         default: "border-border bg-card text-card-foreground",
         destructive: "border-border bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
         // App tones (Notice): soft background + toned border/text. Status colors only.
-        amber: "border-amber/30 bg-amber-soft text-amber",
-        green: "border-green/30 bg-green-soft text-green",
-        red: "border-red/30 bg-red-soft text-red-bright",
+        amber:
+          "border-amber/30 bg-amber-soft text-amber [--input:color-mix(in_oklch,var(--amber)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--amber)_65%,transparent)] [--muted:color-mix(in_oklch,var(--amber)_20%,transparent)]",
+        green:
+          "border-green/30 bg-green-soft text-green [--input:color-mix(in_oklch,var(--green)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--green)_65%,transparent)] [--muted:color-mix(in_oklch,var(--green)_20%,transparent)]",
+        red: "border-red/30 bg-red-soft text-red-bright [--input:color-mix(in_oklch,var(--red)_45%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--red-bright)_65%,transparent)] [--muted:color-mix(in_oklch,var(--red)_25%,transparent)]",
       },
       size: {
         sm: "rounded-lg px-3 py-2 text-xs",
