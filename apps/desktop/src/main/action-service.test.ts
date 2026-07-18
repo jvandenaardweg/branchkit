@@ -28,14 +28,14 @@ const h = vi.hoisted(() => ({
 vi.mock("./actions", () => ({ runAction: h.runAction }));
 vi.mock("./applied-migrations-cache", () => ({ clearAppliedMigrationsCache: h.clearAppliedMigrationsCache }));
 vi.mock("./data-diff", () => ({ invalidateDataDiffCache: h.invalidateDataDiffCache }));
-vi.mock("./git", () => ({
+vi.mock("@branchkit/node/git", () => ({
   getBranchForPath: h.getBranchForPath,
   getMainWorktreeRoot: h.getMainWorktreeRoot,
   listWorktrees: h.listWorktrees,
 }));
-vi.mock("./migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
+vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notificationFor: h.notificationFor, showNotification: h.showNotification }));
-vi.mock("./pg-client", () => ({
+vi.mock("@branchkit/node/pg-client", () => ({
   createPollingConnector: h.createPollingConnector,
   serverMajorVersion: h.serverMajorVersion,
   connectionStringForDb: h.connectionStringForDb,

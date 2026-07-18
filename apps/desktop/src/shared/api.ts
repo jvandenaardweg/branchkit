@@ -152,7 +152,10 @@ export interface CliInstallStatus {
 // Integrations (hook config for Claude Code / Cursor / Codex, written into the managed repo)
 // ---------------------------------------------------------------------------
 
-export type IntegrationTool = "claude" | "codex" | "cursor";
+// Owned by @branchkit/node/integration-templates (the templates + merge logic live
+// there, shared with the CLI); type-only re-export keeps this renderer-safe.
+export type { IntegrationTool } from "@branchkit/node/integration-templates";
+import type { IntegrationTool } from "@branchkit/node/integration-templates";
 
 /**
  * "configured": our current hook commands are present. "stale": a branchkit

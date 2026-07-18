@@ -11,9 +11,9 @@ import { join } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
+import { createConnector } from "@branchkit/node/pg-client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createConnector } from "../../main/pg-client";
 import { makeTmpParent, rmTmp } from "./git-fixture";
 import { cli, type E2eServer, hasDocker, parseJsonLine, resetE2e, startServer, stubE2eEnv } from "./harness";
 import { containerMajorFor, resolvePgTools } from "./pg-tools-fixture";

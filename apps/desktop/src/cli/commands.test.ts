@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integration-config";
 import { describe, expect, it, vi } from "vitest";
 
-import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
 import {
   DEFAULT_DEPS,
   hookSnippet,

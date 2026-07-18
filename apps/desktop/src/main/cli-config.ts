@@ -16,25 +16,16 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CLI_PROJECTS_FILENAME, type CliProjectsFile } from "@branchkit/node/cli-projects";
 import { app } from "electron";
 
-import type { InjectionSettings, MigrationSettings, NamingSettings, ProjectSummary, ProvisioningSettings } from "../shared/domain";
+import type { ProjectSummary } from "../shared/domain";
 import { getConfigStore } from "./store";
 
-export interface CliProjectEntry {
-  injection: InjectionSettings;
-  migration: MigrationSettings;
-  naming: NamingSettings;
-  provisioning: ProvisioningSettings;
-  repoDir: string;
-}
-
-export interface CliProjectsFile {
-  projects: CliProjectEntry[];
-  version: 1;
-}
-
-export const CLI_PROJECTS_FILENAME = "cli-projects.json";
+// The file-shape contract lives in @branchkit/node (the CLI reads it there); only the
+// electron-dependent writer lives here.
+export { CLI_PROJECTS_FILENAME };
+export type { CliProjectEntry, CliProjectsFile } from "@branchkit/node/cli-projects";
 
 /** Pure projection of project summaries to the CLI file shape (no secrets by construction). */
 export function buildCliProjectsFile(projects: ProjectSummary[]): CliProjectsFile {

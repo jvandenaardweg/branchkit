@@ -1,9 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { githubOwner } from "@branchkit/node/git";
 import { app } from "electron";
-
-import { githubOwner } from "./git";
 
 /**
  * GitHub org/user avatars for project rows. The renderer's CSP forbids remote images

@@ -11,7 +11,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const spawnMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawn: spawnMock }));
 
-import { withPlatform } from "../testing/with-platform";
 import {
   availablePgMajorsAt,
   createPgToolRunnerAt,
@@ -21,6 +20,7 @@ import {
   pgBinDirAt,
   pgPlatformArchDir,
 } from "./pg-tool-runner";
+import { withPlatform } from "./testing/with-platform";
 
 /** Fake stream: EventEmitter plus a `.pipe` that just returns its destination. */
 class FakeStream extends EventEmitter {

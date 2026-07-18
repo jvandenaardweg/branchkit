@@ -8,11 +8,11 @@
  */
 import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { getMainWorktreeRoot } from "@branchkit/node/git";
+import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
+import { connectionStringForDb, createPollingConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
+import { createPgToolRunnerAt } from "@branchkit/node/pg-tool-runner";
 
-import { getMainWorktreeRoot } from "../main/git";
-import { buildMigrationAdapter } from "../main/migration-factory";
-import { connectionStringForDb, createPollingConnector, databaseSizeBytes, serverMajorVersion } from "../main/pg-client";
-import { createPgToolRunnerAt } from "../main/pg-tool-runner";
 import {
   type CliProjectEntry,
   cliProjectsPath,

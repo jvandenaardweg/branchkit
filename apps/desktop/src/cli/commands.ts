@@ -22,11 +22,11 @@ import {
   readDbMetas,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import { getBranchForPath } from "@branchkit/node/git";
+import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integration-config";
+import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
+import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
-import { getBranchForPath } from "../main/git";
-import { mergeClaude, mergeCodex, mergeCursor } from "../main/integration-config";
-import { PORTABLE_SHIM } from "../main/integration-templates";
-import { availablePgMajorsAt } from "../main/pg-tool-runner";
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
 import { confirmDestructive, RefusedError } from "./output";

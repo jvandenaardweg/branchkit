@@ -6,6 +6,16 @@ import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { isBackupDbName } from "@branchkit/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
+import {
+  getMainWorktreeRoot,
+  listStaleWorktrees,
+  listWorktrees,
+  originRemoteUrl,
+  pruneWorktrees,
+  toExternalGitUrl,
+} from "@branchkit/node/git";
+import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
+import { createConnector, testConnection } from "@branchkit/node/pg-client";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
 import { IPC, type PickDirectoryOptions } from "../shared/api";
@@ -16,7 +26,6 @@ import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import type { ConfigStore } from "./config-store";
 import { type DataDiffDeps, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
-import { getMainWorktreeRoot, listStaleWorktrees, listWorktrees, originRemoteUrl, pruneWorktrees, toExternalGitUrl } from "./git";
 import { getProjectAvatar } from "./github-avatar";
 import {
   applyIntegration,
@@ -27,8 +36,6 @@ import {
 } from "./integrations";
 import { getLoginItemState, setOpenAtLogin } from "./login-items";
 import { worktreeMigrationDiff } from "./migration-diff";
-import { buildMigrationAdapter } from "./migration-factory";
-import { createConnector, testConnection } from "./pg-client";
 import { availablePgMajors } from "./pg-tools";
 import { inspectRepoDir } from "./repo-inspect";
 import { getConfigStore } from "./store";

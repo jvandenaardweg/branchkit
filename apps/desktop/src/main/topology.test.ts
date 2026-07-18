@@ -3,11 +3,11 @@ import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PRISMA_MIGRATION_DIR_PATTERN } from "@branchkit/core/adapters/prisma";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { WorktreeGitInfo, WorktreeInfo } from "@branchkit/node/git";
+import type { CatalogDb } from "@branchkit/node/pg-client";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 import { clearMigrationScanCache } from "./migration-scan-cache";
-import type { CatalogDb } from "./pg-client";
 import { buildTopology, type TopologyDeps } from "./topology";
 
 const NAMING: NamingConfig = {

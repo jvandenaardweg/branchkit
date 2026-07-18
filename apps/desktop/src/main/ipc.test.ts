@@ -94,7 +94,7 @@ vi.mock("./cli-install", () => ({
   installCliShim: h.installCliShim,
   uninstallCliShim: h.uninstallCliShim,
 }));
-vi.mock("./git", () => ({
+vi.mock("@branchkit/node/git", () => ({
   getMainWorktreeRoot: h.getMainWorktreeRoot,
   listStaleWorktrees: h.listStaleWorktrees,
   listWorktrees: h.listWorktrees,
@@ -108,8 +108,8 @@ vi.mock("./integrations", () => ({
 }));
 vi.mock("./login-items", () => ({ getLoginItemState: h.getLoginItemState, setOpenAtLogin: h.setOpenAtLogin }));
 vi.mock("./migration-diff", () => ({ worktreeMigrationDiff: h.worktreeMigrationDiff }));
-vi.mock("./migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
-vi.mock("./pg-client", () => ({ createConnector: h.createConnector, testConnection: h.testConnection }));
+vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
+vi.mock("@branchkit/node/pg-client", () => ({ createConnector: h.createConnector, testConnection: h.testConnection }));
 vi.mock("./pg-tools", () => ({ availablePgMajors: h.availablePgMajors }));
 vi.mock("./repo-inspect", () => ({ inspectRepoDir: h.inspectRepoDir }));
 vi.mock("./action-service", () => ({ runProjectAction: h.runProjectAction, cancel: h.cancel }));

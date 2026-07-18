@@ -6,9 +6,8 @@
 import { join } from "node:path";
 
 import type { PgToolRunner } from "@branchkit/core/pg-ports";
+import { availablePgMajorsAt, createPgToolRunnerAt, pgBinDirAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 import { app } from "electron";
-
-import { availablePgMajorsAt, createPgToolRunnerAt, pgBinDirAt, pgPlatformArchDir } from "./pg-tool-runner";
 
 /** Root of the bundled pg tool bundles for the current platform+arch (packaged vs dev). */
 function pgRootDir(): string {

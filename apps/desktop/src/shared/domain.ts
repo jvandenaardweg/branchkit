@@ -66,21 +66,10 @@ export interface RepoDirPick {
   prismaMigrationsPath: string | null;
 }
 
-export interface TestConnectionResult {
-  /** Whether the role can CREATE DATABASE. */
-  canCreateDatabase?: boolean;
-  /** Migration tool detected in the base DB; absent when the probe couldn't run. */
-  detectedMigration?: MigrationType;
-  /** Present when ok=false. */
-  error?: string;
-  /** Whether the role is superuser (implies terminate + create privileges). */
-  isSuperuser?: boolean;
-  ok: boolean;
-  /** Server version string when reachable. */
-  serverVersion?: string;
-  /** Non-blocking compatibility warning (e.g. server newer than the bundled pg tools). */
-  warning?: string;
-}
+// Owned by @branchkit/node/pg-client (the connection tester runs there, shared with
+// nothing renderer-side at runtime); type-only re-export keeps this file import-safe
+// from the sandboxed renderer.
+export type { TestConnectionResult } from "@branchkit/node/pg-client";
 
 // ---------------------------------------------------------------------------
 // Topology (ported from apps/worktree-ui/lib/types.ts)
@@ -327,16 +316,6 @@ export interface InjectionPreview {
  */
 export type PurgePreviewEntry = ManagedDb;
 
-/**
- * A worktree git reports as prunable — its recorded directory no longer exists — i.e.
- * exactly what "Prune stale" (`git worktree prune`) removes. The preview shown in that
- * action's confirm dialog. Advisory only: prune re-checks prunability at run time.
- */
-export interface StaleWorktree {
-  /** Branch the missing worktree had checked out; null when it was detached. */
-  branch: string | null;
-  /** The recorded worktree path whose directory is gone. */
-  path: string;
-  /** Git's reason, e.g. "gitdir file points to non-existent location" (may be empty). */
-  reason: string;
-}
+// Owned by @branchkit/node/git (the prune preview is computed there); type-only
+// re-export keeps this file import-safe from the sandboxed renderer.
+export type { StaleWorktree } from "@branchkit/node/git";

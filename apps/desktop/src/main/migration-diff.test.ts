@@ -2,9 +2,9 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { WorktreeInfo } from "@branchkit/node/git";
 import { describe, expect, it } from "vitest";
 
-import type { WorktreeInfo } from "./git";
 import { type MigrationDiffDeps, worktreeMigrationDiff } from "./migration-diff";
 
 const NAMING: NamingConfig = { baseDbName: "app_dev", snapshotDbName: "app_snap", devDbPrefix: "app_dev_wt_", backupInfix: "_bak_" };

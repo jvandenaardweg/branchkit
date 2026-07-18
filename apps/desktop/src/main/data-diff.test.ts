@@ -1,10 +1,10 @@
 import type { DataDiff, DataDiffDetail, DataDiffResult } from "@branchkit/core/data-diff";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { WorktreeInfo } from "@branchkit/node/git";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type DataDiffDeps, invalidateDataDiffCache, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
-import type { WorktreeInfo } from "./git";
 
 const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "app_dev", devDbPrefix: "app_dev_wt_", snapshotDbName: "app_snap" };
 

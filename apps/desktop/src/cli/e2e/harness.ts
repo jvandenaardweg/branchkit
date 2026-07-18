@@ -18,11 +18,11 @@ import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 
 import { clearDrizzleAdapterCaches } from "@branchkit/core/adapters/drizzle";
+import { clearGitCaches } from "@branchkit/node/git";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { vi } from "vitest";
 
-import { clearGitCaches } from "../../main/git";
 import { type CommandDeps, DEFAULT_DEPS } from "../commands";
 import { runCli } from "../program";
 import { fakeIo } from "../testing";

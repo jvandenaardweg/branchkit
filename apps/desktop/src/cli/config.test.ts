@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { withPlatform } from "@branchkit/node/testing/with-platform";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { withPlatform } from "../testing/with-platform";
 import type { CliProjectEntry } from "./config";
 import {
   appDataRoot,
