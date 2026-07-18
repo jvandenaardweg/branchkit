@@ -1,0 +1,176 @@
+/**
+ * Shared foundation for the CLI command modules: the injectable process-boundary
+ * deps (`CommandDeps` / `DEFAULT_DEPS`), worktree/branch resolution over one
+ * `git worktree list --porcelain` parse, and the destructive-op confirm gate.
+ * Command bodies live in ./commands (worktree-targeted), ./commands-server
+ * (project-targeted), and ./commands-hooks (agent-hook wrappers).
+ */
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { RefusalError } from "@branchkit/core/errors";
+import type { OnEvent } from "@branchkit/core/pg-ports";
+import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
+import { getBranchForPath } from "@branchkit/node/git";
+import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
+import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+
+import { safeRealpath } from "./config";
+import { buildCliContext, type CliContext } from "./context";
+import { confirmDestructive } from "./output";
+import { pgRootDirForCli } from "./pg-root";
+
+const execFileAsync = promisify(execFile);
+
+export type Print = (line: string) => void;
+
+/**
+ * Only the true process boundaries are injectable (tests hand in a FakePg-backed
+ * context and a scripted git) — the core DB operations run for real, so tests
+ * prove behavior (pins respected, provenance honored) rather than argument mapping.
+ */
+export interface CommandDeps {
+  buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent, precomputed?: { mainWorktreeRoot?: string }): Promise<CliContext>;
+  /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
+  confirm(prompt: string, yes: boolean): Promise<boolean>;
+  getBranchForPath(worktreePath: string): Promise<string>;
+  /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
+  git(args: string[]): Promise<string>;
+  pathExists(path: string): boolean;
+  /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
+  pgToolsAvailable(): boolean;
+  /** Entire stdin as a string (the Claude Code / Codex hook payloads arrive there). */
+  readStdin(): Promise<string>;
+}
+
+/** Concatenate a stream to a string (stdin for the hook commands; injectable in tests). */
+export async function readStream(stream: AsyncIterable<string | Buffer>): Promise<string> {
+  let data = "";
+  for await (const chunk of stream) {
+    data += chunk;
+  }
+  return data;
+}
+
+export const DEFAULT_DEPS: CommandDeps = {
+  buildCliContext,
+  confirm: confirmDestructive,
+  getBranchForPath,
+  git: async (args) => (await execFileAsync("git", args)).stdout,
+  pathExists: existsSync,
+  pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
+  readStdin: () => readStream(process.stdin),
+};
+
+/**
+ * Fail a dump/restore-based command (refresh, backup, promote) up front — before
+ * anything is dropped or cloned — when the bundled pg tools are absent. Template
+ * clone commands (ensure/create/drop/sweep/backup restore) never need them.
+ */
+export function assertPgToolsAvailable(deps: CommandDeps, command: string): void {
+  if (!deps.pgToolsAvailable()) {
+    throw new RefusalError(
+      `${command} needs the app's bundled Postgres tools, which weren't found\n` +
+        `  try: install the branchkit app and re-run "Install command-line tool" in Settings\n` +
+        "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)"
+    );
+  }
+}
+
+/** Stderr note — progress/advisory text that must never pollute stdout (data/JSON). */
+export function note(message: string): void {
+  process.stderr.write(`${message}\n`);
+}
+
+/**
+ * Destructive gate: prints "aborted." and returns false when declined, so every
+ * command aborts with the same copy.
+ */
+export async function confirmOrAbort(deps: CommandDeps, print: Print, prompt: string, yes: boolean): Promise<boolean> {
+  if (await deps.confirm(prompt, yes)) {
+    return true;
+  }
+  print("aborted.");
+  return false;
+}
+
+/** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
+export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
+  const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
+  const records: Array<{ branch: string | null; path: string }> = [];
+  for (const rawLine of stdout.split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("worktree ")) {
+      records.push({ branch: null, path: resolve(line.slice("worktree ".length)) });
+    } else if (line.startsWith("branch ") && records.length > 0) {
+      records[records.length - 1].branch = line.slice("branch ".length).replace("refs/heads/", "");
+    }
+  }
+  return records;
+}
+
+/**
+ * One `git worktree list --porcelain` parse per run: the primary checkout is the
+ * first record, and every worktree's branch rides along — so worktree commands
+ * don't spawn a second git process (`rev-parse`) for data the listing already
+ * carries. A git failure falls back to an empty layout: buildCliContext then
+ * resolves the root itself and surfaces its usual error.
+ */
+export async function resolveWorktreeLayout(
+  deps: CommandDeps,
+  startDir: string
+): Promise<{ mainRoot: string | null; records: Array<{ branch: string | null; path: string }> }> {
+  const records = await worktreeRecords(deps, startDir).catch(() => []);
+  return { mainRoot: records[0]?.path ?? null, records };
+}
+
+/**
+ * The target worktree's branch, from the porcelain layout when it lists the
+ * path (a record without a branch IS a detached HEAD), falling back to git
+ * when it doesn't — the target can be a SUBDIRECTORY of a worktree, which the
+ * root-only porcelain listing never matches.
+ */
+export async function resolveBranch(
+  deps: CommandDeps,
+  layout: { records: Array<{ branch: string | null; path: string }> },
+  worktree: string
+): Promise<string> {
+  const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
+  if (!record) {
+    return resolveWorktreeBranch(worktree, deps.getBranchForPath);
+  }
+  if (record.branch === null) {
+    throw detachedHeadError(worktree);
+  }
+  return record.branch;
+}
+
+/** Args shared by every worktree-targeted command. */
+export interface WorktreeCommandArgs {
+  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
+  branch?: string;
+  json: boolean;
+  onEvent?: OnEvent;
+  url?: string;
+  /** Defaults to the current directory, so `cd <worktree> && branchkit <cmd>` works. */
+  worktree?: string;
+}
+
+/** Resolve the target worktree, its cli context, and its database name. */
+export async function worktreeTarget(
+  args: WorktreeCommandArgs,
+  deps: CommandDeps
+): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
+  const worktree = resolve(args.worktree ?? process.cwd());
+  const layout = await resolveWorktreeLayout(deps, worktree);
+  const cli = await deps.buildCliContext(
+    worktree,
+    args.url,
+    args.onEvent,
+    layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
+  );
+  const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
+  return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
+}
