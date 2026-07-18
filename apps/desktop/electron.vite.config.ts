@@ -5,16 +5,17 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
-// `@branchkit/core` exports raw .ts (its package exports map points at src/*.ts),
-// so it must be bundled + transpiled into the main chunk, not externalized (Node
-// can't require .ts). `electron-store` (v10+) is ESM-only while the main chunk is
-// CJS, so it must be bundled too. Every other dependency (pg, electron-updater)
-// stays external and is resolved from node_modules at runtime.
+// `@branchkit/core` and `@branchkit/node` export raw .ts (their package exports maps
+// point at src/*.ts), so they must be bundled + transpiled into the main chunk, not
+// externalized (Node can't require .ts). `electron-store` (v10+) is ESM-only while the
+// main chunk is CJS, so it must be bundled too. Every other dependency (pg,
+// electron-updater) stays external and is resolved from node_modules at runtime.
 const CORE = "@branchkit/core";
+const NODE_INFRA = "@branchkit/node";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: [CORE, "electron-store"] })],
+    plugins: [externalizeDepsPlugin({ exclude: [CORE, NODE_INFRA, "electron-store"] })],
     build: {
       minify: "esbuild",
       rollupOptions: {

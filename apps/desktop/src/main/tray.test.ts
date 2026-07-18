@@ -1,10 +1,10 @@
 import type { MigrationStatus } from "@branchkit/core/promote-presentation";
+import { withPlatform } from "@branchkit/node/testing/with-platform";
 import type { MenuItemConstructorOptions } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OrphanNode, TopologyGraph, WorktreeNode } from "../shared/domain";
-import { withPlatform } from "../testing/with-platform";
 
 // --- Electron: capture the Tray instance + nativeTheme handlers, and record the last
 // menu template passed to Menu.buildFromTemplate (which we identity-return so we can read it).
@@ -100,7 +100,7 @@ const actionMock = vi.hoisted(() => {
 
 vi.mock("./action-service", () => ({ isBusy: actionMock.isBusy, runProjectAction: actionMock.runProjectAction }));
 
-vi.mock("./pg-client", () => ({ connectionStringForDb: vi.fn((conn: string, db: string) => `${conn}/${db}`) }));
+vi.mock("@branchkit/node/pg-client", () => ({ connectionStringForDb: vi.fn((conn: string, db: string) => `${conn}/${db}`) }));
 
 const storeMock = vi.hoisted(() => {
   const setLastActiveProjectId = vi.fn();

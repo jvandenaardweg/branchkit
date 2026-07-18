@@ -4,8 +4,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
-
-import type { MigrationSettings } from "../shared/domain";
+import type { MigrationSettings } from "@branchkit/core/project-schema";
 
 /** Build the migration adapter a project's config asks for. */
 export function buildMigrationAdapter(migration: MigrationSettings): MigrationAdapter {

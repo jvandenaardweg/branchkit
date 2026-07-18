@@ -16,9 +16,9 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import type { WorktreeInfo } from "@branchkit/node/git";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
-import type { WorktreeInfo } from "./git";
 
 /** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
 export interface WorktreeOps {

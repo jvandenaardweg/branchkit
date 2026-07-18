@@ -87,4 +87,42 @@ export default defineConfig({
     "jsx-a11y/no-static-element-interactions": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
   },
+  overrides: [
+    // The standalone CLI is bundled electron-free; shared node infra lives in
+    // @branchkit/node, never reached sideways through the app's main process.
+    {
+      files: ["apps/desktop/src/cli/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                group: ["**/main/*", "**/main"],
+                message: "src/cli must not import src/main — electron-free infra lives in @branchkit/node",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    // These packages are bundled into the standalone CLI (and core is also imported
+    // from the sandboxed renderer) — they must stay electron-free.
+    {
+      files: ["packages/node/**", "packages/core/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "electron",
+                message: "this package is bundled into the standalone CLI and must stay electron-free",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ],
 });

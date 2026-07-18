@@ -1,3 +1,4 @@
+import { connectionStringForDb } from "@branchkit/node/pg-client";
 /**
  * The menu-bar/status-area Tray (designed for macOS; degrades gracefully on Linux,
  * where a broken tray stack must never kill startup). Lives in the main process and
@@ -13,7 +14,6 @@ import { IPC, type TopologyUpdate, type UpdateStatus } from "../shared/api";
 import type { ActionKind, ActionRequest, ProjectSummary } from "../shared/domain";
 import { updatePresentation } from "../shared/update-presentation";
 import * as actionService from "./action-service";
-import { connectionStringForDb } from "./pg-client";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { trayStatusIcon } from "./tray-icons";

@@ -7,7 +7,8 @@ const mockApp = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({ app: mockApp }));
 
-import { withPlatform } from "../testing/with-platform";
+import { withPlatform } from "@branchkit/node/testing/with-platform";
+
 import { getLoginItemState, setOpenAtLogin, wasOpenedAtLoginLaunch } from "./login-items";
 
 beforeEach(() => {

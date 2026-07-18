@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // can be driven from the test.
 const state = vi.hoisted(() => ({ userData: "", owner: null as string | null }));
 vi.mock("electron", () => ({ app: { getPath: () => state.userData } }));
-vi.mock("./git", () => ({ githubOwner: async () => state.owner }));
+vi.mock("@branchkit/node/git", () => ({ githubOwner: async () => state.owner }));
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);

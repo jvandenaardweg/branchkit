@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { pgPlatformArchDir } from "../main/pg-tool-runner";
 import { pgRootDirForCli } from "./pg-root";
 
 afterEach(() => {
