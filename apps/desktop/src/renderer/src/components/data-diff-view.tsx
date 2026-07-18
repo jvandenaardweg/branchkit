@@ -64,7 +64,12 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
     handle.done.then(
       (result) => {
         if (!cancelled) {
-          setPayload(result);
+          // null = the run was cancelled in main (an action invalidated it mid-compute).
+          if (result) {
+            setPayload(result);
+          } else {
+            setError("Comparison cancelled.");
+          }
           setLoading(false);
         }
       },

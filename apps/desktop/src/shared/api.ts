@@ -227,7 +227,8 @@ export interface DataDiffPayload {
 export interface DataDiffHandle {
   /** Abort the compute (a cache hit resolves before this can matter). */
   cancel(): void;
-  done: Promise<DataDiffPayload>;
+  /** Resolves null when the run was cancelled (this waiter left, or an action invalidated it). */
+  done: Promise<DataDiffPayload | null>;
 }
 
 /** Live handle for a running action — exposes the runId + cancel synchronously. */
