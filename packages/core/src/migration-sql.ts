@@ -41,8 +41,8 @@ export interface MigrationDiffCounts {
   warn: number;
 }
 
-/** Which of the assessment's three sets a migration belongs to. */
-export type MigrationRelation = "ahead" | "behind" | "pending";
+/** Which of the assessment's name sets a migration belongs to. */
+export type MigrationRelation = "ahead" | "behind" | "behind_origin" | "pending";
 
 /** The classified statements of one migration plus their rolled-up counts. */
 export interface MigrationSqlScan {
@@ -355,8 +355,10 @@ export function sumCounts(counts: MigrationDiffCounts[]): MigrationDiffCounts {
  * Assemble the full diff from an assessment's name sets. Ahead + pending read from the
  * worktree's own migrations dir; behind reads from the **main checkout** (that is where
  * those migrations live — the worktree branched before them). A null `mainDir` marks
- * behind entries `unreadable` without invoking the reader. Order: ahead → pending →
- * behind. `readMigrationSql` is injected so this stays filesystem-free.
+ * behind entries `unreadable` without invoking the reader. Behind-origin migrations
+ * exist only on origin's default branch, never on local disk, so they are always
+ * `unreadable` (pull main to see their SQL). Order: ahead → pending → behind →
+ * behind_origin. `readMigrationSql` is injected so this stays filesystem-free.
  */
 export async function buildMigrationDiff({
   assessment,
@@ -364,7 +366,7 @@ export async function buildMigrationDiff({
   readMigrationSql,
   worktreeDir,
 }: {
-  assessment: Pick<MigrationAssessment, "ahead" | "behind" | "pending">;
+  assessment: Pick<MigrationAssessment, "ahead" | "behind" | "pending"> & Partial<Pick<MigrationAssessment, "behindOrigin">>;
   mainDir: string | null;
   readMigrationSql: (dir: string, name: string) => Promise<string | null>;
   worktreeDir: string;
@@ -378,6 +380,7 @@ export async function buildMigrationDiff({
     ...assessment.ahead.map((name) => summarize(name, "ahead", worktreeDir)),
     ...assessment.pending.map((name) => summarize(name, "pending", worktreeDir)),
     ...assessment.behind.map((name) => summarize(name, "behind", mainDir)),
+    ...(assessment.behindOrigin ?? []).map((name) => summarize(name, "behind_origin", null)),
   ]);
   return { counts: sumCounts(migrations.map((m) => m.counts)), migrations };
 }

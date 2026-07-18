@@ -1,8 +1,14 @@
-export type MigrationState = "ahead" | "behind" | "in_sync" | "pending" | "unknown";
+export type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
 
 export interface MigrationAssessment {
   /** Applied in the worktree DB but missing from the main checkout on disk — blocks promote. */
   ahead: string[];
+  /**
+   * Subset of `ahead` that is already committed on origin's default branch (as last
+   * fetched) — the local main checkout just hasn't pulled it. Same block, different
+   * remedy: pull main instead of merging the branch.
+   */
+  aheadMergedUpstream: string[];
   /**
    * On the main checkout's disk but not applied in this worktree's DB, and not even
    * present as a migration file here (so `db:migrate:apply` alone can't fix it — the
@@ -11,9 +17,34 @@ export interface MigrationAssessment {
    * regress BASE_DB's schema.
    */
   behind: string[];
+  /**
+   * Committed on origin's default branch (as last fetched) but absent everywhere
+   * locally: not applied, not on the main checkout's disk, not on this worktree's
+   * disk. Blocks promote — a stale main checkout would otherwise let a promote
+   * regress BASE_DB behind origin. Remedy: pull the main checkout.
+   */
+  behindOrigin: string[];
   pending: string[];
   promotable: boolean;
   state: MigrationState;
+}
+
+/** Local main checkout vs origin's default branch (as last fetched), same namespace as migration names. */
+export interface MainCheckoutDrift {
+  /** On the main checkout's disk but not committed on origin — unpushed or uncommitted migrations. */
+  localOnly: string[];
+  /** Committed on origin but missing from the main checkout's disk — the checkout is stale; pull. */
+  originOnly: string[];
+}
+
+/** Compare the main checkout's on-disk migrations against origin's default branch. */
+export function mainCheckoutDrift(mainOnDisk: string[], originMigrations: string[]): MainCheckoutDrift {
+  const mainSet = new Set(mainOnDisk);
+  const originSet = new Set(originMigrations);
+  return {
+    localOnly: mainOnDisk.filter((name) => !originSet.has(name)),
+    originOnly: originMigrations.filter((name) => !mainSet.has(name)),
+  };
 }
 
 /** Migrations committed on the default branch but not yet applied in the base DB. */
@@ -31,36 +62,54 @@ export function migrationsBehind(baseApplied: string[], snapshotApplied: string[
   return baseApplied.filter((name) => !snapshot.has(name));
 }
 
+const UNKNOWN_ASSESSMENT: MigrationAssessment = {
+  ahead: [],
+  aheadMergedUpstream: [],
+  behind: [],
+  behindOrigin: [],
+  pending: [],
+  promotable: false,
+  state: "unknown",
+};
+
 /**
  * Compare a worktree DB's applied migrations against disk state.
  *
  * Promote is safe only when every applied migration exists on the **main checkout**,
  * the worktree isn't missing a migration that main already has, and the worktree has
  * no pending (on-disk but unapplied) migrations.
+ *
+ * `originMigrations` (names committed on origin's default branch, as last fetched) is
+ * optional: when omitted, `aheadMergedUpstream`/`behindOrigin` are empty and the
+ * result is identical to the origin-unaware assessment.
  */
 export function assessMigrationStatus({
   applied,
   dbExists,
   mainOnDisk,
+  originMigrations,
   worktreeOnDisk,
 }: {
   applied: string[] | null;
   dbExists: boolean;
   mainOnDisk: string[];
+  originMigrations?: string[];
   worktreeOnDisk: string[];
 }): MigrationAssessment {
-  if (!dbExists) {
-    return { ahead: [], behind: [], pending: [], promotable: false, state: "unknown" };
-  }
-  if (applied === null) {
-    return { ahead: [], behind: [], pending: [], promotable: false, state: "unknown" };
+  if (!dbExists || applied === null) {
+    return UNKNOWN_ASSESSMENT;
   }
 
   const mainSet = new Set(mainOnDisk);
   const appliedSet = new Set(applied);
   const worktreeOnDiskSet = new Set(worktreeOnDisk);
+  const originSet = new Set(originMigrations);
   const ahead = applied.filter((name) => !mainSet.has(name));
+  const aheadMergedUpstream = ahead.filter((name) => originSet.has(name));
   const behind = mainOnDisk.filter((name) => !appliedSet.has(name) && !worktreeOnDiskSet.has(name));
+  const behindOrigin = (originMigrations ?? []).filter(
+    (name) => !appliedSet.has(name) && !mainSet.has(name) && !worktreeOnDiskSet.has(name)
+  );
   const pending = worktreeOnDisk.filter((name) => !appliedSet.has(name));
 
   let state: MigrationState = "in_sync";
@@ -68,15 +117,19 @@ export function assessMigrationStatus({
     state = "ahead";
   } else if (behind.length > 0) {
     state = "behind";
+  } else if (behindOrigin.length > 0) {
+    state = "behind_origin";
   } else if (pending.length > 0) {
     state = "pending";
   }
 
   return {
     ahead,
+    aheadMergedUpstream,
     behind,
+    behindOrigin,
     pending,
-    promotable: ahead.length === 0 && behind.length === 0 && pending.length === 0,
+    promotable: ahead.length === 0 && behind.length === 0 && behindOrigin.length === 0 && pending.length === 0,
     state,
   };
 }
