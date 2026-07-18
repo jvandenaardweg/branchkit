@@ -105,6 +105,86 @@ export const IPC = {
   integrationsRemove: "integrations:remove",
 } as const;
 
+/**
+ * Handler signature per invoke channel — the WIRE shape, hand-written because
+ * {@link Api} reshapes across the boundary (e.g. `runAction(projectId, request,
+ * onEvent)` becomes the `action:run` invoke `{projectId, runId, request}` plus a
+ * dynamic `action:event:<runId>` send channel). main's `handle()` is generic over
+ * this map, and preload's `invoke()` calls through it, so a drifting handler or
+ * caller is a compile error on BOTH sides. Broadcast channels (`topology:update`,
+ * `active-project:changed`, `update:status`) and the dynamic per-run event
+ * channels are `webContents.send`-only and deliberately not part of this map.
+ * Results may be returned sync or async; the contract records the resolved value.
+ */
+export interface IpcInvokeContract {
+  "projects:list": () => ProjectSummary[];
+  "projects:add": (input: ProjectInput) => ProjectSummary;
+  "projects:update": (id: string, input: ProjectInput) => ProjectSummary;
+  "projects:remove": (id: string) => void;
+  "projects:purgePreview": (projectId: string) => PurgePreviewEntry[];
+  "projects:testConnection": (connectionString: string) => TestConnectionResult;
+  "projects:previewInjection": (projectId: string) => InjectionPreview;
+  "projects:setActive": (id: string | null) => void;
+  "projects:getLastActive": () => string | null;
+  "projects:avatar": (projectId: string) => string | null;
+  "projects:connectionString": (projectId: string) => string;
+  "projects:remoteUrl": (projectId: string) => string | null;
+  "topology:get": (projectId: string) => TopologyGraph;
+  "topology:refresh": () => void;
+  /** Resolves, never rejects — failures ride the result's `code`/`error` (see action-service). */
+  "action:run": (payload: { projectId: string; runId: string; request: ActionRequest }) => ActionResult;
+  "backups:behindMain": (projectId: string, dbName: string) => string[] | null;
+  "migrations:diff": (projectId: string, worktreePath: string) => MigrationDiff;
+  /** Resolves null when the run was cancelled (routine: view closed / action invalidated it). */
+  "data:diff": (payload: { projectId: string; refresh?: boolean; runId: string; worktreePath: string }) => DataDiffPayload | null;
+  "data:diffRows": (payload: {
+    bucket: RowDiffBucket;
+    limit: number;
+    offset: number;
+    projectId: string;
+    ref: DataDiffTableRef;
+    worktreePath: string;
+  }) => DataDiffRowPage;
+  "setup:pickRepoDir": () => RepoDirPick | null;
+  "dialog:pickDirectory": (options?: PickDirectoryOptions) => string | null;
+  "clipboard:writeText": (text: string) => boolean;
+  "reveal:path": (path: string) => void;
+  "git:prune": (projectId: string) => string[];
+  "git:staleWorktrees": (projectId: string) => StaleWorktree[];
+  "db:setProtected": (projectId: string, dbName: string, value: boolean) => void;
+  "settings:getRefreshInterval": () => number;
+  "settings:setRefreshInterval": (ms: number) => number;
+  "login-item:get": () => LoginItemState;
+  "login-item:set": (openAtLogin: boolean) => LoginItemState;
+  "cli:status": () => CliInstallStatus;
+  "cli:install": () => CliInstallStatus;
+  "cli:uninstall": () => CliInstallStatus;
+  "integrations:status": (projectId: string) => IntegrationsStatus;
+  "integrations:preview": (projectId: string, tool: IntegrationTool) => IntegrationPreview;
+  "integrations:apply": (projectId: string, tool: IntegrationTool) => IntegrationsStatus;
+  "integrations:remove": (projectId: string, tool: IntegrationTool) => IntegrationsStatus;
+  "update:check": () => void;
+  "update:download": () => void;
+  "update:install": () => { ok: boolean; reason?: "busy" };
+  "update:getState": () => UpdateStatus | null;
+  "update:getAutoUpdate": () => boolean;
+  "update:setAutoUpdate": (enabled: boolean) => boolean;
+}
+export type IpcInvokeChannel = keyof IpcInvokeContract;
+
+/** Fire-and-forget (`ipcMain.on`) channels. */
+export interface IpcSendContract {
+  "action:cancel": (runId: string) => void;
+  "data:diffCancel": (runId: string) => void;
+}
+export type IpcSendChannel = keyof IpcSendContract;
+
+type Expect<T extends true> = T;
+/** Compile-time drift check: every contract key must be a real IPC channel constant. */
+export type AssertContractKeysAreIpcChannels = Expect<
+  IpcInvokeChannel | IpcSendChannel extends Extract<(typeof IPC)[keyof typeof IPC], string> ? true : false
+>;
+
 /** Selectable foreground poll cadences for the topology refresh (Settings → General). */
 export const REFRESH_INTERVAL_OPTIONS_MS = [5000, 8000, 15_000, 30_000, 60_000] as const;
 export type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS_MS)[number];
@@ -152,7 +232,10 @@ export interface CliInstallStatus {
 // Integrations (hook config for Claude Code / Cursor / Codex, written into the managed repo)
 // ---------------------------------------------------------------------------
 
-export type IntegrationTool = "claude" | "codex" | "cursor";
+// Owned by @branchkit/node/integration-templates (the templates + merge logic live
+// there, shared with the CLI); type-only re-export keeps this renderer-safe.
+export type { IntegrationTool } from "@branchkit/node/integration-templates";
+import type { IntegrationTool } from "@branchkit/node/integration-templates";
 
 /**
  * "configured": our current hook commands are present. "stale": a branchkit

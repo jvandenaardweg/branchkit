@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { availablePgMajorsAt, pgPlatformArchDir } from "../../main/pg-tool-runner";
+import { availablePgMajorsAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 
 export interface PgTools {
   rootDir: string;

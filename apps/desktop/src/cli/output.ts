@@ -9,30 +9,18 @@
  */
 import { createInterface } from "node:readline/promises";
 
+import { isRefusalError, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { createColors } from "picocolors";
 
 /**
- * A refusal that is the caller's to fix (missing --yes off a TTY, absent pg
- * tools) — exit 2, distinct from an operation that ran and failed (exit 1).
- */
-export class RefusedError extends Error {
-  override name = "RefusedError";
-}
-
-/**
  * Exit-code contract: 0 success, 1 operation failed, 2 usage/guard refusal.
- * Core's guards all phrase refusals as "refusing to …" (a deliberate,
- * test-enforced convention), so they map to 2 without a shared error type.
+ * Refusals — core's guards and the CLI's own (missing --yes off a TTY, absent
+ * pg tools) — are typed {@link RefusalError}s; the mapping never depends on
+ * message text.
  */
 export function exitCodeForError(error: unknown): 1 | 2 {
-  if (error instanceof RefusedError) {
-    return 2;
-  }
-  if (error instanceof Error && error.message.startsWith("refusing to")) {
-    return 2;
-  }
-  return 1;
+  return isRefusalError(error) ? 2 : 1;
 }
 
 /** Process-boundary IO, injectable so tests capture output and force TTY modes. */
@@ -68,7 +56,7 @@ export async function confirmDestructive(prompt: string, yes: boolean): Promise<
     return true;
   }
   if (!process.stdin.isTTY) {
-    throw new RefusedError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+    throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
   }
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {

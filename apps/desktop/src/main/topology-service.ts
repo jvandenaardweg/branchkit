@@ -1,4 +1,14 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import {
+  defaultBranchRef,
+  getMainWorktreeRoot,
+  getWorktreeGitInfo,
+  listTreeDirectories,
+  listWorktrees,
+  readTreeFile,
+} from "@branchkit/node/git";
+import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
+import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
  * the latest graph, and pushes it to both the renderer (IPC `topology:update`) and the
@@ -15,10 +25,7 @@ import { BrowserWindow } from "electron";
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { cachedListApplied, clearAppliedMigrationsCache } from "./applied-migrations-cache";
-import { defaultBranchRef, getMainWorktreeRoot, getWorktreeGitInfo, listTreeDirectories, listWorktrees, readTreeFile } from "./git";
-import { buildMigrationAdapter } from "./migration-factory";
 import { notifyDbDown } from "./notifications";
-import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "./pg-client";
 import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import { buildTopology, type TopologyDeps } from "./topology";

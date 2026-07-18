@@ -17,6 +17,7 @@ against bundled `pg_dump`/`pg_restore` (no Docker).
 | Workspace | Purpose | Details |
 |---|---|---|
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
+| `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by main + CLI | `packages/node/CLAUDE.md` |
 | `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
 

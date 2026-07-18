@@ -12,13 +12,15 @@
  * modules — this module only owns orchestration.
  */
 import type { MigrationAdapter } from "./adapters/adapter";
+import { listManagedDbs } from "./db-catalog";
+import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
+import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
   backupDbName,
-  backupDbPrefix,
   isBackupDbName,
   type NamingConfig,
   shadowDbNameFor,
@@ -26,8 +28,12 @@ import {
 
 // assertNamingSafe now lives in the dependency-free worktree-naming module (so the
 // sandboxed renderer and the shared project schema can import it without pulling in
-// this module's node-only dependencies). Re-exported here for its existing callers.
+// this module's node-only dependencies). Re-exported here for its existing callers,
+// like the provenance model (./db-meta) and catalog enumeration (./db-catalog) split
+// out of this file — setDbComment stays private to the ops (not re-exported).
 export { assertNamingSafe };
+export { listManagedDbs, listWorktreeDbs, listWorktreeDbsWithMeta, type ManagedDb } from "./db-catalog";
+export { type DbMeta, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -52,7 +58,7 @@ export interface WorktreeOpsContext {
 function assertNotReservedDb(naming: NamingConfig, dbName: string): void {
   if (dbName === naming.baseDbName || dbName === naming.snapshotDbName) {
     const role = dbName === naming.baseDbName ? "base" : "snapshot";
-    throw new Error(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`);
   }
 }
 
@@ -112,116 +118,6 @@ async function dropDatabase(connector: PgConnector, dbName: string): Promise<voi
 }
 
 /**
- * Provenance stored as a JSON `COMMENT ON DATABASE`. The single source of truth for
- * this shape: {@link setDbComment} writes it and the topology reads it back via
- * shobj_description(), so both sides share one type instead of drifting.
- */
-export interface DbMeta {
-  clonedAt?: string;
-  clonedFrom?: string;
-  /**
-   * On a worktree DB: when it was last promoted into base. Unlike base's
-   * promotedFrom (which only names the most recent promote), this survives later
-   * promotes by other branches — the durable "already promoted" mark.
-   */
-  lastPromotedAt?: string;
-  promotedAt?: string;
-  promotedFrom?: string;
-  /** Set when the user pins the database; destructive ops refuse while present. */
-  protectedAt?: string;
-  restoredAt?: string;
-  restoredFrom?: string;
-  /** On a shadow database: the worktree DB it belongs to. */
-  shadowOf?: string;
-  snapshotAt?: string;
-  /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
-  worktreeRemovedAt?: string;
-}
-
-/** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
- * anything else so a foreign comment can't inject unexpected types readers trust. */
-const DB_META_KEYS = [
-  "clonedAt",
-  "clonedFrom",
-  "lastPromotedAt",
-  "promotedAt",
-  "promotedFrom",
-  "protectedAt",
-  "restoredAt",
-  "restoredFrom",
-  "shadowOf",
-  "snapshotAt",
-  "worktreeRemovedAt",
-] as const satisfies readonly (keyof DbMeta)[];
-
-/** Copy only the known DbMeta keys whose value is a string. Provenance is read back as
- * authoritative, so a hand-edited or foreign comment must not slip non-string fields
- * (e.g. an object where a name is expected) past the type into the readers. */
-function sanitizeDbMeta(parsed: Record<string, unknown>): DbMeta {
-  const meta: DbMeta = {};
-  for (const key of DB_META_KEYS) {
-    const value = parsed[key];
-    if (typeof value === "string") {
-      meta[key] = value;
-    }
-  }
-  return meta;
-}
-
-/**
- * Parse a database's JSON comment back into {@link DbMeta}. Tolerant of absent,
- * non-JSON, or non-object comments (all yield {}) so a hand-edited or foreign
- * comment can never break a reader. Shared by the app's topology and the CLI so
- * every reader interprets provenance identically.
- */
-export function parseDbMeta(comment: string | null): DbMeta {
-  if (!comment) {
-    return {};
-  }
-  try {
-    const parsed = JSON.parse(comment);
-    return typeof parsed === "object" && parsed !== null ? sanitizeDbMeta(parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Store self-describing provenance as a JSON comment on the database, read back
- * by the topology via shobj_description() — no external state store.
- */
-async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta): Promise<void> {
-  assertSafeIdentifier("database name", dbName);
-  const json = JSON.stringify(meta).replace(/'/g, "''");
-  await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS '${json}';`));
-}
-
-/** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */
-export async function readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta> {
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ comment: string | null }>(
-      "SELECT shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
-      [dbName]
-    );
-    return parseDbMeta(rows[0]?.comment ?? null);
-  });
-}
-
-/** Provenance for a batch of databases in one catalog query; absent DBs are omitted. */
-export async function readDbMetas(connector: PgConnector, dbNames: string[]): Promise<Map<string, DbMeta>> {
-  if (dbNames.length === 0) {
-    return new Map();
-  }
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ comment: string | null; name: string }>(
-      "SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
-      [dbNames]
-    );
-    return new Map(rows.map((row) => [row.name, parseDbMeta(row.comment)]));
-  });
-}
-
-/**
  * Pin (or unpin) a worktree database. While pinned, drop/re-clone/sweep refuse it.
  * Base/snapshot are refused — they are already implicitly protected. Merges into
  * the existing comment so provenance (clonedFrom/clonedAt) survives the toggle.
@@ -239,7 +135,7 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
 async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
   const meta = await readDbMeta(connector, dbName);
   if (meta.protectedAt) {
-    throw new Error(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
   }
 }
 
@@ -339,10 +235,10 @@ export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promi
   assertSafeIdentifier("database name", name);
   const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
   if (!isBackupDbName(name, ctx.naming)) {
-    throw new Error(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+    throw new RefusalError(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new Error(`refusing to drop protected database "${name}"`);
+    throw new RefusalError(`refusing to drop protected database "${name}"`);
   }
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
@@ -387,10 +283,10 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
   assertSafeIdentifier("database name", name);
   const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
   if (!isBackupDbName(name, ctx.naming)) {
-    throw new Error(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+    throw new RefusalError(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new Error(`refusing to restore protected database "${name}" onto itself`);
+    throw new RefusalError(`refusing to restore protected database "${name}" onto itself`);
   }
   if (!(await databaseExists(ctx.connector, name))) {
     throw new Error(`backup database "${name}" does not exist — nothing to restore`);
@@ -518,17 +414,17 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
   const assessment = assessMigrationStatus({ applied, dbExists: true, mainOnDisk, worktreeOnDisk });
 
   if (assessment.ahead.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${assessment.ahead.join("\n")}`
     );
   }
   if (assessment.behind.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.behind.length} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${assessment.behind.join("\n")}`
     );
   }
   if (assessment.pending.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.pending.length} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${assessment.pending.join("\n")}`
     );
   }
@@ -680,7 +576,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
     if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
-      throw new Error(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
+      throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
   }
   // One batched pin read + one session for all drops, instead of two fresh
@@ -722,7 +618,7 @@ export async function promoteWorktreeDb(
     throw new Error(`source database "${source}" does not exist — nothing to promote`);
   }
   if (source === baseDbName || source === snapshotDbName) {
-    throw new Error(`refusing to promote "${source}" onto itself`);
+    throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
   await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath);
@@ -749,75 +645,6 @@ export async function promoteWorktreeDb(
 }
 
 /**
- * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
- * escape char), then the wildcards, so the prefix matches literally.
- */
-function escapeLikePrefix(prefix: string): string {
-  return prefix.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
-}
-
-/** All per-worktree clone databases (names matching the dev prefix). */
-export async function listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]> {
-  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ datname: string }>(
-      `SELECT datname FROM pg_database WHERE datname LIKE $1 ESCAPE '\\' ORDER BY datname;`,
-      [`${escapedPrefix}%`]
-    );
-    return rows.map((row) => row.datname);
-  });
-}
-
-/**
- * All per-worktree clone databases WITH parsed provenance — one catalog query,
- * where {@link listWorktreeDbs} + a per-name {@link readDbMeta} would open one
- * connection per database.
- */
-export async function listWorktreeDbsWithMeta(
-  connector: PgConnector,
-  naming: NamingConfig
-): Promise<Array<{ meta: DbMeta; name: string }>> {
-  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ comment: string | null; name: string }>(
-      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
-       WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
-      [`${escapedPrefix}%`]
-    );
-    return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
-  });
-}
-
-/** A database this tool manages for a project. */
-export interface ManagedDb {
-  name: string;
-  /**
-   * The user pinned it (`protectedAt` set) — the same predicate the destructive ops
-   * enforce. Purge overrides pins, so callers must surface this before confirming.
-   */
-  pinned: boolean;
-}
-
-/**
- * Every database this tool manages for a project EXCEPT base: the snapshot, all
- * dev-prefix clones (shadows share the prefix, so they're included), and promote
- * backups. One catalog query, ordered by name — the enumeration behind
- * {@link purgeProjectDbs} and the delete-project preview.
- */
-export async function listManagedDbs(connector: PgConnector, naming: NamingConfig): Promise<ManagedDb[]> {
-  const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
-  const backupPattern = `${escapeLikePrefix(backupDbPrefix(naming))}%`;
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ comment: string | null; datname: string }>(
-      `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
-       WHERE datname <> $1 AND (datname = $2 OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
-      [naming.baseDbName, naming.snapshotDbName, devPattern, backupPattern]
-    );
-    return rows.map((row) => ({ name: row.datname, pinned: Boolean(parseDbMeta(row.comment).protectedAt) }));
-  });
-}
-
-/**
  * Drop EVERY managed database for a project — clones, shadows, the snapshot, and
  * promote backups — leaving only base behind. Runs when the user deletes a project
  * and opts into cleanup, so unlike every other destructive op it deliberately does
@@ -833,7 +660,7 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   // Every guard runs before any drop, so a bad catalog name aborts untouched.
   for (const { name } of managed) {
     if (name === ctx.naming.baseDbName) {
-      throw new Error(`refusing to drop "${name}": it is the base database`);
+      throw new RefusalError(`refusing to drop "${name}": it is the base database`);
     }
     assertSafeIdentifier("database name", name);
   }

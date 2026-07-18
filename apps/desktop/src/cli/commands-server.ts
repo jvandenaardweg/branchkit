@@ -19,7 +19,7 @@ import {
   sweepOrphanDbs,
 } from "@branchkit/core/worktree-ops";
 
-import { assertPgToolsAvailable, type CommandDeps, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands";
+import { assertPgToolsAvailable, type CommandDeps, confirmOrAbort, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands-base";
 import type { CliContext } from "./context";
 
 /** Args shared by every project-targeted command. */
@@ -94,8 +94,7 @@ export async function runBackupRestore(
   const { cli } = await projectContext(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${args.name}" (the current base is preserved as a new backup first).`;
-  if (!(await deps.confirm(prompt, args.yes))) {
-    print("aborted.");
+  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
     return;
   }
   await restoreBackupDb(cli.ctx, args.name, cli.mainWorktreeRoot);
@@ -148,8 +147,7 @@ export async function runSweep(
       print(name);
     }
   }
-  if (!(await deps.confirm(`This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
-    print("aborted.");
+  if (!(await confirmOrAbort(deps, print, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
     return;
   }
   const result = await sweepOrphanDbs(cli.ctx, orphans);

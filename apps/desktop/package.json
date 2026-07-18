@@ -39,6 +39,7 @@
     "react-markdown": "^10.1.0",
     "@hookform/resolvers": "^5.4.0",
     "@branchkit/core": "workspace:*",
+    "@branchkit/node": "workspace:*",
     "@branchkit/ui": "workspace:*",
     "@tailwindcss/vite": "^4.3.1",
     "@tanstack/react-router": "^1.170.17",

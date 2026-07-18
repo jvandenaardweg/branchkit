@@ -25,9 +25,7 @@
  * still not relied on (GUI-spawned hook shells have unreliable PATHs).
  */
 
-import type { IntegrationTool } from "../shared/api";
-
-export type { IntegrationTool };
+export type IntegrationTool = "claude" | "codex" | "cursor";
 
 export const INTEGRATION_TOOLS: readonly IntegrationTool[] = ["claude", "cursor", "codex"];
 

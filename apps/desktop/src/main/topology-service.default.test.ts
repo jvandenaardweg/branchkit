@@ -76,7 +76,7 @@ const H = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => H.state.windows } }));
-vi.mock("./git", () => ({
+vi.mock("@branchkit/node/git", () => ({
   defaultBranchRef: H.defaultBranchRef,
   getMainWorktreeRoot: H.getMainWorktreeRoot,
   getWorktreeGitInfo: H.getWorktreeGitInfo,
@@ -84,9 +84,9 @@ vi.mock("./git", () => ({
   listWorktrees: H.listWorktrees,
   readTreeFile: H.readTreeFile,
 }));
-vi.mock("./migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
+vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
-vi.mock("./pg-client", () => ({
+vi.mock("@branchkit/node/pg-client", () => ({
   connectionStringForDb: H.connectionStringForDb,
   createPollingConnector: H.createPollingConnector,
   listDatabases: H.listDatabases,

@@ -9,15 +9,14 @@ vi.mock("electron", () => ({
 
 const runner = vi.hoisted(() => ({
   availablePgMajorsAt: vi.fn(),
-  createPgToolRunnerAt: vi.fn(),
   pgPlatformArchDir: vi.fn(),
   pgBinDirAt: vi.fn(),
 }));
-vi.mock("./pg-tool-runner", () => runner);
+vi.mock("@branchkit/node/pg-tool-runner", () => runner);
 
 import { app } from "electron";
 
-import { availablePgMajors, createPgToolRunner, pgBinDir } from "./pg-tools";
+import { availablePgMajors, pgBinDir, pgRootDir } from "./pg-tools";
 
 const appMock = app as unknown as { isPackaged: boolean; getAppPath: () => string };
 
@@ -48,20 +47,8 @@ describe("pg-tools root resolution (dev)", () => {
     expect(runner.pgBinDirAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", 16);
   });
 
-  it("createPgToolRunner forwards root, connection, signal and serverMajor", () => {
-    const fakeRunner = { run: vi.fn() };
-    runner.createPgToolRunnerAt.mockReturnValue(fakeRunner);
-    const signal = new AbortController().signal;
-
-    expect(createPgToolRunner("postgres://cs", signal, 17)).toBe(fakeRunner);
-    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", "postgres://cs", signal, 17);
-  });
-
-  it("createPgToolRunner defaults signal to undefined and serverMajor to null", () => {
-    runner.createPgToolRunnerAt.mockReturnValue({});
-
-    createPgToolRunner("postgres://cs");
-    expect(runner.createPgToolRunnerAt).toHaveBeenCalledWith("/app/resources/pg/darwin-arm64", "postgres://cs", undefined, null);
+  it("pgRootDir resolves under the dev resources root", () => {
+    expect(pgRootDir()).toBe("/app/resources/pg/darwin-arm64");
   });
 });
 
