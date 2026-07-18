@@ -19,6 +19,7 @@ import { type ActionKind, type ActionRequest, type ActionResult, type ProjectCon
 import { type RunActionDeps, runAction } from "./actions";
 import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { invalidateDataDiffCache } from "./data-diff";
+import * as fetchService from "./fetch-service";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
 import { pgRootDir } from "./pg-tools";
 import { snapshotRuns } from "./snapshot-run-state";
@@ -39,6 +40,8 @@ export interface ActionServicePorts {
   connectionStringForDb(connectionString: string, database: string): string;
   /** The shared composition root (@branchkit/node worktree-ops-factory). */
   createOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext };
+  /** The fetch-service's fetch+record, so manual failures feed the same quiet hint as background ones. */
+  fetchOriginForProject(projectId: string, repoDir: string): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;
@@ -150,9 +153,12 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       // Renderer/tray reachability is a poll-interval snapshot, so a click can race a
       // dying server. Probe before doing any work: the failure is then the connector's
       // friendly connect error, not raw pg_dump/pg_restore stderr mid-action.
-      await connector.withClient("postgres", async (client) => {
-        await client.query("SELECT 1;");
-      });
+      // fetchOrigin is git-only and must keep working with Postgres down — no probe.
+      if (request.kind !== "fetchOrigin") {
+        await connector.withClient("postgres", async (client) => {
+          await client.query("SELECT 1;");
+        });
+      }
       const deps: RunActionDeps = {
         naming: project.naming,
         injection: project.injection,
@@ -164,6 +170,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
         getMainWorktreeRoot: () => ports.getMainWorktreeRoot(project.repoDir),
         listWorktrees: () => ports.listWorktrees(project.repoDir),
         connectionStringForDb: (database) => ports.connectionStringForDb(connectionString, database),
+        fetchOrigin: () => ports.fetchOriginForProject(project.id, project.repoDir),
         onSnapshotRebuildStart: ctx.onSnapshotRebuildStart,
       };
       await ports.runAction(deps, request, onEvent, controller.signal);
@@ -215,6 +222,7 @@ const defaultService = createActionService({
   clearAppliedMigrationsCache,
   connectionStringForDb,
   createOpsContext: createWorktreeOpsContext,
+  fetchOriginForProject: (projectId, repoDir) => fetchService.fetchOriginForProject(projectId, repoDir),
   getBranchForPath,
   getMainWorktreeRoot,
   getProject: (id) => getConfigStore().get(id),

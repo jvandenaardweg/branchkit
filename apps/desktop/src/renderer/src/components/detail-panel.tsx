@@ -77,6 +77,7 @@ export const DetailPanel = memo(function DetailPanel({
         mainCheckoutStatus={graph.mainCheckoutStatus}
         node={graph.base}
         onAction={onAction}
+        originFetch={graph.originFetch ?? null}
         projectId={projectId}
         variant="base"
       />

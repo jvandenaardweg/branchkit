@@ -53,6 +53,7 @@ function makePorts(overrides: Partial<Ports> = {}): {
       opsCtx = { ...opsCtx, onEvent: opts.onEvent, onSnapshotRebuildStart: opts.onSnapshotRebuildStart };
       return { connector, ctx: opsCtx };
     }),
+    fetchOriginForProject: vi.fn().mockResolvedValue(undefined),
     getBranchForPath: vi.fn().mockResolvedValue("wt"),
     getMainWorktreeRoot: vi.fn().mockResolvedValue("/repo"),
     getProject: vi.fn(() => PROJECT),
@@ -131,6 +132,25 @@ describe("runProjectAction", () => {
     expect(ports.notificationFor).toHaveBeenCalledWith("create", 0);
     expect(ports.showNotification).toHaveBeenCalledWith({ title: "T", body: "B" });
     expect(service.isBusy()).toBe(false);
+  });
+
+  it("skips the reachability probe for fetchOrigin (git-only, must work with Postgres down)", async () => {
+    const { promise } = run({ request: { kind: "fetchOrigin" } });
+
+    const result = await promise;
+
+    expect(result).toEqual({ code: 0 });
+    expect(queryFn).not.toHaveBeenCalled();
+    expect(ports.runAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("wires the fetchOrigin dep to fetchOriginForProject with the project's id + repoDir", async () => {
+    const { promise } = run({ request: { kind: "fetchOrigin" } });
+    await promise;
+
+    const deps = ports.runAction.mock.calls[0][0];
+    await deps.fetchOrigin();
+    expect(ports.fetchOriginForProject).toHaveBeenCalledWith(PROJECT.id, "/repo");
   });
 
   it("hands the factory's tools + adapter to runAction (no second assembly path)", async () => {
