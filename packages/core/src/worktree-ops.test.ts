@@ -923,6 +923,40 @@ describe("promoteWorktreeDb — guard", () => {
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/pending migration/);
   });
 
+  it("advises a pull instead of a merge when every ahead migration is already on origin", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
+    const { ctx } = makeCtx(pg, adapter);
+    const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m2"] };
+
+    await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/already on origin\/main.*Pull main first/s);
+    await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
+  });
+
+  it("keeps the merge advice when only some ahead migrations are on origin", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2", "m3"] }, { app_dev_wt_x: ["m1", "m2", "m3"] });
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, { ...paths, originMigrations: ["m1", "m2"] })).rejects.toThrow(/Merge first/);
+  });
+
+  it("blocks when the main checkout is behind origin, before any mutation", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    // Worktree and main agree, but origin (as fetched) has m3 nobody has locally.
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
+    const { ctx } = makeCtx(pg, adapter);
+    const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m3"] };
+
+    await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/behind origin\/main.*Pull main first/s);
+    await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
+    expect(pg.dumps).toEqual([]);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE") || s.includes("CREATE DATABASE"))).toBe(false);
+  });
+
   it("refuses to promote onto base or snapshot itself", async () => {
     const pg = new FakePg();
     seed(pg);
