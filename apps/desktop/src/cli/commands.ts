@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
@@ -30,7 +31,7 @@ import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktr
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
-import { confirmDestructive, RefusedError } from "./output";
+import { confirmDestructive } from "./output";
 import { pgRootDirForCli } from "./pg-root";
 
 const execFileAsync = promisify(execFile);
@@ -82,7 +83,7 @@ export const DEFAULT_DEPS: CommandDeps = {
  */
 export function assertPgToolsAvailable(deps: CommandDeps, command: string): void {
   if (!deps.pgToolsAvailable()) {
-    throw new RefusedError(
+    throw new RefusalError(
       `${command} needs the app's bundled Postgres tools, which weren't found\n` +
         `  try: install the branchkit app and re-run "Install command-line tool" in Settings\n` +
         "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)"
