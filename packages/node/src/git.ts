@@ -122,8 +122,20 @@ export interface FetchOriginOptions {
   timeoutMs?: number;
 }
 
+/** What a fetch actually did: git's ref-update lines (e.g. `abc123..def456  main -> origin/main`); empty when origin had nothing new. */
+export interface FetchOriginResult {
+  refUpdates: string[];
+}
+
+/** Human one-liner for a fetch outcome — shared by the app's activity log and the CLI's `--fetch` note so the surfaces read identically. */
+export function fetchOutcomeLabel({ refUpdates }: FetchOriginResult): string {
+  return refUpdates.length === 0
+    ? "origin fetched — already up to date"
+    : `origin fetched — ${refUpdates.length} ref${refUpdates.length === 1 ? "" : "s"} updated`;
+}
+
 /** In-flight fetch per repoDir: concurrent callers (background timer, manual action, two projects sharing a repo) coalesce onto one `git fetch`. */
-const inflightFetches = new Map<string, Promise<void>>();
+const inflightFetches = new Map<string, Promise<FetchOriginResult>>();
 
 /**
  * Env for a non-interactive fetch. Only sets ssh BatchMode when the user has configured
@@ -151,7 +163,8 @@ async function hasUserSshCommand(repoDir: string): Promise<boolean> {
 }
 
 /**
- * `git fetch origin` (full fetch, no prune) for the managed repo. Rejects with git's
+ * `git fetch origin` (full fetch, no prune) for the managed repo, resolving with the
+ * ref updates git reported so callers can surface the outcome. Rejects with git's
  * stderr in the message. On success, invalidates the caches a fetch can stale-date:
  * this repo's {@link lastFetchAt} plus the default-branch-ref and ahead/behind caches
  * (worktree-keyed, so cleared wholesale). SHA-keyed tree caches self-invalidate when
@@ -159,7 +172,7 @@ async function hasUserSshCommand(repoDir: string): Promise<boolean> {
  *
  * Not `async` so coalesced callers get the identical promise back.
  */
-export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Promise<void> {
+export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Promise<FetchOriginResult> {
   const inflight = inflightFetches.get(repoDir);
   if (inflight) {
     return inflight;
@@ -171,7 +184,7 @@ export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Pro
   return run;
 }
 
-async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<void> {
+async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<FetchOriginResult> {
   const args = [...repoArgs(repoDir)];
   const options: { env?: NodeJS.ProcessEnv; timeout?: number } = {};
   if (opts.nonInteractive) {
@@ -182,8 +195,9 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   if (opts.timeoutMs !== undefined) {
     options.timeout = opts.timeoutMs;
   }
+  let fetchOutput: string;
   try {
-    await execFileAsync("git", args, options);
+    fetchOutput = (await execFileAsync("git", args, options)).stderr ?? "";
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr?.trim();
     const detail = stderr || (error instanceof Error ? error.message : String(error));
@@ -192,6 +206,14 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   lastFetchAtCache.delete(repoDir);
   defaultBranchRefCache.clear();
   aheadBehindCache.clear();
+  // Git reports the fetch summary on stderr: a "From <url>" header plus one
+  // "<old>..<new>  <from> -> <to>" line per moved ref — keep only the ref lines.
+  return {
+    refUpdates: fetchOutput
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes(" -> ")),
+  };
 }
 
 /**

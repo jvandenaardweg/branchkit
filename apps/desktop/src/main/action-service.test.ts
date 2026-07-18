@@ -53,7 +53,7 @@ function makePorts(overrides: Partial<Ports> = {}): {
       opsCtx = { ...opsCtx, onEvent: opts.onEvent, onSnapshotRebuildStart: opts.onSnapshotRebuildStart };
       return { connector, ctx: opsCtx };
     }),
-    fetchOriginForProject: vi.fn().mockResolvedValue(undefined),
+    fetchOriginForProject: vi.fn().mockResolvedValue({ refUpdates: [] }),
     getBranchForPath: vi.fn().mockResolvedValue("wt"),
     getMainWorktreeRoot: vi.fn().mockResolvedValue("/repo"),
     getProject: vi.fn(() => PROJECT),

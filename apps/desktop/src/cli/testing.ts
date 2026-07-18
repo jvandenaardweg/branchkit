@@ -67,7 +67,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     },
     fetchOrigin: (repoDir) => {
       calls.push(["fetchOrigin", repoDir]);
-      return options.fetchError ? Promise.reject(options.fetchError) : Promise.resolve();
+      return options.fetchError ? Promise.reject(options.fetchError) : Promise.resolve({ refUpdates: [] });
     },
     getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
     git: (args) => {

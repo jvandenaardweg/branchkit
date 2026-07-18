@@ -1,4 +1,4 @@
-import { fetchOrigin, originRemoteUrl } from "@branchkit/node/git";
+import { fetchOrigin, type FetchOriginResult, originRemoteUrl } from "@branchkit/node/git";
 
 /**
  * The opt-in background `git fetch origin` loop. One dedicated timer (decoupled from
@@ -29,7 +29,7 @@ const MIN_DELAY_MS = 1000;
 /** Side-effecting collaborators, injected so the scheduling logic can be tested in isolation. */
 export interface FetchServicePorts {
   /** The node fetchOrigin helper, pre-bound non-interactive + timed out in prod. */
-  fetchOrigin(repoDir: string): Promise<void>;
+  fetchOrigin(repoDir: string): Promise<FetchOriginResult>;
   hasOriginRemote(repoDir: string): Promise<boolean>;
   /** Re-read per cycle (lazily), so projects:update flips are picked up without replumbing. */
   listProjects(): ProjectSummary[];
@@ -42,8 +42,8 @@ export interface FetchServicePorts {
 }
 
 export interface FetchService {
-  /** Fetch one project now (the manual Fetch now action): records the attempt, rethrows failures. */
-  fetchOriginForProject(projectId: string, repoDir: string): Promise<void>;
+  /** Fetch one project now (the manual Fetch now action): records the attempt, resolves with the outcome, rethrows failures. */
+  fetchOriginForProject(projectId: string, repoDir: string): Promise<FetchOriginResult>;
   /** Run a cycle immediately (coalescing concurrent triggers), e.g. when the toggle flips on. */
   runNow(): Promise<void>;
   start(): void;
@@ -62,11 +62,12 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
    */
   const lastConsideredAt = new Map<string, number>();
 
-  async function fetchAndRecord(projectId: string, repoDir: string): Promise<void> {
+  async function fetchAndRecord(projectId: string, repoDir: string): Promise<FetchOriginResult> {
     lastConsideredAt.set(projectId, ports.now());
     try {
-      await ports.fetchOrigin(repoDir);
+      const result = await ports.fetchOrigin(repoDir);
       ports.recordAttempt(projectId, { at: ports.now(), error: null, ok: true });
+      return result;
     } catch (error) {
       ports.recordAttempt(projectId, { at: ports.now(), error: error instanceof Error ? error.message : String(error), ok: false });
       throw error;
@@ -128,9 +129,12 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
     if (nextDue === Number.POSITIVE_INFINITY) {
       return;
     }
-    cancelTimer = ports.schedule(() => {
-      void runNow();
-    }, Math.max(nextDue - now, MIN_DELAY_MS));
+    cancelTimer = ports.schedule(
+      () => {
+        void runNow();
+      },
+      Math.max(nextDue - now, MIN_DELAY_MS)
+    );
   }
 
   async function runNow(): Promise<void> {
@@ -185,5 +189,5 @@ const defaultService = createFetchService({
 export const start = (): void => defaultService.start();
 export const stop = (): void => defaultService.stop();
 export const runNow = (): Promise<void> => defaultService.runNow();
-export const fetchOriginForProject = (projectId: string, repoDir: string): Promise<void> =>
+export const fetchOriginForProject = (projectId: string, repoDir: string): Promise<FetchOriginResult> =>
   defaultService.fetchOriginForProject(projectId, repoDir);

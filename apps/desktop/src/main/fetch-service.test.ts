@@ -20,7 +20,7 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     nowMs: 1000,
   };
   let projects: ProjectSummary[] = [];
-  let fetchImpl: (repoDir: string) => Promise<void> = () => Promise.resolve();
+  let fetchImpl: (repoDir: string) => Promise<{ refUpdates: string[] }> = () => Promise.resolve({ refUpdates: [] });
   const ports: FetchServicePorts = {
     fetchOrigin: (repoDir) => {
       state.fetched.push(repoDir);
@@ -47,7 +47,7 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     setProjects: (list: ProjectSummary[]) => {
       projects = list;
     },
-    setFetch: (fn: (repoDir: string) => Promise<void>) => {
+    setFetch: (fn: (repoDir: string) => Promise<{ refUpdates: string[] }>) => {
       fetchImpl = fn;
     },
     advance: (ms: number) => {
@@ -114,7 +114,7 @@ describe("fetch-service", () => {
   it("records a failure and continues with the remaining projects", async () => {
     const h = makeService();
     h.setProjects([project("p1", 15), project("p2", 15)]);
-    h.setFetch((repoDir) => (repoDir === "/repo-p1" ? Promise.reject(new Error("host unreachable")) : Promise.resolve()));
+    h.setFetch((repoDir) => (repoDir === "/repo-p1" ? Promise.reject(new Error("host unreachable")) : Promise.resolve({ refUpdates: [] })));
 
     h.svc.start();
     await flush();
@@ -172,8 +172,8 @@ describe("fetch-service", () => {
     let release: () => void = () => {};
     h.setFetch(
       () =>
-        new Promise<void>((r) => {
-          release = r;
+        new Promise<{ refUpdates: string[] }>((r) => {
+          release = () => r({ refUpdates: [] });
         })
     );
 
@@ -183,7 +183,7 @@ describe("fetch-service", () => {
     void h.svc.runNow();
     expect(h.state.fetched).toEqual(["/repo-p1"]);
 
-    h.setFetch(() => Promise.resolve());
+    h.setFetch(() => Promise.resolve({ refUpdates: [] }));
     // Make p1 due again so the queued cycle has work to do.
     h.advance(15 * MINUTE_MS);
     release();

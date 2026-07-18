@@ -50,9 +50,13 @@ describe("fetchOrigin", () => {
     expect(await lastFetchAt(clone)).toBeNull();
     expect(await git(clone, "rev-parse", "origin/main")).not.toBe(originHead);
 
-    await fetchOrigin(clone, { nonInteractive: true, timeoutMs: 30_000 });
+    const result = await fetchOrigin(clone, { nonInteractive: true, timeoutMs: 30_000 });
 
     expect(await git(clone, "rev-parse", "origin/main")).toBe(originHead);
+    // The result carries git's ref-update summary (real git output, so the stderr parse is exercised end-to-end)...
+    expect(result.refUpdates).toEqual([expect.stringMatching(/main\s+->\s+origin\/main$/)]);
+    // ...and a fetch with nothing new reports no updates.
+    expect((await fetchOrigin(clone, { nonInteractive: true, timeoutMs: 30_000 })).refUpdates).toEqual([]);
     // The success path invalidated the cached null from the pre-fetch read.
     expect(await lastFetchAt(clone)).not.toBeNull();
   });

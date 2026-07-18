@@ -89,7 +89,7 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     listWorktrees: () => Promise.resolve([{ path: "/repo", branch: "main", isMain: true, head: "aaa" }]),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
-    fetchOrigin: () => Promise.resolve(),
+    fetchOrigin: () => Promise.resolve({ refUpdates: [] }),
     resolveOriginMigrations: () => Promise.resolve({ defaultBranch: null, lastFetchedAt: null, migrations: null }),
     ...overrides,
   };
@@ -453,14 +453,14 @@ describe("runAction", () => {
     expect(calls).toEqual([]);
   });
 
-  it("fetchOrigin calls the dep, logs, touches no ops, and exits 0", async () => {
+  it("fetchOrigin calls the dep, logs each ref update + the outcome, touches no ops, and exits 0", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent, events } = collect();
     let fetched = 0;
     const deps = makeDeps({
       fetchOrigin: () => {
         fetched += 1;
-        return Promise.resolve();
+        return Promise.resolve({ refUpdates: ["abc123..def456  main       -> origin/main"] });
       },
     });
 
@@ -469,6 +469,19 @@ describe("runAction", () => {
     expect(fetched).toBe(1);
     expect(calls).toEqual([]);
     expect(events).toContainEqual({ type: "log", data: "fetching origin…" });
+    expect(events).toContainEqual({ type: "log", data: "abc123..def456  main       -> origin/main" });
+    expect(events).toContainEqual({ type: "log", data: "origin fetched — 1 ref updated" });
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("fetchOrigin logs the up-to-date outcome when nothing moved", async () => {
+    const { ops } = fakeOps();
+    const { onEvent, events } = collect();
+    const deps = makeDeps({ fetchOrigin: () => Promise.resolve({ refUpdates: [] }) });
+
+    await runAction(deps, { kind: "fetchOrigin" }, onEvent, undefined, ops);
+
+    expect(events).toContainEqual({ type: "log", data: "origin fetched — already up to date" });
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
