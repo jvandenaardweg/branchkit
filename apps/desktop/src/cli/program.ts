@@ -10,13 +10,14 @@ import { Command, CommanderError } from "commander";
 
 // Command modules are loaded lazily inside each .action(): they pull in the pg
 // driver, core's ops/data-diff engines, and the integration templates — tens of
-// ms of module evaluation that `--version`, help, and `hook` must not pay on
-// every git-hook invocation. Type-only imports are erased at compile time.
-import type { CommandDeps } from "./commands";
+// ms of module evaluation that `--version` and help must not pay on every
+// git-hook invocation. Type-only imports are erased at compile time.
+import type { CommandDeps } from "./commands-base";
 import { type CliIo, createEventRenderer, defaultIo, type EventRenderer, exitCodeForError } from "./output";
 
 type Commands = typeof import("./commands");
 type ServerCommands = typeof import("./commands-server");
+type HookCommands = typeof import("./commands-hooks");
 
 // Injected by build-cli.mjs (esbuild define) in the shipped bundle; dev runs show
 // "dev". Only one arm can ever execute per build, so the ternary is uncoverable.
@@ -46,14 +47,19 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   const program = new Command();
   const print = (line: string): void => io.writeOut(line);
   // Injected deps (tests) win; otherwise DEFAULT_DEPS comes from the lazily
-  // loaded module so building/routing the program never evaluates it.
+  // loaded base module so building/routing the program never evaluates it.
+  const resolveDeps = async (): Promise<CommandDeps> => deps ?? (await import("./commands-base")).DEFAULT_DEPS;
   const commands = async (): Promise<{ cmds: Commands; deps: CommandDeps }> => {
-    const cmds = await import("./commands");
-    return { cmds, deps: deps ?? cmds.DEFAULT_DEPS };
+    const [cmds, d] = await Promise.all([import("./commands"), resolveDeps()]);
+    return { cmds, deps: d };
   };
   const serverCommands = async (): Promise<{ cmds: ServerCommands; deps: CommandDeps }> => {
-    const [cmds, resolved] = await Promise.all([import("./commands-server"), commands()]);
-    return { cmds, deps: resolved.deps };
+    const [cmds, d] = await Promise.all([import("./commands-server"), resolveDeps()]);
+    return { cmds, deps: d };
+  };
+  const hookCommands = async (): Promise<{ cmds: HookCommands; deps: CommandDeps }> => {
+    const [cmds, d] = await Promise.all([import("./commands-hooks"), resolveDeps()]);
+    return { cmds, deps: d };
   };
 
   program
@@ -264,7 +270,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .description("print the hook config snippet for a tool")
     .argument("<tool>", "claude, codex, cursor, or conductor")
     .action(async (tool) => {
-      const { cmds } = await commands();
+      const { cmds } = await hookCommands();
       print(cmds.hookSnippet(tool));
     });
 
@@ -272,7 +278,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .command("claude-create")
     .description("Claude Code WorktreeCreate hook body (JSON on stdin; echoes the new worktree path)")
     .action(async () => {
-      const { cmds, deps: d } = await commands();
+      const { cmds, deps: d } = await hookCommands();
       await cmds.runClaudeCreate(await d.readStdin(), d, print);
     });
 
@@ -280,7 +286,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .command("claude-remove")
     .description("Claude Code WorktreeRemove hook body (JSON on stdin; never fails)")
     .action(async () => {
-      const { cmds, deps: d } = await commands();
+      const { cmds, deps: d } = await hookCommands();
       await cmds.runClaudeRemove(await d.readStdin(), d);
     });
 
@@ -288,7 +294,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .command("codex-setup")
     .description("Codex SessionStart hook body (JSON on stdin; provisions this worktree's database, never blocks a session)")
     .action(async () => {
-      const { cmds, deps: d } = await commands();
+      const { cmds, deps: d } = await hookCommands();
       await cmds.runCodexSetup(await d.readStdin(), d);
     });
 

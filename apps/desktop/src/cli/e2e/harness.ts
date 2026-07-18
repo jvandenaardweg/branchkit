@@ -23,7 +23,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { Client } from "pg";
 import { vi } from "vitest";
 
-import { type CommandDeps, DEFAULT_DEPS } from "../commands";
+import { type CommandDeps, DEFAULT_DEPS } from "../commands-base";
 import { runCli } from "../program";
 import { fakeIo } from "../testing";
 
