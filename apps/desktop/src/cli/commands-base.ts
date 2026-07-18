@@ -14,7 +14,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import { getBranchForPath } from "@branchkit/node/git";
+import { fetchOrigin, getBranchForPath } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
@@ -37,6 +37,8 @@ export interface CommandDeps {
   buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent, precomputed?: { mainWorktreeRoot?: string }): Promise<CliContext>;
   /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
   confirm(prompt: string, yes: boolean): Promise<boolean>;
+  /** `--fetch`: foreground `git fetch origin` (interactive — git may prompt on a TTY); failure is a hard exit 1. */
+  fetchOrigin(repoDir: string): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
@@ -61,6 +63,7 @@ export async function readStream(stream: AsyncIterable<string | Buffer>): Promis
 export const DEFAULT_DEPS: CommandDeps = {
   buildCliContext,
   confirm: confirmDestructive,
+  fetchOrigin: (repoDir) => fetchOrigin(repoDir),
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
   pathExists: existsSync,

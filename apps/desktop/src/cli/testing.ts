@@ -39,6 +39,8 @@ export interface FakeOptions {
   originMigrations?: string[] | null;
   /** Whether the bundled pg tools are present (default: true). */
   pgTools?: boolean;
+  /** What the `--fetch` git fetch does (default: succeed). */
+  fetchError?: Error;
   /** What readStdin yields (Claude Code hook payloads). */
   stdin?: string;
 }
@@ -63,6 +65,10 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       calls.push(["confirm", prompt, yes]);
       return Promise.resolve(yes || (options.confirmAnswer ?? true));
     },
+    fetchOrigin: (repoDir) => {
+      calls.push(["fetchOrigin", repoDir]);
+      return options.fetchError ? Promise.reject(options.fetchError) : Promise.resolve();
+    },
     getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
     git: (args) => {
       const key = args.join(" ");
@@ -76,12 +82,14 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     pathExists: (path) => (options.paths ?? []).includes(path),
     pgToolsAvailable: () => options.pgTools ?? true,
     readStdin: () => Promise.resolve(options.stdin ?? ""),
-    resolveOriginMigrations: () =>
-      Promise.resolve(
+    resolveOriginMigrations: (_adapter, mainWorktreePath) => {
+      calls.push(["resolveOriginMigrations", mainWorktreePath]);
+      return Promise.resolve(
         options.originMigrations == null
           ? { defaultBranch: null, lastFetchedAt: null, migrations: null }
           : { defaultBranch: "origin/main", lastFetchedAt: null, migrations: options.originMigrations }
-      ),
+      );
+    },
   };
   return { deps, pg, calls };
 }
