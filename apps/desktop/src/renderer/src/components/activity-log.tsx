@@ -47,10 +47,13 @@ function displayEvent(events: ActivityEntry[]): ActivityEntry {
 
 export function ActivityLog({
   busy,
+  className,
   onCancel,
   onClear,
 }: {
   busy: boolean;
+  /** Layout-only overrides from the split layout (e.g. a different expanded height cap). */
+  className?: string;
   /** Aborts the streaming run — shown as a Cancel button while busy. */
   onCancel?: () => void;
   onClear: () => void;
@@ -101,7 +104,7 @@ export function ActivityLog({
 
   if (!expanded) {
     return (
-      <div className="flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs">
+      <div className={cn("flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs", className)}>
         {/* role=status: the latest line (and the busy spinner's presence) is the one progress
             signal assistive tech gets for an in-flight run — announce it politely. */}
         <span className="flex min-w-0 flex-1 items-center gap-2" role="status">
@@ -131,7 +134,7 @@ export function ActivityLog({
   // Expanded: full scrollback, capped to part of the bottom pane so the dashboard
   // table below stays visible; the list scrolls inside.
   return (
-    <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card">
+    <div className={cn("flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden border-border border-b bg-card", className)}>
       <div className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-1.5">
         {busy ? <Spinner aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
         <span className="sr-only" role="status">

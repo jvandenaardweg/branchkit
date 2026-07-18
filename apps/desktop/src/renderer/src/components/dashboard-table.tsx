@@ -12,8 +12,11 @@ import { MigrationPill, PromotePill, WorktreeStatusDot } from "./status-pill";
 import type { SelectionId } from "./topology-canvas";
 
 interface DashboardTableProps {
+  /** Hoisted to the split layout: collapsing hands the freed space back to the canvas pane. */
+  expanded: boolean;
   graph: TopologyGraph;
   onSelect: (id: SelectionId) => void;
+  onToggleExpanded: () => void;
   selectedId: SelectionId;
 }
 
@@ -102,9 +105,14 @@ function SortHeader({
   );
 }
 
-export const DashboardTable = memo(function DashboardTable({ graph, onSelect, selectedId }: DashboardTableProps) {
+export const DashboardTable = memo(function DashboardTable({
+  expanded,
+  graph,
+  onSelect,
+  onToggleExpanded,
+  selectedId,
+}: DashboardTableProps) {
   const now = useNow();
-  const [expanded, setExpanded] = useState(true);
   const [sort, setSort] = useState<SortState>({ dir: "desc", key: "lastCommit" });
   // Toggle direction when re-clicking the active column; otherwise switch to the new column's natural default.
   const onSort = (key: SortKey) =>
@@ -136,7 +144,7 @@ export const DashboardTable = memo(function DashboardTable({ graph, onSelect, se
           aria-expanded={expanded}
           aria-label={expanded ? "Collapse worktrees" : "Expand worktrees"}
           className="shrink-0"
-          onClick={() => setExpanded(!expanded)}
+          onClick={onToggleExpanded}
           size="sm"
           square
           variant="secondary"

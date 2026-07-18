@@ -112,6 +112,10 @@ export function TopologyPanes({
   const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId } = useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
+  // Collapsing the worktrees table hands its space back to the canvas: the top pane
+  // grows, the bottom pane shrinks to its header bars, and the resize seam goes away.
+  const [worktreesExpanded, setWorktreesExpanded] = useState(true);
+  const toggleWorktreesExpanded = useCallback(() => setWorktreesExpanded((prev) => !prev), []);
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const topPaneRef = useRef<HTMLDivElement | null>(null);
@@ -190,7 +194,11 @@ export function TopologyPanes({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col" ref={splitRef}>
-        <div className="flex min-h-[180px] shrink-0 grow-0 overflow-hidden" ref={topPaneRef} style={{ flexBasis: `${topFraction * 100}%` }}>
+        <div
+          className={cn("flex overflow-hidden", worktreesExpanded ? "min-h-[180px] shrink-0 grow-0" : "min-h-0 flex-1")}
+          ref={topPaneRef}
+          style={worktreesExpanded ? { flexBasis: `${topFraction * 100}%` } : undefined}
+        >
           <div className="relative min-w-0 flex-1">
             <CanvasChrome down={!reachable} />
             {graph ? (
@@ -269,46 +277,67 @@ export function TopologyPanes({
           )}
         </div>
 
-        <div
-          aria-label="Resize activity log"
-          aria-orientation="horizontal"
-          aria-valuemax={85}
-          aria-valuemin={25}
-          aria-valuenow={Math.round(topFraction * 100)}
-          aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
-          className={cn(
-            "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
-            dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
-          )}
-          onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
-            }
-          }}
-          onPointerDown={(event) => {
-            const topPane = splitRef.current?.firstElementChild;
-            grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
-            liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDragging(true);
-          }}
-          onPointerMove={handleDividerMove}
-          onPointerUp={(event) => {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-            setDragging(false);
-            setTopFraction(liveFractionRef.current);
-          }}
-          role="separator"
-          tabIndex={0}
-        >
-          <div className="absolute inset-x-0 -inset-y-2" />
-        </div>
+        {worktreesExpanded ? null : (
+          // The seam is not draggable while the bottom pane is content-sized — keep just the hairline.
+          <div className="h-px shrink-0 bg-border" />
+        )}
+        {worktreesExpanded ? (
+          <div
+            aria-label="Resize activity log"
+            aria-orientation="horizontal"
+            aria-valuemax={85}
+            aria-valuemin={25}
+            aria-valuenow={Math.round(topFraction * 100)}
+            aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
+            className={cn(
+              "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
+              dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
+            )}
+            onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
+              }
+            }}
+            onPointerDown={(event) => {
+              const topPane = splitRef.current?.firstElementChild;
+              grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
+              liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setDragging(true);
+            }}
+            onPointerMove={handleDividerMove}
+            onPointerUp={(event) => {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+              setDragging(false);
+              setTopFraction(liveFractionRef.current);
+            }}
+            role="separator"
+            tabIndex={0}
+          >
+            <div className="absolute inset-x-0 -inset-y-2" />
+          </div>
+        ) : null}
 
-        <div className="flex min-h-0 flex-1 flex-col">
-          <ActivityLog busy={busy !== null} onCancel={cancel} onClear={clear} />
-          {graph ? <DashboardTable graph={graph} onSelect={setSelectedId} selectedId={selectedId} /> : null}
+        <div className={cn("flex min-h-0 flex-col", worktreesExpanded ? "flex-1" : "shrink-0")}>
+          <ActivityLog
+            busy={busy !== null}
+            // With the bottom pane content-sized, the log's percentage cap no longer resolves —
+            // swap in a viewport cap so a long scrollback can't push the panes off-screen.
+            className={worktreesExpanded ? undefined : "max-h-[40vh]"}
+            onCancel={cancel}
+            onClear={clear}
+          />
+          {graph ? (
+            <DashboardTable
+              expanded={worktreesExpanded}
+              graph={graph}
+              onSelect={setSelectedId}
+              onToggleExpanded={toggleWorktreesExpanded}
+              selectedId={selectedId}
+            />
+          ) : null}
         </div>
       </div>
     </div>
