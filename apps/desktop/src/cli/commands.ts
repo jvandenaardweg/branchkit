@@ -171,12 +171,18 @@ async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<str
  * fetched) — the same origin state the app resolves, so the guards cannot diverge.
  */
 export async function runPromote(
-  args: WorktreeCommandArgs & { yes: boolean },
+  args: WorktreeCommandArgs & { fetch?: boolean; yes: boolean },
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
   assertPgToolsAvailable(deps, "promote");
   const { cli, dbName, worktree } = await worktreeTarget(args, deps);
+  // Before the confirm prompt, so both the prompt and the guard see fresh origin
+  // state. A fetch failure propagates — hard exit 1, never a promote on stale refs.
+  if (args.fetch) {
+    note("fetching origin…");
+    await deps.fetchOrigin(cli.mainWorktreeRoot);
+  }
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   // Only when someone is actually reading the prompt — `--yes` callers shouldn't
   // pay for a scan of both databases.
@@ -223,11 +229,17 @@ function printDataDiff(print: Print, diff: DataDiff): void {
  * table's content against the current base (scans both databases).
  */
 export async function runStatus(
-  args: WorktreeCommandArgs & { data?: boolean },
+  args: WorktreeCommandArgs & { data?: boolean; fetch?: boolean },
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
   const { branch, cli, dbName, worktree } = await worktreeTarget(args, deps);
+  // Before any origin resolution; the note stays on stderr so `--json` stdout is
+  // data-only. A fetch failure propagates — hard exit 1, not a stale-but-green status.
+  if (args.fetch) {
+    note("fetching origin…");
+    await deps.fetchOrigin(cli.mainWorktreeRoot);
+  }
   // One catalog probe answers both "exists" and the meta, then the applied
   // read joins the on-disk reads in a single parallel batch.
   const metas = await readDbMetas(cli.ctx.connector, [dbName]);
