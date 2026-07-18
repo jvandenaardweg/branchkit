@@ -206,6 +206,10 @@ export const DEFAULT_PROVISIONING: ProvisioningSettings = {
 // Project input (the whole form)
 // ---------------------------------------------------------------------------
 
+/** Allowed background `git fetch origin` cadences, in minutes; 0 = off. */
+export const AUTO_FETCH_INTERVAL_MINUTES = [0, 1, 5, 10, 15] as const;
+export type AutoFetchIntervalMinutes = (typeof AUTO_FETCH_INTERVAL_MINUTES)[number];
+
 /** Payload to create/update a project. A 1:1 mirror of the old `ConfigStore.validate`. */
 export const projectInputSchema = z.object({
   name: z.string().trim().min(1, "project name is required — enter a name for this project"),
@@ -216,11 +220,11 @@ export const projectInputSchema = z.object({
   injection: injectionSchema,
   provisioning: provisioningSchema,
   /**
-   * Opt-in background `git fetch origin` (~15 min) so origin-drift surfaces stay
-   * fresh. Optional — absent means false — so pre-existing stored projects and
-   * callers stay valid; every reader defaults it at read time (`?? false`).
+   * Opt-in background `git fetch origin` cadence in minutes (0 = off) so
+   * origin-drift surfaces stay fresh. Optional — absent means off — so
+   * pre-existing callers stay valid; every reader defaults it at read time (`?? 0`).
    */
-  autoFetchOrigin: z.boolean().optional(),
+  autoFetchIntervalMinutes: z.literal(AUTO_FETCH_INTERVAL_MINUTES).optional(),
 });
 /** Structurally identical to the old domain `ProjectInput`; NamingConfig for naming. */
 export type ProjectInput = z.infer<typeof projectInputSchema>;

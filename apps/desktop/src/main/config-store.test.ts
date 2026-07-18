@@ -265,27 +265,27 @@ describe("ConfigStore", () => {
     expect(store.list()[0].provisioning).toEqual(expected);
   });
 
-  it("round-trips autoFetchOrigin and defaults an absent input flag to false", () => {
+  it("round-trips autoFetchIntervalMinutes and defaults an absent input value to 0", () => {
     const { store } = makeStore();
-    const on = store.add({ ...INPUT, autoFetchOrigin: true });
-    expect(store.get(on.id)?.autoFetchOrigin).toBe(true);
-    expect(store.list().find((p) => p.id === on.id)?.autoFetchOrigin).toBe(true);
+    const on = store.add({ ...INPUT, autoFetchIntervalMinutes: 5 });
+    expect(store.get(on.id)?.autoFetchIntervalMinutes).toBe(5);
+    expect(store.list().find((p) => p.id === on.id)?.autoFetchIntervalMinutes).toBe(5);
 
     const off = store.add({ ...INPUT, name: "Other" });
-    expect(store.get(off.id)?.autoFetchOrigin).toBe(false);
+    expect(store.get(off.id)?.autoFetchIntervalMinutes).toBe(0);
   });
 
-  it("reads autoFetchOrigin as false for projects stored before the setting existed", () => {
+  it("reads autoFetchIntervalMinutes as 0 for projects stored before the setting existed", () => {
     const { store: seed, persistence } = makeStore();
-    const { id } = seed.add({ ...INPUT, autoFetchOrigin: true });
+    const { id } = seed.add({ ...INPUT, autoFetchIntervalMinutes: 15 });
     // Same legacy-entry simulation as the provisioning default test above.
     const legacy = persistence.data;
-    (legacy[0] as Partial<StoredProject>).autoFetchOrigin = undefined;
+    (legacy[0] as Partial<StoredProject>).autoFetchIntervalMinutes = undefined;
     persistence.write(legacy);
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
 
-    expect(store.get(id)?.autoFetchOrigin).toBe(false);
-    expect(store.list()[0].autoFetchOrigin).toBe(false);
+    expect(store.get(id)?.autoFetchIntervalMinutes).toBe(0);
+    expect(store.list()[0].autoFetchIntervalMinutes).toBe(0);
   });
 
   it("rejects a blank project name", () => {

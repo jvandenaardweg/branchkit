@@ -80,7 +80,7 @@ template to have zero active connections and the dev server is always connected 
   against the **primary worktree**, not the process's cwd; origin state is resolved best-effort
   by callers (`@branchkit/node/origin-migrations`) and its absence degrades to today's
   local-only behavior. The tool never fetches **implicitly** — origin state refreshes only via
-  the per-project opt-in background fetch (15 min), the manual Fetch now action, or the CLI's
+  the per-project opt-in background fetch (configurable cadence), the manual Fetch now action, or the CLI's
   explicit `--fetch`, all through `@branchkit/node/git`'s `fetchOrigin`.
 - **DB names are string-interpolated into SQL**, so every name must pass `assertSafeIdentifier`
   / originate from `slugifyBranch`, and destructive ops must refuse the base/snapshot names.

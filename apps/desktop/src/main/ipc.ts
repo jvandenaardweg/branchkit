@@ -103,11 +103,12 @@ export function registerIpc(): void {
     return summary;
   });
   handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => {
-    const wasAutoFetch = store.get(id)?.autoFetchOrigin ?? false;
+    const wasInterval = store.get(id)?.autoFetchIntervalMinutes ?? 0;
     const summary = store.update(id, input);
     syncCliProjectsFile();
-    // Flipping "Keep origin fresh" on should fetch promptly, not wait ~15 min.
-    if (!wasAutoFetch && summary.autoFetchOrigin) {
+    // A changed cadence applies promptly: enabling/shortening fetches or re-arms the
+    // timer now instead of waiting out the old one; disabling cancels it.
+    if (summary.autoFetchIntervalMinutes !== wasInterval) {
       void fetchService.runNow();
     }
     return summary;

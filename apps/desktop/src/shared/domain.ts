@@ -14,6 +14,7 @@
 // react-hook-form resolver and the main process. Re-exported here (types + the one
 // value) so every layer keeps a single import surface, like the naming/injection types.
 import type {
+  AutoFetchIntervalMinutes,
   DrizzleMigrateStrategy,
   MigrationSettings,
   MigrationType,
@@ -23,7 +24,15 @@ import type {
 } from "@branchkit/core/project-schema";
 
 export { DEFAULT_PROVISIONING } from "@branchkit/core/project-schema";
-export type { DrizzleMigrateStrategy, MigrationSettings, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
+export type {
+  AutoFetchIntervalMinutes,
+  DrizzleMigrateStrategy,
+  MigrationSettings,
+  MigrationType,
+  PrismaMigrateStrategy,
+  ProjectInput,
+  ProvisioningSettings,
+};
 
 // Injection types are owned by @branchkit/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
@@ -42,8 +51,8 @@ export interface ProjectConfig {
   name: string;
   naming: NamingSettings;
   provisioning: ProvisioningSettings;
-  /** Opt-in background `git fetch origin` (~15 min) keeping origin-drift surfaces fresh. */
-  autoFetchOrigin: boolean;
+  /** Opt-in background `git fetch origin` cadence in minutes (0 = off), keeping origin-drift surfaces fresh. */
+  autoFetchIntervalMinutes: AutoFetchIntervalMinutes;
   /** Absolute path to the managed git repo (all git ops run with -C repoDir). */
   repoDir: string;
 }

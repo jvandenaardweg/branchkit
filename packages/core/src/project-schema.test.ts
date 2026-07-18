@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AUTO_FETCH_INTERVAL_MINUTES,
   connectionStringSchema,
   DEFAULT_PROVISIONING,
   injectionSchema,
@@ -218,15 +219,17 @@ describe("projectInputSchema", () => {
     });
   });
 
-  describe("autoFetchOrigin", () => {
-    it("accepts true, false, and absent (optional field)", () => {
-      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: true }).success).toBe(true);
-      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: false }).success).toBe(true);
+  describe("autoFetchIntervalMinutes", () => {
+    it("accepts every preset cadence and absent (optional field)", () => {
+      for (const minutes of AUTO_FETCH_INTERVAL_MINUTES) {
+        expect(projectInputSchema.safeParse({ ...VALID, autoFetchIntervalMinutes: minutes }).success).toBe(true);
+      }
       expect(projectInputSchema.safeParse(VALID).success).toBe(true);
     });
 
-    it("rejects a non-boolean value", () => {
-      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: "yes" }).success).toBe(false);
+    it("rejects a value outside the presets", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, autoFetchIntervalMinutes: 7 }).success).toBe(false);
+      expect(projectInputSchema.safeParse({ ...VALID, autoFetchIntervalMinutes: "5" }).success).toBe(false);
     });
   });
 

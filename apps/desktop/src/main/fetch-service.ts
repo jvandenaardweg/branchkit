@@ -1,9 +1,11 @@
 import { fetchOrigin, originRemoteUrl } from "@branchkit/node/git";
 
 /**
- * The opt-in background `git fetch origin` loop. One dedicated timer (fixed ~15 min,
- * decoupled from the topology poll) covering EVERY project with `autoFetchOrigin`
- * enabled, fetching once on service start. Failures are quiet by design: each attempt
+ * The opt-in background `git fetch origin` loop. One dedicated timer (decoupled from
+ * the topology poll) covering EVERY project with a nonzero `autoFetchIntervalMinutes`,
+ * each fetched at its own cadence: cycles fetch only the projects that are due, the
+ * timer is re-armed for the earliest next-due project, and enabled projects fetch once
+ * on service start. Failures are quiet by design: each attempt
  * (success or failure) is recorded in the origin-fetch registry, which
  * topology-service merges into every pushed graph — no popups, no notifications.
  *
@@ -19,9 +21,10 @@ import { originFetchAttempts } from "./origin-fetch-state";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 
-export const FETCH_INTERVAL_MS = 15 * 60_000;
 /** Bounds a hung fetch (e.g. an unreachable host under a user-configured ssh command). */
 export const FETCH_TIMEOUT_MS = 120_000;
+/** Floor for the re-arm delay, so a mid-cycle settings change can never arm a hot timer. */
+const MIN_DELAY_MS = 1000;
 
 /** Side-effecting collaborators, injected so the scheduling logic can be tested in isolation. */
 export interface FetchServicePorts {
@@ -52,8 +55,15 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
   let cancelTimer: (() => void) | null = null;
   let running = false;
   let queued = false;
+  /**
+   * When each project was last considered for a background fetch (session-scoped, like
+   * the attempt registry). Drives due-ness per project; also bumped by the manual
+   * Fetch now action so it defers the next background fetch instead of doubling up.
+   */
+  const lastConsideredAt = new Map<string, number>();
 
   async function fetchAndRecord(projectId: string, repoDir: string): Promise<void> {
+    lastConsideredAt.set(projectId, ports.now());
     try {
       await ports.fetchOrigin(repoDir);
       ports.recordAttempt(projectId, { at: ports.now(), error: null, ok: true });
@@ -63,13 +73,21 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
     }
   }
 
-  /** Fetch every opted-in project, sequentially; never throws, never notifies. */
+  /** Fetch every due opted-in project, sequentially; never throws, never notifies. */
   async function cycleOnce(): Promise<void> {
     let attempts = 0;
     for (const project of ports.listProjects()) {
-      if (!project.autoFetchOrigin) {
+      const intervalMs = project.autoFetchIntervalMinutes * 60_000;
+      if (intervalMs <= 0) {
         continue;
       }
+      const last = lastConsideredAt.get(project.id);
+      if (last !== undefined && ports.now() - last < intervalMs) {
+        continue; // not due yet — the cycle ran for another project's shorter cadence
+      }
+      // Marked considered even when skipped below, so a due-but-unfetchable project
+      // waits out its interval instead of keeping the timer hot.
+      lastConsideredAt.set(project.id, ports.now());
       // No origin remote → nothing to fetch; skip without recording (not a failure).
       if (!(await ports.hasOriginRemote(project.repoDir).catch(() => false))) {
         continue;
@@ -94,11 +112,25 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
     if (!started) {
       return;
     }
-    // Re-armed only after a cycle completes, so slow fetches never overlap. After a
-    // machine sleep the timer simply fires late on wake — acceptable for freshness.
+    // Armed for the earliest next-due project; with nothing enabled there is no timer
+    // (a settings change re-enters via runNow). Re-armed only after a cycle completes,
+    // so slow fetches never overlap. After a machine sleep it simply fires late on
+    // wake — acceptable for freshness.
+    const now = ports.now();
+    let nextDue = Number.POSITIVE_INFINITY;
+    for (const project of ports.listProjects()) {
+      const intervalMs = project.autoFetchIntervalMinutes * 60_000;
+      if (intervalMs <= 0) {
+        continue;
+      }
+      nextDue = Math.min(nextDue, (lastConsideredAt.get(project.id) ?? now - intervalMs) + intervalMs);
+    }
+    if (nextDue === Number.POSITIVE_INFINITY) {
+      return;
+    }
     cancelTimer = ports.schedule(() => {
       void runNow();
-    }, FETCH_INTERVAL_MS);
+    }, Math.max(nextDue - now, MIN_DELAY_MS));
   }
 
   async function runNow(): Promise<void> {

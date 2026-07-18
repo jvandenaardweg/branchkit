@@ -23,7 +23,7 @@ const PROJECT: ProjectSummary = {
   migration: { type: "prisma", migrationsPath: "prisma/migrations" },
   injection: { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" },
   provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: true },
-  autoFetchOrigin: false,
+  autoFetchIntervalMinutes: 0,
   hasConnection: true,
 };
 
