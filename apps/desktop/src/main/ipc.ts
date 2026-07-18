@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
+import { DATA_DIFF_CANCELLED } from "@branchkit/core/data-diff";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { isBackupDbName } from "@branchkit/core/worktree-naming";
@@ -180,6 +181,13 @@ export function registerIpc(): void {
         refresh: payload.refresh === true,
         signal: controller.signal,
       });
+    } catch (error) {
+      // Cancellation is a routine outcome (view closed, action invalidated the run) —
+      // resolve null instead of rejecting so Electron doesn't log it as a handler error.
+      if (error instanceof Error && error.message === DATA_DIFF_CANCELLED) {
+        return null;
+      }
+      throw error;
     } finally {
       dataDiffControllers.delete(payload.runId);
     }

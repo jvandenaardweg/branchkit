@@ -674,4 +674,10 @@ describe("data diff channels", () => {
     const cancel = onHandlers().get(IPC.dataDiffCancel);
     expect(() => cancel?.(trustedEvent(), "unknown-run")).not.toThrow();
   });
+
+  it("resolves null (not a rejection) when the run is cancelled", async () => {
+    const done = call(IPC.dataDiff, { projectId: "p1", runId: "r11", worktreePath: "/repo/wt" });
+    onHandlers().get(IPC.dataDiffCancel)?.(trustedEvent(), "r11");
+    await expect(done).resolves.toBeNull();
+  });
 });

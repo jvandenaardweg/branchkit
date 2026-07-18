@@ -440,7 +440,8 @@ function useDataDiff(active: boolean, projectId: string, worktreePath: string, r
     handle.done.then(
       (result) => {
         if (!cancelled) {
-          setFetch({ payload: result, state: "ready" });
+          // null = the run was cancelled in main (an action invalidated it mid-compute).
+          setFetch(result ? { payload: result, state: "ready" } : { payload: null, state: "error" });
         }
       },
       () => {
