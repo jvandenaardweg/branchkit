@@ -265,6 +265,17 @@ function BadgesSection() {
       <Notice size="lg" tone="red">
         Red notice (lg) — screen-level banner, e.g. Postgres unreachable.
       </Notice>
+      <Notice className="flex items-center gap-3" size="lg" tone="amber">
+        <span className="flex-1">
+          Banner with nested controls — tones re-scope the neutral tokens<span className="text-muted-foreground"> · muted detail</span>
+        </span>
+        <Button size="sm" variant="outline">
+          Outline
+        </Button>
+        <Button size="sm" variant="ghost">
+          Ghost
+        </Button>
+      </Notice>
       <Alert>
         <AlertTitle>Raw Alert (default)</AlertTitle>
         <AlertDescription>Neutral card-toned callout; the app normally reaches Alert through Notice.</AlertDescription>
