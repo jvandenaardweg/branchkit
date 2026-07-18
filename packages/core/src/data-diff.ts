@@ -413,15 +413,18 @@ export async function computeDataDiff(
       await Promise.all([pinSession(base), pinSession(worktree)]);
 
       opts.onProgress?.({ phase: "enumerate", tablesDone: 0, tablesTotal: 0 });
-      // Queries on one session serialize, so this is 3 round trips per side, sides in parallel.
-      const [baseTables, worktreeTables, baseColumnsByTable, worktreeColumnsByTable, basePkByTable, worktreePkByTable] = await Promise.all([
-        listTables(base),
-        listTables(worktree),
-        listAllNames(base, LIST_ALL_COLUMNS_SQL),
-        listAllNames(worktree, LIST_ALL_COLUMNS_SQL),
-        listAllNames(base, LIST_ALL_PKS_SQL),
-        listAllNames(worktree, LIST_ALL_PKS_SQL),
-      ]);
+      // 3 round trips per side, sequential within a side (concurrent query() on one
+      // client leans on pg's implicit queue, deprecated for pg@9), sides in parallel.
+      const enumerateSide = async (client: SqlClient) => {
+        const tables = await listTables(client);
+        const columnsByTable = await listAllNames(client, LIST_ALL_COLUMNS_SQL);
+        const pkByTable = await listAllNames(client, LIST_ALL_PKS_SQL);
+        return { columnsByTable, pkByTable, tables };
+      };
+      const [
+        { columnsByTable: baseColumnsByTable, pkByTable: basePkByTable, tables: baseTables },
+        { columnsByTable: worktreeColumnsByTable, pkByTable: worktreePkByTable, tables: worktreeTables },
+      ] = await Promise.all([enumerateSide(base), enumerateSide(worktree)]);
       const baseKeys = new Set(baseTables.map(tableKey));
       const worktreeKeys = new Set(worktreeTables.map(tableKey));
       const commonTables = baseTables.filter((ref) => worktreeKeys.has(tableKey(ref)));
