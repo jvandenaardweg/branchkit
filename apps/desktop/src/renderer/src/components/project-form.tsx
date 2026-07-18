@@ -140,6 +140,7 @@ function fromSummary(initial: ProjectSummary): ProjectFormValues {
       command: initial.injection.command ?? "",
     },
     provisioning: initial.provisioning,
+    autoFetchOrigin: initial.autoFetchOrigin,
   };
 }
 
@@ -330,6 +331,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               : { type: "none" },
         injection: normalizeInjection(values.injection),
         provisioning: values.provisioning,
+        autoFetchOrigin: values.autoFetchOrigin ?? false,
       };
       if (savedResetTimer.current) {
         clearTimeout(savedResetTimer.current);
@@ -567,6 +569,11 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               description="Derived from the repository's origin remote — where the code lives externally."
               label="Git remote URL"
               layout="stacked"
+            />
+            <SettingRow
+              control={<FormSwitch control={control} name="autoFetchOrigin" />}
+              description="Runs `git fetch origin` every 15 minutes in the background so origin freshness and drift stay current. Never prompts — repos needing interactive credentials won't refresh; use Fetch now instead."
+              label="Keep origin fresh"
             />
           </SettingsSection>
         ) : null}
