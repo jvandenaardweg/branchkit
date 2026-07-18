@@ -215,6 +215,12 @@ export const projectInputSchema = z.object({
   migration: migrationSchema,
   injection: injectionSchema,
   provisioning: provisioningSchema,
+  /**
+   * Opt-in background `git fetch origin` (~15 min) so origin-drift surfaces stay
+   * fresh. Optional — absent means false — so pre-existing stored projects and
+   * callers stay valid; every reader defaults it at read time (`?? false`).
+   */
+  autoFetchOrigin: z.boolean().optional(),
 });
 /** Structurally identical to the old domain `ProjectInput`; NamingConfig for naming. */
 export type ProjectInput = z.infer<typeof projectInputSchema>;
