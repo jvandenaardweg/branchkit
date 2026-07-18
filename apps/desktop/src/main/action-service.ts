@@ -71,7 +71,7 @@ export interface RunProjectActionArgs {
 
 export interface ActionService {
   cancel(runId: string): void;
-  /** True while any action is running — the tray disables destructive items while busy. */
+  /** True while any conflicting action is running (fetchOrigin never counts) — the tray disables destructive items while busy. */
   isBusy(): boolean;
   runProjectAction(args: RunProjectActionArgs): Promise<ActionResult>;
 }
@@ -94,7 +94,13 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // two concurrent runs against the same project (window + tray + auto-provision are
     // independent entry points) could interleave destructively. Refuse — never queue — so
     // a destructive op can't fire later than the user expects. Other projects may run.
-    const conflict = [...runControllers.values()].find((run) => run.projectId === projectId);
+    // fetchOrigin is exempt in BOTH directions: a git fetch touches no database and never
+    // takes .git/index.lock, so it can neither corrupt a running DB action nor be corrupted
+    // by one — and a hung fetch (up to 120s) must not block a promote, or vice versa.
+    const conflict =
+      request.kind === "fetchOrigin"
+        ? undefined
+        : [...runControllers.values()].find((run) => run.projectId === projectId && run.kind !== "fetchOrigin");
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
       onEvent({ type: "error", data: error });
@@ -211,7 +217,10 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
   return {
     cancel: (runId) => runControllers.get(runId)?.controller.abort(),
-    isBusy: () => runControllers.size > 0,
+    // fetchOrigin doesn't count as busy: it conflicts with nothing (see the mutex
+    // exemption above), so it must not disable tray items, defer an update install,
+    // or pause the auto-provision backstop for up to its 120s runtime.
+    isBusy: () => [...runControllers.values()].some((run) => run.kind !== "fetchOrigin"),
     runProjectAction: runProjectActionImpl,
   };
 }

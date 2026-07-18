@@ -8,7 +8,9 @@ import { fetchOrigin, originRemoteUrl } from "@branchkit/node/git";
  * topology-service merges into every pushed graph — no popups, no notifications.
  *
  * Deliberately does NOT check actionService.isBusy(): `git fetch` never takes
- * `.git/index.lock` and cannot conflict with DB actions. Factory-over-ports like
+ * `.git/index.lock` and cannot conflict with DB actions (for the same reason the
+ * manual Fetch now action is exempt from action-service's per-project mutex).
+ * Factory-over-ports like
  * topology-service so the scheduling is unit-testable with a fake clock; module
  * exports delegate to a default instance wired to the real git/store/registry ports.
  */

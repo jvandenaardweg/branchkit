@@ -271,6 +271,37 @@ describe("runProjectAction", () => {
       expect(service.isBusy()).toBe(false);
     });
 
+    it("exempts fetchOrigin from the per-project mutex in both directions, and it never counts as busy", async () => {
+      // A long-running fetch (up to 120s) is git-only: it must not block DB actions,
+      // be blocked by them, disable tray items, or pause the auto-provision backstop.
+      let resolveFetch: () => void = () => {};
+      ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveFetch = res)));
+
+      const fetch = run({ runId: "run-fetch", request: { kind: "fetchOrigin" } });
+      await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalled());
+      expect(service.isBusy()).toBe(false);
+
+      // A DB action on the same project proceeds while the fetch is in flight…
+      const refresh = run({ runId: "run-refresh", request: { kind: "refresh" } });
+      await expect(refresh.promise).resolves.toEqual({ code: 0 });
+
+      // …and a fetch proceeds while a DB action is in flight.
+      let resolveAction: () => void = () => {};
+      ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveAction = res)));
+      const backup = run({ runId: "run-backup", request: { kind: "backup" } });
+      await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalledTimes(3));
+      expect(service.isBusy()).toBe(true);
+
+      const secondFetch = run({ runId: "run-fetch-2", request: { kind: "fetchOrigin" } });
+      await expect(secondFetch.promise).resolves.toEqual({ code: 0 });
+
+      resolveAction();
+      await backup.promise;
+      resolveFetch();
+      await fetch.promise;
+      expect(service.isBusy()).toBe(false);
+    });
+
     it("allows concurrent actions on different projects", async () => {
       let resolveRun: () => void = () => {};
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
