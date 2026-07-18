@@ -11,6 +11,7 @@ import type {
   BaseMigrationStatus,
   CollationMismatch,
   MainCheckoutStatus,
+  OriginFetchAttempt,
 } from "@shared/domain";
 import { useState } from "react";
 
@@ -67,6 +68,7 @@ export function BaseLikeDetail({
   mainCheckoutStatus,
   node,
   onAction,
+  originFetch,
   projectId,
   rebuilding = false,
   variant,
@@ -76,6 +78,7 @@ export function BaseLikeDetail({
   busy: ActionKind | null;
   mainCheckoutStatus?: MainCheckoutStatus | null;
   node: BaseLikeNode;
+  originFetch?: OriginFetchAttempt | null;
   onAction: (request: ActionRequest) => void;
   projectId: string;
   /** True while any surface rebuilds the snapshot — local `busy` can't see tray-initiated runs. */
@@ -129,7 +132,9 @@ export function BaseLikeDetail({
           </Notice>
         )
       ) : null}
-      {variant === "base" ? <MainCheckoutDriftNotice status={mainCheckoutStatus ?? null} /> : null}
+      {variant === "base" ? (
+        <OriginFreshnessSection busy={busy} onAction={onAction} originFetch={originFetch ?? null} status={mainCheckoutStatus ?? null} />
+      ) : null}
       {variant === "base" && baseMigrationStatus ? (
         <BaseMigrationSection busy={busy} onAction={onAction} status={baseMigrationStatus} />
       ) : null}
@@ -148,24 +153,53 @@ export function BaseLikeDetail({
 }
 
 /**
- * Base-only: origin's default branch (as last fetched) has migrations the local main
- * checkout lacks — promotes refuse until it pulls. Same copy the banner and tray use
- * (core's mainCheckoutDriftStatus); quiet for in-sync, local-only, or unknown origin.
+ * Base-only, whenever origin state is tracked: the loud amber notice when origin's
+ * default branch (as last fetched) has migrations the local main checkout lacks
+ * (same copy the banner and tray use, via core's mainCheckoutDriftStatus), plus a
+ * quiet always-present freshness row — last-good fetch age, a "Fetch now" button,
+ * and a faint hint (git's error on hover) when the last app-run attempt failed.
  */
-function MainCheckoutDriftNotice({ status }: { status: MainCheckoutStatus | null }) {
+function OriginFreshnessSection({
+  busy,
+  onAction,
+  originFetch,
+  status,
+}: {
+  busy: ActionKind | null;
+  onAction: (request: ActionRequest) => void;
+  originFetch: OriginFetchAttempt | null;
+  status: MainCheckoutStatus | null;
+}) {
   if (!status) {
     return null;
   }
   const drift = mainCheckoutDriftStatus(status.drift);
-  if (!drift.pullNeeded) {
-    return null;
-  }
   const fetchAge = fetchAgeLabel(status.lastFetchedAt, Date.now());
   return (
-    <Notice tone="amber">
-      {drift.label}
-      {fetchAge ? ` · ${fetchAge}` : null} — promotes are refused until the main checkout pulls from {status.defaultBranch}.
-    </Notice>
+    <div className="flex flex-col gap-2">
+      {drift.pullNeeded ? (
+        <Notice tone="amber">
+          {drift.label} — promotes are refused until the main checkout pulls from {status.defaultBranch}.
+        </Notice>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-muted-foreground text-xs">{fetchAge ?? "origin never fetched"}</span>
+        <Button
+          disabled={busy !== null}
+          loading={busy === "fetchOrigin"}
+          onClick={() => onAction({ kind: "fetchOrigin" })}
+          size="sm"
+          variant="outline"
+        >
+          Fetch now
+        </Button>
+      </div>
+      {originFetch?.ok === false ? (
+        <p className="text-faint text-xs" title={originFetch.error ?? undefined}>
+          last fetch attempt failed
+        </p>
+      ) : null}
+    </div>
   );
 }
 

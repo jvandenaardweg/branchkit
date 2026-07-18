@@ -89,6 +89,7 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     listWorktrees: () => Promise.resolve([{ path: "/repo", branch: "main", isMain: true, head: "aaa" }]),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
+    fetchOrigin: () => Promise.resolve(),
     resolveOriginMigrations: () => Promise.resolve({ defaultBranch: null, lastFetchedAt: null, migrations: null }),
     ...overrides,
   };
@@ -450,6 +451,34 @@ describe("runAction", () => {
       /exited with code 1/
     );
     expect(calls).toEqual([]);
+  });
+
+  it("fetchOrigin calls the dep, logs, touches no ops, and exits 0", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent, events } = collect();
+    let fetched = 0;
+    const deps = makeDeps({
+      fetchOrigin: () => {
+        fetched += 1;
+        return Promise.resolve();
+      },
+    });
+
+    await runAction(deps, { kind: "fetchOrigin" }, onEvent, undefined, ops);
+
+    expect(fetched).toBe(1);
+    expect(calls).toEqual([]);
+    expect(events).toContainEqual({ type: "log", data: "fetching origin…" });
+    expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
+  });
+
+  it("fetchOrigin propagates the git failure (no exit 0)", async () => {
+    const { ops } = fakeOps();
+    const { onEvent, events } = collect();
+    const deps = makeDeps({ fetchOrigin: () => Promise.reject(new Error("git fetch origin failed: auth")) });
+
+    await expect(runAction(deps, { kind: "fetchOrigin" }, onEvent, undefined, ops)).rejects.toThrow(/git fetch origin failed: auth/);
+    expect(events.some((e) => e.type === "exit")).toBe(false);
   });
 
   it("throws on an unknown action kind", async () => {
