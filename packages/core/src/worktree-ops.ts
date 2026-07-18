@@ -12,6 +12,7 @@
  * modules — this module only owns orchestration.
  */
 import type { MigrationAdapter } from "./adapters/adapter";
+import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
 import {
@@ -52,7 +53,7 @@ export interface WorktreeOpsContext {
 function assertNotReservedDb(naming: NamingConfig, dbName: string): void {
   if (dbName === naming.baseDbName || dbName === naming.snapshotDbName) {
     const role = dbName === naming.baseDbName ? "base" : "snapshot";
-    throw new Error(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`);
   }
 }
 
@@ -239,7 +240,7 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
 async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
   const meta = await readDbMeta(connector, dbName);
   if (meta.protectedAt) {
-    throw new Error(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
   }
 }
 
@@ -339,10 +340,10 @@ export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promi
   assertSafeIdentifier("database name", name);
   const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
   if (!isBackupDbName(name, ctx.naming)) {
-    throw new Error(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+    throw new RefusalError(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new Error(`refusing to drop protected database "${name}"`);
+    throw new RefusalError(`refusing to drop protected database "${name}"`);
   }
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
@@ -387,10 +388,10 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
   assertSafeIdentifier("database name", name);
   const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
   if (!isBackupDbName(name, ctx.naming)) {
-    throw new Error(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+    throw new RefusalError(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new Error(`refusing to restore protected database "${name}" onto itself`);
+    throw new RefusalError(`refusing to restore protected database "${name}" onto itself`);
   }
   if (!(await databaseExists(ctx.connector, name))) {
     throw new Error(`backup database "${name}" does not exist — nothing to restore`);
@@ -518,17 +519,17 @@ async function assertPromoteSafe(ctx: WorktreeOpsContext, source: string, worktr
   const assessment = assessMigrationStatus({ applied, dbExists: true, mainOnDisk, worktreeOnDisk });
 
   if (assessment.ahead.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${assessment.ahead.join("\n")}`
     );
   }
   if (assessment.behind.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.behind.length} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${assessment.behind.join("\n")}`
     );
   }
   if (assessment.pending.length > 0) {
-    throw new Error(
+    throw new RefusalError(
       `refusing to promote: ${assessment.pending.length} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${assessment.pending.join("\n")}`
     );
   }
@@ -680,7 +681,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
     if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
-      throw new Error(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
+      throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
   }
   // One batched pin read + one session for all drops, instead of two fresh
@@ -722,7 +723,7 @@ export async function promoteWorktreeDb(
     throw new Error(`source database "${source}" does not exist — nothing to promote`);
   }
   if (source === baseDbName || source === snapshotDbName) {
-    throw new Error(`refusing to promote "${source}" onto itself`);
+    throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
   await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath);
@@ -833,7 +834,7 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   // Every guard runs before any drop, so a bad catalog name aborts untouched.
   for (const { name } of managed) {
     if (name === ctx.naming.baseDbName) {
-      throw new Error(`refusing to drop "${name}": it is the base database`);
+      throw new RefusalError(`refusing to drop "${name}": it is the base database`);
     }
     assertSafeIdentifier("database name", name);
   }

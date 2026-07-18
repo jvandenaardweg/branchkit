@@ -1,4 +1,5 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
 import { findOrphanDbNames, isBackupDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -183,7 +184,7 @@ export async function runAction(
       }
       const orphans = await computeOrphans(deps, ops);
       if (!orphans.includes(request.dbName)) {
-        throw new Error(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
+        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
       }
       await ops.dropWorktreeDb(ctx, request.dbName);
       break;
