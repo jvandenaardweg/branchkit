@@ -118,6 +118,11 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   }
   items.push({ type: "separator" });
 
+  if (model.mainCheckout) {
+    items.push({ label: model.mainCheckout.label, enabled: false });
+    items.push({ type: "separator" });
+  }
+
   if (activeProjectId && model.base && model.base.pending > 0) {
     const projectId = activeProjectId;
     items.push({ label: `Base: ${model.base.pending} pending migration${model.base.pending === 1 ? "" : "s"}`, enabled: false });

@@ -39,6 +39,7 @@ const SECTIONS: Array<{ description: string; relation: MigrationRelation; textCl
   { relation: "ahead", title: "AHEAD", description: "applied here, not on main", textClass: "text-red", tone: "red" },
   { relation: "pending", title: "PENDING", description: "on disk, not applied", textClass: "text-amber", tone: "amber" },
   { relation: "behind", title: "BEHIND", description: "on main, missing here", textClass: "text-red", tone: "red" },
+  { relation: "behind_origin", title: "BEHIND ORIGIN", description: "on origin, not pulled to main", textClass: "text-red", tone: "red" },
 ];
 
 function plural(n: number): string {
@@ -285,12 +286,17 @@ const RAIL: Record<SqlSeverity, string> = {
  * push, and rows' inputs only change when the diff itself is refetched.
  */
 export const MigrationRow = memo(function MigrationRow({ migration }: { migration: MigrationSqlSummary }) {
-  const { counts, migration: name, statements, unreadable } = migration;
-  const meta = unreadable
-    ? "unreadable"
-    : statements.length === 0
-      ? "no changes"
-      : `${statements.length} statement${plural(statements.length)}`;
+  const { counts, migration: name, relation, statements, unreadable } = migration;
+  // Behind-origin migrations exist only on origin's ref — no local file to read, so
+  // "unreadable" would wrongly suggest a broken migration.
+  const onOriginOnly = relation === "behind_origin";
+  const meta = onOriginOnly
+    ? "on origin only"
+    : unreadable
+      ? "unreadable"
+      : statements.length === 0
+        ? "no changes"
+        : `${statements.length} statement${plural(statements.length)}`;
   return (
     <div className={cn("border-l-2 py-1.5 pl-3", RAIL[worstSeverity(counts)])}>
       <Collapsible
@@ -300,11 +306,13 @@ export const MigrationRow = memo(function MigrationRow({ migration }: { migratio
             <span className="min-w-0 truncate font-mono text-foreground text-sm" title={name}>
               {name}
             </span>
-            <span className={cn("shrink-0 text-xs", unreadable ? "text-amber" : "text-faint")}>{meta}</span>
+            <span className={cn("shrink-0 text-xs", unreadable && !onOriginOnly ? "text-amber" : "text-faint")}>{meta}</span>
           </span>
         }
       >
-        {unreadable ? (
+        {onOriginOnly ? (
+          <p className="text-faint text-xs">SQL not available locally — pull the main checkout to view it.</p>
+        ) : unreadable ? (
           <p className="text-faint text-xs">migration.sql could not be read.</p>
         ) : statements.length === 0 ? (
           <p className="text-faint text-xs">No statements.</p>

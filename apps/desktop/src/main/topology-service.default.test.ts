@@ -14,6 +14,7 @@ const H = vi.hoisted(() => {
       backups: [],
       base: null,
       baseMigrationStatus: null,
+      mainCheckoutStatus: null,
       orphans: [],
       snapshot: null,
       worktrees: [],
@@ -104,7 +105,17 @@ vi.mock("./topology", () => ({ buildTopology: H.buildTopology }));
 const topo = await import("./topology-service");
 
 function g(reachable: boolean, overrides: Partial<TopologyGraph> = {}): TopologyGraph {
-  return { backups: [], base: null, baseMigrationStatus: null, orphans: [], snapshot: null, worktrees: [], reachable, ...overrides };
+  return {
+    backups: [],
+    base: null,
+    baseMigrationStatus: null,
+    mainCheckoutStatus: null,
+    orphans: [],
+    snapshot: null,
+    worktrees: [],
+    reachable,
+    ...overrides,
+  };
 }
 
 function proj(id: string, connectionString: string): ProjectConfig {
