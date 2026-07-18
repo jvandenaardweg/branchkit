@@ -111,6 +111,89 @@ export function clearGitCaches(): void {
   lastFetchAtCache.clear();
 }
 
+export interface FetchOriginOptions {
+  /**
+   * Suppress every credential prompt (app/background use): `GIT_TERMINAL_PROMPT=0`,
+   * `credential.interactive=false`, and ssh BatchMode when the user configured no ssh
+   * command of their own. Omit for CLI use, where a TTY prompt is acceptable.
+   */
+  nonInteractive?: boolean;
+  /** Kill the fetch after this many ms (bounds a hung ssh under a user-configured ssh command). */
+  timeoutMs?: number;
+}
+
+/** In-flight fetch per repoDir: concurrent callers (background timer, manual action, two projects sharing a repo) coalesce onto one `git fetch`. */
+const inflightFetches = new Map<string, Promise<void>>();
+
+/**
+ * Env for a non-interactive fetch. Only sets ssh BatchMode when the user has configured
+ * no ssh command anywhere (`GIT_SSH_COMMAND`/`GIT_SSH` env or `core.sshCommand` git
+ * config) — a user-configured command is never clobbered, so it may hang instead of
+ * failing fast (callers bound that with {@link FetchOriginOptions.timeoutMs}).
+ * Exported for unit tests.
+ */
+export function buildFetchEnv(base: NodeJS.ProcessEnv, userSshCommandConfigured: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0" };
+  if (!(userSshCommandConfigured || base.GIT_SSH_COMMAND || base.GIT_SSH)) {
+    env.GIT_SSH_COMMAND = "ssh -oBatchMode=yes";
+  }
+  return env;
+}
+
+async function hasUserSshCommand(repoDir: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "config", "--get", "core.sshCommand"]);
+    return stdout.trim().length > 0;
+  } catch {
+    // `git config --get` exits non-zero when the key is unset.
+    return false;
+  }
+}
+
+/**
+ * `git fetch origin` (full fetch, no prune) for the managed repo. Rejects with git's
+ * stderr in the message. On success, invalidates the caches a fetch can stale-date:
+ * this repo's {@link lastFetchAt} plus the default-branch-ref and ahead/behind caches
+ * (worktree-keyed, so cleared wholesale). SHA-keyed tree caches self-invalidate when
+ * refs move and are left alone.
+ *
+ * Not `async` so coalesced callers get the identical promise back.
+ */
+export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Promise<void> {
+  const inflight = inflightFetches.get(repoDir);
+  if (inflight) {
+    return inflight;
+  }
+  const run = runFetchOrigin(repoDir, opts).finally(() => {
+    inflightFetches.delete(repoDir);
+  });
+  inflightFetches.set(repoDir, run);
+  return run;
+}
+
+async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<void> {
+  const args = [...repoArgs(repoDir)];
+  const options: { env?: NodeJS.ProcessEnv; timeout?: number } = {};
+  if (opts.nonInteractive) {
+    args.push("-c", "credential.interactive=false");
+    options.env = buildFetchEnv(process.env, await hasUserSshCommand(repoDir));
+  }
+  args.push("fetch", "origin");
+  if (opts.timeoutMs !== undefined) {
+    options.timeout = opts.timeoutMs;
+  }
+  try {
+    await execFileAsync("git", args, options);
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr?.trim();
+    const detail = stderr || (error instanceof Error ? error.message : String(error));
+    throw new Error(`git fetch origin failed: ${detail}`);
+  }
+  lastFetchAtCache.delete(repoDir);
+  defaultBranchRefCache.clear();
+  aheadBehindCache.clear();
+}
+
 /**
  * When the repo last fetched from any remote (FETCH_HEAD mtime, epoch ms), or null
  * when it never fetched / isn't a repo. Remote-tracking refs are only as fresh as
