@@ -59,6 +59,8 @@ const h = vi.hoisted(() => {
     // ./action-service
     runProjectAction: fn(),
     cancel: fn(),
+    // ./fetch-service
+    fetchRunNow: fn(),
     // ./topology-service
     ensure: fn(),
     refreshNow: fn(),
@@ -113,6 +115,7 @@ vi.mock("@branchkit/node/pg-client", () => ({ createConnector: h.createConnector
 vi.mock("./pg-tools", () => ({ availablePgMajors: h.availablePgMajors }));
 vi.mock("./repo-inspect", () => ({ inspectRepoDir: h.inspectRepoDir }));
 vi.mock("./action-service", () => ({ runProjectAction: h.runProjectAction, cancel: h.cancel }));
+vi.mock("./fetch-service", () => ({ runNow: h.fetchRunNow }));
 vi.mock("./topology-service", () => ({ ensure: h.ensure, refreshNow: h.refreshNow, setActiveProject: h.setActiveProject }));
 
 import { IPC } from "../shared/api";
@@ -224,6 +227,22 @@ describe("projects channels", () => {
     expect(call(IPC.projectsUpdate, "p1", { name: "y" })).toEqual({ id: "p1" });
     expect(store.update).toHaveBeenCalledWith("p1", { name: "y" });
     expect(h.syncCliProjectsFile).toHaveBeenCalledTimes(1);
+    expect(h.fetchRunNow).not.toHaveBeenCalled();
+  });
+
+  it("projectsUpdate fetches promptly when the update flips autoFetchOrigin on", () => {
+    h.fetchRunNow.mockResolvedValue(undefined);
+    store.get.mockReturnValue({ ...PROJECT, autoFetchOrigin: false });
+    store.update.mockReturnValue({ id: "p1", autoFetchOrigin: true });
+    call(IPC.projectsUpdate, "p1", { name: "y" });
+    expect(h.fetchRunNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("projectsUpdate does not re-fetch when autoFetchOrigin was already on", () => {
+    store.get.mockReturnValue({ ...PROJECT, autoFetchOrigin: true });
+    store.update.mockReturnValue({ id: "p1", autoFetchOrigin: true });
+    call(IPC.projectsUpdate, "p1", { name: "y" });
+    expect(h.fetchRunNow).not.toHaveBeenCalled();
   });
 
   it("projectsRemove removes and syncs", () => {

@@ -65,6 +65,8 @@ export interface RunActionDeps {
   adapter: MigrationAdapter;
   connectionStringForDb(dbName: string): string;
   connector: PgConnector;
+  /** Manual "Fetch now": `git fetch origin` for the project repo, rejecting with git's stderr. */
+  fetchOrigin(): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
@@ -230,6 +232,13 @@ export async function runAction(
         defaultBranch: origin.defaultBranch,
         originMigrations: origin.migrations,
       });
+      break;
+    }
+    case "fetchOrigin": {
+      // Git-only: no database is touched. A failure throws with git's stderr and
+      // rides the standard error/exit event stream.
+      onEvent({ type: "log", data: "fetching origin…" });
+      await deps.fetchOrigin();
       break;
     }
     case "migrateBase": {

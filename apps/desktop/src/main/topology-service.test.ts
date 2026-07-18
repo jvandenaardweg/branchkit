@@ -3,7 +3,7 @@ import type { PgConnector } from "@branchkit/core/pg-ports";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TopologyUpdate } from "../shared/api";
-import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
+import type { OriginFetchAttempt, ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { createTopologyService, type TopologyServicePorts, withCachedApplied } from "./topology-service";
 
@@ -56,6 +56,7 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
     getPollIntervalMs: () => 8000,
     buildGraph: () => buildImpl(),
     getSnapshotState: () => null,
+    getFetchAttempt: () => null,
     broadcast: (u) => state.broadcasts.push(u),
     notifyDown: (name) => state.downs.push(name),
     schedule: (fn, ms) => {
@@ -173,7 +174,7 @@ describe("topology-service", () => {
     expect(builds).toBe(1);
 
     d.resolve(graph(true));
-    await expect(ensured).resolves.toEqual({ ...graph(true), snapshotState: null });
+    await expect(ensured).resolves.toEqual({ ...graph(true), snapshotState: null, originFetch: null });
     expect(h.svc.getLatest()?.projectId).toBe("p1");
   });
 
@@ -229,6 +230,31 @@ describe("topology-service", () => {
     h.svc.start();
     await flush();
     expect(h.state.broadcasts[0].graph.snapshotState).toEqual(rebuilding);
+  });
+
+  it("merges the last origin-fetch attempt into broadcast graphs", async () => {
+    const attempt: OriginFetchAttempt = { at: 5, error: "host unreachable", ok: false };
+    const h = makeService({ getInitialActiveProjectId: () => "p1", getFetchAttempt: () => attempt });
+
+    h.svc.start();
+    await flush();
+    expect(h.state.broadcasts[0].graph.originFetch).toEqual(attempt);
+  });
+
+  it("re-emits when only the origin-fetch attempt changed between identical builds (age flip reaches the UI)", async () => {
+    let attempt: OriginFetchAttempt | null = null;
+    const h = makeService({ getInitialActiveProjectId: () => "p1", getFetchAttempt: () => attempt });
+    h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal graph every build
+
+    h.svc.start();
+    await flush();
+    expect(h.state.broadcasts).toHaveLength(1);
+    expect(h.state.broadcasts[0].graph.originFetch).toBeNull();
+
+    attempt = { at: 10, error: null, ok: true };
+    await h.tick();
+    expect(h.state.broadcasts).toHaveLength(2);
+    expect(h.state.broadcasts[1].graph.originFetch).toEqual(attempt);
   });
 
   it("re-emits when only the snapshot state changed between identical builds, then again when it clears", async () => {

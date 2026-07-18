@@ -33,6 +33,7 @@ import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
 import { type ConfigStore, requireProject } from "./config-store";
 import { type DataDiffDeps, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
+import * as fetchService from "./fetch-service";
 import { getProjectAvatar } from "./github-avatar";
 import {
   applyIntegration,
@@ -102,8 +103,13 @@ export function registerIpc(): void {
     return summary;
   });
   handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => {
+    const wasAutoFetch = store.get(id)?.autoFetchOrigin ?? false;
     const summary = store.update(id, input);
     syncCliProjectsFile();
+    // Flipping "Keep origin fresh" on should fetch promptly, not wait ~15 min.
+    if (!wasAutoFetch && summary.autoFetchOrigin) {
+      void fetchService.runNow();
+    }
     return summary;
   });
   handle(IPC.projectsRemove, (_event, id: string) => {

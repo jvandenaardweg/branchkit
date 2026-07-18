@@ -21,6 +21,7 @@ const H = vi.hoisted(() => {
       reachable: true,
     } as TopologyGraph,
     snapshot: null as unknown,
+    originFetch: null as unknown,
     throw: false,
     gate: null as Promise<void> | null,
     projectsById: {} as Record<string, ProjectConfig>,
@@ -93,6 +94,7 @@ vi.mock("@branchkit/node/pg-client", () => ({
   listDatabases: H.listDatabases,
 }));
 vi.mock("./snapshot-run-state", () => ({ snapshotRuns: { get: () => H.state.snapshot } }));
+vi.mock("./origin-fetch-state", () => ({ originFetchAttempts: { get: () => H.state.originFetch } }));
 vi.mock("./store", () => ({
   getConfigStore: () => ({
     get: (id: string) => H.state.projectsById[id] ?? null,
@@ -147,6 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   H.state.graph = g(true);
   H.state.snapshot = null;
+  H.state.originFetch = null;
   H.state.throw = false;
   H.state.gate = null;
   H.state.projectsById = {};
@@ -167,12 +170,14 @@ describe("topology-service default instance", () => {
     const dead = makeWin(true);
     H.state.windows = [live, dead];
     H.state.snapshot = { kind: "refresh", runId: "r1", status: "rebuilding" };
+    H.state.originFetch = { at: 42, error: null, ok: true };
     H.state.projectsById = { p1: proj("p1", "connA") };
 
     const graph = await topo.ensure("p1");
 
     expect(graph.reachable).toBe(true);
     expect(graph.snapshotState).toEqual({ kind: "refresh", runId: "r1", status: "rebuilding" });
+    expect(graph.originFetch).toEqual({ at: 42, error: null, ok: true });
     // Default ports actually ran.
     expect(H.buildTopology).toHaveBeenCalledTimes(1);
     expect(H.buildMigrationAdapter).toHaveBeenCalledTimes(1);
