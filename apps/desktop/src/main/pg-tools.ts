@@ -5,12 +5,11 @@
  */
 import { join } from "node:path";
 
-import type { PgToolRunner } from "@branchkit/core/pg-ports";
-import { availablePgMajorsAt, createPgToolRunnerAt, pgBinDirAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
+import { availablePgMajorsAt, pgBinDirAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 import { app } from "electron";
 
 /** Root of the bundled pg tool bundles for the current platform+arch (packaged vs dev). */
-function pgRootDir(): string {
+export function pgRootDir(): string {
   const rel = join("pg", pgPlatformArchDir());
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), "resources", rel);
 }
@@ -23,12 +22,4 @@ export function availablePgMajors(): number[] {
 /** Directory holding the bundled pg binaries for one major. */
 export function pgBinDir(major: number): string {
   return pgBinDirAt(pgRootDir(), major);
-}
-
-/**
- * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
- * using the bundled per-platform binaries, matched to `serverMajor`.
- */
-export function createPgToolRunner(connectionString: string, signal?: AbortSignal, serverMajor: number | null = null): PgToolRunner {
-  return createPgToolRunnerAt(pgRootDir(), connectionString, signal, serverMajor);
 }

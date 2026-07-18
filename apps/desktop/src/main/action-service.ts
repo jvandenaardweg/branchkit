@@ -4,17 +4,17 @@
  * both surfaces build identical `RunActionDeps`, share ONE in-flight/cancel registry, and
  * fire native notifications on completion regardless of where the action was triggered.
  */
-import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
+import type { OnEvent } from "@branchkit/core/pg-ports";
 import { getBranchForPath, getMainWorktreeRoot, listWorktrees } from "@branchkit/node/git";
-import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
-import { connectionStringForDb, createPollingConnector, serverMajorVersion } from "@branchkit/node/pg-client";
+import { connectionStringForDb } from "@branchkit/node/pg-client";
+import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 
 import { type ActionKind, type ActionRequest, type ActionResult, snapshotRebuildKind } from "../shared/domain";
 import { type RunActionDeps, runAction } from "./actions";
 import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { invalidateDataDiffCache } from "./data-diff";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
-import { createPgToolRunner } from "./pg-tools";
+import { pgRootDir } from "./pg-tools";
 import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
@@ -50,30 +50,6 @@ export interface RunProjectActionArgs {
   projectId: string;
   request: ActionRequest;
   runId: string;
-}
-
-/**
- * A {@link PgToolRunner} that probes the server major and builds the real
- * bundled-tools runner only on first use. Actions that never dump/restore
- * (drop, dropBackup) then skip both the probe connection and the runner
- * construction — with no kind→needs-tools allowlist to rot. Missing-binaries
- * errors surface at the first dump instead of up front, still inside
- * runAction's try, so the user-visible outcome is unchanged.
- */
-function createLazyPgToolRunner(connectionString: string, signal: AbortSignal, connector: PgConnector): PgToolRunner {
-  let serverMajorPromise: Promise<number | null> | null = null;
-  let runner: PgToolRunner | null = null;
-  return {
-    async dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
-      if (!runner) {
-        // Match the bundled pg_dump/pg_restore to the server's major (version-skewed
-        // tools break restores, e.g. pg_restore 18's SET transaction_timeout on a v16 server).
-        serverMajorPromise ??= serverMajorVersion(connector);
-        runner = createPgToolRunner(connectionString, signal, await serverMajorPromise);
-      }
-      return runner.dumpRestore(fromDb, toDb, onEvent);
-    },
-  };
 }
 
 export async function runProjectAction({ projectId, runId, request, onEvent, notify }: RunProjectActionArgs): Promise<ActionResult> {
@@ -129,8 +105,21 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
   // Maintenance-pooled for the run's lifetime: a promote's ~13 postgres-DB
   // micro-steps reuse one connection (worktree/base DBs still connect fresh per
   // call); the finally below tears the pool down so nothing stays parked
-  // between actions.
-  const connector = createPollingConnector(connectionString, { idleTimeoutMillis: 5000 });
+  // between actions. The lazy runner inside defers the version probe +
+  // createPgToolRunnerAt (which throws when no pg tools are bundled) to the first
+  // dumpRestore — that happens inside runAction below, so it still surfaces as an
+  // action error, not an unhandled IPC rejection.
+  const { connector, ctx } = createWorktreeOpsContext({
+    connectionString,
+    migration: project.migration,
+    naming: project.naming,
+    onEvent,
+    onSnapshotRebuildStart: () => {
+      snapshotMutationStarted = true;
+    },
+    pool: { idleTimeoutMillis: 5000 },
+    tools: { pgRootDir: pgRootDir(), signal: controller.signal },
+  });
 
   try {
     // Renderer/tray reachability is a poll-interval snapshot, so a click can race a
@@ -139,24 +128,18 @@ export async function runProjectAction({ projectId, runId, request, onEvent, not
     await connector.withClient("postgres", async (client) => {
       await client.query("SELECT 1;");
     });
-    // The lazy runner defers the version probe + createPgToolRunner (which throws when
-    // no pg tools are bundled) to the first dumpRestore — that happens inside
-    // runAction below, so it still surfaces as an action error, not an unhandled
-    // IPC rejection.
     const deps: RunActionDeps = {
       naming: project.naming,
       injection: project.injection,
       provisioning: project.provisioning,
       connector,
-      tools: createLazyPgToolRunner(connectionString, controller.signal, connector),
-      adapter: buildMigrationAdapter(project.migration),
+      tools: ctx.tools,
+      adapter: ctx.migrations,
       getBranchForPath,
       getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
       listWorktrees: () => listWorktrees(project.repoDir),
       connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
-      onSnapshotRebuildStart: () => {
-        snapshotMutationStarted = true;
-      },
+      onSnapshotRebuildStart: ctx.onSnapshotRebuildStart,
     };
     await runAction(deps, request, onEvent, controller.signal);
     if (rebuildKind) {
