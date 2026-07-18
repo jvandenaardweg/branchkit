@@ -11,6 +11,7 @@ vi.mock("node:fs/promises", () => ({ stat: statMock }));
 import {
   clearGitCaches,
   defaultBranchRef,
+  fetchOrigin,
   getBranchForPath,
   getMainWorktreeRoot,
   getWorktreeGitInfo,
@@ -657,6 +658,85 @@ describe("pruneWorktrees", () => {
       "Removing worktrees/wt-b",
     ]);
     expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "prune", "--verbose"]);
+  });
+});
+
+describe("fetchOrigin non-interactive env (core.sshCommand gate)", () => {
+  // These need the 4-arg execFile signature (cmd, args, options, callback) that the
+  // promisified call uses once options are passed — the plain mockGit helper above
+  // only models the 3-arg form. End-to-end fetch behavior lives in git-fetch.test.ts;
+  // this covers the git-config read that decides whether BatchMode is forced.
+  function mockGitCapturing(handler: GitHandler): Array<{ args: string[]; options?: { env?: NodeJS.ProcessEnv; timeout?: number } }> {
+    const captured: Array<{ args: string[]; options?: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
+    execFileMock.mockImplementation((_cmd: string, args: string[], optionsOrCallback: unknown, maybeCallback: unknown) => {
+      const callback = (typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback) as (
+        err: Error | null,
+        result?: { stdout: string; stderr: string }
+      ) => void;
+      captured.push({ args, options: typeof optionsOrCallback === "function" ? undefined : (optionsOrCallback as never) });
+      try {
+        callback(null, { stdout: handler(args), stderr: "" });
+      } catch (error) {
+        callback(error as Error);
+      }
+    });
+    return captured;
+  }
+
+  it("forces BatchMode + prompt suppression when core.sshCommand is unset", async () => {
+    const captured = mockGitCapturing((args) => {
+      if (args.includes("config")) {
+        throw new Error("exit 1"); // `git config --get` exits non-zero for an unset key
+      }
+      if (args.includes("fetch")) {
+        return "";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    await fetchOrigin("/repo", { nonInteractive: true, timeoutMs: 5000 });
+
+    expect(captured[0].args).toEqual(["-C", "/repo", "config", "--get", "core.sshCommand"]);
+    const fetch = captured.find((call) => call.args.includes("fetch"));
+    expect(fetch?.args).toEqual(["-C", "/repo", "-c", "credential.interactive=false", "fetch", "origin"]);
+    expect(fetch?.options?.env?.GIT_TERMINAL_PROMPT).toBe("0");
+    expect(fetch?.options?.env?.GIT_SSH_COMMAND).toBe("ssh -oBatchMode=yes");
+    expect(fetch?.options?.timeout).toBe(5000);
+  });
+
+  it("never clobbers a user-configured core.sshCommand with BatchMode", async () => {
+    vi.stubEnv("GIT_SSH_COMMAND", "");
+    const captured = mockGitCapturing((args) => {
+      if (args.includes("config")) {
+        return "ssh -i ~/.ssh/work\n";
+      }
+      if (args.includes("fetch")) {
+        return "";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    await fetchOrigin("/repo", { nonInteractive: true });
+
+    const fetch = captured.find((call) => call.args.includes("fetch"));
+    expect(fetch?.options?.env?.GIT_TERMINAL_PROMPT).toBe("0");
+    expect(fetch?.options?.env?.GIT_SSH_COMMAND).toBeFalsy();
+    vi.unstubAllEnvs();
+  });
+
+  it("skips the config probe entirely for an interactive fetch (inherited env, no timeout)", async () => {
+    const captured = mockGitCapturing((args) => {
+      if (args.includes("fetch")) {
+        return "";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    await fetchOrigin("/repo");
+
+    expect(captured.some((call) => call.args.includes("config"))).toBe(false);
+    expect(captured[0].args).toEqual(["-C", "/repo", "fetch", "origin"]);
+    expect(captured[0].options).toEqual({});
   });
 });
 
