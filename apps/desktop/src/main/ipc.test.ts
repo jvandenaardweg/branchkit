@@ -223,24 +223,24 @@ describe("projects channels", () => {
   });
 
   it("projectsUpdate updates and syncs", () => {
-    store.update.mockReturnValue({ id: "p1" });
-    expect(call(IPC.projectsUpdate, "p1", { name: "y" })).toEqual({ id: "p1" });
+    store.update.mockReturnValue({ id: "p1", autoFetchIntervalMinutes: 0 });
+    expect(call(IPC.projectsUpdate, "p1", { name: "y" })).toEqual({ id: "p1", autoFetchIntervalMinutes: 0 });
     expect(store.update).toHaveBeenCalledWith("p1", { name: "y" });
     expect(h.syncCliProjectsFile).toHaveBeenCalledTimes(1);
     expect(h.fetchRunNow).not.toHaveBeenCalled();
   });
 
-  it("projectsUpdate fetches promptly when the update flips autoFetchOrigin on", () => {
+  it("projectsUpdate fetches promptly when the update changes the fetch cadence", () => {
     h.fetchRunNow.mockResolvedValue(undefined);
-    store.get.mockReturnValue({ ...PROJECT, autoFetchOrigin: false });
-    store.update.mockReturnValue({ id: "p1", autoFetchOrigin: true });
+    store.get.mockReturnValue({ ...PROJECT, autoFetchIntervalMinutes: 0 });
+    store.update.mockReturnValue({ id: "p1", autoFetchIntervalMinutes: 5 });
     call(IPC.projectsUpdate, "p1", { name: "y" });
     expect(h.fetchRunNow).toHaveBeenCalledTimes(1);
   });
 
-  it("projectsUpdate does not re-fetch when autoFetchOrigin was already on", () => {
-    store.get.mockReturnValue({ ...PROJECT, autoFetchOrigin: true });
-    store.update.mockReturnValue({ id: "p1", autoFetchOrigin: true });
+  it("projectsUpdate does not re-fetch when the fetch cadence is unchanged", () => {
+    store.get.mockReturnValue({ ...PROJECT, autoFetchIntervalMinutes: 15 });
+    store.update.mockReturnValue({ id: "p1", autoFetchIntervalMinutes: 15 });
     call(IPC.projectsUpdate, "p1", { name: "y" });
     expect(h.fetchRunNow).not.toHaveBeenCalled();
   });

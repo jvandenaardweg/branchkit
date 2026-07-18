@@ -21,8 +21,8 @@ vi.mock("./topology-service", () => ({ refreshNow: H.refreshNow }));
 const fetchService = await import("./fetch-service");
 const { originFetchAttempts } = await import("./origin-fetch-state");
 
-function project(id: string, autoFetchOrigin: boolean): ProjectSummary {
-  return { id, repoDir: `/repo-${id}`, autoFetchOrigin } as unknown as ProjectSummary;
+function project(id: string, autoFetchIntervalMinutes: number): ProjectSummary {
+  return { id, repoDir: `/repo-${id}`, autoFetchIntervalMinutes } as unknown as ProjectSummary;
 }
 
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
@@ -54,30 +54,32 @@ describe("fetch-service default instance", () => {
   });
 
   it("runNow reads projects from the store, skips no-origin repos, and refreshes the topology once", async () => {
-    H.projects = [project("p1", true), project("p2", true), project("p3", false)];
-    H.originRemoteUrl.mockImplementation(async (repoDir: string) => (repoDir === "/repo-p2" ? null : "git@github.com:acme/app.git"));
+    // Ids unused by the other tests: the default instance's due-tracking persists across them.
+    H.projects = [project("a1", 15), project("a2", 15), project("a3", 0)];
+    H.originRemoteUrl.mockImplementation(async (repoDir: string) => (repoDir === "/repo-a2" ? null : "git@github.com:acme/app.git"));
 
     await fetchService.runNow();
 
-    expect(H.fetchOrigin.mock.calls.map((call) => call[0])).toEqual(["/repo-p1"]);
-    expect(originFetchAttempts.get("p1")).toMatchObject({ ok: true });
-    expect(originFetchAttempts.get("p2")).toBeNull();
+    expect(H.fetchOrigin.mock.calls.map((call) => call[0])).toEqual(["/repo-a1"]);
+    expect(originFetchAttempts.get("a1")).toMatchObject({ ok: true });
+    expect(originFetchAttempts.get("a2")).toBeNull();
     expect(H.refreshNow).toHaveBeenCalledTimes(1);
   });
 
-  it("start() fetches immediately, re-arms on the real timer at the fixed interval, and stop() cancels it", async () => {
+  it("start() fetches immediately, re-arms on the real timer at the project's interval, and stop() cancels it", async () => {
     vi.useFakeTimers();
-    H.projects = [project("p1", true)];
+    const intervalMs = 15 * 60_000;
+    H.projects = [project("b1", 15)];
 
     fetchService.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(H.fetchOrigin).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(fetchService.FETCH_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(intervalMs);
     expect(H.fetchOrigin).toHaveBeenCalledTimes(2);
 
     fetchService.stop();
-    await vi.advanceTimersByTimeAsync(fetchService.FETCH_INTERVAL_MS * 2);
+    await vi.advanceTimersByTimeAsync(intervalMs * 2);
     expect(H.fetchOrigin).toHaveBeenCalledTimes(2);
   });
 });

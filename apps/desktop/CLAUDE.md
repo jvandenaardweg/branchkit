@@ -20,7 +20,7 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   unreachable) and pushes to both the renderer (IPC `topology:update`)
   and the tray so they never diverge; `snapshot-run-state.ts` merges the in-flight/failed
   snapshot-rebuild state into every graph; `fetch-service.ts` owns the opt-in background
-  `git fetch origin` loop (fixed 15 min over every `autoFetchOrigin` project, non-interactive,
+  `git fetch origin` loop (per-project cadence via `autoFetchIntervalMinutes`, non-interactive,
   quiet failures) plus the manual Fetch now fetch, recording attempts in
   `origin-fetch-state.ts`, which topology-service merges into every graph
   (`graph.originFetch`); `migration-scan-cache.ts` caches immutable

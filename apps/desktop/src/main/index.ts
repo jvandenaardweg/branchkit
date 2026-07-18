@@ -240,7 +240,7 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
       // Subscribe before start() so the backstop sees the very first push too.
       startAutoProvisionService();
       topologyService.start();
-      // Opt-in background origin fetch (fetches once on start, then every ~15 min).
+      // Opt-in background origin fetch (fetches once on start, then per-project cadence).
       fetchService.start();
       // A login-hidden launch has no window on screen → start in the background cadence.
       topologyService.setForeground(!startHidden);

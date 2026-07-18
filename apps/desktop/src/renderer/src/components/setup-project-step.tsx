@@ -214,7 +214,7 @@ export function SetupProjectStep({
             : { type: "none" },
       injection: DEFAULT_INJECTION,
       provisioning: DEFAULT_PROVISIONING,
-      autoFetchOrigin: false,
+      autoFetchIntervalMinutes: 0,
     };
     try {
       let projectId: string;

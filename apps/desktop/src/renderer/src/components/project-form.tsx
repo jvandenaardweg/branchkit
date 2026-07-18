@@ -94,6 +94,15 @@ const INJECTION_FORMAT_OPTIONS: ReadonlyArray<{ label: string; value: InjectionF
   { label: "shell (export KEY=value)", value: "shell" },
 ];
 
+/** Background fetch cadences; string values because Select works on strings — submit maps back to minutes. */
+const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
+  { label: "Off", value: "0" },
+  { label: "Every minute", value: "1" },
+  { label: "Every 5 minutes", value: "5" },
+  { label: "Every 10 minutes", value: "10" },
+  { label: "Every 15 minutes", value: "15" },
+];
+
 /** Env files offered explicitly in the target-file Select, plus "auto"/"custom" sentinels. */
 const KNOWN_TARGET_FILES = [".env.local", ".env", ".env.development.local", ".env.development", ".envrc"] as const;
 const TARGET_AUTO = "auto";
@@ -140,7 +149,7 @@ function fromSummary(initial: ProjectSummary): ProjectFormValues {
       command: initial.injection.command ?? "",
     },
     provisioning: initial.provisioning,
-    autoFetchOrigin: initial.autoFetchOrigin,
+    autoFetchIntervalMinutes: initial.autoFetchIntervalMinutes,
   };
 }
 
@@ -331,7 +340,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               : { type: "none" },
         injection: normalizeInjection(values.injection),
         provisioning: values.provisioning,
-        autoFetchOrigin: values.autoFetchOrigin ?? false,
+        autoFetchIntervalMinutes: values.autoFetchIntervalMinutes ?? 0,
       };
       if (savedResetTimer.current) {
         clearTimeout(savedResetTimer.current);
@@ -571,9 +580,22 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               layout="stacked"
             />
             <SettingRow
-              control={<FormSwitch control={control} name="autoFetchOrigin" />}
-              description="Runs `git fetch origin` every 15 minutes in the background so origin freshness and drift stay current. Never prompts — for repos needing interactive credentials (SSH passphrase, credential helper), fetch from a terminal instead, e.g. `branchkit status --fetch`."
-              label="Keep origin fresh"
+              control={
+                <Controller
+                  control={control}
+                  name="autoFetchIntervalMinutes"
+                  render={({ field }) => (
+                    <Select
+                      className="w-[180px]"
+                      onValueChange={(value) => field.onChange(Number(value))}
+                      options={AUTO_FETCH_OPTIONS}
+                      value={String(field.value ?? 0)}
+                    />
+                  )}
+                />
+              }
+              description="Checks origin for new migrations at this interval so drift warnings stay current. Never prompts for credentials — if your repo needs them, run `branchkit status --fetch` from a terminal instead."
+              label="Fetch origin automatically"
             />
           </SettingsSection>
         ) : null}

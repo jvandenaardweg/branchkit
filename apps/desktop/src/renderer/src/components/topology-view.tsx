@@ -3,6 +3,7 @@ import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Spinner } from "@branchkit/ui/components/spinner";
+import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
@@ -380,6 +381,17 @@ const Header = memo(function Header({
         {graph && graph.orphans.length > 0 ? (
           <OrphansButton busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />
         ) : null}
+        <Tooltip content="Run git fetch origin now so drift warnings reflect the latest origin state.">
+          <Button
+            disabled={busy !== null}
+            loading={busy === "fetchOrigin"}
+            onClick={() => onAction({ kind: "fetchOrigin" })}
+            size="xs"
+            variant="outline"
+          >
+            Fetch origin
+          </Button>
+        </Tooltip>
         <PruneButton onPruned={onRefresh} projectId={project.id} />
         <Button aria-label="Refresh" disabled={loading} onClick={onRefresh} size="xs" square variant="outline">
           {loading ? <Spinner aria-hidden className="size-3" /> : <RefreshIcon />}

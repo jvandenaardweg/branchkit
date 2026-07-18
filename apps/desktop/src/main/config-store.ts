@@ -3,6 +3,7 @@ import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 
 import { normalizeRefreshIntervalMs } from "../shared/api";
 import {
+  type AutoFetchIntervalMinutes,
   DEFAULT_PROVISIONING,
   type NamingSettings,
   type ProjectConfig,
@@ -13,8 +14,8 @@ import {
 
 /** On-disk shape: identical to ProjectConfig but with the secret encrypted. */
 export interface StoredProject {
-  /** Absent on projects stored before the setting existed; read as false. */
-  autoFetchOrigin?: boolean;
+  /** Background fetch cadence in minutes (0 = off). Absent on projects stored before the setting existed; read as 0. */
+  autoFetchIntervalMinutes?: AutoFetchIntervalMinutes;
   /** base64 of safeStorage.encryptString(baseConnectionString), or null. */
   encryptedConnection: string | null;
   id: string;
@@ -61,7 +62,7 @@ function buildStored(input: ProjectInput, naming: NamingSettings, encryptedConne
     migration: input.migration,
     injection: input.injection,
     provisioning: input.provisioning,
-    autoFetchOrigin: input.autoFetchOrigin ?? false,
+    autoFetchIntervalMinutes: input.autoFetchIntervalMinutes ?? 0,
     encryptedConnection,
   };
 }
@@ -75,7 +76,7 @@ function toSummary(stored: StoredProject): ProjectSummary {
     migration: stored.migration,
     injection: stored.injection,
     provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
-    autoFetchOrigin: stored.autoFetchOrigin ?? false,
+    autoFetchIntervalMinutes: stored.autoFetchIntervalMinutes ?? 0,
     hasConnection: Boolean(stored.encryptedConnection),
   };
 }
@@ -151,7 +152,7 @@ export class ConfigStore {
       migration: stored.migration,
       injection: stored.injection,
       provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
-      autoFetchOrigin: stored.autoFetchOrigin ?? false,
+      autoFetchIntervalMinutes: stored.autoFetchIntervalMinutes ?? 0,
       baseConnectionString: stored.encryptedConnection ? this.decrypt(stored.encryptedConnection) : "",
     };
   }
