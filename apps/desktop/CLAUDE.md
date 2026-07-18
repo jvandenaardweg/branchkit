@@ -4,11 +4,17 @@ Local, multi-project topology UI (React Flow). Config is stored via electron-sto
 the connection secret encrypted through `safeStorage`; the graph is derived live from
 git and Postgres catalogs. Runs locally only: IPC handlers trust the local renderer,
 which reaches main exclusively through the typed `window.api` bridge
-(`src/shared/api.ts` + `src/preload/index.ts`).
+(`src/shared/api.ts` + `src/preload/index.ts`); the wire shape of every invoke/send
+channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH sides
+(main's generic `handle`/`on`, preload's `invoke`/`send`). Electron-free node infra
+(git, pg-client, pg-tool-runner, migration-factory, integration templates) lives in
+`packages/node` (`@branchkit/node`) — **`src/cli` must never import `src/main`**
+(oxlint-enforced).
 
 ## src/main
 
-- **Topology**: `topology.ts` assembles the graph from `git.ts` + `pg-client.ts`;
+- **Topology**: `topology.ts` assembles the graph from `@branchkit/node`'s git +
+  pg-client;
   `topology-service.ts` owns the **single** active-project poll (configurable via
   Settings → General, default 8s, backing off to a 30s floor when Postgres is
   unreachable) and pushes to both the renderer (IPC `topology:update`)
@@ -18,14 +24,18 @@ which reaches main exclusively through the typed `window.api` bridge
   schema diff for one worktree.
 - **Actions**: `action-service.ts` is the one entry point for running an action (shared
   by the window's IPC handler and the tray; one in-flight/cancel registry; fires
-  `notifications.ts` on completion); `actions.ts` maps an `ActionRequest` — incl.
-  `ensure` — onto core's `worktree-ops`/`worktree-provision` and streams events.
-- **Postgres tools**: `pg-tool-runner.ts` (electron-free `pg_dump | pg_restore` runner
-  over bundled binaries under `resources/pg/<platform>-<arch>/<major>/`, vendored by
+  `notifications.ts` on completion) — factory-over-ports (`createActionService(ports)` +
+  a delegating default instance, like topology-service); `actions.ts` maps an
+  `ActionRequest` — incl. `ensure` — onto core's `worktree-ops`/`worktree-provision`
+  and streams events. Both compose core's ops context through
+  `@branchkit/node/worktree-ops-factory` — the SAME factory the CLI uses, so the two
+  surfaces cannot wire connector/tools/adapter differently.
+- **Postgres tools**: the electron-free runner/probing moved to `@branchkit/node`
+  (`pg-tool-runner`, `pg-major`; bundled binaries under
+  `resources/pg/<platform>-<arch>/<major>/`, vendored by
   `scripts/vendor-pg-binaries.mjs` — in CI at release time; `darwin-arm64` is committed
-  as a dev seed, other platform+arch combos vendor once locally);
-  `pg-tools.ts` (thin electron path resolution); `pg-major.ts` (probed server
-  version → binary major). No Docker required.
+  as a dev seed, other platform+arch combos vendor once locally); `pg-tools.ts` here is
+  only the electron path resolution (`pgRootDir`). No Docker required.
 - **Config**: `config-store.ts` (+ `config-store-electron.ts` wiring, `store.ts`
   process-wide singleton) validating via core's `project-schema`; `repo-inspect.ts`
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.
@@ -34,8 +44,8 @@ which reaches main exclusively through the typed `window.api` bridge
   project's `injection.command` is later run via `sh -c`, so write access to it — or to
   `$BRANCHKIT_CONFIG` — is a code-execution boundary, like a repo's git hooks);
   `cli-install[-model].ts` writes
-  the `~/.local/bin/branchkit` shim; `integration-templates.ts` /
-  `integration-config.ts` / `integrations.ts` detect + merge hook config
+  the `~/.local/bin/branchkit` shim; `integrations.ts` (over `@branchkit/node`'s
+  `integration-templates` / `integration-config`) detects + merges hook config
   (`.claude/settings.json`, `.cursor/worktrees.json`, `.codex/hooks.json`) into the
   managed repo;
   `auto-provision-model.ts` / `auto-provision-service.ts` are the opt-in poll backstop
@@ -64,7 +74,10 @@ which reaches main exclusively through the typed `window.api` bridge
 - `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
   list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove|
   codex-setup`),
-  commander-based (`program.ts` routes, `commands*.ts` implement, `output.ts` renders),
+  commander-based (`program.ts` routes; `commands-base.ts` holds the shared
+  deps/resolution + confirm gate, `commands.ts` the worktree bodies,
+  `commands-server.ts` the project-targeted bodies, `commands-hooks.ts` the agent-hook
+  wrappers; `output.ts` renders),
   bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
   Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
