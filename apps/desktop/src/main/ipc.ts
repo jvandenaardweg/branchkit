@@ -18,13 +18,20 @@ import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { createConnector, testConnection } from "@branchkit/node/pg-client";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
-import { IPC, type PickDirectoryOptions } from "../shared/api";
+import {
+  IPC,
+  type IpcInvokeChannel,
+  type IpcInvokeContract,
+  type IpcSendChannel,
+  type IpcSendContract,
+  type PickDirectoryOptions,
+} from "../shared/api";
 import type { ActionRequest, DataDiffTableRef, InjectionPreview, ProjectInput, RowDiffBucket } from "../shared/domain";
 import * as actionService from "./action-service";
 import { appUrlPolicy, isAppRendererUrl } from "./app-url-policy";
 import { syncCliProjectsFile } from "./cli-config";
 import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-install";
-import type { ConfigStore } from "./config-store";
+import { type ConfigStore, requireProject } from "./config-store";
 import { type DataDiffDeps, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
 import { getProjectAvatar } from "./github-avatar";
 import {
@@ -52,28 +59,36 @@ function assertTrustedSender(event: IpcMainEvent | IpcMainInvokeEvent): void {
   }
 }
 
-/** `ipcMain.handle` with sender validation. Use for ALL invoke channels (updater too). */
-export function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+/**
+ * `ipcMain.handle` with sender validation, typed by the wire contract — a handler
+ * whose args or return shape drift from {@link IpcInvokeContract} is a compile
+ * error. Use for ALL invoke channels (updater too). Runtime `typeof` guards on
+ * renderer-supplied values stay: the renderer is untrusted at runtime; the
+ * contract only fixes compile-time drift.
+ */
+export function handle<C extends IpcInvokeChannel>(
+  channel: C,
+  listener: (
+    event: IpcMainInvokeEvent,
+    ...args: Parameters<IpcInvokeContract[C]>
+  ) => ReturnType<IpcInvokeContract[C]> | Promise<ReturnType<IpcInvokeContract[C]>>
+): void {
   ipcMain.handle(channel, (event, ...args) => {
     assertTrustedSender(event);
-    return listener(event, ...args);
+    return listener(event, ...(args as Parameters<IpcInvokeContract[C]>));
   });
 }
 
-/** `ipcMain.on` with sender validation. */
-function on(channel: string, listener: Parameters<typeof ipcMain.on>[1]): void {
+/** `ipcMain.on` with sender validation, typed by the wire contract. */
+function on<C extends IpcSendChannel>(channel: C, listener: (event: IpcMainEvent, ...args: Parameters<IpcSendContract[C]>) => void): void {
   ipcMain.on(channel, (event, ...args) => {
     assertTrustedSender(event);
-    listener(event, ...args);
+    listener(event, ...(args as Parameters<IpcSendContract[C]>));
   });
 }
 
 function requireRepoDir(store: ConfigStore, projectId: string): string {
-  const project = store.get(projectId);
-  if (!project) {
-    throw new Error(`project not found: ${projectId}`);
-  }
-  return project.repoDir;
+  return requireProject(store, projectId).repoDir;
 }
 
 export function registerIpc(): void {
@@ -98,10 +113,7 @@ export function registerIpc(): void {
   // The delete dialog's advisory list of what a purgeProject action would drop;
   // the action itself re-enumerates the catalog at execution time.
   handle(IPC.projectsPurgePreview, async (_event, projectId: string) => {
-    const project = store.get(projectId);
-    if (!project) {
-      throw new Error(`project not found: ${projectId}`);
-    }
+    const project = requireProject(store, projectId);
     return listManagedDbs(createConnector(project.baseConnectionString), project.naming);
   });
   handle(IPC.projectsTestConnection, (_event, connectionString: string) => testConnection(connectionString, availablePgMajors()));
@@ -117,10 +129,7 @@ export function registerIpc(): void {
   // demand — deliberately not part of the topology poll, which would open one
   // connection per backup on every tick.
   handle(IPC.backupsBehindMain, async (_event, projectId: string, dbName: string) => {
-    const project = store.get(projectId);
-    if (!project) {
-      throw new Error(`project not found: ${projectId}`);
-    }
+    const project = requireProject(store, projectId);
     if (typeof dbName !== "string" || !isBackupDbName(dbName, project.naming)) {
       throw new Error(`not a backup database: ${dbName}`);
     }
@@ -136,10 +145,7 @@ export function registerIpc(): void {
   // on-demand only (doubles as the screen's Refresh). The path is validated against the
   // project's own git worktree list inside worktreeMigrationDiff; the renderer is never trusted.
   handle(IPC.migrationsDiff, (_event, projectId: string, worktreePath: string) => {
-    const project = store.get(projectId);
-    if (!project) {
-      throw new Error(`project not found: ${projectId}`);
-    }
+    const project = requireProject(store, projectId);
     if (typeof worktreePath !== "string") {
       throw new Error("worktreePath is required");
     }
@@ -160,10 +166,7 @@ export function registerIpc(): void {
   // validated against the project's own git worktree list inside worktreeDataDiff.
   const dataDiffControllers = new Map<string, AbortController>();
   const dataDiffDeps = (projectId: string): DataDiffDeps => {
-    const project = store.get(projectId);
-    if (!project) {
-      throw new Error(`project not found: ${projectId}`);
-    }
+    const project = requireProject(store, projectId);
     return {
       connector: createConnector(project.baseConnectionString),
       listWorktrees: () => listWorktrees(project.repoDir),
@@ -320,10 +323,7 @@ export function registerIpc(): void {
   // A plain invoke, not a streamed action: one instant COMMENT write, nothing to
   // cancel, and it must not be blocked by the one-action-at-a-time busy state.
   handle(IPC.dbSetProtected, async (_event, projectId: string, dbName: string, value: boolean) => {
-    const project = store.get(projectId);
-    if (!project) {
-      throw new Error(`project not found: ${projectId}`);
-    }
+    const project = requireProject(store, projectId);
     if (typeof dbName !== "string" || !dbName.startsWith(project.naming.devDbPrefix)) {
       throw new Error(`refusing to change protection of "${dbName}" — not a worktree-clone database`);
     }
