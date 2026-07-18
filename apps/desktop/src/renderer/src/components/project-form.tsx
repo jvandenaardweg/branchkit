@@ -572,7 +572,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
             />
             <SettingRow
               control={<FormSwitch control={control} name="autoFetchOrigin" />}
-              description="Runs `git fetch origin` every 15 minutes in the background so origin freshness and drift stay current. Never prompts — repos needing interactive credentials won't refresh; use Fetch now instead."
+              description="Runs `git fetch origin` every 15 minutes in the background so origin freshness and drift stay current. Never prompts — for repos needing interactive credentials (SSH passphrase, credential helper), fetch from a terminal instead, e.g. `branchkit status --fetch`."
               label="Keep origin fresh"
             />
           </SettingsSection>
