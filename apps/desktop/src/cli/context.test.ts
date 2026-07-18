@@ -23,15 +23,15 @@ const mocks = vi.hoisted(() => ({
   pgRootDirForCli: vi.fn(),
 }));
 
-vi.mock("../main/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktreeRoot }));
-vi.mock("../main/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
-vi.mock("../main/pg-client", () => ({
+vi.mock("@branchkit/node/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktreeRoot }));
+vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
+vi.mock("@branchkit/node/pg-client", () => ({
   connectionStringForDb: mocks.connectionStringForDb,
   createPollingConnector: mocks.createPollingConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
-vi.mock("../main/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
+vi.mock("@branchkit/node/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
 vi.mock("./config", () => ({
   cliProjectsPath: mocks.cliProjectsPath,
   fallbackEntry: mocks.fallbackEntry,

@@ -9,10 +9,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
+import { detectIntegration, mergeIntegration, removeIntegration } from "@branchkit/node/integration-config";
+import { INTEGRATION_TOOLS, type IntegrationTool, templateFor } from "@branchkit/node/integration-templates";
+
 import type { IntegrationPreview, IntegrationStatus, IntegrationsStatus } from "../shared/api";
 import { getCliInstallStatus } from "./cli-install";
-import { detectIntegration, mergeIntegration, removeIntegration } from "./integration-config";
-import { INTEGRATION_TOOLS, type IntegrationTool, templateFor } from "./integration-templates";
 
 function configPathFor(repoDir: string, tool: IntegrationTool): string {
   const base = resolve(repoDir);

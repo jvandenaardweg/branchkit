@@ -14,14 +14,18 @@ vi.mock("node:readline/promises", () => ({
   }),
 }));
 
-import { confirmDestructive, createEventRenderer, defaultIo, exitCodeForError, RefusedError } from "./output";
+import { RefusalError } from "@branchkit/core/errors";
+
+import { confirmDestructive, createEventRenderer, defaultIo, exitCodeForError } from "./output";
 import { fakeIo } from "./testing";
 
 describe("exitCodeForError", () => {
-  it("maps refusals to 2 and everything else to 1", () => {
-    expect(exitCodeForError(new RefusedError("no tools"))).toBe(2);
-    expect(exitCodeForError(new Error("refusing to promote: 1 migration(s) ahead"))).toBe(2);
-    expect(exitCodeForError(new Error('refusing to operate on "x": it is protected'))).toBe(2);
+  it("maps typed refusals to 2 and everything else to 1", () => {
+    expect(exitCodeForError(new RefusalError("no tools"))).toBe(2);
+    expect(exitCodeForError(new RefusalError("refusing to promote: 1 migration(s) ahead"))).toBe(2);
+    // The contract is the TYPE, not the message text: a plain Error is 1 even
+    // when phrased like a refusal.
+    expect(exitCodeForError(new Error("refusing to promote: 1 migration(s) ahead"))).toBe(1);
     expect(exitCodeForError(new Error("pg_dump exited with code 1"))).toBe(1);
     expect(exitCodeForError("not an error")).toBe(1);
   });
@@ -51,7 +55,7 @@ describe("confirmDestructive", () => {
 
   it("refuses (exit-2 error) without --yes off a TTY, so hooks and CI never hang", async () => {
     setStdinTTY(false);
-    await expect(confirmDestructive("This DROPS things.", false)).rejects.toThrow(RefusedError);
+    await expect(confirmDestructive("This DROPS things.", false)).rejects.toThrow(RefusalError);
     await expect(confirmDestructive("This DROPS things.", false)).rejects.toThrow(/pass --yes/);
   });
 

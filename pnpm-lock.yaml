@@ -45,6 +45,9 @@ importers:
       '@branchkit/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@branchkit/node':
+        specifier: workspace:*
+        version: link:../../packages/node
       '@branchkit/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -227,6 +230,43 @@ importers:
       pg:
         specifier: ^8.22.0
         version: 8.22.0
+      testcontainers:
+        specifier: ^12.0.4
+        version: 12.0.4
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@26.1.0)(@vitest/coverage-v8@4.1.10)(msw@2.14.6(@types/node@26.1.0)(typescript@7.0.2))(vite@8.1.2(@types/node@26.1.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
+
+  packages/node:
+    dependencies:
+      '@branchkit/core':
+        specifier: workspace:*
+        version: link:../core
+      pg:
+        specifier: ^8.16.3
+        version: 8.22.0
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: ^12.0.4
+        version: 12.0.4
+      '@types/node':
+        specifier: ^26.1.0
+        version: 26.1.0
+      '@types/pg':
+        specifier: ^8.15.5
+        version: 8.20.0
+      '@vitest/coverage-v8':
+        specifier: 4.1.10
+        version: 4.1.10(vitest@4.1.10)
+      oxfmt:
+        specifier: ^0.58.0
+        version: 0.58.0
+      oxlint:
+        specifier: ^1.73.0
+        version: 1.73.0
       testcontainers:
         specifier: ^12.0.4
         version: 12.0.4

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MigrationAdapter } from "./adapters/adapter";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
+import { isRefusalError } from "./errors";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 import type { NamingConfig } from "./worktree-naming";
@@ -145,6 +146,7 @@ describe("createWorktreeDb", () => {
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
+    await expect(createWorktreeDb(ctx, "app_dev")).rejects.toSatisfy(isRefusalError);
     await expect(createWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
     // No DROP/TEMPLATE ever ran against the reserved names.
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
@@ -372,6 +374,8 @@ describe("protected pin guards", () => {
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    // Guard refusals are typed so the CLI maps them to exit 2 without string-matching.
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toSatisfy(isRefusalError);
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
   });
 
@@ -881,6 +885,7 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
     // Guard fires before any mutation. An empty dumps list alone no longer proves the
     // backup never ran (it's a TEMPLATE clone now) — assert no clone/drop SQL at all.
     expect(pg.dumps).toEqual([]);

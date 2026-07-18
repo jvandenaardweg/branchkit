@@ -1,7 +1,8 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
-import { devDbNameForBranch, findOrphanDbNames, isBackupDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { findOrphanDbNames, isBackupDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -16,9 +17,10 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import type { WorktreeInfo } from "@branchkit/node/git";
+import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
-import type { WorktreeInfo } from "./git";
 
 /** The subset of core ops the runner calls — injectable so the mapping is unit-testable. */
 export interface WorktreeOps {
@@ -104,15 +106,6 @@ function redactConnectionString(connectionString: string): string {
   }
 }
 
-async function dbNameForWorktree(deps: RunActionDeps, worktreePath: string): Promise<string> {
-  const branch = await deps.getBranchForPath(worktreePath);
-  if (branch === "HEAD") {
-    throw new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
-  }
-  const dbName = devDbNameForBranch(branch, deps.naming);
-  return dbName;
-}
-
 /**
  * Execute an action against a project's Postgres, streaming progress via `onEvent`.
  * Cancellation is delivered through `signal` (the tool runner kills spawned
@@ -166,7 +159,7 @@ export async function runAction(
       if (!request.worktreePath) {
         throw new Error(`${request.kind} requires a worktree`);
       }
-      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
@@ -181,7 +174,7 @@ export async function runAction(
       if (!request.worktreePath) {
         throw new Error("drop requires a worktree");
       }
-      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -191,7 +184,7 @@ export async function runAction(
       }
       const orphans = await computeOrphans(deps, ops);
       if (!orphans.includes(request.dbName)) {
-        throw new Error(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
+        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
       }
       await ops.dropWorktreeDb(ctx, request.dbName);
       break;
@@ -214,7 +207,7 @@ export async function runAction(
       if (!request.worktreePath) {
         throw new Error("promote requires a worktree");
       }
-      const dbName = await dbNameForWorktree(deps, request.worktreePath);
+      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       await ops.promoteWorktreeDb(ctx, { source: dbName, worktreePath: request.worktreePath, mainWorktreePath });
       break;

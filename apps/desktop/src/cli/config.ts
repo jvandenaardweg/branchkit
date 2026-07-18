@@ -19,8 +19,8 @@ import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import type { CliProjectEntry, CliProjectsFile } from "@branchkit/node/cli-projects";
 
-import type { CliProjectEntry, CliProjectsFile } from "../main/cli-config";
 import { DEFAULT_PROVISIONING } from "../shared/domain";
 
 export type { CliProjectEntry };

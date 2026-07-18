@@ -8,7 +8,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 
-import type { CommandDeps, Print } from "./commands";
+import type { CommandDeps, Print } from "./commands-base";
 import type { CliProjectEntry } from "./config";
 import type { CliContext } from "./context";
 import type { CliIo } from "./output";

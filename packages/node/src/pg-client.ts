@@ -3,10 +3,25 @@
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import type { OnEvent, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
 
-import type { MigrationType, TestConnectionResult } from "../shared/domain";
+export interface TestConnectionResult {
+  /** Whether the role can CREATE DATABASE. */
+  canCreateDatabase?: boolean;
+  /** Migration tool detected in the base DB; absent when the probe couldn't run. */
+  detectedMigration?: MigrationType;
+  /** Present when ok=false. */
+  error?: string;
+  /** Whether the role is superuser (implies terminate + create privileges). */
+  isSuperuser?: boolean;
+  ok: boolean;
+  /** Server version string when reachable. */
+  serverVersion?: string;
+  /** Non-blocking compatibility warning (e.g. server newer than the bundled pg tools). */
+  warning?: string;
+}
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */

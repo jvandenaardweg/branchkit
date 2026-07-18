@@ -13,8 +13,7 @@ import { buildMigrationDiff, type MigrationDiff } from "@branchkit/core/migratio
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
-
-import type { WorktreeInfo } from "./git";
+import type { WorktreeInfo } from "@branchkit/node/git";
 
 export interface MigrationDiffDeps {
   adapter: MigrationAdapter;

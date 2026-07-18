@@ -12,6 +12,8 @@ import {
   parseBackupTimestamp,
 } from "@branchkit/core/worktree-naming";
 import { parseDbMeta } from "@branchkit/core/worktree-ops";
+import type { WorktreeGitInfo, WorktreeInfo } from "@branchkit/node/git";
+import type { CatalogDb } from "@branchkit/node/pg-client";
 
 import type {
   BackupNode,
@@ -23,9 +25,7 @@ import type {
   TopologyGraph,
   WorktreeNode,
 } from "../shared/domain";
-import type { WorktreeGitInfo, WorktreeInfo } from "./git";
 import { cachedMigrationScan } from "./migration-scan-cache";
-import type { CatalogDb } from "./pg-client";
 
 /** Everything buildTopology needs, injected so it can be unit-tested without a live server. */
 export interface TopologyDeps {

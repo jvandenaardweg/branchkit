@@ -226,3 +226,12 @@ export class ConfigStore {
     return this.secrets.encrypt(plain);
   }
 }
+
+/** The project or a thrown "not found" — for handlers where a missing id is caller error. */
+export function requireProject(store: ConfigStore, id: string): ProjectConfig {
+  const project = store.get(id);
+  if (!project) {
+    throw new Error(`project not found: ${id}`);
+  }
+  return project;
+}

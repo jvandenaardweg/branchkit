@@ -1,0 +1,29 @@
+# packages/node — electron-free Node infrastructure
+
+Shared by the Electron main process and the standalone CLI, which must never import
+from `apps/desktop/src/main`. **This package must stay electron-free** — it is bundled
+into the standalone CLI (`build:cli`) and its smoke run fails on any electron leak; an
+oxlint override also forbids `electron` imports here. Core stays free of the `pg`
+runtime dependency; this package is where pg-composing infra lives.
+
+## Modules (`src/`)
+
+- `git.ts` — git porcelain wrappers (worktree list/branch resolution, stale-worktree
+  detection); owns `StaleWorktree`.
+- `pg-client.ts` — node-postgres `PgConnector` implementations (polling connector,
+  catalog queries, connection testing); owns `TestConnectionResult`.
+- `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
+  (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
+  electron path resolution stays in `main/pg-tools.ts`).
+- `pg-major.ts` — probed server version → bundled binary major.
+- `migration-factory.ts` — `buildMigrationAdapter(settings)` mapping migration settings
+  onto core's adapters.
+- `integration-templates.ts` / `integration-config.ts` — agent-hook config templates +
+  detect/merge logic (`.claude/settings.json`, `.cursor/worktrees.json`,
+  `.codex/hooks.json`); owns `IntegrationTool`.
+- `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,
+  `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
+- `testing/with-platform.ts` — test helper overriding `process.platform`.
+
+Tests are co-located `*.test.ts`; `pg-client.integration.test.ts` runs against a real
+Postgres via testcontainers (auto-skipped when Docker is unavailable).
