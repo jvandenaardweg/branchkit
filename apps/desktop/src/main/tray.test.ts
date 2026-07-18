@@ -143,7 +143,17 @@ const { initTray } = await import("./tray");
 // --- fixtures -------------------------------------------------------------------------
 
 function migrations(overrides: Partial<MigrationStatus> = {}): MigrationStatus {
-  return { ahead: [], behind: [], pending: [], promotable: true, state: "in_sync", guarded: true, ...overrides };
+  return {
+    ahead: [],
+    aheadMergedUpstream: [],
+    behind: [],
+    behindOrigin: [],
+    pending: [],
+    promotable: true,
+    state: "in_sync",
+    guarded: true,
+    ...overrides,
+  };
 }
 
 function worktree(overrides: Partial<WorktreeNode> = {}): WorktreeNode {
@@ -174,7 +184,17 @@ function orphan(overrides: Partial<OrphanNode> = {}): OrphanNode {
 }
 
 function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
-  return { backups: [], base: null, baseMigrationStatus: null, orphans: [], snapshot: null, worktrees: [], reachable: true, ...overrides };
+  return {
+    backups: [],
+    base: null,
+    baseMigrationStatus: null,
+    mainCheckoutStatus: null,
+    orphans: [],
+    snapshot: null,
+    worktrees: [],
+    reachable: true,
+    ...overrides,
+  };
 }
 
 function snapshotNode(drift: { ahead: number; behind: number } | null) {

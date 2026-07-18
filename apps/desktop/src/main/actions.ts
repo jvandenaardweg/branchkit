@@ -18,6 +18,7 @@ import {
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import type { WorktreeInfo } from "@branchkit/node/git";
+import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
@@ -28,7 +29,16 @@ export interface WorktreeOps {
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
-  promoteWorktreeDb(ctx: WorktreeOpsContext, args: { source: string; worktreePath: string; mainWorktreePath: string }): Promise<void>;
+  promoteWorktreeDb(
+    ctx: WorktreeOpsContext,
+    args: {
+      source: string;
+      worktreePath: string;
+      mainWorktreePath: string;
+      defaultBranch?: string | null;
+      originMigrations?: string[] | null;
+    }
+  ): Promise<void>;
   provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
   purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
@@ -63,6 +73,8 @@ export interface RunActionDeps {
   /** Forwarded to core: fires when an op is about to mutate the snapshot DB. */
   onSnapshotRebuildStart?: () => void;
   provisioning: ProvisioningSettings;
+  /** Origin state for the promote guard; defaults to the real git-backed resolver, injectable for tests. */
+  resolveOriginMigrations?: (adapter: MigrationAdapter, mainWorktreePath: string) => Promise<OriginMigrations>;
   tools: PgToolRunner;
 }
 
@@ -209,7 +221,15 @@ export async function runAction(
       }
       const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
-      await ops.promoteWorktreeDb(ctx, { source: dbName, worktreePath: request.worktreePath, mainWorktreePath });
+      // Same origin state the CLI's promote resolves, so the two guards cannot diverge.
+      const origin = await (deps.resolveOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainWorktreePath);
+      await ops.promoteWorktreeDb(ctx, {
+        source: dbName,
+        worktreePath: request.worktreePath,
+        mainWorktreePath,
+        defaultBranch: origin.defaultBranch,
+        originMigrations: origin.migrations,
+      });
       break;
     }
     case "migrateBase": {

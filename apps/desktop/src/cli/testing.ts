@@ -35,6 +35,8 @@ export interface FakeOptions {
   entry?: CliProjectEntry;
   gitResults?: Record<string, string | Error>;
   paths?: string[];
+  /** Origin default-branch migration names (default: null — origin unresolvable). */
+  originMigrations?: string[] | null;
   /** Whether the bundled pg tools are present (default: true). */
   pgTools?: boolean;
   /** What readStdin yields (Claude Code hook payloads). */
@@ -74,6 +76,12 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     pathExists: (path) => (options.paths ?? []).includes(path),
     pgToolsAvailable: () => options.pgTools ?? true,
     readStdin: () => Promise.resolve(options.stdin ?? ""),
+    resolveOriginMigrations: () =>
+      Promise.resolve(
+        options.originMigrations == null
+          ? { defaultBranch: null, lastFetchedAt: null, migrations: null }
+          : { defaultBranch: "origin/main", lastFetchedAt: null, migrations: options.originMigrations }
+      ),
   };
   return { deps, pg, calls };
 }

@@ -3,7 +3,15 @@ import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@branchkit/ui/components/dropdown-menu";
 import { Notice } from "@branchkit/ui/components/notice";
-import type { ActionKind, ActionRequest, BackupNode, BaseLikeNode, BaseMigrationStatus, CollationMismatch } from "@shared/domain";
+import type {
+  ActionKind,
+  ActionRequest,
+  BackupNode,
+  BaseLikeNode,
+  BaseMigrationStatus,
+  CollationMismatch,
+  MainCheckoutStatus,
+} from "@shared/domain";
 import { useState } from "react";
 
 import { useNow } from "../../hooks/use-now";
@@ -11,7 +19,15 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon, WarningIcon } from "../icons";
-import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
+import {
+  collationStatus,
+  fetchAgeLabel,
+  InlineStatus,
+  mainCheckoutDriftStatus,
+  NodeMetaLine,
+  RoleBadge,
+  snapshotDriftStatus,
+} from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
@@ -48,6 +64,7 @@ export function BaseLikeDetail({
   backups = NO_BACKUPS,
   baseMigrationStatus,
   busy,
+  mainCheckoutStatus,
   node,
   onAction,
   projectId,
@@ -57,6 +74,7 @@ export function BaseLikeDetail({
   backups?: BackupNode[];
   baseMigrationStatus?: BaseMigrationStatus | null;
   busy: ActionKind | null;
+  mainCheckoutStatus?: MainCheckoutStatus | null;
   node: BaseLikeNode;
   onAction: (request: ActionRequest) => void;
   projectId: string;
@@ -111,6 +129,7 @@ export function BaseLikeDetail({
           </Notice>
         )
       ) : null}
+      {variant === "base" ? <MainCheckoutDriftNotice status={mainCheckoutStatus ?? null} /> : null}
       {variant === "base" && baseMigrationStatus ? (
         <BaseMigrationSection busy={busy} onAction={onAction} status={baseMigrationStatus} />
       ) : null}
@@ -125,6 +144,28 @@ export function BaseLikeDetail({
       ) : null}
       {variant === "snapshot" ? <SnapshotDriftActions busy={busy} node={node} onAction={onAction} rebuilding={rebuilding} /> : null}
     </div>
+  );
+}
+
+/**
+ * Base-only: origin's default branch (as last fetched) has migrations the local main
+ * checkout lacks — promotes refuse until it pulls. Same copy the banner and tray use
+ * (core's mainCheckoutDriftStatus); quiet for in-sync, local-only, or unknown origin.
+ */
+function MainCheckoutDriftNotice({ status }: { status: MainCheckoutStatus | null }) {
+  if (!status) {
+    return null;
+  }
+  const drift = mainCheckoutDriftStatus(status.drift);
+  if (!drift.pullNeeded) {
+    return null;
+  }
+  const fetchAge = fetchAgeLabel(status.lastFetchedAt, Date.now());
+  return (
+    <Notice tone="amber">
+      {drift.label}
+      {fetchAge ? ` · ${fetchAge}` : null} — promotes are refused until the main checkout pulls from {status.defaultBranch}.
+    </Notice>
   );
 }
 

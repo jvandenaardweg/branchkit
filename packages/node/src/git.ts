@@ -1,6 +1,8 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import { execFile } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 // Type-only + relative (not the @shared alias) so this stays resolvable in the standalone
@@ -85,6 +87,8 @@ const treeFileCache = new Map<string, ShaCacheEntry<string | null>>();
 const dirtyCountCache = new Map<string, CacheEntry<number>>();
 /** Per worktreePath HEAD commit info, on the short {@link WORKTREE_INFO_TTL_MS}. */
 const lastCommitCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">>>();
+/** Per repoDir FETCH_HEAD mtime, on the short {@link WORKTREE_INFO_TTL_MS} (a fetch can happen any time). */
+const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
 
 function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number = GIT_CACHE_TTL_MS): CacheEntry<T> | undefined {
   const entry = map.get(key);
@@ -104,6 +108,30 @@ export function clearGitCaches(): void {
   treeFileCache.clear();
   dirtyCountCache.clear();
   lastCommitCache.clear();
+  lastFetchAtCache.clear();
+}
+
+/**
+ * When the repo last fetched from any remote (FETCH_HEAD mtime, epoch ms), or null
+ * when it never fetched / isn't a repo. Remote-tracking refs are only as fresh as
+ * this — surfaces comparing against origin pair the result with this timestamp.
+ */
+export async function lastFetchAt(repoDir: string): Promise<number | null> {
+  const cached = cacheGet(lastFetchAtCache, repoDir, WORKTREE_INFO_TTL_MS);
+  if (cached) {
+    return cached.value;
+  }
+  let value: number | null;
+  try {
+    // --git-common-dir: FETCH_HEAD lives in the shared gitdir, not a worktree's private one.
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+    const { mtimeMs } = await stat(resolve(repoDir, stdout.trim(), "FETCH_HEAD"));
+    value = Math.floor(mtimeMs);
+  } catch {
+    value = null;
+  }
+  lastFetchAtCache.set(repoDir, { at: Date.now(), value });
+  return value;
 }
 
 /** The repo's `origin` remote URL, if configured; cached (it rarely changes). */

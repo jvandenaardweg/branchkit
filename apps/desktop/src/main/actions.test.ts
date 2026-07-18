@@ -89,6 +89,7 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     listWorktrees: () => Promise.resolve([{ path: "/repo", branch: "main", isMain: true, head: "aaa" }]),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
+    resolveOriginMigrations: () => Promise.resolve({ defaultBranch: null, lastFetchedAt: null, migrations: null }),
     ...overrides,
   };
 }
@@ -156,7 +157,38 @@ describe("runAction", () => {
 
     await runAction(makeDeps(), { kind: "promote", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
 
-    expect(calls).toContainEqual(["promote", { source: "app_dev_wt_feature_foo", worktreePath: "/repo/wt", mainWorktreePath: "/repo" }]);
+    expect(calls).toContainEqual([
+      "promote",
+      {
+        source: "app_dev_wt_feature_foo",
+        worktreePath: "/repo/wt",
+        mainWorktreePath: "/repo",
+        defaultBranch: null,
+        originMigrations: null,
+      },
+    ]);
+  });
+
+  it("promote threads the resolved origin state into the guard", async () => {
+    const { ops, calls } = fakeOps();
+    const { onEvent } = collect();
+    const deps = makeDeps({
+      resolveOriginMigrations: () =>
+        Promise.resolve({ defaultBranch: "origin/main", lastFetchedAt: 1_752_800_000_000, migrations: ["m1", "m2"] }),
+    });
+
+    await runAction(deps, { kind: "promote", worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+    expect(calls).toContainEqual([
+      "promote",
+      {
+        source: "app_dev_wt_feature_foo",
+        worktreePath: "/repo/wt",
+        mainWorktreePath: "/repo",
+        defaultBranch: "origin/main",
+        originMigrations: ["m1", "m2"],
+      },
+    ]);
   });
 
   it("promote requires a worktree path", async () => {

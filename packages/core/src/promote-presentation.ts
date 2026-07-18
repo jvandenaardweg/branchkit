@@ -8,7 +8,7 @@
  */
 import type { DataDiff } from "./data-diff";
 import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
-import type { MigrationAssessment } from "./worktree-migrations";
+import type { MainCheckoutDrift, MigrationAssessment } from "./worktree-migrations";
 
 export type StatusTone = "amber" | "green" | "muted" | "red";
 
@@ -34,6 +34,11 @@ export interface MigrationPillLabel {
   tone: StatusTone;
 }
 
+/** True when every ahead migration is already committed on origin — the remedy is a pull, not a merge. */
+function aheadIsFullyMergedUpstream(migrations: MigrationStatus): boolean {
+  return migrations.ahead.length > 0 && migrations.aheadMergedUpstream.length === migrations.ahead.length;
+}
+
 export function migrationPillLabel(migrations: MigrationStatus): MigrationPillLabel {
   switch (migrations.state) {
     case "in_sync":
@@ -42,8 +47,12 @@ export function migrationPillLabel(migrations: MigrationStatus): MigrationPillLa
       return { glyph: "⚠", text: `${migrations.pending.length} pending`, tone: "amber" };
     case "behind":
       return { glyph: "▼", text: `${migrations.behind.length} missing`, tone: "red" };
+    case "behind_origin":
+      return { glyph: "▼", text: `${migrations.behindOrigin.length} behind origin`, tone: "red" };
     case "ahead":
-      return { glyph: "▲", text: `${migrations.ahead.length} not on main`, tone: "red" };
+      return aheadIsFullyMergedUpstream(migrations)
+        ? { glyph: "▲", text: `${migrations.ahead.length} merged upstream`, tone: "red" }
+        : { glyph: "▲", text: `${migrations.ahead.length} not on main`, tone: "red" };
     default:
       return { glyph: "", text: migrations.guarded ? "no database" : "no adapter", tone: "muted" };
   }
@@ -132,10 +141,15 @@ export function migrationSummaryLine(migrations: MigrationStatus): { text: strin
   }
   const parts: string[] = [];
   if (migrations.ahead.length > 0) {
-    parts.push(`${migrations.ahead.length} not on main`);
+    parts.push(
+      aheadIsFullyMergedUpstream(migrations) ? `${migrations.ahead.length} merged upstream` : `${migrations.ahead.length} not on main`
+    );
   }
   if (migrations.behind.length > 0) {
     parts.push(`${migrations.behind.length} missing`);
+  }
+  if (migrations.behindOrigin.length > 0) {
+    parts.push(`${migrations.behindOrigin.length} behind origin`);
   }
   if (migrations.pending.length > 0) {
     parts.push(`${migrations.pending.length} pending`);
@@ -143,8 +157,8 @@ export function migrationSummaryLine(migrations: MigrationStatus): { text: strin
   if (parts.length === 0) {
     return { text: "in sync", tone: "green" };
   }
-  const tone: StatusTone = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
-  return { text: parts.join(" · "), tone };
+  const blocked = migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.behindOrigin.length > 0;
+  return { text: parts.join(" · "), tone: blocked ? "red" : "amber" };
 }
 
 export interface SnapshotDriftStatus {
@@ -190,6 +204,60 @@ export function snapshotDriftStatus(drift: SnapshotDrift | null): SnapshotDriftS
   };
 }
 
+export interface MainCheckoutDriftStatus {
+  /** False when origin state couldn't be resolved (no origin/HEAD, no adapter, git failure). */
+  known: boolean;
+  label: string;
+  /** True when origin has migrations the main checkout lacks — the actionable "pull" state. */
+  pullNeeded: boolean;
+  tone: StatusTone;
+}
+
+/**
+ * The repo-level "local main checkout vs origin" story rendered by the banner, the
+ * base detail pane, and the tray. Origin state means the remote-tracking ref as of the
+ * last fetch — pair the label with {@link fetchAgeLabel} so staleness is visible.
+ */
+export function mainCheckoutDriftStatus(drift: MainCheckoutDrift | null): MainCheckoutDriftStatus {
+  if (!drift) {
+    return { known: false, label: "origin state unknown", pullNeeded: false, tone: "muted" };
+  }
+  const stale = drift.originOnly.length;
+  const local = drift.localOnly.length;
+  if (stale > 0) {
+    const suffix = local > 0 ? ` · ${local} not on origin` : "";
+    return {
+      known: true,
+      label: `main checkout ${stale} migration${plural(stale)} behind origin — pull main${suffix}`,
+      pullNeeded: true,
+      tone: "amber",
+    };
+  }
+  if (local > 0) {
+    return { known: true, label: `${local} migration${plural(local)} on main not on origin`, pullNeeded: false, tone: "muted" };
+  }
+  return { known: true, label: "main checkout matches origin", pullNeeded: false, tone: "green" };
+}
+
+/** "last fetch 2h ago" for a FETCH_HEAD timestamp; null when the repo was never fetched. */
+export function fetchAgeLabel(lastFetchedAt: number | null, now: number): string | null {
+  if (lastFetchedAt === null) {
+    return null;
+  }
+  const minutes = Math.floor(Math.max(0, now - lastFetchedAt) / 60_000);
+  if (minutes < 1) {
+    return "last fetch just now";
+  }
+  if (minutes < 60) {
+    return `last fetch ${minutes}m ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `last fetch ${hours}h ago`;
+  }
+  return `last fetch ${Math.floor(hours / 24)}d ago`;
+}
+
 export interface PromoteSafety {
   icon: string;
   label: string;
@@ -217,6 +285,15 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
     return { icon: "–", label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
   }
   if (migrations.ahead.length > 0) {
+    if (aheadIsFullyMergedUpstream(migrations)) {
+      return {
+        icon: "⛔",
+        label: `${migrations.ahead.length} merged upstream`,
+        safe: false,
+        title: `${migrations.ahead.length} migration(s) applied here are already on origin — pull the main checkout, then promote.`,
+        tone: "red",
+      };
+    }
     return {
       icon: "⛔",
       label: `${migrations.ahead.length} ahead`,
@@ -231,6 +308,15 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
       label: `${migrations.behind.length} missing`,
       safe: false,
       title: `${migrations.behind.length} migration(s) on main missing from this worktree — promoting would regress the schema. Merge/rebase from main first.`,
+      tone: "red",
+    };
+  }
+  if (migrations.behindOrigin.length > 0) {
+    return {
+      icon: "⛔",
+      label: `${migrations.behindOrigin.length} behind origin`,
+      safe: false,
+      title: `${migrations.behindOrigin.length} migration(s) committed on origin are missing from the main checkout — pull main first.`,
       tone: "red",
     };
   }
@@ -277,13 +363,16 @@ export function collationStatus(mismatch: CollationMismatch | null): { label: st
   return { label: `${mismatch.recorded} → ${mismatch.actual}`, tone: "amber" };
 }
 
-/** The count of blocking migrations for a promote (ahead → behind → pending), or 0 if none. */
+/** The count of blocking migrations for a promote (ahead → behind → behind-origin → pending), or 0 if none. */
 export function blockingMigrationCount(migrations: MigrationStatus): number {
   if (migrations.ahead.length > 0) {
     return migrations.ahead.length;
   }
   if (migrations.behind.length > 0) {
     return migrations.behind.length;
+  }
+  if (migrations.behindOrigin.length > 0) {
+    return migrations.behindOrigin.length;
   }
   return migrations.pending.length;
 }
@@ -368,8 +457,18 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "muted",
     };
   }
-  // 3 — Migrations applied here but missing from main.
+  // 3 — Migrations applied here but missing from main. When origin already has them
+  // all, the remedy is a pull of the main checkout, not a merge.
   if (migrations.guarded && migrations.ahead.length > 0) {
+    if (aheadIsFullyMergedUpstream(migrations)) {
+      return {
+        explanation: "Already merged on origin — pull the main checkout, then promote.",
+        headline: `${count} migration${s} merged upstream`,
+        migrations: migrations.ahead,
+        promoteAllowed,
+        tone: "red",
+      };
+    }
     return {
       explanation: "Applied here but missing from the main checkout — merge into main first, then promote.",
       headline: `${count} migration${s} ahead of main`,
@@ -384,6 +483,16 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       explanation: "Main has migrations missing here — promoting would regress the schema. Merge or rebase from main first.",
       headline: `${count} migration${s} behind main`,
       migrations: migrations.behind,
+      promoteAllowed,
+      tone: "red",
+    };
+  }
+  // 4b — Origin has migrations missing everywhere locally: the main checkout is stale.
+  if (migrations.guarded && migrations.behindOrigin.length > 0) {
+    return {
+      explanation: "Committed on origin but missing from the main checkout — pull main first, then merge or rebase.",
+      headline: `${count} migration${s} behind origin`,
+      migrations: migrations.behindOrigin,
       promoteAllowed,
       tone: "red",
     };
