@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProjectInput } from "../shared/domain";
-import { ConfigStore, type ProjectsPersistence, type SecretBox, type StoredProject } from "./config-store";
+import { ConfigStore, type ProjectsPersistence, requireProject, type SecretBox, type StoredProject } from "./config-store";
 
 function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
   let data: StoredProject[] = [];
@@ -321,5 +321,14 @@ describe("ConfigStore", () => {
   it("throws when update targets an unknown id", () => {
     const { store } = makeStore();
     expect(() => store.update("nope", INPUT)).toThrow(/project not found: nope/);
+  });
+});
+
+describe("requireProject", () => {
+  it("returns the project for a known id and throws for an unknown one", () => {
+    const { store } = makeStore();
+    const added = store.add(INPUT);
+    expect(requireProject(store, added.id).id).toBe(added.id);
+    expect(() => requireProject(store, "nope")).toThrow(/project not found: nope/);
   });
 });
