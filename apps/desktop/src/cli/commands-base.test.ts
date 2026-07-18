@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const gitMocks = vi.hoisted(() => ({ fetchOrigin: vi.fn(async (_repoDir: string, _opts?: unknown) => {}) }));
+const gitMocks = vi.hoisted(() => ({ fetchOrigin: vi.fn(async (_repoDir: string, _opts?: unknown) => ({ refUpdates: [] as string[] })) }));
 vi.mock("@branchkit/node/git", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@branchkit/node/git")>()),
   fetchOrigin: gitMocks.fetchOrigin,

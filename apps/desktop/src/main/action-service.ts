@@ -11,7 +11,7 @@
  */
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
-import { getBranchForPath, getMainWorktreeRoot, listWorktrees, type WorktreeInfo } from "@branchkit/node/git";
+import { type FetchOriginResult, getBranchForPath, getMainWorktreeRoot, listWorktrees, type WorktreeInfo } from "@branchkit/node/git";
 import { connectionStringForDb, type DisposableConnector } from "@branchkit/node/pg-client";
 import { createWorktreeOpsContext, type WorktreeOpsContextOptions } from "@branchkit/node/worktree-ops-factory";
 
@@ -41,7 +41,7 @@ export interface ActionServicePorts {
   /** The shared composition root (@branchkit/node worktree-ops-factory). */
   createOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext };
   /** The fetch-service's fetch+record, so manual failures feed the same quiet hint as background ones. */
-  fetchOriginForProject(projectId: string, repoDir: string): Promise<void>;
+  fetchOriginForProject(projectId: string, repoDir: string): Promise<FetchOriginResult>;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;

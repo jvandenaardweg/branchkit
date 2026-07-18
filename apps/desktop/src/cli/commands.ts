@@ -20,6 +20,7 @@ import {
   readDbMetas,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import { fetchOutcomeLabel } from "@branchkit/node/git";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
 
 import {
@@ -181,7 +182,7 @@ export async function runPromote(
   // state. A fetch failure propagates — hard exit 1, never a promote on stale refs.
   if (args.fetch) {
     note("fetching origin…");
-    await deps.fetchOrigin(cli.mainWorktreeRoot);
+    note(fetchOutcomeLabel(await deps.fetchOrigin(cli.mainWorktreeRoot)));
   }
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   // Only when someone is actually reading the prompt — `--yes` callers shouldn't
@@ -238,7 +239,7 @@ export async function runStatus(
   // data-only. A fetch failure propagates — hard exit 1, not a stale-but-green status.
   if (args.fetch) {
     note("fetching origin…");
-    await deps.fetchOrigin(cli.mainWorktreeRoot);
+    note(fetchOutcomeLabel(await deps.fetchOrigin(cli.mainWorktreeRoot)));
   }
   // One catalog probe answers both "exists" and the meta, then the applied
   // read joins the on-disk reads in a single parallel batch.

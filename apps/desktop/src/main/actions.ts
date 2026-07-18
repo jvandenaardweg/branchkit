@@ -17,7 +17,7 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import type { WorktreeInfo } from "@branchkit/node/git";
+import { type FetchOriginResult, fetchOutcomeLabel, type WorktreeInfo } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
 
@@ -65,8 +65,8 @@ export interface RunActionDeps {
   adapter: MigrationAdapter;
   connectionStringForDb(dbName: string): string;
   connector: PgConnector;
-  /** Manual "Fetch now": `git fetch origin` for the project repo, rejecting with git's stderr. */
-  fetchOrigin(): Promise<void>;
+  /** Manual "Fetch now": `git fetch origin` for the project repo, resolving with the outcome, rejecting with git's stderr. */
+  fetchOrigin(): Promise<FetchOriginResult>;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
@@ -238,7 +238,11 @@ export async function runAction(
       // Git-only: no database is touched. A failure throws with git's stderr and
       // rides the standard error/exit event stream.
       onEvent({ type: "log", data: "fetching origin…" });
-      await deps.fetchOrigin();
+      const { refUpdates } = await deps.fetchOrigin();
+      for (const line of refUpdates) {
+        onEvent({ type: "log", data: line });
+      }
+      onEvent({ type: "log", data: fetchOutcomeLabel({ refUpdates }) });
       break;
     }
     case "migrateBase": {

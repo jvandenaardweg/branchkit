@@ -14,7 +14,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import { fetchOrigin, getBranchForPath } from "@branchkit/node/git";
+import { fetchOrigin, type FetchOriginResult, getBranchForPath } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
@@ -38,7 +38,7 @@ export interface CommandDeps {
   /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
   confirm(prompt: string, yes: boolean): Promise<boolean>;
   /** `--fetch`: foreground `git fetch origin` (interactive on a TTY; non-interactive + bounded off one); failure is a hard exit 1. */
-  fetchOrigin(repoDir: string): Promise<void>;
+  fetchOrigin(repoDir: string): Promise<FetchOriginResult>;
   getBranchForPath(worktreePath: string): Promise<string>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
