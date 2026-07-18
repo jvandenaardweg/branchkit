@@ -105,7 +105,7 @@ import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@branchk
 // helpers / the migration assessment). Imported for local use and re-exported so every
 // layer keeps a single import surface. These are type-only — no runtime dependency
 // reaches the renderer bundle (the migration-sql module is itself pure/dependency-free).
-import type { MigrationState } from "@branchkit/core/worktree-migrations";
+import type { MainCheckoutDrift, MigrationState } from "@branchkit/core/worktree-migrations";
 import type { NamingConfig as NamingSettings } from "@branchkit/core/worktree-naming";
 import type { DbMeta, ManagedDb } from "@branchkit/core/worktree-ops";
 
@@ -116,6 +116,7 @@ export type {
   DataDiffRowPage,
   DataDiffTableRef,
   DbMeta,
+  MainCheckoutDrift,
   MigrationDiff,
   MigrationDiffCounts,
   MigrationRelation,
@@ -196,6 +197,15 @@ export interface BaseMigrationStatus {
   pending: string[];
 }
 
+/** The main checkout's migration drift vs origin's default branch (as last fetched). */
+export interface MainCheckoutStatus {
+  /** Origin's default branch ref, e.g. "origin/main". */
+  defaultBranch: string;
+  drift: MainCheckoutDrift;
+  /** When the repo last fetched (FETCH_HEAD mtime, epoch ms); null when it never has. */
+  lastFetchedAt: number | null;
+}
+
 export interface TopologyGraph {
   backups: BackupNode[];
   base: BaseLikeNode | null;
@@ -203,6 +213,8 @@ export interface TopologyGraph {
   baseMigrationStatus: BaseMigrationStatus | null;
   /** Reason the topology could not be built (reachable=false). */
   error?: string;
+  /** Main checkout vs origin drift; null when origin state is unresolvable or untracked. */
+  mainCheckoutStatus: MainCheckoutStatus | null;
   /** Dev databases no live worktree claims (empty when unreachable). */
   orphans: OrphanNode[];
   /** Whether Postgres was reachable; false surfaces a friendly banner. */

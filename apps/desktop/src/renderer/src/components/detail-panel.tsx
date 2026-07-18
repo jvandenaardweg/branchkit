@@ -74,6 +74,7 @@ export const DetailPanel = memo(function DetailPanel({
         backups={graph.backups}
         baseMigrationStatus={graph.baseMigrationStatus}
         busy={busy}
+        mainCheckoutStatus={graph.mainCheckoutStatus}
         node={graph.base}
         onAction={onAction}
         projectId={projectId}

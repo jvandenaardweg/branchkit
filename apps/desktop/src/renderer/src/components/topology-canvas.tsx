@@ -151,6 +151,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         selected: selectedId === "base",
         style: { opacity: dim("base") },
         data: {
+          behindOriginMigrations: graph.mainCheckoutStatus?.drift.originOnly.length ?? 0,
           collationMismatch: graph.base?.collationMismatch,
           connections: graph.base?.connections ?? 0,
           name: graph.base?.name ?? baseName,

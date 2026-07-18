@@ -2,6 +2,8 @@ import type { CollationMismatch, SnapshotDrift, SnapshotRunState, WorktreeNode }
 import type { Node } from "@xyflow/react";
 
 export interface BaseLikeNodeData {
+  /** Base role only: number of origin-committed migrations the main checkout lacks (pull needed). */
+  behindOriginMigrations?: number;
   /** Base role only: turns the status dot amber while the mismatch is unrepaired. */
   collationMismatch?: CollationMismatch | null;
   connections: number;

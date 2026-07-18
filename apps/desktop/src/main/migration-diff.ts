@@ -14,11 +14,14 @@ import type { PgConnector } from "@branchkit/core/pg-ports";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeInfo } from "@branchkit/node/git";
+import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 
 export interface MigrationDiffDeps {
   adapter: MigrationAdapter;
   connector: PgConnector;
   getMainWorktreeRoot(): Promise<string>;
+  /** Origin's default-branch migrations; injected so tests run without git. */
+  getOriginMigrations?: (adapter: MigrationAdapter, mainWorktreePath: string) => Promise<{ migrations: string[] | null }>;
   listWorktrees(): Promise<WorktreeInfo[]>;
   naming: NamingConfig;
 }
@@ -40,15 +43,22 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   const mainDir = mainWorktree ? mainWorktree.path : await deps.getMainWorktreeRoot().catch(() => null);
   const dbName = devDbNameForBranch(target.branch, deps.naming);
 
-  const [mainOnDisk, worktreeOnDisk, applied] = await Promise.all([
+  const [mainOnDisk, worktreeOnDisk, applied, origin] = await Promise.all([
     mainDir ? deps.adapter.listOnDiskMigrations(mainDir) : Promise.resolve<string[]>([]),
     deps.adapter.listOnDiskMigrations(target.path),
     deps.adapter.listAppliedMigrations(deps.connector, dbName, [target.path, ...(mainDir ? [mainDir] : [])]),
+    mainDir ? (deps.getOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainDir) : Promise.resolve({ migrations: null }),
   ]);
 
   // `applied === null` (DB missing/unreachable, or no adapter) reads as dbExists=false,
   // which collapses the assessment to the empty "unknown" state → an empty diff.
-  const assessment = assessMigrationStatus({ applied, dbExists: applied !== null, mainOnDisk, worktreeOnDisk });
+  const assessment = assessMigrationStatus({
+    applied,
+    dbExists: applied !== null,
+    mainOnDisk,
+    originMigrations: origin.migrations ?? undefined,
+    worktreeOnDisk,
+  });
   return buildMigrationDiff({
     assessment,
     mainDir: mainDir ?? null,

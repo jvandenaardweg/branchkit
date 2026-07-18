@@ -16,6 +16,7 @@ import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
 import { ErrorBoundary } from "./error-boundary";
 import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
+import { MainCheckoutBanner } from "./main-checkout-banner";
 import { OrphansButton } from "./orphans-button";
 import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
@@ -180,6 +181,7 @@ export function TopologyPanes({
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
         </Notice>
       ) : null}
+      {graph?.reachable ? <MainCheckoutBanner status={graph.mainCheckoutStatus} /> : null}
       <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
       </div>

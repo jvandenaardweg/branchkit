@@ -8,8 +8,8 @@ import { resolve } from "node:path";
 
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
-import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
-import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
+import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
   dropWorktreeDb,
@@ -167,7 +167,8 @@ async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<str
 /**
  * Promote this branch's database into base (+ snapshot). Dump/restore based, so
  * it needs the bundled pg tools; migration safety is guarded in core against the
- * PRIMARY worktree's on-disk migrations.
+ * PRIMARY worktree's on-disk migrations plus origin's default branch (as last
+ * fetched) — the same origin state the app resolves, so the guards cannot diverge.
  */
 export async function runPromote(
   args: WorktreeCommandArgs & { yes: boolean },
@@ -184,7 +185,14 @@ export async function runPromote(
   if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
     return;
   }
-  await promoteWorktreeDb(cli.ctx, { mainWorktreePath: cli.mainWorktreeRoot, source: dbName, worktreePath: worktree });
+  const origin = await deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot);
+  await promoteWorktreeDb(cli.ctx, {
+    defaultBranch: origin.defaultBranch,
+    mainWorktreePath: cli.mainWorktreeRoot,
+    originMigrations: origin.migrations,
+    source: dbName,
+    worktreePath: worktree,
+  });
   print(args.json ? JSON.stringify({ promoted: dbName }) : `promoted ${dbName} into ${baseDbName}`);
 }
 
@@ -226,12 +234,19 @@ export async function runStatus(
   const dbExists = metas.has(dbName);
   const meta = metas.get(dbName) ?? {};
   const guarded = cli.ctx.migrations.guardsPromote;
-  const [applied, mainOnDisk, worktreeOnDisk] = await Promise.all([
+  const [applied, mainOnDisk, worktreeOnDisk, origin] = await Promise.all([
     dbExists ? cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot]) : null,
     cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
     cli.ctx.migrations.listOnDiskMigrations(worktree),
+    deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot),
   ]);
-  const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, worktreeOnDisk });
+  const assessment = assessMigrationStatus({
+    applied,
+    dbExists,
+    mainOnDisk,
+    originMigrations: origin.migrations ?? undefined,
+    worktreeOnDisk,
+  });
   // The data comparison must never take the rest of the status down with it: a
   // single unreadable/huge table (permissions, statement timeout, dropped
   // connection) degrades to an error note while everything else still prints.
@@ -254,6 +269,11 @@ export async function runStatus(
         guarded,
         meta,
         migrations: assessment,
+        origin: {
+          defaultBranch: origin.defaultBranch,
+          lastFetchedAt: origin.lastFetchedAt,
+          mainCheckoutDrift: origin.migrations === null ? null : mainCheckoutDrift(mainOnDisk, origin.migrations),
+        },
         ...(dataDiff ? { dataDiff } : {}),
         ...(dataDiffError ? { dataDiffError } : {}),
       })
@@ -273,9 +293,14 @@ export async function runStatus(
   }
   if (guarded) {
     print(`migrations: ${assessment.state}${assessment.promotable ? " — safe to promote" : ""}`);
+    const aheadLabel =
+      assessment.aheadMergedUpstream.length === assessment.ahead.length && assessment.ahead.length > 0
+        ? "ahead (already on origin — pull main)"
+        : "ahead (applied here, missing on main)";
     for (const [label, names] of [
-      ["ahead (applied here, missing on main)", assessment.ahead],
+      [aheadLabel, assessment.ahead],
       ["behind (on main, missing here)", assessment.behind],
+      ["behind origin (on origin, not pulled to main)", assessment.behindOrigin],
       ["pending (on disk, not applied)", assessment.pending],
     ] as const) {
       if (names.length > 0) {
@@ -284,6 +309,11 @@ export async function runStatus(
           print(`    ${name}`);
         }
       }
+    }
+    const drift = origin.migrations === null ? null : mainCheckoutDrift(mainOnDisk, origin.migrations);
+    if (drift && drift.originOnly.length > 0) {
+      const age = fetchAgeLabel(origin.lastFetchedAt, Date.now());
+      print(`main checkout: ${drift.originOnly.length} migration(s) behind ${origin.defaultBranch}${age ? ` (${age})` : ""} — pull main`);
     }
   } else {
     print("migrations: unverified (no migration adapter configured)");
