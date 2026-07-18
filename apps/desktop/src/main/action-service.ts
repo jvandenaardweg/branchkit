@@ -19,6 +19,7 @@ import { type ActionKind, type ActionRequest, type ActionResult, type ProjectCon
 import { type RunActionDeps, runAction } from "./actions";
 import { clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { invalidateDataDiffCache } from "./data-diff";
+import * as fetchService from "./fetch-service";
 import { type NotificationSpec, notificationFor, showNotification } from "./notifications";
 import { pgRootDir } from "./pg-tools";
 import { snapshotRuns } from "./snapshot-run-state";
@@ -39,6 +40,8 @@ export interface ActionServicePorts {
   connectionStringForDb(connectionString: string, database: string): string;
   /** The shared composition root (@branchkit/node worktree-ops-factory). */
   createOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext };
+  /** The fetch-service's fetch+record, so manual failures feed the same quiet hint as background ones. */
+  fetchOriginForProject(projectId: string, repoDir: string): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;
@@ -68,7 +71,7 @@ export interface RunProjectActionArgs {
 
 export interface ActionService {
   cancel(runId: string): void;
-  /** True while any action is running — the tray disables destructive items while busy. */
+  /** True while any conflicting action is running (fetchOrigin never counts) — the tray disables destructive items while busy. */
   isBusy(): boolean;
   runProjectAction(args: RunProjectActionArgs): Promise<ActionResult>;
 }
@@ -91,7 +94,13 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // two concurrent runs against the same project (window + tray + auto-provision are
     // independent entry points) could interleave destructively. Refuse — never queue — so
     // a destructive op can't fire later than the user expects. Other projects may run.
-    const conflict = [...runControllers.values()].find((run) => run.projectId === projectId);
+    // fetchOrigin is exempt in BOTH directions: a git fetch touches no database and never
+    // takes .git/index.lock, so it can neither corrupt a running DB action nor be corrupted
+    // by one — and a hung fetch (up to 120s) must not block a promote, or vice versa.
+    const conflict =
+      request.kind === "fetchOrigin"
+        ? undefined
+        : [...runControllers.values()].find((run) => run.projectId === projectId && run.kind !== "fetchOrigin");
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
       onEvent({ type: "error", data: error });
@@ -150,9 +159,12 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       // Renderer/tray reachability is a poll-interval snapshot, so a click can race a
       // dying server. Probe before doing any work: the failure is then the connector's
       // friendly connect error, not raw pg_dump/pg_restore stderr mid-action.
-      await connector.withClient("postgres", async (client) => {
-        await client.query("SELECT 1;");
-      });
+      // fetchOrigin is git-only and must keep working with Postgres down — no probe.
+      if (request.kind !== "fetchOrigin") {
+        await connector.withClient("postgres", async (client) => {
+          await client.query("SELECT 1;");
+        });
+      }
       const deps: RunActionDeps = {
         naming: project.naming,
         injection: project.injection,
@@ -164,6 +176,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
         getMainWorktreeRoot: () => ports.getMainWorktreeRoot(project.repoDir),
         listWorktrees: () => ports.listWorktrees(project.repoDir),
         connectionStringForDb: (database) => ports.connectionStringForDb(connectionString, database),
+        fetchOrigin: () => ports.fetchOriginForProject(project.id, project.repoDir),
         onSnapshotRebuildStart: ctx.onSnapshotRebuildStart,
       };
       await ports.runAction(deps, request, onEvent, controller.signal);
@@ -204,7 +217,10 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
   return {
     cancel: (runId) => runControllers.get(runId)?.controller.abort(),
-    isBusy: () => runControllers.size > 0,
+    // fetchOrigin doesn't count as busy: it conflicts with nothing (see the mutex
+    // exemption above), so it must not disable tray items, defer an update install,
+    // or pause the auto-provision backstop for up to its 120s runtime.
+    isBusy: () => [...runControllers.values()].some((run) => run.kind !== "fetchOrigin"),
     runProjectAction: runProjectActionImpl,
   };
 }
@@ -215,6 +231,7 @@ const defaultService = createActionService({
   clearAppliedMigrationsCache,
   connectionStringForDb,
   createOpsContext: createWorktreeOpsContext,
+  fetchOriginForProject: (projectId, repoDir) => fetchService.fetchOriginForProject(projectId, repoDir),
   getBranchForPath,
   getMainWorktreeRoot,
   getProject: (id) => getConfigStore().get(id),

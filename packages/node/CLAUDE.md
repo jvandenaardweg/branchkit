@@ -9,11 +9,15 @@ runtime dependency; this package is where pg-composing infra lives.
 ## Modules (`src/`)
 
 - `git.ts` — git porcelain wrappers (worktree list/branch resolution, stale-worktree
-  detection, `lastFetchAt` FETCH_HEAD age); owns `StaleWorktree`.
+  detection, `lastFetchAt` FETCH_HEAD age, `fetchOrigin` — the one sanctioned
+  `git fetch origin`, per-repoDir coalesced, optional non-interactive env +
+  timeout, invalidates the fetch-staled caches on success); owns `StaleWorktree`.
 - `origin-migrations.ts` — `resolveOriginMigrations`: best-effort read of the
-  migrations committed on origin's default branch (never fetches; all-null on any
-  failure), shared by the CLI and the app's promote path so the origin-aware promote
-  guard sees identical state everywhere.
+  migrations committed on origin's default branch (all-null on any failure), shared
+  by the CLI and the app's promote path so the origin-aware promote guard sees
+  identical state everywhere. It never fetches itself; freshness comes from the
+  per-project opt-in background fetch, the app's Fetch now action, or the CLI's
+  explicit `--fetch` — all via `fetchOrigin`.
 - `pg-client.ts` — node-postgres `PgConnector` implementations (polling connector,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries

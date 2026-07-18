@@ -538,6 +538,31 @@ describe("runPromote", () => {
     expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
   });
 
+  it("--fetch fetches the primary checkout before the confirm prompt and the origin guard", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedServer(pg);
+    seedWorktreeDb(pg);
+
+    await runPromote({ fetch: true, json: false, worktree: "/wt", yes: true }, deps, () => {});
+
+    const index = (name: string) => calls.findIndex(([call]) => call === name);
+    expect(calls[index("fetchOrigin")]).toEqual(["fetchOrigin", "/repo"]);
+    expect(index("fetchOrigin")).toBeLessThan(index("confirm"));
+    expect(index("fetchOrigin")).toBeLessThan(index("resolveOriginMigrations"));
+  });
+
+  it("--fetch failure aborts the promote before the prompt or any database work", async () => {
+    const { deps, pg, calls } = fakeDeps({ fetchError: new Error("git fetch origin failed: auth") });
+    seedServer(pg);
+    seedWorktreeDb(pg);
+
+    await expect(runPromote({ fetch: true, json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
+      /git fetch origin failed: auth/
+    );
+    expect(calls.some(([call]) => call === "confirm")).toBe(false);
+    expect(pg.dumps).toEqual([]);
+  });
+
   it("refuses (exit-2) when the main checkout is behind origin, with the pull advice", async () => {
     // Everything local agrees, but origin (as fetched) carries m3 nobody pulled yet.
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
@@ -606,6 +631,33 @@ describe("runStatus", () => {
     expect(text).toContain("    m2");
     // journalDirs propagation: [worktree, cli.mainWorktreeRoot].
     expect(adapter.journalDirsByDb.app_wt_feature_foo).toEqual(["/wt", "/repo"]);
+  });
+
+  it("--fetch runs git fetch against the primary checkout before resolving origin state", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedWorktreeDb(pg);
+
+    await runStatus({ fetch: true, json: true, worktree: "/wt" }, deps, () => {});
+
+    const fetchIndex = calls.findIndex(([call]) => call === "fetchOrigin");
+    expect(calls[fetchIndex]).toEqual(["fetchOrigin", "/repo"]);
+    expect(calls.findIndex(([call]) => call === "resolveOriginMigrations")).toBeGreaterThan(fetchIndex);
+  });
+
+  it("never fetches without --fetch", async () => {
+    const { deps, pg, calls } = fakeDeps();
+    seedWorktreeDb(pg);
+
+    await runStatus({ json: true, worktree: "/wt" }, deps, () => {});
+
+    expect(calls.some(([call]) => call === "fetchOrigin")).toBe(false);
+  });
+
+  it("--fetch failure is a hard failure, not a stale-but-green status", async () => {
+    const { deps, pg } = fakeDeps({ fetchError: new Error("git fetch origin failed: host unreachable") });
+    seedWorktreeDb(pg);
+
+    await expect(runStatus({ fetch: true, json: true, worktree: "/wt" }, deps, () => {})).rejects.toThrow(/host unreachable/);
   });
 
   it("emits the full assessment as JSON with --json", async () => {

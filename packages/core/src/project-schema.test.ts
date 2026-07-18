@@ -218,6 +218,18 @@ describe("projectInputSchema", () => {
     });
   });
 
+  describe("autoFetchOrigin", () => {
+    it("accepts true, false, and absent (optional field)", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: true }).success).toBe(true);
+      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: false }).success).toBe(true);
+      expect(projectInputSchema.safeParse(VALID).success).toBe(true);
+    });
+
+    it("rejects a non-boolean value", () => {
+      expect(projectInputSchema.safeParse({ ...VALID, autoFetchOrigin: "yes" }).success).toBe(false);
+    });
+  });
+
   describe("issue ordering (single-message parity)", () => {
     it("reports the name error before a connection error", () => {
       expect(firstError({ ...VALID, name: "  ", baseConnectionString: "mysql://x" })).toMatch(/project name is required/);

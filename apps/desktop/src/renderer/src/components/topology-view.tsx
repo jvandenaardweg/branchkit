@@ -181,7 +181,9 @@ export function TopologyPanes({
           Postgres unreachable — {graph.error ?? "check the project's connection string."}
         </Notice>
       ) : null}
-      {graph?.reachable ? <MainCheckoutBanner status={graph.mainCheckoutStatus} /> : null}
+      {graph?.reachable ? (
+        <MainCheckoutBanner busy={busy} onAction={run} originFetch={graph.originFetch ?? null} status={graph.mainCheckoutStatus} />
+      ) : null}
       <div className="flex shrink-0 flex-col gap-3 p-4 empty:hidden">
         {graph ? <ProvisioningHint graph={graph} onOpenIntegrations={onOpenIntegrations} projectId={project.id} /> : null}
       </div>
