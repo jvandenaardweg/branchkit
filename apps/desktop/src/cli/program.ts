@@ -144,7 +144,11 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
 
   worktreeArgs(program.command("promote"), true)
     .description("replace base + snapshot with this branch's database (base is backed up first)")
-    .option("--fetch", "run `git fetch origin` first so origin state is current (git may prompt for credentials)", false)
+    .option(
+      "--fetch",
+      "run `git fetch origin` first so origin state is current (may prompt for credentials on a TTY; never prompts and is time-bounded off one)",
+      false
+    )
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
@@ -159,7 +163,11 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   worktreeArgs(program.command("status"), false)
     .description("this worktree's database + migration drift (same verdict the app shows)")
     .option("--data", "also compare table data against base (scans both databases)", false)
-    .option("--fetch", "run `git fetch origin` first so origin state is current (git may prompt for credentials)", false)
+    .option(
+      "--fetch",
+      "run `git fetch origin` first so origin state is current (may prompt for credentials on a TTY; never prompts and is time-bounded off one)",
+      false
+    )
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();

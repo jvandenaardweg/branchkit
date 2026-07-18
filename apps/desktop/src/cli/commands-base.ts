@@ -37,7 +37,7 @@ export interface CommandDeps {
   buildCliContext(startDir: string, urlFlag?: string, onEvent?: OnEvent, precomputed?: { mainWorktreeRoot?: string }): Promise<CliContext>;
   /** Destructive-op gate: true = proceed, false = user declined (command aborts quietly). */
   confirm(prompt: string, yes: boolean): Promise<boolean>;
-  /** `--fetch`: foreground `git fetch origin` (interactive — git may prompt on a TTY); failure is a hard exit 1. */
+  /** `--fetch`: foreground `git fetch origin` (interactive on a TTY; non-interactive + bounded off one); failure is a hard exit 1. */
   fetchOrigin(repoDir: string): Promise<void>;
   getBranchForPath(worktreePath: string): Promise<string>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
@@ -60,10 +60,17 @@ export async function readStream(stream: AsyncIterable<string | Buffer>): Promis
   return data;
 }
 
+/** Bounds an off-TTY `--fetch` — in a script/CI, git could otherwise hang forever on a credential helper waiting for input nobody will type. */
+const FETCH_TIMEOUT_MS = 120_000;
+
 export const DEFAULT_DEPS: CommandDeps = {
   buildCliContext,
   confirm: confirmDestructive,
-  fetchOrigin: (repoDir) => fetchOrigin(repoDir),
+  // On a TTY the fetch stays fully interactive (git may prompt — this is the escape
+  // hatch for repos the app's never-prompting background fetch can't refresh);
+  // off a TTY prompts are suppressed and the fetch is time-bounded instead.
+  fetchOrigin: (repoDir) =>
+    process.stdin.isTTY ? fetchOrigin(repoDir) : fetchOrigin(repoDir, { nonInteractive: true, timeoutMs: FETCH_TIMEOUT_MS }),
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
   pathExists: existsSync,
