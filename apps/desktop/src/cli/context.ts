@@ -6,12 +6,11 @@
  * Progress events go to stderr — stdout is reserved for command output (Claude
  * Code's WorktreeCreate hook reads the worktree path from stdout).
  */
-import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
+import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
-import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
-import { connectionStringForDb, createPollingConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
-import { createPgToolRunnerAt } from "@branchkit/node/pg-tool-runner";
+import { connectionStringForDb } from "@branchkit/node/pg-client";
+import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 
 import {
   type CliProjectEntry,
@@ -34,22 +33,6 @@ export interface CliContext {
 export function stderrEvents(): OnEvent {
   return (e) => {
     process.stderr.write(`${e.type === "log" ? "" : `[${e.type}] `}${e.data}\n`);
-  };
-}
-
-function createLazyToolRunner(connectionString: string, connector: PgConnector): PgToolRunner {
-  let serverMajorPromise: Promise<number | null> | null = null;
-  let runner: PgToolRunner | null = null;
-  return {
-    async dumpRestore(fromDb, toDb, onEvent) {
-      if (!runner) {
-        serverMajorPromise ??= serverMajorVersion(connector);
-        runner = createPgToolRunnerAt(pgRootDirForCli(), connectionString, undefined, await serverMajorPromise, {
-          sourceSizeBytes: (db) => databaseSizeBytes(connector, db),
-        });
-      }
-      return runner.dumpRestore(fromDb, toDb, onEvent);
-    },
   };
 }
 
@@ -85,18 +68,19 @@ export async function buildCliContext(
   // paying a connect/auth cycle each. Worktree/base DBs still connect fresh per
   // call, and allowExitOnIdle keeps a parked connection from holding the CLI
   // process open (no query timeout — ops must stay unbounded).
-  const connector = createPollingConnector(connectionString, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
+  const { ctx } = createWorktreeOpsContext({
+    connectionString,
+    migration: entry.migration,
+    naming: entry.naming,
+    onEvent,
+    pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
+    tools: { pgRootDir: pgRootDirForCli() },
+  });
   return {
     connectionString,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     entry,
     mainWorktreeRoot,
-    ctx: {
-      connector,
-      tools: createLazyToolRunner(connectionString, connector),
-      naming: entry.naming,
-      migrations: buildMigrationAdapter(entry.migration),
-      onEvent,
-    },
+    ctx,
   };
 }

@@ -26,6 +26,7 @@ import { getBranchForPath } from "@branchkit/node/git";
 import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integration-config";
 import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
+import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
@@ -93,18 +94,6 @@ function note(message: string): void {
   process.stderr.write(`${message}\n`);
 }
 
-function detachedHeadError(worktreePath: string): Error {
-  return new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name. Pass a branch name explicitly.`);
-}
-
-async function branchOrThrow(deps: CommandDeps, worktreePath: string): Promise<string> {
-  const branch = await deps.getBranchForPath(worktreePath);
-  if (branch === "HEAD") {
-    throw detachedHeadError(worktreePath);
-  }
-  return branch;
-}
-
 /**
  * One `git worktree list --porcelain` parse per run: the primary checkout is the
  * first record, and every worktree's branch rides along — so worktree commands
@@ -133,7 +122,7 @@ async function resolveBranch(
 ): Promise<string> {
   const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
   if (!record) {
-    return branchOrThrow(deps, worktree);
+    return resolveWorktreeBranch(worktree, deps.getBranchForPath);
   }
   if (record.branch === null) {
     throw detachedHeadError(worktree);
@@ -472,7 +461,9 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
 
   const records = await worktreeRecords(deps, startDir);
   const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
-  const branch = worktreeExists ? await branchOrThrow(deps, worktree) : (records.find((r) => r.path === worktree)?.branch ?? null);
+  const branch = worktreeExists
+    ? await resolveWorktreeBranch(worktree, deps.getBranchForPath)
+    : (records.find((r) => r.path === worktree)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
     return;

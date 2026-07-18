@@ -11,7 +11,8 @@ const h = vi.hoisted(() => ({
   clearAppliedMigrationsCache: vi.fn(),
   serverMajorVersion: vi.fn(),
   connectionStringForDb: vi.fn(),
-  createPgToolRunner: vi.fn(),
+  pgRootDir: vi.fn(),
+  createPgToolRunnerAt: vi.fn(),
   buildMigrationAdapter: vi.fn(),
   notificationFor: vi.fn(),
   showNotification: vi.fn(),
@@ -40,7 +41,8 @@ vi.mock("@branchkit/node/pg-client", () => ({
   serverMajorVersion: h.serverMajorVersion,
   connectionStringForDb: h.connectionStringForDb,
 }));
-vi.mock("./pg-tools", () => ({ createPgToolRunner: h.createPgToolRunner }));
+vi.mock("./pg-tools", () => ({ pgRootDir: h.pgRootDir }));
+vi.mock("@branchkit/node/pg-tool-runner", () => ({ createPgToolRunnerAt: h.createPgToolRunnerAt }));
 vi.mock("./snapshot-run-state", () => ({ snapshotRuns: { start: h.snapStart, succeed: h.snapSucceed, fail: h.snapFail } }));
 vi.mock("./store", () => ({ getConfigStore: () => ({ get: h.getConfigStoreGet }) }));
 vi.mock("./topology-service", () => ({ refreshNow: h.refreshNow }));
@@ -88,7 +90,7 @@ beforeEach(() => {
   h.buildMigrationAdapter.mockReturnValue({});
   h.notificationFor.mockReturnValue(null);
   h.runAction.mockResolvedValue(undefined);
-  h.createPgToolRunner.mockReturnValue({ dumpRestore: vi.fn().mockResolvedValue(undefined) });
+  h.pgRootDir.mockReturnValue("/pg/root");
 });
 
 describe("runProjectAction", () => {
@@ -324,15 +326,16 @@ describe("runProjectAction", () => {
     expect(h.connectionStringForDb).toHaveBeenCalledWith(BASE_CONN, "dev_wt_x");
   });
 
+  // Probe-once/build-once semantics are the factory's own tests (packages/node
+  // worktree-ops-factory.test.ts); here we assert only the app-specific wiring.
   describe("lazy pg tool runner", () => {
-    it("probes the server major and builds the runner once, reusing it across dumpRestore calls", async () => {
+    it("builds the bundled runner over the app's pg root and this run's abort signal", async () => {
       const dumpRestore = vi.fn().mockResolvedValue(undefined);
-      h.createPgToolRunner.mockReturnValue({ dumpRestore });
+      h.createPgToolRunnerAt.mockReturnValue({ dumpRestore });
       h.serverMajorVersion.mockResolvedValue(16);
       h.runAction.mockImplementation(
         async (deps: { tools: { dumpRestore: (a: string, b: string, e: unknown) => Promise<void> } }, _req: unknown, onEvent: unknown) => {
           await deps.tools.dumpRestore("a", "b", onEvent);
-          await deps.tools.dumpRestore("c", "d", onEvent);
         }
       );
 
@@ -340,27 +343,11 @@ describe("runProjectAction", () => {
       await promise;
 
       expect(h.serverMajorVersion).toHaveBeenCalledTimes(1);
-      expect(h.createPgToolRunner).toHaveBeenCalledTimes(1);
-      expect(h.createPgToolRunner).toHaveBeenCalledWith(BASE_CONN, expect.any(AbortSignal), 16);
-      expect(dumpRestore).toHaveBeenCalledTimes(2);
-      expect(dumpRestore).toHaveBeenNthCalledWith(1, "a", "b", expect.any(Function));
-    });
-
-    it("probes only once even when the first two dumpRestore calls race before the runner exists", async () => {
-      const dumpRestore = vi.fn().mockResolvedValue(undefined);
-      h.createPgToolRunner.mockReturnValue({ dumpRestore });
-      h.serverMajorVersion.mockResolvedValue(16);
-      h.runAction.mockImplementation(
-        (deps: { tools: { dumpRestore: (a: string, b: string, e: unknown) => Promise<void> } }, _req: unknown, onEvent: unknown) =>
-          Promise.all([deps.tools.dumpRestore("a", "b", onEvent), deps.tools.dumpRestore("c", "d", onEvent)])
-      );
-
-      const { promise } = run({ runId: "run-race", request: { kind: "drop", worktreePath: "/repo/wt" } });
-      await promise;
-
-      // The nullish-assignment guards the probe: concurrent callers share the one promise.
-      expect(h.serverMajorVersion).toHaveBeenCalledTimes(1);
-      expect(dumpRestore).toHaveBeenCalledTimes(2);
+      expect(h.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
+      expect(h.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", BASE_CONN, expect.any(AbortSignal), 16, {
+        sourceSizeBytes: expect.any(Function),
+      });
+      expect(dumpRestore).toHaveBeenCalledWith("a", "b", expect.any(Function));
     });
   });
 });
