@@ -76,6 +76,7 @@ const PROJECT: ProjectSummary = {
   migration: { type: "prisma" },
   injection: { mode: "display" },
   provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+  autoFetchOrigin: false,
   hasConnection: true,
 };
 

@@ -24,9 +24,10 @@ import { connectionStringForDb, createPollingConnector, type DisposableConnector
 import { BrowserWindow } from "electron";
 
 import { IPC, type TopologyUpdate } from "../shared/api";
-import type { ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
+import type { OriginFetchAttempt, ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { cachedListApplied, clearAppliedMigrationsCache } from "./applied-migrations-cache";
 import { notifyDbDown } from "./notifications";
+import { originFetchAttempts } from "./origin-fetch-state";
 import { snapshotRuns } from "./snapshot-run-state";
 import { getConfigStore } from "./store";
 import { buildTopology, type TopologyDeps } from "./topology";
@@ -44,6 +45,8 @@ export interface TopologyServicePorts {
   /** Push an update outward (renderer window broadcast in prod). */
   broadcast(update: TopologyUpdate): void;
   buildGraph(project: ProjectConfig): Promise<TopologyGraph>;
+  /** Last app-run origin-fetch attempt to merge into every built graph (the fetch registry in prod). */
+  getFetchAttempt(projectId: string): OriginFetchAttempt | null;
   getInitialActiveProjectId(): string | null;
   /** The configured foreground poll cadence in ms (Settings → General), re-read on every re-arm. */
   getPollIntervalMs(): number;
@@ -131,12 +134,13 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   }
 
   /**
-   * Merge the live snapshot-rebuild state into a freshly built graph. Read at merge
-   * time (not build time) so the state is as current as possible; a fixed literal
-   * key order keeps graphsEqual's JSON compare deterministic.
+   * Merge the live main-process state — snapshot-rebuild run + last origin-fetch
+   * attempt — into a freshly built graph. Read at merge time (not build time) so the
+   * state is as current as possible; a fixed literal key order keeps graphsEqual's
+   * JSON compare deterministic.
    */
-  function withSnapshotState(projectId: string, graph: TopologyGraph): TopologyGraph {
-    return { ...graph, snapshotState: ports.getSnapshotState(projectId) ?? null };
+  function withLiveState(projectId: string, graph: TopologyGraph): TopologyGraph {
+    return { ...graph, snapshotState: ports.getSnapshotState(projectId) ?? null, originFetch: ports.getFetchAttempt(projectId) ?? null };
   }
 
   /**
@@ -167,7 +171,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       return;
     }
     try {
-      const graph = withSnapshotState(id, await buildOnce(id, project));
+      const graph = withLiveState(id, await buildOnce(id, project));
       // Ignore a result that arrived after the user switched projects.
       if (activeProjectId !== id) {
         return;
@@ -299,7 +303,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     }
     // ensure() returns graphs directly to topology:get, so the merge must happen here
     // too — not only in the poll path — or a fresh mount would miss the pending state.
-    const graph = withSnapshotState(projectId, await buildOnce(projectId, project));
+    const graph = withLiveState(projectId, await buildOnce(projectId, project));
     if (activeProjectId === projectId) {
       applyGraph(projectId, project.name, graph);
     }
@@ -397,6 +401,7 @@ const defaultService = createTopologyService({
   getPollIntervalMs: () => getConfigStore().getRefreshIntervalMs(),
   buildGraph: (project) => buildTopology(topologyDepsFor(project)),
   getSnapshotState: (projectId) => snapshotRuns.get(projectId),
+  getFetchAttempt: (projectId) => originFetchAttempts.get(projectId),
   broadcast: (update) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {

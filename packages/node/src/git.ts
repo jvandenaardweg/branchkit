@@ -187,7 +187,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   } catch (error) {
     const stderr = (error as { stderr?: string }).stderr?.trim();
     const detail = stderr || (error instanceof Error ? error.message : String(error));
-    throw new Error(`git fetch origin failed: ${detail}`);
+    throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
   }
   lastFetchAtCache.delete(repoDir);
   defaultBranchRefCache.clear();

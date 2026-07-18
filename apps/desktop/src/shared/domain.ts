@@ -42,6 +42,8 @@ export interface ProjectConfig {
   name: string;
   naming: NamingSettings;
   provisioning: ProvisioningSettings;
+  /** Opt-in background `git fetch origin` (~15 min) keeping origin-drift surfaces fresh. */
+  autoFetchOrigin: boolean;
   /** Absolute path to the managed git repo (all git ops run with -C repoDir). */
   repoDir: string;
 }
@@ -197,6 +199,20 @@ export interface BaseMigrationStatus {
   pending: string[];
 }
 
+/**
+ * Outcome of the most recent `git fetch origin` the app ran for a project (background
+ * timer or the manual Fetch now action). Kept in main's in-memory registry and merged
+ * into every pushed TopologyGraph; lost on restart. A failed attempt never clobbers
+ * FETCH_HEAD, so `MainCheckoutStatus.lastFetchedAt` keeps showing the last-good age.
+ */
+export interface OriginFetchAttempt {
+  /** When the attempt finished (epoch ms). */
+  at: number;
+  /** Git's error message when the attempt failed; null on success. */
+  error: string | null;
+  ok: boolean;
+}
+
 /** The main checkout's migration drift vs origin's default branch (as last fetched). */
 export interface MainCheckoutStatus {
   /** Origin's default branch ref, e.g. "origin/main". */
@@ -217,6 +233,8 @@ export interface TopologyGraph {
   mainCheckoutStatus: MainCheckoutStatus | null;
   /** Dev databases no live worktree claims (empty when unreachable). */
   orphans: OrphanNode[];
+  /** Last app-run fetch attempt, merged in by topology-service; absent from raw buildTopology output. */
+  originFetch?: OriginFetchAttempt | null;
   /** Whether Postgres was reachable; false surfaces a friendly banner. */
   reachable: boolean;
   snapshot: BaseLikeNode | null;
@@ -262,6 +280,7 @@ export type ActionKind =
   | "dropBackup"
   | "dropOrphan"
   | "ensure"
+  | "fetchOrigin"
   | "migrateBase"
   | "promote"
   | "purgeProject"
