@@ -9,9 +9,11 @@ runtime dependency; this package is where pg-composing infra lives.
 ## Modules (`src/`)
 
 - `git.ts` — git porcelain wrappers (worktree list/branch resolution, stale-worktree
-  detection, `lastFetchAt` FETCH_HEAD age, `fetchOrigin` — the one sanctioned
-  `git fetch origin`, per-repoDir coalesced, optional non-interactive env +
-  timeout, invalidates the fetch-staled caches on success); owns `StaleWorktree`.
+  detection, `lastFetchAt` FETCH_HEAD age, `gitCommonDir` shared-gitdir resolution,
+  `fetchOrigin` — the one sanctioned `git fetch origin`, per-repoDir coalesced,
+  optional non-interactive env + timeout, invalidates the fetch-staled caches on
+  success; `invalidateRepoStateCaches` for externally-observed git activity — the
+  app's gitdir watcher); owns `StaleWorktree`.
 - `origin-migrations.ts` — `resolveOriginMigrations`: best-effort read of the
   migrations committed on origin's default branch (all-null on any failure), shared
   by the CLI and the app's promote path so the origin-aware promote guard sees

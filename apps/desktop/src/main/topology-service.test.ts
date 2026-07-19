@@ -435,6 +435,57 @@ describe("topology-service", () => {
   });
 });
 
+describe("subscribeActiveProject", () => {
+  it("fires with the initial id on start()", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    const seen: Array<string | null> = [];
+    h.svc.subscribeActiveProject((id) => seen.push(id));
+
+    h.svc.start();
+    await flush();
+
+    expect(seen).toEqual(["p1"]);
+  });
+
+  it("fires on setActiveProject but not on a same-id echo", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    h.svc.start();
+    await flush();
+    const seen: Array<string | null> = [];
+    h.svc.subscribeActiveProject((id) => seen.push(id));
+
+    h.svc.setActiveProject("p2");
+    expect(seen).toEqual(["p2"]);
+    h.svc.setActiveProject("p2"); // echo (renderer launch seed, tray bounce)
+    expect(seen).toEqual(["p2"]);
+  });
+
+  it("fires when ensure() repoints internally, but not for the already-active project", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    h.svc.start();
+    await flush();
+    const seen: Array<string | null> = [];
+    h.svc.subscribeActiveProject((id) => seen.push(id));
+
+    await h.svc.ensure("p3");
+    expect(seen).toEqual(["p3"]);
+    await h.svc.ensure("p3");
+    expect(seen).toEqual(["p3"]);
+  });
+
+  it("unsubscribing stops delivery", async () => {
+    const h = makeService({ getInitialActiveProjectId: () => "p1" });
+    h.svc.start();
+    await flush();
+    const seen: Array<string | null> = [];
+    const unsubscribe = h.svc.subscribeActiveProject((id) => seen.push(id));
+
+    unsubscribe();
+    h.svc.setActiveProject("p2");
+    expect(seen).toEqual([]);
+  });
+});
+
 describe("withCachedApplied", () => {
   /** Counting adapter double; every non-applied member must pass straight through. */
   function countingAdapter(applied: string[] | null) {

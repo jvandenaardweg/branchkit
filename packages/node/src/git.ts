@@ -111,6 +111,23 @@ export function clearGitCaches(): void {
   lastFetchAtCache.clear();
 }
 
+/**
+ * Invalidate the caches an EXTERNAL git operation — observed by the desktop app's git
+ * watcher, not performed by this process — can stale-date: fetch, checkout, commit,
+ * branch move, worktree add/remove. Worktree-keyed maps clear wholesale (a gitdir event
+ * cannot be mapped back to worktree paths); the repo-keyed lastFetchAt drops just this
+ * repo. Left alone: SHA-keyed tree caches (self-invalidating), originRemoteUrl
+ * (config-driven; the watcher ignores `config`), and in-flight fetch coalescing.
+ */
+export function invalidateRepoStateCaches(repoDir: string): void {
+  defaultBranchRefCache.clear();
+  aheadBehindWinnerCache.clear();
+  aheadBehindCache.clear();
+  dirtyCountCache.clear();
+  lastCommitCache.clear();
+  lastFetchAtCache.delete(repoDir);
+}
+
 export interface FetchOriginOptions {
   /**
    * Suppress every credential prompt (app/background use): `GIT_TERMINAL_PROMPT=0`,
@@ -217,6 +234,22 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
 }
 
 /**
+ * Absolute path of the repo's SHARED git directory (`git rev-parse --git-common-dir`,
+ * resolved against repoDir — git may print a relative ".git"), or null when repoDir
+ * isn't a git repo. Works from a linked worktree too, whose private gitdir is
+ * `<common>/worktrees/<name>`. Uncached: one cheap rev-parse, and callers arm
+ * long-lived watchers from the result.
+ */
+export async function gitCommonDir(repoDir: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+    return resolve(repoDir, stdout.trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * When the repo last fetched from any remote (FETCH_HEAD mtime, epoch ms), or null
  * when it never fetched / isn't a repo. Remote-tracking refs are only as fresh as
  * this — surfaces comparing against origin pair the result with this timestamp.
@@ -226,14 +259,16 @@ export async function lastFetchAt(repoDir: string): Promise<number | null> {
   if (cached) {
     return cached.value;
   }
-  let value: number | null;
-  try {
-    // --git-common-dir: FETCH_HEAD lives in the shared gitdir, not a worktree's private one.
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
-    const { mtimeMs } = await stat(resolve(repoDir, stdout.trim(), "FETCH_HEAD"));
-    value = Math.floor(mtimeMs);
-  } catch {
-    value = null;
+  let value: number | null = null;
+  // --git-common-dir: FETCH_HEAD lives in the shared gitdir, not a worktree's private one.
+  const commonDir = await gitCommonDir(repoDir);
+  if (commonDir !== null) {
+    try {
+      const { mtimeMs } = await stat(resolve(commonDir, "FETCH_HEAD"));
+      value = Math.floor(mtimeMs);
+    } catch {
+      // never fetched
+    }
   }
   lastFetchAtCache.set(repoDir, { at: Date.now(), value });
   return value;

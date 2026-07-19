@@ -34,6 +34,7 @@ import { getCliInstallStatus, installCliShim, uninstallCliShim } from "./cli-ins
 import { type ConfigStore, requireProject } from "./config-store";
 import { type DataDiffDeps, worktreeDataDiff, worktreeDataDiffRows } from "./data-diff";
 import * as fetchService from "./fetch-service";
+import * as gitWatcherService from "./git-watcher-service";
 import { getProjectAvatar } from "./github-avatar";
 import {
   applyIntegration,
@@ -111,11 +112,15 @@ export function registerIpc(): void {
     if (summary.autoFetchIntervalMinutes !== wasInterval) {
       void fetchService.runNow();
     }
+    // repoDir may have changed; rearm no-ops when the resolved gitdir is unchanged.
+    void gitWatcherService.rearm();
     return summary;
   });
   handle(IPC.projectsRemove, (_event, id: string) => {
     store.remove(id);
     syncCliProjectsFile();
+    // Removing the active project must release its gitdir watch (rearm resolves to null).
+    void gitWatcherService.rearm();
   });
   // The delete dialog's advisory list of what a purgeProject action would drop;
   // the action itself re-enumerates the catalog at execution time.

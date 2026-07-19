@@ -70,6 +70,8 @@ export interface TopologyService {
   setSuspended(value: boolean): void;
   start(): void;
   subscribe(fn: (update: TopologyUpdate) => void): () => void;
+  /** Fires with the new id whenever the single poll repoints (start(), setActiveProject, ensure()). */
+  subscribeActiveProject(fn: (id: string | null) => void): () => void;
 }
 
 /**
@@ -99,12 +101,19 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   /** Per-project last-known reachability, to fire "went down" only on a true→false edge. */
   const lastReachableByProject = new Map<string, boolean>();
   const subscribers = new Set<(update: TopologyUpdate) => void>();
+  const activeProjectSubscribers = new Set<(id: string | null) => void>();
 
   function emit(update: TopologyUpdate): void {
     for (const fn of subscribers) {
       fn(update);
     }
     ports.broadcast(update);
+  }
+
+  function notifyActiveProject(): void {
+    for (const fn of activeProjectSubscribers) {
+      fn(activeProjectId);
+    }
   }
 
   function noteReachability(projectId: string, projectName: string, reachable: boolean): void {
@@ -236,6 +245,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       return;
     }
     activeProjectId = id;
+    notifyActiveProject();
     lastPollReachable = true; // reset backoff so a switch polls promptly
     if (latest && latest.projectId !== id) {
       latest = null; // drop a stale cache so getLatest() never returns another project's graph
@@ -289,6 +299,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     // we build once below and the periodic timer continues on its own schedule.
     if (activeProjectId !== projectId) {
       activeProjectId = projectId;
+      notifyActiveProject();
       lastPollReachable = true;
       if (latest && latest.projectId !== projectId) {
         latest = null;
@@ -317,6 +328,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       }
       started = true;
       activeProjectId = ports.getInitialActiveProjectId();
+      notifyActiveProject();
       void runCycle();
     },
     setActiveProject,
@@ -331,6 +343,10 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     subscribe(fn) {
       subscribers.add(fn);
       return () => subscribers.delete(fn);
+    },
+    subscribeActiveProject(fn) {
+      activeProjectSubscribers.add(fn);
+      return () => activeProjectSubscribers.delete(fn);
     },
   };
 }
@@ -430,3 +446,4 @@ export const ensure = (projectId: string): Promise<TopologyGraph> => defaultServ
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();
 export const getActiveProjectId = (): string | null => defaultService.getActiveProjectId();
 export const subscribe = (fn: (update: TopologyUpdate) => void): (() => void) => defaultService.subscribe(fn);
+export const subscribeActiveProject = (fn: (id: string | null) => void): (() => void) => defaultService.subscribeActiveProject(fn);
