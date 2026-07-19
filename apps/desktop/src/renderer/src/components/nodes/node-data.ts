@@ -11,11 +11,8 @@ export interface BaseLikeNodeData {
   name: string;
   /** Base role only: number of migrations committed on the default branch but not applied. */
   pendingMigrations?: number;
-  /**
-   * Promote-flow accent while a DB-backed worktree is selected: gold when promotable
-   * (base + snapshot), neutral gray when blocked (base only).
-   */
-  promoteHighlight?: "amber" | "neutral";
+  /** Promote-flow accent (base + snapshot): gold while a DB-backed worktree is selected, blocked or not. */
+  promoteHighlight?: boolean;
   /** Base role only: a promote is replacing this DB right now — show the receiving state. */
   receivingPromote?: boolean;
   role: "base" | "snapshot";
