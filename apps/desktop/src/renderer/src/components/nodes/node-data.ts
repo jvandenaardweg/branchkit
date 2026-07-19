@@ -31,7 +31,10 @@ export interface WorktreeNodeData {
 }
 
 export interface SummaryNodeData {
-  count: number;
+  /** Worktree databases that exist, also bucketed by migration-pill tone in `tally`. */
+  dbCount: number;
+  /** Roll-up by the same pill tones the table shows (green in sync / amber pending / red blocked / muted unverified). */
+  tally: { amber: number; green: number; muted: number; red: number };
   [key: string]: unknown;
 }
 
