@@ -38,14 +38,6 @@ const EDGE_COLOR = "var(--edge)";
 const PROMOTE_ARROW = { type: MarkerType.ArrowClosed, color: "var(--amber)", width: 14, height: 14 } as const;
 
 /**
- * Gray sibling for the blocked promote edge — same direction story, disabled tone.
- * Solid `--edge` gray, not the translucent `--border-selected`: with an alpha color the
- * grid dots bleed through the dashes and the ArrowClosed marker (fill + stroke of the
- * same color) compounds its own alpha where they overlap, so the arrowhead reads hollow.
- */
-const PROMOTE_ARROW_DISABLED = { type: MarkerType.ArrowClosed, color: EDGE_COLOR, width: 14, height: 14 } as const;
-
-/**
  * Horizontal clearance between the promote edge's vertical run and the node column it
  * exits from. Wide enough that the mid-edge label ("promote disabled" is the longest)
  * clears the node cards, which render above edges.
@@ -156,7 +148,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
           connections: graph.base?.connections ?? 0,
           name: graph.base?.name ?? baseName,
           pendingMigrations: graph.baseMigrationStatus?.pending.length ?? 0,
-          promoteHighlight: promoteFlowActive ? (promotable ? ("amber" as const) : ("neutral" as const)) : undefined,
+          promoteHighlight: promoteFlowActive,
           receivingPromote: promoteRun !== null,
           role: "base",
           sizeLabel: graph.base?.sizeLabel ?? "—",
@@ -186,9 +178,9 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
           connections: graph.snapshot?.connections ?? 0,
           drift: graph.snapshot?.drift ?? null,
           name: graph.snapshot?.name ?? snapshotName,
-          // Joins the gold promote flow only when promote is actually possible —
-          // blocked promotes keep the snapshot neutral.
-          promoteHighlight: promoteFlowActive && promotable ? ("amber" as const) : undefined,
+          // Joins the gold promote flow with the rest of the lineage whenever a DB-backed
+          // worktree is selected — the "promote disabled" edge label carries the blocked meaning.
+          promoteHighlight: promoteFlowActive,
           role: "snapshot",
           runState: snapshotState,
           sizeLabel: graph.snapshot?.sizeLabel ?? "—",
@@ -212,11 +204,10 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       // "refresh" (the action name) read as a UI verb rather than a relationship.
       // The snapshot is part of the promote flow (it's rebuilt from the promoted
       // base), so the edge changes with it: animated gold while a promote runs,
-      // static gold while a promotable worktree is selected, dashed disabled-gray
-      // while the selection is blocked, plain gray otherwise.
-      const promoteState = promoteRun ? "running" : promoteFlowActive ? (promotable ? "resting" : "blocked") : null;
+      // static gold while a DB-backed worktree is selected (blocked promotes too —
+      // the worktree edge's label carries the disabled meaning), plain gray otherwise.
       flowEdges.push(
-        promoteState
+        promoteRun || promoteFlowActive
           ? {
               id: "e-base-snapshot",
               source: "base",
@@ -224,10 +215,10 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
               target: "snapshot",
               targetHandle: "target-top",
               type: "smoothstep",
-              animated: promoteState === "running" && !reducedMotion,
-              markerEnd: promoteState === "blocked" ? PROMOTE_ARROW_DISABLED : PROMOTE_ARROW,
+              animated: promoteRun !== null && !reducedMotion,
+              markerEnd: PROMOTE_ARROW,
               style: {
-                stroke: promoteState === "blocked" ? EDGE_COLOR : "var(--amber)",
+                stroke: "var(--amber)",
                 strokeWidth: 1.5,
                 strokeDasharray: "5 4",
                 opacity: dim("snapshot"),
@@ -290,11 +281,10 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     /** The gold worktree → base edge, positioned from the source's row slot. */
     // BuiltInEdge (not Edge): the smoothstep variant is what carries `pathOptions`.
-    const promoteEdge = (sourcePath: string, opts: { animated: boolean; gold: boolean; label: string }): BuiltInEdge => {
+    const promoteEdge = (sourcePath: string, opts: { animated: boolean; label: string }): BuiltInEdge => {
       const sourceIndex = visibleWorktrees.findIndex((wt) => wt.path === sourcePath);
       const sourceCenterX = sourceIndex >= 0 ? sourceIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
       const exitsLeft = sourceCenterX <= cloneSourceX + NODE_W / 2;
-      const { gold } = opts;
       return {
         id: "e-promote",
         source: `wt:${sourcePath}`,
@@ -306,12 +296,12 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         // during a run or a DB-backed selection, so the compositor cost is bounded).
         animated: opts.animated,
         label: opts.label,
-        markerEnd: gold ? PROMOTE_ARROW : PROMOTE_ARROW_DISABLED,
+        markerEnd: PROMOTE_ARROW,
         pathOptions: { offset: PROMOTE_EDGE_OFFSET },
-        style: { stroke: gold ? "var(--amber)" : EDGE_COLOR, strokeWidth: 1.5, strokeDasharray: "5 4" },
+        style: { stroke: "var(--amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
         // --primary-foreground is the token for text on a filled tone (pure black), matching the snapshot button.
-        labelStyle: { fill: gold ? "var(--primary-foreground)" : "var(--muted-foreground)", fontSize: 10, fontWeight: 600 },
-        labelBgStyle: { fill: gold ? "var(--amber)" : "var(--surface-3)", fillOpacity: 1 },
+        labelStyle: { fill: "var(--primary-foreground)", fontSize: 10, fontWeight: 600 },
+        labelBgStyle: { fill: "var(--amber)", fillOpacity: 1 },
         labelBgPadding: [6, 3],
         labelBgBorderRadius: 9,
       };
@@ -319,15 +309,14 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     if (promoteRun?.sourceWorktreePath && visibleWorktrees.some((wt) => wt.path === promoteRun.sourceWorktreePath)) {
       // A promote is running: the live edge outranks the selection-driven one.
-      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: !reducedMotion, gold: true, label: "promoting…" }));
+      flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: !reducedMotion, label: "promoting…" }));
     } else if (promoteFlowActive && selectedWorktree) {
       // Resting selection edge is static — motion is reserved for an actually-running
-      // promote (above). Blocked promotes render in the solid lineage-edge gray; the
-      // dash + "promote disabled" label carry the disabled meaning.
+      // promote (above). Blocked promotes keep the same gold styling; only the
+      // "promote disabled" label carries the disabled meaning.
       flowEdges.push(
         promoteEdge(selectedWorktree.path, {
           animated: false,
-          gold: promotable,
           label: promotable ? "promote" : "promote disabled",
         })
       );

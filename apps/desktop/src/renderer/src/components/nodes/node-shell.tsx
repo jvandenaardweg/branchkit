@@ -9,8 +9,8 @@ interface NodeShellProps {
   icon: ReactNode;
   /** False for the non-selectable summary node: no pointer cursor, no hover feedback. */
   interactive?: boolean;
-  /** Promote-flow accent (base node): gold when promotable, neutral gray when blocked. */
-  promoteHighlight?: "amber" | "neutral";
+  /** Promote-flow accent (base + snapshot): gold while a DB-backed worktree is selected. */
+  promoteHighlight?: boolean;
   selected?: boolean;
   selectedTone?: "amber" | "default";
   subtitle: ReactNode;
@@ -22,11 +22,6 @@ interface NodeShellProps {
 const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, string> = {
   default: "border-border-selected",
   amber: "border-amber-bright",
-};
-
-const HIGHLIGHT_BORDER: Record<NonNullable<NodeShellProps["promoteHighlight"]>, string> = {
-  amber: "border-amber-bright",
-  neutral: "border-border-selected",
 };
 
 export function NodeShell({
@@ -42,7 +37,7 @@ export function NodeShell({
   titleRight,
   width = 260,
 }: NodeShellProps) {
-  const borderClass = promoteHighlight ? HIGHLIGHT_BORDER[promoteHighlight] : selected ? SELECTED_BORDER[selectedTone] : "border-border";
+  const borderClass = promoteHighlight ? "border-amber-bright" : selected ? SELECTED_BORDER[selectedTone] : "border-border";
   return (
     <div
       className={cn(
