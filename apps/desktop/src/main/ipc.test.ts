@@ -61,6 +61,8 @@ const h = vi.hoisted(() => {
     cancel: fn(),
     // ./fetch-service
     fetchRunNow: fn(),
+    // ./git-watcher-service
+    watcherRearm: fn(),
     // ./topology-service
     ensure: fn(),
     refreshNow: fn(),
@@ -116,6 +118,7 @@ vi.mock("./pg-tools", () => ({ availablePgMajors: h.availablePgMajors }));
 vi.mock("./repo-inspect", () => ({ inspectRepoDir: h.inspectRepoDir }));
 vi.mock("./action-service", () => ({ runProjectAction: h.runProjectAction, cancel: h.cancel }));
 vi.mock("./fetch-service", () => ({ runNow: h.fetchRunNow }));
+vi.mock("./git-watcher-service", () => ({ rearm: h.watcherRearm }));
 vi.mock("./topology-service", () => ({ ensure: h.ensure, refreshNow: h.refreshNow, setActiveProject: h.setActiveProject }));
 
 import { IPC } from "../shared/api";
@@ -222,12 +225,13 @@ describe("projects channels", () => {
     expect(h.syncCliProjectsFile).toHaveBeenCalledTimes(1);
   });
 
-  it("projectsUpdate updates and syncs", () => {
+  it("projectsUpdate updates, syncs, and re-arms the git watcher (repoDir may have changed)", () => {
     store.update.mockReturnValue({ id: "p1", autoFetchIntervalMinutes: 0 });
     expect(call(IPC.projectsUpdate, "p1", { name: "y" })).toEqual({ id: "p1", autoFetchIntervalMinutes: 0 });
     expect(store.update).toHaveBeenCalledWith("p1", { name: "y" });
     expect(h.syncCliProjectsFile).toHaveBeenCalledTimes(1);
     expect(h.fetchRunNow).not.toHaveBeenCalled();
+    expect(h.watcherRearm).toHaveBeenCalledTimes(1);
   });
 
   it("projectsUpdate fetches promptly when the update changes the fetch cadence", () => {
@@ -245,10 +249,11 @@ describe("projects channels", () => {
     expect(h.fetchRunNow).not.toHaveBeenCalled();
   });
 
-  it("projectsRemove removes and syncs", () => {
+  it("projectsRemove removes, syncs, and re-arms the git watcher (releases a removed active repo)", () => {
     call(IPC.projectsRemove, "p1");
     expect(store.remove).toHaveBeenCalledWith("p1");
     expect(h.syncCliProjectsFile).toHaveBeenCalledTimes(1);
+    expect(h.watcherRearm).toHaveBeenCalledTimes(1);
   });
 
   it("projectsPurgePreview lists managed dbs for a found project", async () => {

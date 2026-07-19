@@ -23,7 +23,11 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   `git fetch origin` loop (per-project cadence via `autoFetchIntervalMinutes`, non-interactive,
   quiet failures) plus the manual Fetch now fetch, recording attempts in
   `origin-fetch-state.ts`, which topology-service merges into every graph
-  (`graph.originFetch`); `migration-scan-cache.ts` caches immutable
+  (`graph.originFetch`); `git-watcher-service.ts` watches the active project's shared
+  gitdir (recursive `fs.watch`, debounced) so external git activity — a terminal
+  fetch/checkout/worktree add — refreshes the topology within ~300ms instead of the
+  next poll tick (it only observes: never runs git, never fetches; every failure
+  degrades to poll-only); `migration-scan-cache.ts` caches immutable
   migration SQL scans across poll ticks; `migration-diff.ts` builds the on-demand full
   schema diff for one worktree.
 - **Actions**: `action-service.ts` is the one entry point for running an action (shared

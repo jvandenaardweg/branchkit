@@ -7,6 +7,7 @@ import { appUrlPolicy, isAppRendererUrl, rendererDevUrl } from "./app-url-policy
 import { startAutoProvisionService } from "./auto-provision-service";
 import { syncCliProjectsFile } from "./cli-config";
 import * as fetchService from "./fetch-service";
+import * as gitWatcherService from "./git-watcher-service";
 import { registerIpc } from "./ipc";
 import { shouldStartHidden } from "./login-item-model";
 import { wasOpenedAtLoginLaunch } from "./login-items";
@@ -242,11 +243,19 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
       topologyService.start();
       // Opt-in background origin fetch (fetches once on start, then per-project cadence).
       fetchService.start();
+      // React within ~300ms to the user's own terminal git activity; the poll stays the fallback.
+      gitWatcherService.start();
       // A login-hidden launch has no window on screen → start in the background cadence.
       topologyService.setForeground(!startHidden);
-      // Pause polling while the machine sleeps; poll immediately on wake.
-      powerMonitor.on("suspend", () => topologyService.setSuspended(true));
-      powerMonitor.on("resume", () => topologyService.setSuspended(false));
+      // Pause polling and watching while the machine sleeps; poll immediately on wake.
+      powerMonitor.on("suspend", () => {
+        topologyService.setSuspended(true);
+        gitWatcherService.setSuspended(true);
+      });
+      powerMonitor.on("resume", () => {
+        topologyService.setSuspended(false);
+        gitWatcherService.setSuspended(false);
+      });
     }
 
     // Smoke failsafe: if the window never reaches ready-to-show, fail loudly rather

@@ -15,7 +15,9 @@ import {
   getBranchForPath,
   getMainWorktreeRoot,
   getWorktreeGitInfo,
+  gitCommonDir,
   githubOwner,
+  invalidateRepoStateCaches,
   lastFetchAt,
   listStaleWorktrees,
   listTreeDirectories,
@@ -769,5 +771,83 @@ describe("lastFetchAt", () => {
     await lastFetchAt("/repo");
     await lastFetchAt("/repo");
     expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("gitCommonDir", () => {
+  it("resolves git's relative output against the repo dir", async () => {
+    mockGit((args) => {
+      if (args.includes("--git-common-dir")) {
+        return ".git\n";
+      }
+      throw new Error(`unexpected git call: ${args.join(" ")}`);
+    });
+
+    expect(await gitCommonDir("/repo")).toBe("/repo/.git");
+    expect(gitCalls()[0]).toEqual(["-C", "/repo", "rev-parse", "--git-common-dir"]);
+  });
+
+  it("passes an absolute output through (a linked worktree names the main repo's gitdir)", async () => {
+    mockGit(() => "/repo/.git\n");
+
+    expect(await gitCommonDir("/worktrees/feature")).toBe("/repo/.git");
+  });
+
+  it("returns null when repoDir is not a git repo", async () => {
+    mockGit(() => {
+      throw new Error("fatal: not a git repository");
+    });
+
+    expect(await gitCommonDir("/nowhere")).toBeNull();
+  });
+});
+
+describe("invalidateRepoStateCaches", () => {
+  /** Serves every lookup this test primes; `working` gates rev-list like the worktree suite. */
+  const handler: GitHandler = (args) => {
+    if (args.includes("symbolic-ref")) {
+      return "refs/remotes/origin/main\n";
+    }
+    if (args.includes("show")) {
+      return "1700000000\0subject line\n";
+    }
+    if (args.includes("status")) {
+      return " M file.ts\n";
+    }
+    if (args.includes("rev-list")) {
+      return "1\t2\n";
+    }
+    if (args.includes("--git-common-dir")) {
+      return ".git\n";
+    }
+    if (args.includes("remote") && args.includes("get-url")) {
+      return "git@github.com:acme/app.git\n";
+    }
+    throw new Error(`unexpected git call: ${args.join(" ")}`);
+  };
+
+  it("re-fetches repo state after invalidation while sparing config-driven and other-repo caches", async () => {
+    mockGit(handler);
+    statMock.mockResolvedValue({ mtimeMs: 1_752_800_000_000 });
+
+    await defaultBranchRef("/wt");
+    await getWorktreeGitInfo("/wt", "origin/main");
+    await lastFetchAt("/repo");
+    await lastFetchAt("/other");
+    await originRemoteUrl("/repo");
+    execFileMock.mockClear();
+
+    invalidateRepoStateCaches("/repo");
+
+    // Repo-state lookups miss their caches and hit git again…
+    await defaultBranchRef("/wt");
+    await getWorktreeGitInfo("/wt", "origin/main");
+    await lastFetchAt("/repo");
+    expect(gitCalls().length).toBeGreaterThan(0);
+    // …while the other repo's fetch timestamp and the config-driven remote URL stay cached.
+    execFileMock.mockClear();
+    await lastFetchAt("/other");
+    await originRemoteUrl("/repo");
+    expect(execFileMock).not.toHaveBeenCalled();
   });
 });
