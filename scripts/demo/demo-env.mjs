@@ -55,7 +55,9 @@ function pgBin(name) {
       pgBinDir = "";
     } catch {
       const brew = "/opt/homebrew/opt/postgresql@18/bin";
-      if (!existsSync(join(brew, "initdb"))) throw new Error("initdb not found — install postgresql (brew install postgresql@18)");
+      if (!existsSync(join(brew, "initdb"))) {
+        throw new Error("initdb not found — install postgresql (brew install postgresql@18)");
+      }
       pgBinDir = brew;
     }
   }
@@ -483,9 +485,24 @@ function addOrigin(name, dir) {
 }
 
 function cliEnsure(worktreeDir) {
-  run("pnpm", ["--filter=@branchkit/desktop", "exec", "tsx", "src/cli/index.ts", "ensure", "--worktree", worktreeDir, "--url", url(HERO_DB), "--json"], {
-    cwd: REPO_ROOT,
-  });
+  run(
+    "pnpm",
+    [
+      "--filter=@branchkit/desktop",
+      "exec",
+      "tsx",
+      "src/cli/index.ts",
+      "ensure",
+      "--worktree",
+      worktreeDir,
+      "--url",
+      url(HERO_DB),
+      "--json",
+    ],
+    {
+      cwd: REPO_ROOT,
+    }
+  );
 }
 
 function buildHero() {
@@ -544,7 +561,12 @@ function buildHero() {
 
   // --- databases: base (3 migrations + data) -> snapshot -> worktree clones -> late migration on base
   createDb(HERO_DB);
-  psqlScript(HERO_DB, [LEDGER_DDL, m.init.sql, ledgerRow(m.init), m.tags.sql, ledgerRow(m.tags), m.attachments.sql, ledgerRow(m.attachments), HERO_SEED].join("\n"));
+  psqlScript(
+    HERO_DB,
+    [LEDGER_DDL, m.init.sql, ledgerRow(m.init), m.tags.sql, ledgerRow(m.tags), m.attachments.sql, ledgerRow(m.attachments), HERO_SEED].join(
+      "\n"
+    )
+  );
   createDb("helpdeck_snapshot", HERO_DB);
   comment("helpdeck_snapshot", { snapshotAt: daysAgo(5).toISOString() });
 
@@ -627,12 +649,16 @@ function pgReady() {
 }
 
 function startCluster() {
-  if (pgReady()) return;
+  if (pgReady()) {
+    return;
+  }
   pgCtl(["start", "-w"]);
 }
 
 function initCluster() {
-  if (pgReady()) throw new Error(`something is already listening on port ${PGPORT} — stop it first`);
+  if (pgReady()) {
+    throw new Error(`something is already listening on port ${PGPORT} — stop it first`);
+  }
   run(pgBin("initdb"), ["-D", PGDATA, "-U", PGUSER, "-A", "trust", "-E", "UTF8"], { stdio: ["pipe", "ignore", "inherit"] });
   startCluster();
 }
@@ -647,7 +673,11 @@ function stageOriginDrift() {
   git(TMP_CLONE, ["config", "user.name", AUTHORS.alba.name]);
   git(TMP_CLONE, ["config", "user.email", AUTHORS.alba.email]);
   git(TMP_CLONE, ["config", "commit.gpgsign", "false"]);
-  const m = migration(hoursAgo(2), "add_billing_flags", `ALTER TABLE "conversations" ADD COLUMN "billing_flag" boolean NOT NULL DEFAULT false;\n`);
+  const m = migration(
+    hoursAgo(2),
+    "add_billing_flags",
+    `ALTER TABLE "conversations" ADD COLUMN "billing_flag" boolean NOT NULL DEFAULT false;\n`
+  );
   writeMigration(TMP_CLONE, m);
   commitAll(TMP_CLONE, "feat: flag billing conversations", { ...AUTHORS.alba, when: m.at });
   git(TMP_CLONE, ["push", "-q", "origin", "main"]);
@@ -665,7 +695,9 @@ function unstageOriginDrift() {
 function stageSlugCollision() {
   const dir = join(DEMO_ROOT, `${HERO}-scanning-collision`);
   git(HERO_DIR, ["worktree", "add", "-q", "-b", "fix_attachment_scanning", dir, "main"]);
-  console.log(`slug collision staged: fix_attachment_scanning and fix/attachment-scanning both map to helpdeck_dev_fix_attachment_scanning.`);
+  console.log(
+    `slug collision staged: fix_attachment_scanning and fix/attachment-scanning both map to helpdeck_dev_fix_attachment_scanning.`
+  );
 }
 
 function unstageSlugCollision() {
@@ -678,7 +710,9 @@ function unstageSlugCollision() {
 // ---------------------------------------------------------------- commands
 
 function up() {
-  if (existsSync(INFRA)) throw new Error(`${INFRA} already exists — run \`node scripts/demo/demo-env.mjs nuke\` first`);
+  if (existsSync(INFRA)) {
+    throw new Error(`${INFRA} already exists — run \`node scripts/demo/demo-env.mjs nuke\` first`);
+  }
   if (existsSync(DEMO_ROOT) && readdirSync(DEMO_ROOT).length > 0) {
     throw new Error(`${DEMO_ROOT} exists and is not empty — set BRANCHKIT_DEMO_ROOT to an unused directory`);
   }
@@ -709,7 +743,9 @@ onboarding wizard. See scripts/demo/README.md.`);
 }
 
 function nuke() {
-  if (!existsSync(INFRA)) throw new Error(`${INFRA} not found — nothing to remove`);
+  if (!existsSync(INFRA)) {
+    throw new Error(`${INFRA} not found — nothing to remove`);
+  }
   try {
     pgCtl(["stop", "-m", "fast"]);
   } catch {
@@ -734,9 +770,13 @@ function app(fresh) {
   const bin = join(REPO_ROOT, "apps/desktop/node_modules/.bin/electron-vite");
   // "fresh" launches with an empty, unseeded state dir — for onboarding/wizard shots.
   const dataDir = fresh ? join(INFRA, "app-data-fresh") : APP_DATA;
-  if (fresh) rmSync(dataDir, { recursive: true, force: true });
+  if (fresh) {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
   mkdirSync(dataDir, { recursive: true });
-  if (!fresh) writeSeedFile();
+  if (!fresh) {
+    writeSeedFile();
+  }
   startCluster();
   const child = spawn(bin, ["dev"], {
     cwd: join(REPO_ROOT, "apps/desktop"),
@@ -757,10 +797,27 @@ function info() {
   console.log(`app data:   ${APP_DATA} (isolated via BRANCHKIT_USER_DATA)`);
   console.log(`cluster:    localhost:${PGPORT} (PGDATA ${PGDATA})`);
   console.log(`hero:       ${HERO_DIR} → ${url(HERO_DB)}`);
-  for (const shell of SHELLS) console.log(`shell:      ${join(DEMO_ROOT, shell.name)} → ${url(shell.db)}`);
+  for (const shell of SHELLS) {
+    console.log(`shell:      ${join(DEMO_ROOT, shell.name)} → ${url(shell.db)}`);
+  }
   if (pgReady()) {
     console.log("\ndatabases:");
-    console.log(run(pgBin("psql"), ["-X", "-h", "localhost", "-p", PGPORT, "-U", PGUSER, "-d", "postgres", "-t", "-c", "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname;"]));
+    console.log(
+      run(pgBin("psql"), [
+        "-X",
+        "-h",
+        "localhost",
+        "-p",
+        PGPORT,
+        "-U",
+        PGUSER,
+        "-d",
+        "postgres",
+        "-t",
+        "-c",
+        "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname;",
+      ])
+    );
   } else {
     console.log("\ncluster not running (node scripts/demo/demo-env.mjs pg start)");
   }
@@ -787,14 +844,22 @@ function main() {
     case "info":
       return info();
     case "pg":
-      if (arg === "start") return startCluster();
-      if (arg === "stop") return pgCtl(["stop", "-m", "fast"]);
-      if (arg === "status") return console.log(pgReady() ? `running on :${PGPORT}` : "stopped");
+      if (arg === "start") {
+        return startCluster();
+      }
+      if (arg === "stop") {
+        return pgCtl(["stop", "-m", "fast"]);
+      }
+      if (arg === "status") {
+        return console.log(pgReady() ? `running on :${PGPORT}` : "stopped");
+      }
       throw new Error("usage: pg start|stop|status");
     case "stage":
     case "unstage": {
       const situation = SITUATIONS[arg];
-      if (!situation) throw new Error(`unknown situation "${arg}" — one of: ${Object.keys(SITUATIONS).join(", ")}`);
+      if (!situation) {
+        throw new Error(`unknown situation "${arg}" — one of: ${Object.keys(SITUATIONS).join(", ")}`);
+      }
       return situation[command]();
     }
     default:
