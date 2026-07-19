@@ -1,3 +1,6 @@
+// Must run before every other import: modules below resolve userData-relative
+// paths (config store, cli-projects.json), and the redirect has to win first.
+import "./user-data-override";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,7 +15,8 @@ import { registerIpc } from "./ipc";
 import { shouldStartHidden } from "./login-item-model";
 import { wasOpenedAtLoginLaunch } from "./login-items";
 import { availablePgMajors, pgBinDir } from "./pg-tools";
-import { initializeConfigStore } from "./store";
+import { seedProjectsFromEnv } from "./seed-projects";
+import { getConfigStore, initializeConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { initTray } from "./tray";
 import { initUpdater } from "./updater";
@@ -213,7 +217,7 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     showMainWindow();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // The app never uses browser permissions (camera, geolocation, notifications from
     // the renderer, …) — deny every request rather than inheriting Chromium defaults.
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
@@ -225,6 +229,10 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     }
 
     initializeConfigStore();
+    // Opt-in demo/e2e seeding — inert unless BRANCHKIT_SEED_PROJECTS is set AND the
+    // store is empty. Before registerIpc/createWindow so the first render is seeded,
+    // and before syncCliProjectsFile so the CLI export includes the seeded projects.
+    await seedProjectsFromEnv(getConfigStore());
     registerIpc();
     // Keep the CLI's settings export fresh across app updates and hand-edits.
     syncCliProjectsFile();
