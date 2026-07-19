@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 interface NodeShellProps {
   accent: "amber" | "green" | "muted" | "purple";
+  /** Dashed border — the inert roll-up placeholder's "not a real database" cue. */
+  dashed?: boolean;
   footer?: ReactNode;
   icon: ReactNode;
   /** False for the non-selectable summary node: no pointer cursor, no hover feedback. */
@@ -26,6 +28,7 @@ const SELECTED_BORDER: Record<NonNullable<NodeShellProps["selectedTone"]>, strin
 
 export function NodeShell({
   accent,
+  dashed,
   footer,
   icon,
   interactive = true,
@@ -43,6 +46,7 @@ export function NodeShell({
       className={cn(
         "rounded-xl border bg-node shadow-lg transition-all",
         borderClass,
+        dashed && "border-dashed",
         // Nodes are focusable via React Flow's `nodesFocusable` (the wrapper gets the tab stop and
         // React Flow's own CSS clears its outline), so the focus ring is driven off the wrapper's
         // `.selectable:focus-visible` state — a class with no underscores, so the arbitrary variant's
