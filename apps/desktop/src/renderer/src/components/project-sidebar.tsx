@@ -1,8 +1,11 @@
 import { Button } from "@branchkit/ui/components/button";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ProjectSummary } from "@shared/domain";
+import { useMemo } from "react";
 
+import { useProjectsContext } from "../hooks/projects-context";
 import { useProjectAvatar } from "../hooks/use-project-avatar";
+import { avatarTileClasses } from "../lib/avatar-colors";
 import { isMac } from "../lib/platform";
 import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 
@@ -114,15 +117,19 @@ export function ProjectSidebar({
 /**
  * The GitHub org/user avatar for a project (a `data:` URI fetched + cached in main),
  * falling back to a monogram tile — same shape/size — when the repo has no GitHub
- * remote or the avatar hasn't loaded yet, so rows stay aligned.
+ * remote or the avatar hasn't loaded yet, so rows stay aligned. Monogram tiles are
+ * tinted per project (unique across the list) so avatar-less sidebars stay scannable.
  */
 export function ProjectAvatar({ project, className }: { project: ProjectSummary; className?: string }) {
   const avatar = useProjectAvatar(project.id);
+  const { projects } = useProjectsContext();
+  const tileClasses = useMemo(() => avatarTileClasses(projects), [projects]);
   const monogram = project.name.trim().charAt(0).toUpperCase() || "?";
   return (
     <div
       className={cn(
-        "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-3 font-medium text-muted-foreground text-xs",
+        "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md font-medium text-xs",
+        avatar ? "bg-surface-3" : (tileClasses.get(project.id) ?? "bg-surface-3 text-muted-foreground"),
         className
       )}
     >

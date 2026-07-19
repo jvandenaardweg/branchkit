@@ -20,14 +20,13 @@ import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
 import { FitViewIcon, RefreshIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { BaseNode } from "./nodes/base-node";
-import type { FlowNode } from "./nodes/node-data";
+import type { FlowNode, SummaryNodeData } from "./nodes/node-data";
 import { SummaryNode } from "./nodes/summary-node";
 import { WorktreeNode } from "./nodes/worktree-node";
-import { promoteSafety, snapshotDriftStatus } from "./status-pill";
+import { migrationPillLabel, promoteSafety, snapshotDriftStatus } from "./status-pill";
 
 const NODE_W = 260;
 const NODE_H = 96;
-const GAP = 48;
 const ROW_SNAPSHOT_Y = 144;
 const ROW_WT_Y = 300;
 
@@ -64,13 +63,6 @@ interface TopologyCanvasProps {
   snapshotName: string;
 }
 
-function lineageFor(selectedId: SelectionId): Set<string> | null {
-  if (selectedId?.startsWith("wt:")) {
-    return new Set([selectedId, "snapshot", "base"]);
-  }
-  return null;
-}
-
 export const TopologyCanvas = memo(function TopologyCanvas(props: TopologyCanvasProps) {
   return (
     <ReactFlowProvider>
@@ -100,22 +92,8 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   const now = useNow();
 
   const { nodes, edges } = useMemo(() => {
-    const lineage = lineageFor(selectedId);
-    const dim = (id: string): number => (lineage && !lineage.has(id) ? 0.35 : 1);
-
-    // The canvas shows only DB-backed worktrees; the table below lists every worktree.
-    const withDbCount = graph.worktrees.filter((wt) => wt.dbExists).length;
-    const noDbCount = graph.worktrees.length - withDbCount;
-    const visibleWorktrees = graph.worktrees.filter((wt) => wt.dbExists);
-    // The summary collapses several base-sharing worktrees into one aggregate node. A
-    // lone no-DB worktree isn't worth a placeholder — it already shows in the table below.
-    const showSummary = graph.reachable && withDbCount === 0 && noDbCount > 1;
-
-    const rowItems = Math.max(visibleWorktrees.length + (showSummary ? 1 : 0), 1);
-    const rowWidth = rowItems * (NODE_W + GAP) - GAP;
-    const cloneSourceX = rowWidth / 2 - NODE_W / 2;
-    const baseX = cloneSourceX;
-
+    // Single-column lineage: the canvas shows at most base → snapshot → ONE worktree —
+    // comparing worktrees side by side is the table's job. Every node sits at x = 0.
     const flowNodes: Node[] = [];
     const flowEdges: Edge[] = [];
 
@@ -131,17 +109,23 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     const promoteRun = snapshotState?.status === "rebuilding" && snapshotState.kind === "promote" ? snapshotState : null;
     const promoteSourceId = promoteRun?.sourceWorktreePath ? `wt:${promoteRun.sourceWorktreePath}` : null;
 
+    // The one worktree slot: the selection wins; an unselected live promote keeps its
+    // source visible so the animation has a node to run from; otherwise the inert
+    // roll-up placeholder takes the slot (added after base/snapshot below).
+    const slotWorktree =
+      selectedWorktree ??
+      (promoteRun?.sourceWorktreePath ? graph.worktrees.find((wt) => wt.path === promoteRun.sourceWorktreePath) : undefined);
+
     // Mid-promote base is dropped + recreated (dump/restore), so keep the node
     // rendered from the run state — same reasoning as the snapshot node below.
     if (graph.base || promoteRun) {
       flowNodes.push({
         id: "base",
         type: "base",
-        position: { x: baseX, y: 0 },
+        position: { x: 0, y: 0 },
         initialWidth: NODE_W,
         initialHeight: NODE_H,
         selected: selectedId === "base",
-        style: { opacity: dim("base") },
         data: {
           behindOriginMigrations: graph.mainCheckoutStatus?.drift.originOnly.length ?? 0,
           collationMismatch: graph.base?.collationMismatch,
@@ -168,19 +152,17 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       flowNodes.push({
         id: "snapshot",
         type: "base",
-        position: { x: cloneSourceX, y: ROW_SNAPSHOT_Y },
+        position: { x: 0, y: ROW_SNAPSHOT_Y },
         initialWidth: NODE_W,
         initialHeight: NODE_H,
         selected: selectedId === "snapshot",
-        style: { opacity: dim("snapshot") },
         data: {
           collationMismatch: graph.snapshot?.collationMismatch,
           connections: graph.snapshot?.connections ?? 0,
           drift: graph.snapshot?.drift ?? null,
           name: graph.snapshot?.name ?? snapshotName,
-          // Joins the gold promote flow with the rest of the lineage whenever a DB-backed
-          // worktree is selected — the "promote disabled" edge label carries the blocked meaning.
-          promoteHighlight: promoteFlowActive,
+          // Deliberately no promoteHighlight: a promote targets BASE — the snapshot only
+          // rebuilds afterwards, so its border stays neutral while the promote edge is up.
           role: "snapshot",
           runState: snapshotState,
           sizeLabel: graph.snapshot?.sizeLabel ?? "—",
@@ -221,7 +203,6 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
                 stroke: "var(--amber)",
                 strokeWidth: 1.5,
                 strokeDasharray: "5 4",
-                opacity: dim("snapshot"),
               },
             }
           : flowEdge({
@@ -229,7 +210,6 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
               source: "base",
               target: "snapshot",
               color: EDGE_COLOR,
-              opacity: dim("snapshot"),
             })
       );
     }
@@ -238,76 +218,75 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     // lineage, not part of the live graph. The dashboard table lists them and its
     // rows select "orphans", which opens the drop/sweep detail panel.
 
-    visibleWorktrees.forEach((wt, index) => {
-      const id = `wt:${wt.path}`;
+    if (slotWorktree) {
+      const id = `wt:${slotWorktree.path}`;
       flowNodes.push({
         id,
         type: "worktree",
-        position: { x: index * (NODE_W + GAP), y: ROW_WT_Y },
+        position: { x: 0, y: ROW_WT_Y },
         initialWidth: NODE_W,
         initialHeight: NODE_H,
         selected: selectedId === id,
-        style: { opacity: dim(id) },
-        data: { promoting: id === promoteSourceId, worktree: wt },
+        data: { promoting: id === promoteSourceId, worktree: slotWorktree },
       } satisfies FlowNode);
 
       flowEdges.push(
         flowEdge({
-          id: `e-clone-${index}`,
+          id: "e-clone",
           source: cloneSource,
           target: id,
           // No label on existing clones — the edge itself says it; "create" stays on
-          // pending (dashed) edges where the DB doesn't exist yet.
-          label: wt.dbExists ? undefined : "create",
+          // the pending (dashed) edge when a no-DB table row is selected.
+          label: slotWorktree.dbExists ? undefined : "create",
           color: EDGE_COLOR,
-          opacity: dim(id),
-          pending: !wt.dbExists,
+          pending: !slotWorktree.dbExists,
         })
       );
-    });
-
-    if (showSummary) {
+    } else if (graph.reachable && flowNodes.length > 0) {
+      // No worktree selected: the slot holds an inert, unconnected roll-up of every
+      // worktree database — count plus the table's pill tones — so the graph stays a
+      // three-node lineage. Not selectable/clickable (also skipped in the handlers).
+      const dbWorktrees = graph.worktrees.filter((wt) => wt.dbExists);
+      const tally: SummaryNodeData["tally"] = { amber: 0, green: 0, muted: 0, red: 0 };
+      for (const wt of dbWorktrees) {
+        tally[migrationPillLabel(wt.migrations).tone] += 1;
+      }
       flowNodes.push({
         id: "summary",
         type: "summary",
-        position: { x: visibleWorktrees.length * (NODE_W + GAP), y: ROW_WT_Y },
+        position: { x: 0, y: ROW_WT_Y },
         initialWidth: NODE_W,
         initialHeight: NODE_H,
-        selected: false,
-        style: { opacity: lineage ? 0.35 : 1 },
-        data: { count: noDbCount },
+        selectable: false,
+        focusable: false,
+        data: { dbCount: dbWorktrees.length, tally },
       } satisfies FlowNode);
     }
 
-    /** The gold worktree → base edge, positioned from the source's row slot. */
+    /** The gold worktree → base edge; the single column always exits on the left side. */
     // BuiltInEdge (not Edge): the smoothstep variant is what carries `pathOptions`.
-    const promoteEdge = (sourcePath: string, opts: { animated: boolean; label: string }): BuiltInEdge => {
-      const sourceIndex = visibleWorktrees.findIndex((wt) => wt.path === sourcePath);
-      const sourceCenterX = sourceIndex >= 0 ? sourceIndex * (NODE_W + GAP) + NODE_W / 2 : cloneSourceX + NODE_W / 2;
-      const exitsLeft = sourceCenterX <= cloneSourceX + NODE_W / 2;
-      return {
-        id: "e-promote",
-        source: `wt:${sourcePath}`,
-        sourceHandle: exitsLeft ? "source-left" : "source-right",
-        target: "base",
-        targetHandle: exitsLeft ? "target-left" : "target-right",
-        type: "smoothstep",
-        // dashdraw flows the dashes worktree → base while the edge is visible (only
-        // during a run or a DB-backed selection, so the compositor cost is bounded).
-        animated: opts.animated,
-        label: opts.label,
-        markerEnd: PROMOTE_ARROW,
-        pathOptions: { offset: PROMOTE_EDGE_OFFSET },
-        style: { stroke: "var(--amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
-        // --primary-foreground is the token for text on a filled tone (pure black), matching the snapshot button.
-        labelStyle: { fill: "var(--primary-foreground)", fontSize: 10, fontWeight: 600 },
-        labelBgStyle: { fill: "var(--amber)", fillOpacity: 1 },
-        labelBgPadding: [6, 3],
-        labelBgBorderRadius: 9,
-      };
-    };
+    const promoteEdge = (sourcePath: string, opts: { animated: boolean; label: string }): BuiltInEdge => ({
+      id: "e-promote",
+      source: `wt:${sourcePath}`,
+      sourceHandle: "source-left",
+      target: "base",
+      targetHandle: "target-left",
+      type: "smoothstep",
+      // dashdraw flows the dashes worktree → base while the edge is visible (only
+      // during a run or a DB-backed selection, so the compositor cost is bounded).
+      animated: opts.animated,
+      label: opts.label,
+      markerEnd: PROMOTE_ARROW,
+      pathOptions: { offset: PROMOTE_EDGE_OFFSET },
+      style: { stroke: "var(--amber)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+      // --primary-foreground is the token for text on a filled tone (pure black), matching the snapshot button.
+      labelStyle: { fill: "var(--primary-foreground)", fontSize: 10, fontWeight: 600 },
+      labelBgStyle: { fill: "var(--amber)", fillOpacity: 1 },
+      labelBgPadding: [6, 3],
+      labelBgBorderRadius: 9,
+    });
 
-    if (promoteRun?.sourceWorktreePath && visibleWorktrees.some((wt) => wt.path === promoteRun.sourceWorktreePath)) {
+    if (promoteRun?.sourceWorktreePath && slotWorktree?.path === promoteRun.sourceWorktreePath) {
       // A promote is running: the live edge outranks the selection-driven one.
       flowEdges.push(promoteEdge(promoteRun.sourceWorktreePath, { animated: !reducedMotion, label: "promoting…" }));
     } else if (promoteFlowActive && selectedWorktree) {
@@ -457,13 +436,12 @@ interface EdgeOptions {
   color: string;
   id: string;
   label?: string;
-  opacity: number;
   pending?: boolean;
   source: string;
   target: string;
 }
 
-function flowEdge({ color, id, label, opacity, pending = false, source, target }: EdgeOptions): Edge {
+function flowEdge({ color, id, label, pending = false, source, target }: EdgeOptions): Edge {
   return {
     id,
     source,
@@ -474,12 +452,12 @@ function flowEdge({ color, id, label, opacity, pending = false, source, target }
     // Every edge points the way the data flows (base → snapshot → worktree).
     markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
     // Not animated: the dashed stroke alone conveys "pending" without a perpetual dashdraw.
-    style: { stroke: color, strokeWidth: 1.5, opacity, ...(pending ? { strokeDasharray: "5 4" } : {}) },
+    style: { stroke: color, strokeWidth: 1.5, ...(pending ? { strokeDasharray: "5 4" } : {}) },
     ...(label
       ? {
           label,
-          labelStyle: { fill: "var(--muted-foreground)", fontSize: 10, opacity },
-          labelBgStyle: { fill: "var(--surface-3)", fillOpacity: 1, opacity },
+          labelStyle: { fill: "var(--muted-foreground)", fontSize: 10 },
+          labelBgStyle: { fill: "var(--surface-3)", fillOpacity: 1 },
           labelBgPadding: [6, 3] as [number, number],
           labelBgBorderRadius: 9,
         }
