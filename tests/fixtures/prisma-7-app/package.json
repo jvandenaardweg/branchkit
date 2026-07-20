@@ -1,0 +1,9 @@
+{
+  "name": "@branchkit/fixture-prisma-7-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Non-published fixture: the prisma-app fixture on Prisma 7 (prisma.config.ts, url-less schema), so the adapter is conformance-tested against both supported Prisma majors.",
+  "devDependencies": {
+    "prisma": "7.8.0"
+  }
+}
