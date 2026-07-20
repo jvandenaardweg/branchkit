@@ -1,0 +1,8 @@
+// Datasource only — no generator, so `prisma migrate deploy` runs no codegen and needs
+// no @prisma/client. Prisma 7 dropped `url` from schema datasources: the Migrate
+// connection lives in ../prisma.config.ts instead. The migrations under ./migrations
+// are the source of truth the toolchain applies; the adapter is conformance-tested
+// against the ledger they produce.
+datasource db {
+  provider = "postgresql"
+}
