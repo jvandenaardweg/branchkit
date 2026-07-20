@@ -9,21 +9,25 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from "./routes/__root";
-import { Route as SetupRouteImport } from "./routes/setup";
-import { Route as AddRouteImport } from "./routes/add";
-import { Route as ShellRouteImport } from "./routes/_shell";
 import { Route as IndexRouteImport } from "./routes/index";
-import { Route as ShellSettingsRouteImport } from "./routes/_shell/settings";
+import { Route as ShellRouteImport } from "./routes/_shell";
+import { Route as AddRouteImport } from "./routes/add";
+import { Route as SetupRouteImport } from "./routes/setup";
 import { Route as ShellGalleryRouteImport } from "./routes/_shell/gallery";
-import { Route as ShellProjectsProjectIdIntegrationsRouteImport } from "./routes/_shell/projects/$projectId/integrations";
-import { Route as ShellProjectsProjectIdEditRouteImport } from "./routes/_shell/projects/$projectId/edit";
+import { Route as ShellSettingsRouteImport } from "./routes/_shell/settings";
 import { Route as ShellProjectsProjectIdTopologyRouteImport } from "./routes/_shell/projects/$projectId/_topology";
+import { Route as ShellProjectsProjectIdEditRouteImport } from "./routes/_shell/projects/$projectId/edit";
+import { Route as ShellProjectsProjectIdIntegrationsRouteImport } from "./routes/_shell/projects/$projectId/integrations";
 import { Route as ShellProjectsProjectIdTopologyIndexRouteImport } from "./routes/_shell/projects/$projectId/_topology.index";
 import { Route as ShellProjectsProjectIdTopologyDiffRouteImport } from "./routes/_shell/projects/$projectId/_topology.diff";
 
-const SetupRoute = SetupRouteImport.update({
-  id: "/setup",
-  path: "/setup",
+const IndexRoute = IndexRouteImport.update({
+  id: "/",
+  path: "/",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ShellRoute = ShellRouteImport.update({
+  id: "/_shell",
   getParentRoute: () => rootRouteImport,
 } as any);
 const AddRoute = AddRouteImport.update({
@@ -31,29 +35,25 @@ const AddRoute = AddRouteImport.update({
   path: "/add",
   getParentRoute: () => rootRouteImport,
 } as any);
-const ShellRoute = ShellRouteImport.update({
-  id: "/_shell",
+const SetupRoute = SetupRouteImport.update({
+  id: "/setup",
+  path: "/setup",
   getParentRoute: () => rootRouteImport,
-} as any);
-const IndexRoute = IndexRouteImport.update({
-  id: "/",
-  path: "/",
-  getParentRoute: () => rootRouteImport,
-} as any);
-const ShellSettingsRoute = ShellSettingsRouteImport.update({
-  id: "/settings",
-  path: "/settings",
-  getParentRoute: () => ShellRoute,
 } as any);
 const ShellGalleryRoute = ShellGalleryRouteImport.update({
   id: "/gallery",
   path: "/gallery",
   getParentRoute: () => ShellRoute,
 } as any);
-const ShellProjectsProjectIdIntegrationsRoute =
-  ShellProjectsProjectIdIntegrationsRouteImport.update({
-    id: "/projects/$projectId/integrations",
-    path: "/projects/$projectId/integrations",
+const ShellSettingsRoute = ShellSettingsRouteImport.update({
+  id: "/settings",
+  path: "/settings",
+  getParentRoute: () => ShellRoute,
+} as any);
+const ShellProjectsProjectIdTopologyRoute =
+  ShellProjectsProjectIdTopologyRouteImport.update({
+    id: "/projects/$projectId/_topology",
+    path: "/projects/$projectId",
     getParentRoute: () => ShellRoute,
   } as any);
 const ShellProjectsProjectIdEditRoute =
@@ -62,10 +62,10 @@ const ShellProjectsProjectIdEditRoute =
     path: "/projects/$projectId/edit",
     getParentRoute: () => ShellRoute,
   } as any);
-const ShellProjectsProjectIdTopologyRoute =
-  ShellProjectsProjectIdTopologyRouteImport.update({
-    id: "/projects/$projectId/_topology",
-    path: "/projects/$projectId",
+const ShellProjectsProjectIdIntegrationsRoute =
+  ShellProjectsProjectIdIntegrationsRouteImport.update({
+    id: "/projects/$projectId/integrations",
+    path: "/projects/$projectId/integrations",
     getParentRoute: () => ShellRoute,
   } as any);
 const ShellProjectsProjectIdTopologyIndexRoute =
@@ -166,18 +166,11 @@ export interface RootRouteChildren {
 
 declare module "@tanstack/react-router" {
   interface FileRoutesByPath {
-    "/setup": {
-      id: "/setup";
-      path: "/setup";
-      fullPath: "/setup";
-      preLoaderRoute: typeof SetupRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/add": {
-      id: "/add";
-      path: "/add";
-      fullPath: "/add";
-      preLoaderRoute: typeof AddRouteImport;
+    "/": {
+      id: "/";
+      path: "/";
+      fullPath: "/";
+      preLoaderRoute: typeof IndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/_shell": {
@@ -187,19 +180,19 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    "/": {
-      id: "/";
-      path: "/";
-      fullPath: "/";
-      preLoaderRoute: typeof IndexRouteImport;
+    "/add": {
+      id: "/add";
+      path: "/add";
+      fullPath: "/add";
+      preLoaderRoute: typeof AddRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    "/_shell/settings": {
-      id: "/_shell/settings";
-      path: "/settings";
-      fullPath: "/settings";
-      preLoaderRoute: typeof ShellSettingsRouteImport;
-      parentRoute: typeof ShellRoute;
+    "/setup": {
+      id: "/setup";
+      path: "/setup";
+      fullPath: "/setup";
+      preLoaderRoute: typeof SetupRouteImport;
+      parentRoute: typeof rootRouteImport;
     };
     "/_shell/gallery": {
       id: "/_shell/gallery";
@@ -208,11 +201,18 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellGalleryRouteImport;
       parentRoute: typeof ShellRoute;
     };
-    "/_shell/projects/$projectId/integrations": {
-      id: "/_shell/projects/$projectId/integrations";
-      path: "/projects/$projectId/integrations";
-      fullPath: "/projects/$projectId/integrations";
-      preLoaderRoute: typeof ShellProjectsProjectIdIntegrationsRouteImport;
+    "/_shell/settings": {
+      id: "/_shell/settings";
+      path: "/settings";
+      fullPath: "/settings";
+      preLoaderRoute: typeof ShellSettingsRouteImport;
+      parentRoute: typeof ShellRoute;
+    };
+    "/_shell/projects/$projectId/_topology": {
+      id: "/_shell/projects/$projectId/_topology";
+      path: "/projects/$projectId";
+      fullPath: "/projects/$projectId";
+      preLoaderRoute: typeof ShellProjectsProjectIdTopologyRouteImport;
       parentRoute: typeof ShellRoute;
     };
     "/_shell/projects/$projectId/edit": {
@@ -222,11 +222,11 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellProjectsProjectIdEditRouteImport;
       parentRoute: typeof ShellRoute;
     };
-    "/_shell/projects/$projectId/_topology": {
-      id: "/_shell/projects/$projectId/_topology";
-      path: "/projects/$projectId";
-      fullPath: "/projects/$projectId";
-      preLoaderRoute: typeof ShellProjectsProjectIdTopologyRouteImport;
+    "/_shell/projects/$projectId/integrations": {
+      id: "/_shell/projects/$projectId/integrations";
+      path: "/projects/$projectId/integrations";
+      fullPath: "/projects/$projectId/integrations";
+      preLoaderRoute: typeof ShellProjectsProjectIdIntegrationsRouteImport;
       parentRoute: typeof ShellRoute;
     };
     "/_shell/projects/$projectId/_topology/": {
