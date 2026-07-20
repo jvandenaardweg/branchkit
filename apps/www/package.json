@@ -19,23 +19,23 @@
   },
   "dependencies": {
     "@branchkit/ui": "workspace:*",
-    "@tanstack/react-router": "^1.170.17",
-    "@tanstack/react-start": "^1.168.27",
+    "@tanstack/react-router": "^1.170.18",
+    "@tanstack/react-start": "^1.168.30",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.44.0",
-    "@tailwindcss/vite": "^4.3.1",
-    "@types/node": "^26.1.0",
-    "@types/react": "^19.2.16",
+    "@cloudflare/vite-plugin": "^1.45.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.2.0",
-    "oxfmt": "^0.58.0",
-    "oxlint": "^1.73.0",
-    "tailwindcss": "^4.3.1",
+    "@vitejs/plugin-react": "^6.0.3",
+    "oxfmt": "^0.59.0",
+    "oxlint": "^1.74.0",
+    "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^7.3.6",
-    "wrangler": "^4.110.0"
+    "vite": "^8.1.5",
+    "wrangler": "^4.112.0"
   }
 }
