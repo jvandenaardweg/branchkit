@@ -39,6 +39,9 @@ export default defineConfig({
         // login-item-model, args, commands, …).
         "src/main/index.ts",
         "src/cli/index.ts",
+        // Import-time side effect (app.setPath before any userData-relative resolution)
+        // with no extractable logic — same category as the entry points above.
+        "src/main/user-data-override.ts",
       ],
       // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
       reporter: process.env.CI ? ["text"] : ["text", "html"],
