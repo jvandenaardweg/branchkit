@@ -3,7 +3,6 @@ import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Notice } from "@branchkit/ui/components/notice";
-import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { Spinner } from "@branchkit/ui/components/spinner";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationDiff, MigrationRelation, MigrationSqlSummary, SqlSeverity, SqlStatement, WorktreeNode } from "@shared/domain";
@@ -11,8 +10,7 @@ import { Highlight, type PrismTheme } from "prism-react-renderer";
 import { memo, useEffect, useMemo, useState } from "react";
 
 import { copyText } from "../lib/copy-text";
-import { DataDiffView } from "./data-diff-view";
-import { ArrowLeftIcon, CopyIcon, RefreshIcon } from "./icons";
+import { CopyIcon, RefreshIcon } from "./icons";
 import { StatusToneIcon } from "./status-pill";
 import { useToast } from "./ui/toast";
 
@@ -48,62 +46,7 @@ function plural(n: number): string {
 
 const TONE_TEXT: Record<StatusTone, string> = { amber: "text-amber", green: "text-green", muted: "text-muted-foreground", red: "text-red" };
 
-export type ReviewChangesView = "schema" | "data";
-
-/**
- * The dedicated review-changes screen for one worktree, with two views behind a
- * segmented control: **Schema** (ahead/pending/behind migrations, each migration's
- * SQL split into statements and classified by severity) and **Data** (which tables'
- * content differs from the current base, with row-level drill-down). Rendered in
- * place of the topology split-panes (the project header + sidebar stay), so `← Back`
- * restores the prior selection and split untouched. Every label + tone comes from core
- * presentation — nothing is re-derived here.
- */
-export function ReviewChangesScreen({
-  onBack,
-  onViewChange,
-  projectId,
-  view,
-  worktree,
-}: {
-  onBack: () => void;
-  /** The active view lives in the route's search params so deep links land on the right one. */
-  onViewChange: (view: ReviewChangesView) => void;
-  projectId: string;
-  view: ReviewChangesView;
-  worktree: WorktreeNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between gap-3 border-border border-b px-6 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button onClick={onBack} size="sm" variant="ghost">
-            <ArrowLeftIcon data-icon="inline-start" />
-            Back
-          </Button>
-          <h2 className="min-w-0 truncate font-medium text-foreground text-sm" title={worktree.branch ?? worktree.dbName}>
-            Review changes — {worktree.branch ?? worktree.dbName} vs base
-          </h2>
-        </div>
-        <SegmentedControl
-          onValueChange={onViewChange}
-          options={[
-            { label: "Schema", value: "schema" },
-            { label: "Data", value: "data" },
-          ]}
-          value={view}
-        />
-      </div>
-      {view === "schema" ? (
-        <SchemaDiffView projectId={projectId} worktree={worktree} />
-      ) : (
-        <DataDiffView projectId={projectId} worktree={worktree} />
-      )}
-    </div>
-  );
-}
-
-/** The Schema view: the worktree's classified migration SQL, refetched by Refresh. */
+/** The Schema changes tab: the worktree's classified migration SQL, refetched by Refresh. */
 export function SchemaDiffView({ projectId, worktree }: { projectId: string; worktree: WorktreeNode }) {
   const [diff, setDiff] = useState<MigrationDiff | null>(null);
   const [loading, setLoading] = useState(true);

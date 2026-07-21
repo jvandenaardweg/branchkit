@@ -29,7 +29,7 @@ function Shell() {
   // feeding it here would repoint main's single poll + tray to a non-active project
   // the moment its settings screen opens. Resolving against the project list also
   // keeps a stale deep-link id from reaching `topology.get`.
-  const topologyMatch = useMatch({ from: "/_shell/projects/$projectId/_topology", shouldThrow: false });
+  const topologyMatch = useMatch({ from: "/_shell/projects/$projectId/", shouldThrow: false });
   const topologyProjectId = (topologyMatch && projects.find((p) => p.id === topologyMatch.params.projectId)?.id) ?? null;
 
   // The provider renders no DOM, and ShellBody (not Shell) reads it — the split exists

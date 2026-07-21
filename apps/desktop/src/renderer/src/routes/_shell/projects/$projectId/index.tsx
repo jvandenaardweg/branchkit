@@ -1,7 +1,7 @@
-import { createFileRoute, Navigate, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
 
-import { TopologyView } from "../../../../components/topology-view";
+import { TopologyPanes, TopologyView } from "../../../../components/topology-view";
 import { useProjectFromParams } from "../../../../hooks/projects-context";
 import {
   type DetailTab,
@@ -14,7 +14,7 @@ import {
   type SelectionId,
 } from "../../../../lib/selection";
 
-export const Route = createFileRoute("/_shell/projects/$projectId/_topology")({
+export const Route = createFileRoute("/_shell/projects/$projectId/")({
   // Selection + tab live in the URL so the sidebar, canvas, and detail pane share one
   // source of truth, project switches clear it for free (they navigate without search),
   // and a worktree is deep-linkable. Values are untrusted — shape-validated here.
@@ -22,15 +22,14 @@ export const Route = createFileRoute("/_shell/projects/$projectId/_topology")({
     sel: parseSelectionParam(search.sel),
     tab: parseTabParam(search.tab),
   }),
-  component: TopologyLayout,
+  component: ProjectScreen,
 });
 
 /**
- * The pathless topology layout: resolves the project, tells main it is active, and keeps
- * `TopologyView` mounted (keyed by project) around the child route (`<Outlet/>` → the split
- * panes or the schema-diff screen) so the activity log survives that round-trip.
+ * The project screen: resolves the project, tells main it is active, and renders the
+ * topology view (keyed by project) with the routed selection + detail tab.
  */
-function TopologyLayout() {
+function ProjectScreen() {
   const { projectId } = Route.useParams();
   const { sel, tab } = Route.useSearch();
   const navigate = useNavigate();
@@ -83,7 +82,9 @@ function TopologyLayout() {
       setTab={setTab}
       tab={resolveTab(sel ?? null, tab)}
     >
-      <Outlet />
+      <TopologyPanes
+        onOpenIntegrations={() => navigate({ to: "/projects/$projectId/edit", params: { projectId }, search: { section: "integrations" } })}
+      />
     </TopologyView>
   );
 }

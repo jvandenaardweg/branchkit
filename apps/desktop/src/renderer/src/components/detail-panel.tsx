@@ -1,16 +1,19 @@
 import { Button } from "@branchkit/ui/components/button";
 import { EmptyState } from "@branchkit/ui/components/empty-state";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@branchkit/ui/components/tabs";
 import type { ActionKind, ActionRequest, NamingSettings, TopologyGraph } from "@shared/domain";
 import type { ReactNode } from "react";
 import { memo } from "react";
 
-import type { SelectionId } from "../lib/selection";
+import type { DetailTab, SelectionId } from "../lib/selection";
+import { DataDiffView } from "./data-diff-view";
 import { BaseLikeDetail, BaseLikeHeaderActions } from "./detail/base-detail";
 import { OrphansDetail } from "./detail/orphans-detail";
 import { SnapshotRunDetail } from "./detail/snapshot-run-detail";
 import { PromoteControl, WorktreeDetail, WorktreeHeaderActions, WorktreeHeaderTitle } from "./detail/worktree-detail";
 import { XIcon } from "./icons";
 import { ProjectOverview } from "./project-overview";
+import { SchemaDiffView } from "./schema-diff-view";
 import { worktreeVerdict } from "./status-pill";
 
 interface DetailPanelProps {
@@ -30,13 +33,15 @@ interface DetailPanelProps {
   onSelect: (id: SelectionId) => void;
   /** Pin/unpin a worktree database; main pushes a fresh topology afterwards. */
   onSetProtected: (dbName: string, value: boolean) => void;
-  /** Open the review-changes screen for a worktree (schema by default, or the data view). */
-  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
+  /** Switch the worktree pane's tab (writes the routed `?tab` param). */
+  onTabChange: (tab: DetailTab) => void;
   /** For on-demand lookups scoped to the project (e.g. a backup's behind-main hint). */
   projectId: string;
   /** False when the last topology poll could not reach Postgres — DB state is then unknown, not absent. */
   reachable: boolean;
   selectedId: SelectionId;
+  /** The worktree pane's active tab; "overview" for every non-worktree selection. */
+  tab: DetailTab;
 }
 
 /** The pane header's title for a base/snapshot node: just the database name (truncated). */
@@ -65,10 +70,11 @@ export const DetailPanel = memo(function DetailPanel({
   onOpenIntegrations,
   onSelect,
   onSetProtected,
-  onViewChanges,
+  onTabChange,
   projectId,
   reachable,
   selectedId,
+  tab,
 }: DetailPanelProps) {
   if (!graph) {
     return (
@@ -92,6 +98,10 @@ export const DetailPanel = memo(function DetailPanel({
       reachable,
       slugCollisionBranches: wt.slugCollisionBranches,
     });
+    // A deep link can name the data tab for a worktree whose trigger is disabled
+    // (no DB / unreachable) — coerce to Overview instead of rendering a dead diff.
+    const dataTabEnabled = wt.dbExists && reachable;
+    const activeTab = tab === "data" && !dataTabEnabled ? "overview" : tab;
     return (
       <section className="flex min-h-0 flex-1 flex-col bg-card">
         <PaneHeader
@@ -105,7 +115,7 @@ export const DetailPanel = memo(function DetailPanel({
                   busyHere={busyWorktreePath === wt.path}
                   key={wt.path}
                   onConfirm={() => onAction({ kind: "promote", worktreePath: wt.path })}
-                  onReviewDiff={() => onViewChanges(wt.path, "data")}
+                  onReviewDiff={() => onTabChange("data")}
                   projectId={projectId}
                   promoteAllowed={verdict.promoteAllowed}
                   snapshotReady={!snapshotRebuilding}
@@ -126,20 +136,39 @@ export const DetailPanel = memo(function DetailPanel({
           onClose={onClose}
           title={<WorktreeHeaderTitle verdict={verdict} worktree={wt} />}
         />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <WorktreeDetail
-            busy={busy}
-            busyWorktreePath={busyWorktreePath}
-            key={wt.path}
-            onAction={onAction}
-            onViewChanges={onViewChanges}
-            projectId={projectId}
-            reachable={reachable}
-            snapshotReady={!snapshotRebuilding}
-            verdict={verdict}
-            worktree={wt}
-          />
-        </div>
+        <Tabs className="flex min-h-0 flex-1 flex-col gap-0" onValueChange={(value) => onTabChange(value as DetailTab)} value={activeTab}>
+          <div className="flex h-10 shrink-0 items-center border-border border-b px-4">
+            <TabsList variant="line">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="schema">Schema changes</TabsTrigger>
+              <TabsTrigger disabled={!dataTabEnabled} value="data">
+                Data changes
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent className="min-h-0 flex-1 overflow-y-auto" value="overview">
+            <WorktreeDetail
+              busy={busy}
+              busyWorktreePath={busyWorktreePath}
+              key={wt.path}
+              onAction={onAction}
+              onOpenTab={onTabChange}
+              projectId={projectId}
+              reachable={reachable}
+              snapshotReady={!snapshotRebuilding}
+              verdict={verdict}
+              worktree={wt}
+            />
+          </TabsContent>
+          {/* Panels stay unmounted until activated (no keepMounted), so the diff views'
+              self-fetches remain activation-lazy — same behavior as the old /diff route. */}
+          <TabsContent className="flex min-h-0 flex-1 flex-col" value="schema">
+            <SchemaDiffView projectId={projectId} worktree={wt} />
+          </TabsContent>
+          <TabsContent className="flex min-h-0 flex-1 flex-col" value="data">
+            <DataDiffView projectId={projectId} worktree={wt} />
+          </TabsContent>
+        </Tabs>
       </section>
     );
   }

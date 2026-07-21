@@ -15,11 +15,9 @@ import { Route as AddRouteImport } from "./routes/add";
 import { Route as SetupRouteImport } from "./routes/setup";
 import { Route as ShellGalleryRouteImport } from "./routes/_shell/gallery";
 import { Route as ShellSettingsRouteImport } from "./routes/_shell/settings";
-import { Route as ShellProjectsProjectIdTopologyRouteImport } from "./routes/_shell/projects/$projectId/_topology";
+import { Route as ShellProjectsProjectIdIndexRouteImport } from "./routes/_shell/projects/$projectId/index";
 import { Route as ShellProjectsProjectIdEditRouteImport } from "./routes/_shell/projects/$projectId/edit";
 import { Route as ShellProjectsProjectIdIntegrationsRouteImport } from "./routes/_shell/projects/$projectId/integrations";
-import { Route as ShellProjectsProjectIdTopologyIndexRouteImport } from "./routes/_shell/projects/$projectId/_topology.index";
-import { Route as ShellProjectsProjectIdTopologyDiffRouteImport } from "./routes/_shell/projects/$projectId/_topology.diff";
 
 const IndexRoute = IndexRouteImport.update({
   id: "/",
@@ -50,10 +48,10 @@ const ShellSettingsRoute = ShellSettingsRouteImport.update({
   path: "/settings",
   getParentRoute: () => ShellRoute,
 } as any);
-const ShellProjectsProjectIdTopologyRoute =
-  ShellProjectsProjectIdTopologyRouteImport.update({
-    id: "/projects/$projectId/_topology",
-    path: "/projects/$projectId",
+const ShellProjectsProjectIdIndexRoute =
+  ShellProjectsProjectIdIndexRouteImport.update({
+    id: "/projects/$projectId/",
+    path: "/projects/$projectId/",
     getParentRoute: () => ShellRoute,
   } as any);
 const ShellProjectsProjectIdEditRoute =
@@ -68,18 +66,6 @@ const ShellProjectsProjectIdIntegrationsRoute =
     path: "/projects/$projectId/integrations",
     getParentRoute: () => ShellRoute,
   } as any);
-const ShellProjectsProjectIdTopologyIndexRoute =
-  ShellProjectsProjectIdTopologyIndexRouteImport.update({
-    id: "/",
-    path: "/",
-    getParentRoute: () => ShellProjectsProjectIdTopologyRoute,
-  } as any);
-const ShellProjectsProjectIdTopologyDiffRoute =
-  ShellProjectsProjectIdTopologyDiffRouteImport.update({
-    id: "/diff",
-    path: "/diff",
-    getParentRoute: () => ShellProjectsProjectIdTopologyRoute,
-  } as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
@@ -87,11 +73,9 @@ export interface FileRoutesByFullPath {
   "/setup": typeof SetupRoute;
   "/gallery": typeof ShellGalleryRoute;
   "/settings": typeof ShellSettingsRoute;
-  "/projects/$projectId": typeof ShellProjectsProjectIdTopologyRouteWithChildren;
   "/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
   "/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
-  "/projects/$projectId/diff": typeof ShellProjectsProjectIdTopologyDiffRoute;
-  "/projects/$projectId/": typeof ShellProjectsProjectIdTopologyIndexRoute;
+  "/projects/$projectId/": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
@@ -101,8 +85,7 @@ export interface FileRoutesByTo {
   "/settings": typeof ShellSettingsRoute;
   "/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
   "/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
-  "/projects/$projectId/diff": typeof ShellProjectsProjectIdTopologyDiffRoute;
-  "/projects/$projectId": typeof ShellProjectsProjectIdTopologyIndexRoute;
+  "/projects/$projectId": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -112,11 +95,9 @@ export interface FileRoutesById {
   "/setup": typeof SetupRoute;
   "/_shell/gallery": typeof ShellGalleryRoute;
   "/_shell/settings": typeof ShellSettingsRoute;
-  "/_shell/projects/$projectId/_topology": typeof ShellProjectsProjectIdTopologyRouteWithChildren;
   "/_shell/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
   "/_shell/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
-  "/_shell/projects/$projectId/_topology/diff": typeof ShellProjectsProjectIdTopologyDiffRoute;
-  "/_shell/projects/$projectId/_topology/": typeof ShellProjectsProjectIdTopologyIndexRoute;
+  "/_shell/projects/$projectId/": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -126,10 +107,8 @@ export interface FileRouteTypes {
     | "/setup"
     | "/gallery"
     | "/settings"
-    | "/projects/$projectId"
     | "/projects/$projectId/edit"
     | "/projects/$projectId/integrations"
-    | "/projects/$projectId/diff"
     | "/projects/$projectId/";
   fileRoutesByTo: FileRoutesByTo;
   to:
@@ -140,7 +119,6 @@ export interface FileRouteTypes {
     | "/settings"
     | "/projects/$projectId/edit"
     | "/projects/$projectId/integrations"
-    | "/projects/$projectId/diff"
     | "/projects/$projectId";
   id:
     | "__root__"
@@ -150,11 +128,9 @@ export interface FileRouteTypes {
     | "/setup"
     | "/_shell/gallery"
     | "/_shell/settings"
-    | "/_shell/projects/$projectId/_topology"
     | "/_shell/projects/$projectId/edit"
     | "/_shell/projects/$projectId/integrations"
-    | "/_shell/projects/$projectId/_topology/diff"
-    | "/_shell/projects/$projectId/_topology/";
+    | "/_shell/projects/$projectId/";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -208,11 +184,11 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellSettingsRouteImport;
       parentRoute: typeof ShellRoute;
     };
-    "/_shell/projects/$projectId/_topology": {
-      id: "/_shell/projects/$projectId/_topology";
+    "/_shell/projects/$projectId/": {
+      id: "/_shell/projects/$projectId/";
       path: "/projects/$projectId";
-      fullPath: "/projects/$projectId";
-      preLoaderRoute: typeof ShellProjectsProjectIdTopologyRouteImport;
+      fullPath: "/projects/$projectId/";
+      preLoaderRoute: typeof ShellProjectsProjectIdIndexRouteImport;
       parentRoute: typeof ShellRoute;
     };
     "/_shell/projects/$projectId/edit": {
@@ -229,57 +205,24 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellProjectsProjectIdIntegrationsRouteImport;
       parentRoute: typeof ShellRoute;
     };
-    "/_shell/projects/$projectId/_topology/": {
-      id: "/_shell/projects/$projectId/_topology/";
-      path: "/";
-      fullPath: "/projects/$projectId/";
-      preLoaderRoute: typeof ShellProjectsProjectIdTopologyIndexRouteImport;
-      parentRoute: typeof ShellProjectsProjectIdTopologyRoute;
-    };
-    "/_shell/projects/$projectId/_topology/diff": {
-      id: "/_shell/projects/$projectId/_topology/diff";
-      path: "/diff";
-      fullPath: "/projects/$projectId/diff";
-      preLoaderRoute: typeof ShellProjectsProjectIdTopologyDiffRouteImport;
-      parentRoute: typeof ShellProjectsProjectIdTopologyRoute;
-    };
   }
 }
-
-interface ShellProjectsProjectIdTopologyRouteChildren {
-  ShellProjectsProjectIdTopologyDiffRoute: typeof ShellProjectsProjectIdTopologyDiffRoute;
-  ShellProjectsProjectIdTopologyIndexRoute: typeof ShellProjectsProjectIdTopologyIndexRoute;
-}
-
-const ShellProjectsProjectIdTopologyRouteChildren: ShellProjectsProjectIdTopologyRouteChildren =
-  {
-    ShellProjectsProjectIdTopologyDiffRoute:
-      ShellProjectsProjectIdTopologyDiffRoute,
-    ShellProjectsProjectIdTopologyIndexRoute:
-      ShellProjectsProjectIdTopologyIndexRoute,
-  };
-
-const ShellProjectsProjectIdTopologyRouteWithChildren =
-  ShellProjectsProjectIdTopologyRoute._addFileChildren(
-    ShellProjectsProjectIdTopologyRouteChildren,
-  );
 
 interface ShellRouteChildren {
   ShellGalleryRoute: typeof ShellGalleryRoute;
   ShellSettingsRoute: typeof ShellSettingsRoute;
-  ShellProjectsProjectIdTopologyRoute: typeof ShellProjectsProjectIdTopologyRouteWithChildren;
   ShellProjectsProjectIdEditRoute: typeof ShellProjectsProjectIdEditRoute;
   ShellProjectsProjectIdIntegrationsRoute: typeof ShellProjectsProjectIdIntegrationsRoute;
+  ShellProjectsProjectIdIndexRoute: typeof ShellProjectsProjectIdIndexRoute;
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellGalleryRoute: ShellGalleryRoute,
   ShellSettingsRoute: ShellSettingsRoute,
-  ShellProjectsProjectIdTopologyRoute:
-    ShellProjectsProjectIdTopologyRouteWithChildren,
   ShellProjectsProjectIdEditRoute: ShellProjectsProjectIdEditRoute,
   ShellProjectsProjectIdIntegrationsRoute:
     ShellProjectsProjectIdIntegrationsRoute,
+  ShellProjectsProjectIdIndexRoute: ShellProjectsProjectIdIndexRoute,
 };
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren);

@@ -157,7 +157,7 @@ export function WorktreeDetail({
   busy,
   busyWorktreePath,
   onAction,
-  onViewChanges,
+  onOpenTab,
   projectId,
   reachable,
   snapshotReady,
@@ -168,8 +168,8 @@ export function WorktreeDetail({
   /** The in-flight action's target worktree (if any) — busy labels only show when it is THIS worktree. */
   busyWorktreePath: string | null;
   onAction: (request: ActionRequest) => void;
-  /** Open the review-changes screen for this worktree (schema by default, or the data view). */
-  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
+  /** Switch the pane to the schema/data diff tab (the full views live there now). */
+  onOpenTab: (tab: "data" | "schema") => void;
   /** For the on-demand data diff (cached in main per project + worktree). */
   projectId: string;
   reachable: boolean;
@@ -214,7 +214,7 @@ export function WorktreeDetail({
           counts={worktree.migrationDiffCounts}
           explanation={verdict.explanation}
           migrations={migrations}
-          onView={() => onViewChanges(worktree.path)}
+          onView={() => onOpenTab("schema")}
         />
       ) : (
         <VerdictBlock verdict={verdict} />
@@ -292,7 +292,7 @@ export function WorktreeDetail({
 
         {reachable && worktree.dbExists ? (
           <Card variant="inset">
-            <DataVsBaseSection onViewChanges={onViewChanges} projectId={projectId} worktree={worktree} />
+            <DataVsBaseSection onOpenTab={onOpenTab} projectId={projectId} worktree={worktree} />
           </Card>
         ) : null}
 
@@ -478,11 +478,11 @@ function TableCountsInline({ table }: { table: TableDataDiff }) {
  * entry point into the full Data view.
  */
 function DataVsBaseSection({
-  onViewChanges,
+  onOpenTab,
   projectId,
   worktree,
 }: {
-  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
+  onOpenTab: (tab: "data" | "schema") => void;
   projectId: string;
   worktree: WorktreeNode;
 }) {
@@ -526,7 +526,7 @@ function DataVsBaseSection({
               <RefreshIcon aria-hidden />
             </Button>
           </p>
-          <Button className="self-start" onClick={() => onViewChanges(worktree.path, "data")} size="sm" variant="outline">
+          <Button className="self-start" onClick={() => onOpenTab("data")} size="sm" variant="outline">
             Open full diff
           </Button>
         </>

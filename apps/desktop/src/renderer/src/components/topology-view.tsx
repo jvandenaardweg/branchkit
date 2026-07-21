@@ -99,14 +99,9 @@ export function TopologyView({
  * integrations, view a worktree's schema changes) is injected by the route so this
  * stays presentation-only. The split fraction persists to localStorage.
  */
-export function TopologyPanes({
-  onOpenIntegrations,
-  onViewChanges,
-}: {
-  onOpenIntegrations: () => void;
-  onViewChanges: (worktreePath: string, view?: "schema" | "data") => void;
-}) {
-  const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId } = useTopologyView();
+export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () => void }) {
+  const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, setTab, tab } =
+    useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
   const [dragging, setDragging] = useState(false);
@@ -233,10 +228,11 @@ export function TopologyPanes({
             onOpenIntegrations={onOpenIntegrations}
             onSelect={setSelectedId}
             onSetProtected={handleSetProtected}
-            onViewChanges={onViewChanges}
+            onTabChange={setTab}
             projectId={project.id}
             reachable={reachable}
             selectedId={selectedId}
+            tab={tab}
           />
         </ErrorBoundary>
 
