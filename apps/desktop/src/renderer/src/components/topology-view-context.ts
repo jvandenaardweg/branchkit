@@ -2,7 +2,7 @@ import type { ActionKind, ActionRequest, ActionResult, ProjectSummary, TopologyG
 import { createContext, useContext } from "react";
 
 import type { ActivityEntry } from "../hooks/use-action-runner";
-import type { SelectionId } from "./topology-canvas";
+import type { DetailTab, SelectionId } from "../lib/selection";
 
 export interface TopologyViewContextValue {
   busy: ActionKind | null;
@@ -19,6 +19,9 @@ export interface TopologyViewContextValue {
   run: (request: ActionRequest) => Promise<ActionResult | null>;
   selectedId: SelectionId;
   setSelectedId: (id: SelectionId) => void;
+  setTab: (tab: DetailTab) => void;
+  /** The detail pane's active tab; always "overview" for non-worktree selections. */
+  tab: DetailTab;
 }
 
 export const TopologyViewContext = createContext<TopologyViewContextValue | null>(null);

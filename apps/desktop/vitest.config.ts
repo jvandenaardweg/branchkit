@@ -23,8 +23,11 @@ export default defineConfig({
         "src/cli/**/*.ts",
         "src/main/**/*.ts",
         "src/shared/**/*.ts",
+        "src/renderer/src/lib/hotkeys.ts",
         "src/renderer/src/lib/relative-time.ts",
+        "src/renderer/src/lib/selection.ts",
         "src/renderer/src/lib/setup-project-schema.ts",
+        "src/renderer/src/lib/worktree-order.ts",
       ],
       exclude: [
         "src/**/*.test.ts",

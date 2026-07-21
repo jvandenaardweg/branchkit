@@ -1,9 +1,10 @@
 import { cn } from "@branchkit/ui/lib/utils";
-import { createFileRoute, Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation, useMatch, useNavigate, useParams } from "@tanstack/react-router";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { ProjectSidebar } from "../components/project-sidebar";
 import { useProjectsContext } from "../hooks/projects-context";
+import { TopologyDataProvider } from "../hooks/topology-data-context";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
 
 const SIDEBAR_MIN = 180;
@@ -23,6 +24,14 @@ function Shell() {
   // Footer buttons mirror the same current-location treatment as project rows.
   const pathname = useLocation({ select: (location) => location.pathname });
   const activeScreen = pathname === "/settings" ? ("settings" as const) : pathname === "/gallery" ? ("gallery" as const) : null;
+
+  // INVARIANT (poll repoint): the provider's projectId comes from the topology layout
+  // MATCH, not the raw `$projectId` param — the edit route also carries the param, and
+  // feeding it here would repoint main's single poll + tray to a non-active project
+  // the moment its settings screen opens. Resolving against the project list also
+  // keeps a stale deep-link id from reaching `topology.get`.
+  const topologyMatch = useMatch({ from: "/_shell/projects/$projectId/_topology", shouldThrow: false });
+  const topologyProjectId = (topologyMatch && projects.find((p) => p.id === topologyMatch.params.projectId)?.id) ?? null;
 
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
     min: SIDEBAR_MIN,
@@ -71,64 +80,68 @@ function Shell() {
   };
 
   return (
-    <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
-      <ProjectSidebar
-        activeId={activeId}
-        activeScreen={activeScreen}
-        onAdd={() => navigate({ to: "/add" })}
-        onEdit={(project) =>
-          navigate({ to: "/projects/$projectId/edit", params: { projectId: project.id }, search: { section: "project" } })
-        }
-        onOpenGallery={import.meta.env.DEV ? () => navigate({ to: "/gallery" }) : undefined}
-        onOpenSettings={() => navigate({ to: "/settings", search: { section: "general" } })}
-        onSelect={(id) => navigate({ to: "/projects/$projectId", params: { projectId: id } })}
-        projects={projects}
-        width={sidebarWidth}
-      />
-
-      <div
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        aria-valuemax={SIDEBAR_MAX}
-        aria-valuemin={SIDEBAR_MIN}
-        aria-valuenow={Math.round(sidebarWidth)}
-        aria-valuetext={`${Math.round(sidebarWidth)} pixels`}
-        className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center outline-none"
-        onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            setSidebarWidth(sidebarWidth + (event.key === "ArrowLeft" ? -10 : 10));
+    // The provider renders no DOM: the sidebar resize seam manipulates
+    // `shellRef.firstElementChild`, which must stay the <ProjectSidebar> aside.
+    <TopologyDataProvider projectId={topologyProjectId}>
+      <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
+        <ProjectSidebar
+          activeId={activeId}
+          activeScreen={activeScreen}
+          onAdd={() => navigate({ to: "/add" })}
+          onEdit={(project) =>
+            navigate({ to: "/projects/$projectId/edit", params: { projectId: project.id }, search: { section: "project" } })
           }
-        }}
-        onPointerDown={(event) => {
-          const sidebar = shellRef.current?.firstElementChild;
-          grabOffsetRef.current = sidebar ? event.clientX - sidebar.getBoundingClientRect().right : 0;
-          liveSidebarWidthRef.current = sidebarWidth; // seed so a zero-move drag commits the current value
-          event.currentTarget.setPointerCapture(event.pointerId);
-          setDragging(true);
-        }}
-        onPointerMove={handleDividerMove}
-        onPointerUp={(event) => {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-          setDragging(false);
-          setSidebarWidth(liveSidebarWidthRef.current);
-        }}
-        role="separator"
-        style={{ left: sidebarWidth }}
-        tabIndex={0}
-      >
-        <div
-          className={cn(
-            "w-px transition-colors",
-            dragging ? "bg-ring" : "bg-transparent group-focus-visible:bg-ring group-hover:bg-border-strong"
-          )}
+          onOpenGallery={import.meta.env.DEV ? () => navigate({ to: "/gallery" }) : undefined}
+          onOpenSettings={() => navigate({ to: "/settings", search: { section: "general" } })}
+          onSelect={(id) => navigate({ to: "/projects/$projectId", params: { projectId: id } })}
+          projects={projects}
+          width={sidebarWidth}
         />
-      </div>
 
-      <main className="min-w-0 flex-1">
-        <Outlet />
-      </main>
-    </div>
+        <div
+          aria-label="Resize sidebar"
+          aria-orientation="vertical"
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuenow={Math.round(sidebarWidth)}
+          aria-valuetext={`${Math.round(sidebarWidth)} pixels`}
+          className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center outline-none"
+          onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              setSidebarWidth(sidebarWidth + (event.key === "ArrowLeft" ? -10 : 10));
+            }
+          }}
+          onPointerDown={(event) => {
+            const sidebar = shellRef.current?.firstElementChild;
+            grabOffsetRef.current = sidebar ? event.clientX - sidebar.getBoundingClientRect().right : 0;
+            liveSidebarWidthRef.current = sidebarWidth; // seed so a zero-move drag commits the current value
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragging(true);
+          }}
+          onPointerMove={handleDividerMove}
+          onPointerUp={(event) => {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            setDragging(false);
+            setSidebarWidth(liveSidebarWidthRef.current);
+          }}
+          role="separator"
+          style={{ left: sidebarWidth }}
+          tabIndex={0}
+        >
+          <div
+            className={cn(
+              "w-px transition-colors",
+              dragging ? "bg-ring" : "bg-transparent group-focus-visible:bg-ring group-hover:bg-border-strong"
+            )}
+          />
+        </div>
+
+        <main className="min-w-0 flex-1">
+          <Outlet />
+        </main>
+      </div>
+    </TopologyDataProvider>
   );
 }

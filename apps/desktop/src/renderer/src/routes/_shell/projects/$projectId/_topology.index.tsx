@@ -13,7 +13,12 @@ function TopologyIndex() {
     <TopologyPanes
       onOpenIntegrations={() => navigate({ to: "/projects/$projectId/edit", params: { projectId }, search: { section: "integrations" } })}
       onViewChanges={(wt, view) =>
-        navigate({ to: "/projects/$projectId/diff", params: { projectId }, search: { view: view === "data" ? view : undefined, wt } })
+        // Spread keeps ?sel/?tab in the diff URL so Back restores the selection.
+        navigate({
+          to: "/projects/$projectId/diff",
+          params: { projectId },
+          search: (prev) => ({ ...prev, view: view === "data" ? view : undefined, wt }),
+        })
       }
     />
   );

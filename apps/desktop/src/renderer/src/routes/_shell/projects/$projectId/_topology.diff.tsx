@@ -44,13 +44,21 @@ function DiffRoute() {
 
   return (
     <ReviewChangesScreen
-      onBack={() => navigate({ to: "/projects/$projectId", params: { projectId }, replace: true })}
+      // Back keeps ?sel/?tab (carried into this URL by the panes) so the selection is restored.
+      onBack={() =>
+        navigate({
+          to: "/projects/$projectId",
+          params: { projectId },
+          replace: true,
+          search: (prev) => ({ sel: prev.sel, tab: prev.tab }),
+        })
+      }
       onViewChange={(next) =>
         navigate({
           to: "/projects/$projectId/diff",
           params: { projectId },
           replace: true,
-          search: { view: next === "data" ? next : undefined, wt },
+          search: (prev) => ({ ...prev, view: next === "data" ? next : undefined, wt }),
         })
       }
       projectId={project.id}

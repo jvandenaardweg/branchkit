@@ -8,10 +8,11 @@ import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
 import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
 
+import { useTopologyData } from "../hooks/topology-data-context";
 import { useActionRunner } from "../hooks/use-action-runner";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
-import { useTopology } from "../hooks/use-topology";
 import { isMac } from "../lib/platform";
+import type { DetailTab, SelectionId } from "../lib/selection";
 import { ActivityLog } from "./activity-log";
 import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
@@ -23,7 +24,7 @@ import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
 import { StatusToneIcon } from "./status-pill";
-import { type SelectionId, TopologyCanvas } from "./topology-canvas";
+import { TopologyCanvas } from "./topology-canvas";
 import { ActivityLogContext, TopologyViewContext, type TopologyViewContextValue, useTopologyView } from "./topology-view-context";
 import { useToast } from "./ui/toast";
 
@@ -63,16 +64,29 @@ const DETAIL_DEFAULT = 380;
  * project), so selection and the in-memory activity log survive a round-trip to the
  * diff view — the reason it's a pathless layout, not a sibling route.
  */
-export function TopologyView({ project, children }: { project: ProjectSummary; children: ReactNode }) {
-  const { graph, error, loading, refresh } = useTopology(project.id);
-  const [selectedId, setSelectedId] = useState<SelectionId>(null);
+export function TopologyView({
+  children,
+  project,
+  selectedId,
+  setSelectedId,
+  setTab,
+  tab,
+}: {
+  children: ReactNode;
+  project: ProjectSummary;
+  selectedId: SelectionId;
+  setSelectedId: (id: SelectionId) => void;
+  setTab: (tab: DetailTab) => void;
+  tab: DetailTab;
+}) {
+  const { graph, error, loading, refresh } = useTopologyData();
   const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
   const reachable = graph?.reachable ?? !error;
   const handleSetProtected = useSetProtectedHandler(project.id);
 
   const contextValue = useMemo<TopologyViewContextValue>(
-    () => ({ busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId }),
-    [busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId]
+    () => ({ busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, setTab, tab }),
+    [busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, setTab, tab]
   );
 
   return (
