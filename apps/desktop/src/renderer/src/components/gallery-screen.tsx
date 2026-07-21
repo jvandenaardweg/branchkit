@@ -34,6 +34,7 @@ import { Select } from "@branchkit/ui/components/select-simple";
 import { Separator } from "@branchkit/ui/components/separator";
 import { Spinner } from "@branchkit/ui/components/spinner";
 import { Switch } from "@branchkit/ui/components/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@branchkit/ui/components/tabs";
 import { Textarea } from "@branchkit/ui/components/textarea";
 import { Toggle } from "@branchkit/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
@@ -106,6 +107,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <CheckboxSection />
       <SwitchSection />
       <SegmentedSection />
+      <TabsSection />
       <ToggleSection />
       <MenuSection />
       <PopoverSection />
@@ -680,6 +682,44 @@ function SegmentedSection() {
         ]}
         value={show}
       />
+    </Card>
+  );
+}
+
+function TabsSection() {
+  return (
+    <Card>
+      <SectionTitle>Tabs</SectionTitle>
+      <Tabs defaultValue="one">
+        <TabsList>
+          <TabsTrigger value="one">Overview</TabsTrigger>
+          <TabsTrigger value="two">Details</TabsTrigger>
+          <TabsTrigger disabled value="three">
+            Disabled
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="one">
+          <p className="text-muted-foreground text-xs">The first tab's panel.</p>
+        </TabsContent>
+        <TabsContent value="two">
+          <p className="text-muted-foreground text-xs">The second tab's panel.</p>
+        </TabsContent>
+      </Tabs>
+      <Tabs defaultValue="one">
+        <TabsList variant="line">
+          <TabsTrigger value="one">Overview</TabsTrigger>
+          <TabsTrigger value="two">Details</TabsTrigger>
+          <TabsTrigger disabled value="three">
+            Disabled
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="one">
+          <p className="text-muted-foreground text-xs">Line-variant tabs — the strip the detail pane uses.</p>
+        </TabsContent>
+        <TabsContent value="two">
+          <p className="text-muted-foreground text-xs">The second tab's panel.</p>
+        </TabsContent>
+      </Tabs>
     </Card>
   );
 }
