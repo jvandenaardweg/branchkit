@@ -104,7 +104,7 @@ export function ReviewChangesScreen({
 }
 
 /** The Schema view: the worktree's classified migration SQL, refetched by Refresh. */
-function SchemaDiffView({ projectId, worktree }: { projectId: string; worktree: WorktreeNode }) {
+export function SchemaDiffView({ projectId, worktree }: { projectId: string; worktree: WorktreeNode }) {
   const [diff, setDiff] = useState<MigrationDiff | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

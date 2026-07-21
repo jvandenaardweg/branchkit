@@ -62,7 +62,7 @@ import {
   ZoomOutIcon,
 } from "./icons";
 import { HookToolRow } from "./integration-card-parts";
-import { DiffLoading, MigrationRow } from "./review-changes-screen";
+import { DiffLoading, MigrationRow } from "./schema-diff-view";
 import { SetupStepIcon } from "./setup-step-icon";
 import { type StatusTone, StatusToneIcon } from "./status-pill";
 import { ConfirmDialog } from "./ui/confirm-dialog";

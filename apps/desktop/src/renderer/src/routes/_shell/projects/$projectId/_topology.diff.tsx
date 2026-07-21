@@ -1,6 +1,6 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 
-import { DiffLoading, ReviewChangesScreen, type ReviewChangesView } from "../../../../components/review-changes-screen";
+import { DiffLoading, ReviewChangesScreen, type ReviewChangesView } from "../../../../components/schema-diff-view";
 import { useTopologyView } from "../../../../components/topology-view-context";
 
 // Exported so the generated route tree can name this route's search type (TS4023 otherwise).
