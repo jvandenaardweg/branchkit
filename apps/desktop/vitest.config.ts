@@ -27,6 +27,7 @@ export default defineConfig({
         "src/renderer/src/lib/relative-time.ts",
         "src/renderer/src/lib/selection.ts",
         "src/renderer/src/lib/setup-project-schema.ts",
+        "src/renderer/src/lib/sidebar-worktrees.ts",
         "src/renderer/src/lib/worktree-order.ts",
       ],
       exclude: [
