@@ -6,7 +6,7 @@ import { Spinner } from "@branchkit/ui/components/spinner";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ActionKind, ActionRequest, ProjectSummary, TopologyGraph } from "@shared/domain";
-import { memo, type PointerEvent, type ReactNode, type Ref, useCallback, useMemo, useRef, useState } from "react";
+import { memo, type PointerEvent, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
 import { useTopologyData } from "../hooks/topology-data-context";
 import { useActionRunner } from "../hooks/use-action-runner";
@@ -14,12 +14,10 @@ import { usePersistedNumber } from "../hooks/use-persisted-number";
 import { isMac } from "../lib/platform";
 import type { DetailTab, SelectionId } from "../lib/selection";
 import { ActivityLog } from "./activity-log";
-import { DashboardTable } from "./dashboard-table";
 import { DetailPanel } from "./detail-panel";
 import { ErrorBoundary } from "./error-boundary";
 import { ChevronRightIcon, RefreshIcon, XIcon } from "./icons";
 import { MainCheckoutBanner } from "./main-checkout-banner";
-import { OrphansButton } from "./orphans-button";
 import { ProjectAvatar } from "./project-sidebar";
 import { ProvisioningExplainer } from "./provisioning-explainer";
 import { PruneButton } from "./prune-button";
@@ -53,9 +51,6 @@ function useSetProtectedHandler(projectId: string) {
 const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.85;
 const SPLIT_DEFAULT = 0.667;
-const DETAIL_MIN = 280;
-const DETAIL_MAX = 560;
-const DETAIL_DEFAULT = 380;
 
 /**
  * The topology layout: the project Header plus a context carrying the live graph +
@@ -81,8 +76,6 @@ export function TopologyView({
 }) {
   const { graph, error, loading, refresh } = useTopologyData();
   const { busy, busyRequest, cancel, clear, events, run } = useActionRunner(project.id, refresh);
-  const reachable = graph?.reachable ?? !error;
-  const handleSetProtected = useSetProtectedHandler(project.id);
 
   const contextValue = useMemo<TopologyViewContextValue>(
     () => ({ busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId, setTab, tab }),
@@ -91,17 +84,7 @@ export function TopologyView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Header
-        busy={busy}
-        graph={graph}
-        loading={loading}
-        onAction={run}
-        onRefresh={refresh}
-        onSetProtected={handleSetProtected}
-        project={project}
-        reachable={reachable}
-        selectedId={selectedId}
-      />
+      <Header busy={busy} graph={graph} loading={loading} onAction={run} onRefresh={refresh} project={project} selectedId={selectedId} />
       <TopologyViewContext.Provider value={contextValue}>
         <ActivityLogContext.Provider value={events}>{children}</ActivityLogContext.Provider>
       </TopologyViewContext.Provider>
@@ -110,11 +93,11 @@ export function TopologyView({
 }
 
 /**
- * The split-panes body (canvas + detail over the activity log + dashboard), rendered by
- * the topology index route. Reads the live graph/action state from `useTopologyView`;
- * navigation (open integrations, view a worktree's schema changes) is injected by the
- * route so this stays presentation-only. The split fraction persists to localStorage, so
- * it survives this component unmounting on a trip to the diff route.
+ * Layout B: the always-visible canvas on top, the full-width detail pane below the
+ * resizable seam, the activity log strip at the bottom. Rendered by the topology index
+ * route; reads the live graph/action state from `useTopologyView`. Navigation (open
+ * integrations, view a worktree's schema changes) is injected by the route so this
+ * stays presentation-only. The split fraction persists to localStorage.
  */
 export function TopologyPanes({
   onOpenIntegrations,
@@ -126,10 +109,6 @@ export function TopologyPanes({
   const { busy, busyRequest, cancel, clear, error, graph, loading, project, refresh, run, selectedId, setSelectedId } = useTopologyView();
 
   const [topFraction, setTopFraction] = usePersistedNumber("branchkit:topologySplit", SPLIT_DEFAULT, { min: SPLIT_MIN, max: SPLIT_MAX });
-  // Collapsing the worktrees table hands its space back to the canvas: the top pane
-  // grows, the bottom pane shrinks to its header bars, and the resize seam goes away.
-  const [worktreesExpanded, setWorktreesExpanded] = useState(true);
-  const toggleWorktreesExpanded = useCallback(() => setWorktreesExpanded((prev) => !prev), []);
   const [dragging, setDragging] = useState(false);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const topPaneRef = useRef<HTMLDivElement | null>(null);
@@ -138,15 +117,6 @@ export function TopologyPanes({
   const grabOffsetRef = useRef(0);
   // Live value during a drag; committed to state ONCE on pointerup.
   const liveFractionRef = useRef(topFraction);
-
-  // The detail pane is resized the same way: its width persists, and the canvas↔detail
-  // seam maps the detail pane's left edge to the cursor (measuring from the top pane's
-  // right edge so growing the pane means dragging left).
-  const [detailWidth, setDetailWidth] = usePersistedNumber("branchkit:detailWidth", DETAIL_DEFAULT, { min: DETAIL_MIN, max: DETAIL_MAX });
-  const [detailDragging, setDetailDragging] = useState(false);
-  const detailPaneRef = useRef<HTMLElement | null>(null);
-  const detailGrabOffsetRef = useRef(0);
-  const liveDetailWidthRef = useRef(detailWidth);
 
   const reachable = graph?.reachable ?? !error;
   const handleCloseDetail = useCallback(() => setSelectedId(null), [setSelectedId]);
@@ -174,25 +144,8 @@ export function TopologyPanes({
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
   };
 
-  const handleDetailMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!detailDragging) {
-      return;
-    }
-    const rect = topPaneRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) {
-      return;
-    }
-    const raw = rect.right - event.clientX + detailGrabOffsetRef.current;
-    const width = Math.min(DETAIL_MAX, Math.max(DETAIL_MIN, raw));
-    liveDetailWidthRef.current = width;
-    if (detailPaneRef.current) {
-      detailPaneRef.current.style.width = `${width}px`;
-    }
-    event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));
-  };
-
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", (dragging || detailDragging) && "select-none")}>
+    <div className={cn("flex min-h-0 flex-1 flex-col", dragging && "select-none")}>
       {graph && !graph.reachable ? (
         // The gallery's documented screen-level banner (Notice lg red); Notice's Alert base
         // also carries role=alert, so the banner is announced when it appears.
@@ -209,150 +162,85 @@ export function TopologyPanes({
 
       <div className="flex min-h-0 flex-1 flex-col" ref={splitRef}>
         <div
-          className={cn("flex overflow-hidden", worktreesExpanded ? "min-h-[180px] shrink-0 grow-0" : "min-h-0 flex-1")}
+          className="relative min-h-[180px] shrink-0 grow-0 overflow-hidden"
           ref={topPaneRef}
-          style={worktreesExpanded ? { flexBasis: `${topFraction * 100}%` } : undefined}
+          style={{ flexBasis: `${topFraction * 100}%` }}
         >
-          <div className="relative min-w-0 flex-1">
-            <CanvasChrome down={!reachable} />
-            {graph ? (
-              <TopologyCanvas
-                baseName={project.naming.baseDbName}
-                graph={graph}
-                onRefresh={refresh}
-                onSelect={setSelectedId}
-                selectedId={selectedId}
-                snapshotName={project.naming.snapshotDbName}
-              />
-            ) : (
-              <CanvasFallback error={error} loading={loading} onRetry={refresh} />
-            )}
-          </div>
-
-          <div
-            aria-label="Resize details panel"
-            aria-orientation="vertical"
-            aria-valuemax={DETAIL_MAX}
-            aria-valuemin={DETAIL_MIN}
-            aria-valuenow={Math.round(detailWidth)}
-            aria-valuetext={`${Math.round(detailWidth)} pixels`}
-            className={cn(
-              "group relative z-10 w-px shrink-0 cursor-col-resize outline-none transition-colors focus-visible:bg-ring",
-              detailDragging ? "bg-ring" : "bg-border hover:bg-border-strong"
-            )}
-            onDoubleClick={() => setDetailWidth(DETAIL_DEFAULT)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                event.preventDefault();
-                setDetailWidth(detailWidth + (event.key === "ArrowLeft" ? 10 : -10));
-              }
-            }}
-            onPointerDown={(event) => {
-              const pane = detailPaneRef.current;
-              detailGrabOffsetRef.current = pane ? event.clientX - pane.getBoundingClientRect().left : 0;
-              liveDetailWidthRef.current = detailWidth; // seed so a zero-move drag commits the current value
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setDetailDragging(true);
-            }}
-            onPointerMove={handleDetailMove}
-            onPointerUp={(event) => {
-              event.currentTarget.releasePointerCapture(event.pointerId);
-              setDetailDragging(false);
-              setDetailWidth(liveDetailWidthRef.current);
-            }}
-            role="separator"
-            tabIndex={0}
-          >
-            <div className="absolute -inset-x-2 inset-y-0" />
-          </div>
-
+          <CanvasChrome down={!reachable} />
           {graph ? (
-            // Panel-scoped boundary: a render crash in a detail component must not drop
-            // the whole window mid-operation (the action keeps running in main).
-            <ErrorBoundary variant="panel">
-              <DetailPanel
-                busy={busy}
-                busyWorktreePath={busyRequest?.worktreePath ?? null}
-                graph={graph}
-                naming={project.naming}
-                onAction={run}
-                onClose={handleCloseDetail}
-                onSetProtected={handleSetProtected}
-                onViewChanges={onViewChanges}
-                projectId={project.id}
-                reachable={reachable}
-                ref={detailPaneRef}
-                selectedId={selectedId}
-                width={detailWidth}
-              />
-            </ErrorBoundary>
+            <TopologyCanvas
+              baseName={project.naming.baseDbName}
+              graph={graph}
+              onRefresh={refresh}
+              onSelect={setSelectedId}
+              selectedId={selectedId}
+              snapshotName={project.naming.snapshotDbName}
+            />
           ) : (
-            <DetailPanelPlaceholder error={error} loading={loading} ref={detailPaneRef} width={detailWidth} />
+            <CanvasFallback error={error} loading={loading} onRetry={refresh} />
           )}
         </div>
 
-        {worktreesExpanded ? null : (
-          // The seam is not draggable while the bottom pane is content-sized — keep just the hairline.
-          <div className="h-px shrink-0 bg-border" />
-        )}
-        {worktreesExpanded ? (
-          <div
-            aria-label="Resize activity log"
-            aria-orientation="horizontal"
-            aria-valuemax={85}
-            aria-valuemin={25}
-            aria-valuenow={Math.round(topFraction * 100)}
-            aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
-            className={cn(
-              "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
-              dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
-            )}
-            onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                event.preventDefault();
-                setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
-              }
-            }}
-            onPointerDown={(event) => {
-              const topPane = splitRef.current?.firstElementChild;
-              grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
-              liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setDragging(true);
-            }}
-            onPointerMove={handleDividerMove}
-            onPointerUp={(event) => {
-              event.currentTarget.releasePointerCapture(event.pointerId);
-              setDragging(false);
-              setTopFraction(liveFractionRef.current);
-            }}
-            role="separator"
-            tabIndex={0}
-          >
-            <div className="absolute inset-x-0 -inset-y-2" />
-          </div>
-        ) : null}
-
-        <div className={cn("flex min-h-0 flex-col", worktreesExpanded ? "flex-1" : "shrink-0")}>
-          <ActivityLog
-            busy={busy !== null}
-            // With the bottom pane content-sized, the log's percentage cap no longer resolves —
-            // swap in a viewport cap so a long scrollback can't push the panes off-screen.
-            className={worktreesExpanded ? undefined : "max-h-[40vh]"}
-            onCancel={cancel}
-            onClear={clear}
-          />
-          {graph ? (
-            <DashboardTable
-              expanded={worktreesExpanded}
-              graph={graph}
-              onSelect={setSelectedId}
-              onToggleExpanded={toggleWorktreesExpanded}
-              selectedId={selectedId}
-            />
-          ) : null}
+        <div
+          aria-label="Resize detail pane"
+          aria-orientation="horizontal"
+          aria-valuemax={85}
+          aria-valuemin={25}
+          aria-valuenow={Math.round(topFraction * 100)}
+          aria-valuetext={`Top pane ${Math.round(topFraction * 100)} percent`}
+          className={cn(
+            "group relative z-10 h-px shrink-0 cursor-row-resize outline-none transition-colors focus-visible:bg-ring",
+            dragging ? "bg-ring" : "bg-border hover:bg-border-strong"
+          )}
+          onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
+            }
+          }}
+          onPointerDown={(event) => {
+            const topPane = splitRef.current?.firstElementChild;
+            grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
+            liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDragging(true);
+          }}
+          onPointerMove={handleDividerMove}
+          onPointerUp={(event) => {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            setDragging(false);
+            setTopFraction(liveFractionRef.current);
+          }}
+          role="separator"
+          tabIndex={0}
+        >
+          <div className="absolute inset-x-0 -inset-y-2" />
         </div>
+
+        {/* Panel-scoped boundary: a render crash in a detail component must not drop
+            the whole window mid-operation (the action keeps running in main). */}
+        <ErrorBoundary variant="panel">
+          <DetailPanel
+            busy={busy}
+            busyWorktreePath={busyRequest?.worktreePath ?? null}
+            error={error}
+            graph={graph}
+            loading={loading}
+            naming={project.naming}
+            onAction={run}
+            onClose={handleCloseDetail}
+            onOpenIntegrations={onOpenIntegrations}
+            onSelect={setSelectedId}
+            onSetProtected={handleSetProtected}
+            onViewChanges={onViewChanges}
+            projectId={project.id}
+            reachable={reachable}
+            selectedId={selectedId}
+          />
+        </ErrorBoundary>
+
+        <ActivityLog busy={busy !== null} className="max-h-[40vh]" onCancel={cancel} onClear={clear} />
       </div>
     </div>
   );
@@ -389,9 +277,7 @@ const Header = memo(function Header({
   loading,
   onAction,
   onRefresh,
-  onSetProtected,
   project,
-  reachable,
   selectedId,
 }: {
   busy: ActionKind | null;
@@ -399,9 +285,7 @@ const Header = memo(function Header({
   loading: boolean;
   onAction: (request: ActionRequest) => void;
   onRefresh: () => void;
-  onSetProtected: (dbName: string, value: boolean) => void;
   project: ProjectSummary;
-  reachable: boolean;
   selectedId: SelectionId;
 }) {
   const crumb = selectionCrumb(selectedId, graph);
@@ -421,9 +305,6 @@ const Header = memo(function Header({
       </nav>
 
       <div className="app-no-drag flex items-center gap-2">
-        {graph && graph.orphans.length > 0 ? (
-          <OrphansButton busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />
-        ) : null}
         <Tooltip content="Run git fetch origin now so drift warnings reflect the latest origin state.">
           <Button
             disabled={busy !== null}
@@ -492,27 +373,6 @@ function CanvasChrome({ down }: { down: boolean }) {
         {down ? "Postgres unreachable" : "Connected"}
       </Badge>
     </div>
-  );
-}
-
-function DetailPanelPlaceholder({
-  error,
-  loading,
-  ref,
-  width,
-}: {
-  error: string | null;
-  loading: boolean;
-  ref?: Ref<HTMLElement>;
-  width: number;
-}) {
-  return (
-    <aside className="flex shrink-0 flex-col bg-card" ref={ref} style={{ width }}>
-      <div className="flex h-[52px] shrink-0 items-center border-border border-b px-4">
-        <span className="font-medium text-foreground text-sm">Details</span>
-      </div>
-      <EmptyState className="flex-1 p-6" title={loading ? "Loading topology…" : (error ?? "No data")} tone={loading ? "muted" : "red"} />
-    </aside>
   );
 }
 

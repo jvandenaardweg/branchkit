@@ -1,6 +1,7 @@
 import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
+import { Card } from "@branchkit/ui/components/card";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
 import {
   DropdownMenu,
@@ -12,22 +13,14 @@ import {
 import { Notice } from "@branchkit/ui/components/notice";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { DataDiffPayload } from "@shared/api";
-import type {
-  ActionKind,
-  ActionRequest,
-  CollationMismatch,
-  MigrationDiffCounts,
-  MigrationStatus,
-  TableDataDiff,
-  WorktreeNode,
-} from "@shared/domain";
+import type { ActionKind, ActionRequest, MigrationDiffCounts, MigrationStatus, TableDataDiff, WorktreeNode } from "@shared/domain";
 import { useEffect, useState } from "react";
 
 import { useNow } from "../../hooks/use-now";
 import { copyText } from "../../lib/copy-text";
-import { relativeTime, relativeTimeFromIso } from "../../lib/relative-time";
+import { relativeTime, relativeTimeFromEpochSeconds, relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
-import { EllipsisIcon, RefreshIcon } from "../icons";
+import { EllipsisIcon, LockIcon, RefreshIcon } from "../icons";
 import {
   connectionsActiveLabel,
   InlineStatus,
@@ -36,30 +29,40 @@ import {
   migrationSummaryLine,
   NodeMetaLine,
   RoleBadge,
+  StatusDot,
   unmergedMigrationsWarning,
   type WorktreeVerdict,
-  worktreeVerdict,
 } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { SectionTitle } from "../ui/section-header";
 import { useToast } from "../ui/toast";
 import { CopyField, DetailRow, PathField } from "./fields";
 
-/** The pane header's title for a worktree: the database name (truncated) plus identity badges. */
-export function WorktreeHeaderTitle({ worktree }: { worktree: WorktreeNode }) {
+/**
+ * The pane header's title for a worktree: verdict dot + branch + database identity,
+ * with the current/protected badges. The dot carries the same core verdict as the
+ * sidebar row and the Promote gate — computed once by the DetailPanel.
+ */
+export function WorktreeHeaderTitle({ verdict, worktree }: { verdict: WorktreeVerdict; worktree: WorktreeNode }) {
   const pinned = Boolean(worktree.meta.protectedAt);
   return (
     <>
-      <span className="min-w-0 truncate text-foreground text-sm" title={worktree.dbName}>
+      <StatusDot title={verdict.headline} tone={verdict.tone} />
+      <span className="min-w-0 truncate font-medium text-foreground text-sm" title={worktree.branch ?? undefined}>
+        {worktree.branch ?? "(detached)"}
+      </span>
+      <span className="min-w-0 truncate font-mono text-muted-foreground text-xs" title={worktree.dbName}>
         {worktree.dbName}
       </span>
+      {worktree.dbExists ? <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{worktree.sizeLabel}</span> : null}
       {worktree.isCurrent ? (
         <Badge className="shrink-0" tone="green">
           current
         </Badge>
       ) : null}
       {worktree.dbExists && pinned ? (
-        <Badge className="shrink-0" tone="green">
-          protected
+        <Badge aria-label="Protected" className="shrink-0" tone="green">
+          <LockIcon aria-hidden className="size-3" />
         </Badge>
       ) : null}
     </>
@@ -151,8 +154,6 @@ export function WorktreeHeaderActions({
 }
 
 export function WorktreeDetail({
-  baseCollationMismatch,
-  baseDbName,
   busy,
   busyWorktreePath,
   onAction,
@@ -160,12 +161,9 @@ export function WorktreeDetail({
   projectId,
   reachable,
   snapshotReady,
+  verdict,
   worktree,
 }: {
-  /** Base's collation mismatch (if any) — promote is blocked until it is repaired. */
-  baseCollationMismatch: CollationMismatch | null;
-  /** The base database's name — the promote confirm names exactly what gets overwritten. */
-  baseDbName: string;
   busy: ActionKind | null;
   /** The in-flight action's target worktree (if any) — busy labels only show when it is THIS worktree. */
   busyWorktreePath: string | null;
@@ -181,6 +179,8 @@ export function WorktreeDetail({
    * (syncSnapshotBeforeClone builds a missing snapshot before cloning).
    */
   snapshotReady: boolean;
+  /** Computed ONCE by the DetailPanel and shared with the header dot + Promote gate. */
+  verdict: WorktreeVerdict;
   worktree: WorktreeNode;
 }) {
   const now = useNow();
@@ -190,16 +190,9 @@ export function WorktreeDetail({
   const busyHere = busyWorktreePath === worktree.path;
   const { meta, migrations } = worktree;
   const pinned = Boolean(meta.protectedAt);
-  const verdict = worktreeVerdict({
-    baseCollationMismatch,
-    dbExists: worktree.dbExists,
-    migrations,
-    reachable,
-    slugCollisionBranches: worktree.slugCollisionBranches,
-  });
   // When migrations are the blocking verdict (ahead/behind/pending — higher precedence than
   // slug collision / collation), fold that message together with the "View schema changes"
-  // entry point into one bordered section instead of the generic top verdict slot.
+  // entry point into one full-width section instead of the generic top verdict slot.
   const migrationIssue =
     reachable &&
     worktree.dbExists &&
@@ -215,12 +208,7 @@ export function WorktreeDetail({
   const unmerged = unmergedMigrationsWarning(migrations);
 
   return (
-    <div className="flex flex-col gap-4">
-      <RoleBadge
-        info="This git branch's own database, cloned from the snapshot so it starts with the current schema and data. It's isolated from base and other branches — promoting it makes its schema and data the new base."
-        label="branch"
-        tone="purple"
-      />
+    <div className="@container flex flex-col gap-4 p-4">
       {migrationIssue ? (
         <MigrationSection
           counts={worktree.migrationDiffCounts}
@@ -232,116 +220,123 @@ export function WorktreeDetail({
         <VerdictBlock verdict={verdict} />
       )}
 
-      {reachable && worktree.dbExists ? (
-        <NodeMetaLine connections={worktree.connections} sizeLabel={worktree.sizeLabel}>
-          {meta.clonedAt ? (
-            <span title={new Date(meta.clonedAt).toLocaleString()}>cloned {relativeTimeFromIso(meta.clonedAt, now)}</span>
+      {/* Row-major card grid: single-column order stays sensible (status → actions → data → details → history). */}
+      <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-2">
+        <Card variant="inset">
+          <SectionTitle>Status</SectionTitle>
+          <RoleBadge
+            info="This git branch's own database, cloned from the snapshot so it starts with the current schema and data. It's isolated from base and other branches — promoting it makes its schema and data the new base."
+            label="branch"
+            tone="purple"
+          />
+          {reachable && worktree.dbExists ? (
+            <NodeMetaLine connections={worktree.connections} sizeLabel={worktree.sizeLabel}>
+              {meta.clonedAt ? (
+                <span title={new Date(meta.clonedAt).toLocaleString()}>cloned {relativeTimeFromIso(meta.clonedAt, now)}</span>
+              ) : null}
+            </NodeMetaLine>
           ) : null}
-        </NodeMetaLine>
-      ) : null}
-
-      {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
-
-      {reachable ? (
-        <div className="flex flex-col gap-2">
-          {worktree.dbExists ? (
-            <PromoteControl
-              baseDbName={baseDbName}
-              branch={worktree.branch ?? ""}
-              busy={busy}
-              busyHere={busyHere}
-              onConfirm={() => onAction({ kind: "promote", worktreePath: worktree.path })}
-              onReviewDiff={() => onViewChanges(worktree.path, "data")}
-              projectId={projectId}
-              promoteAllowed={verdict.promoteAllowed}
-              snapshotReady={snapshotReady}
-              unverified={!migrations.guarded}
-              worktreePath={worktree.path}
-            />
-          ) : null}
-
-          <Button
-            disabled={disabled || pinned || !snapshotReady}
-            loading={busy === "create" && busyHere}
-            onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
-            // With a DB, Promote is the primary action — keep re-clone quieter so only
-            // one filled button competes. Without a DB, create *is* the primary action.
-            variant={worktree.dbExists ? "outline" : "snapshot"}
-          >
-            {busy === "create" && busyHere ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
-          </Button>
-          {snapshotReady ? null : (
-            <p className="text-faint text-xs">
-              Waiting for snapshot… clones are created from the snapshot DB, which is being rebuilt right now.
+          {worktree.lastCommitAt === null ? null : (
+            <p className="text-muted-foreground text-xs tabular-nums">
+              <span title={new Date(worktree.lastCommitAt * 1000).toLocaleString()}>
+                last commit {relativeTimeFromEpochSeconds(worktree.lastCommitAt, now)}
+              </span>
             </p>
           )}
-          <ConfirmDialog
-            // snapshotReady too: a tray-initiated rebuild can start while this
-            // dialog is open (local busy can't see it) — don't let the confirm
-            // race a mid-restore snapshot.
-            confirmDisabled={disabled || !snapshotReady}
-            confirmLabel="Confirm re-clone"
-            description={recloneDescription}
-            onConfirm={() => {
-              onAction({ kind: "create", worktreePath: worktree.path });
-              setConfirmReclone(false);
-            }}
-            onOpenChange={setConfirmReclone}
-            open={confirmReclone}
-            title="Re-clone from snapshot?"
-            tone="snapshot"
-          >
-            {unmerged ? <Notice tone="amber">{unmerged.text}</Notice> : null}
-          </ConfirmDialog>
+          {worktree.lastCommitSubject ? (
+            <p className="truncate text-muted-foreground text-xs" title={worktree.lastCommitSubject}>
+              {worktree.lastCommitSubject}
+            </p>
+          ) : null}
+        </Card>
 
-          {worktree.dbExists && pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
-        </div>
-      ) : null}
-
-      {/* Full-bleed divider (cancels the panel's p-4) so metadata reads as its own section. */}
-      <div className="-mx-4 border-border border-t" />
-
-      {reachable && worktree.dbExists ? (
-        <DataVsBaseSection onViewChanges={onViewChanges} projectId={projectId} worktree={worktree} />
-      ) : null}
-
-      <Collapsible label="Details">
-        <CopyField label="database" value={worktree.dbName} />
-        <PathField label="path" value={worktree.path} />
-        {worktree.dbExists ? (
-          <>
-            <DetailRow label="migrations" value={migrationPillLabel(migrations).text} />
-            <DetailRow label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
-          </>
+        {reachable ? (
+          <Card variant="inset">
+            <SectionTitle>Actions</SectionTitle>
+            <Button
+              disabled={disabled || pinned || !snapshotReady}
+              loading={busy === "create" && busyHere}
+              onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
+              // With a DB, Promote (in the pane header) is the primary action — keep
+              // re-clone quieter. Without a DB, create *is* the primary action.
+              variant={worktree.dbExists ? "outline" : "snapshot"}
+            >
+              {busy === "create" && busyHere ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+            </Button>
+            {snapshotReady ? null : (
+              <p className="text-faint text-xs">
+                Waiting for snapshot… clones are created from the snapshot DB, which is being rebuilt right now.
+              </p>
+            )}
+            {worktree.dbExists && pinned ? <p className="text-faint text-xs">Protected — unprotect to re-clone or drop.</p> : null}
+            <ConfirmDialog
+              // snapshotReady too: a tray-initiated rebuild can start while this
+              // dialog is open (local busy can't see it) — don't let the confirm
+              // race a mid-restore snapshot.
+              confirmDisabled={disabled || !snapshotReady}
+              confirmLabel="Confirm re-clone"
+              description={recloneDescription}
+              onConfirm={() => {
+                onAction({ kind: "create", worktreePath: worktree.path });
+                setConfirmReclone(false);
+              }}
+              onOpenChange={setConfirmReclone}
+              open={confirmReclone}
+              title="Re-clone from snapshot?"
+              tone="snapshot"
+            >
+              {unmerged ? <Notice tone="amber">{unmerged.text}</Notice> : null}
+            </ConfirmDialog>
+          </Card>
         ) : null}
-      </Collapsible>
 
-      {meta.clonedFrom || meta.clonedAt || meta.lastPromotedAt ? (
-        <Collapsible label="History">
-          {meta.clonedFrom ? (
-            <DetailRow
-              label="cloned from"
-              value={
-                <span title={meta.clonedAt ? new Date(meta.clonedAt).toLocaleString() : undefined}>
-                  <span className="font-mono">{meta.clonedFrom}</span>
-                  {meta.clonedAt ? ` · ${relativeTimeFromIso(meta.clonedAt, now)}` : null}
-                </span>
-              }
-            />
-          ) : meta.clonedAt ? (
-            <DetailRow
-              label="cloned"
-              value={<span title={new Date(meta.clonedAt).toLocaleString()}>{relativeTimeFromIso(meta.clonedAt, now)}</span>}
-            />
+        {reachable && worktree.dbExists ? (
+          <Card variant="inset">
+            <DataVsBaseSection onViewChanges={onViewChanges} projectId={projectId} worktree={worktree} />
+          </Card>
+        ) : null}
+
+        <Card variant="inset">
+          <SectionTitle>Details</SectionTitle>
+          {worktree.connectionString ? <ConnectionField value={worktree.connectionString} /> : null}
+          <CopyField label="database" value={worktree.dbName} />
+          <PathField label="path" value={worktree.path} />
+          {worktree.dbExists ? (
+            <>
+              <DetailRow label="migrations" value={migrationPillLabel(migrations).text} />
+              <DetailRow label="connections" value={worktree.connections > 0 ? connectionsActiveLabel(worktree.connections) : "0 active"} />
+            </>
           ) : null}
-          {meta.lastPromotedAt ? (
-            <DetailRow
-              label="last promoted"
-              value={<span title={new Date(meta.lastPromotedAt).toLocaleString()}>{relativeTimeFromIso(meta.lastPromotedAt, now)}</span>}
-            />
-          ) : null}
-        </Collapsible>
-      ) : null}
+        </Card>
+
+        {meta.clonedFrom || meta.clonedAt || meta.lastPromotedAt ? (
+          <Card variant="inset">
+            <SectionTitle>History</SectionTitle>
+            {meta.clonedFrom ? (
+              <DetailRow
+                label="cloned from"
+                value={
+                  <span title={meta.clonedAt ? new Date(meta.clonedAt).toLocaleString() : undefined}>
+                    <span className="font-mono">{meta.clonedFrom}</span>
+                    {meta.clonedAt ? ` · ${relativeTimeFromIso(meta.clonedAt, now)}` : null}
+                  </span>
+                }
+              />
+            ) : meta.clonedAt ? (
+              <DetailRow
+                label="cloned"
+                value={<span title={new Date(meta.clonedAt).toLocaleString()}>{relativeTimeFromIso(meta.clonedAt, now)}</span>}
+              />
+            ) : null}
+            {meta.lastPromotedAt ? (
+              <DetailRow
+                label="last promoted"
+                value={<span title={new Date(meta.lastPromotedAt).toLocaleString()}>{relativeTimeFromIso(meta.lastPromotedAt, now)}</span>}
+              />
+            ) : null}
+          </Card>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -370,8 +365,7 @@ function MigrationSection({
   // ahead/behind block a promote (red); pending-only is a softer amber.
   const tone: "amber" | "red" = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
   return (
-    // -mx-4 cancels the pane's p-4 so the divider rules span the full pane width.
-    <div className="-mx-4 flex flex-col gap-3 border-border border-t border-b px-4 py-4">
+    <div className="flex flex-col gap-3">
       <Notice className="flex flex-col gap-1.5" tone={tone}>
         <p className="font-medium">{line.text}</p>
         {explanation ? <p>{explanation}</p> : null}
@@ -541,7 +535,12 @@ function DataVsBaseSection({
   );
 }
 
-function PromoteControl({
+/**
+ * The Promote button + its confirm dialog (data-diff advisory, unverified note).
+ * Lives in the worktree pane's HEADER row — exported for the DetailPanel; the verdict
+ * gate (`promoteAllowed`) is computed there alongside the header dot.
+ */
+export function PromoteControl({
   baseDbName,
   branch,
   busy,
@@ -582,6 +581,7 @@ function PromoteControl({
         disabled={busy !== null || !promoteAllowed || !snapshotReady}
         loading={busy === "promote" && busyHere}
         onClick={() => setOpen(true)}
+        size="sm"
         variant="snapshot"
       >
         {busy === "promote" && busyHere ? "Promoting…" : "Promote to base"}
