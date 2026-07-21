@@ -76,9 +76,17 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
 
 - `src/shared/` — `api.ts` (the IPC channel contract) and `domain.ts` (shared types; the
   migration/provenance/drift types are **type-only re-exports from core**, not re-declared).
-- `src/renderer/` — the React UI (components / hooks / lib). Promote-safety presentation
-  comes from `@branchkit/core/promote-presentation`; do **not** re-derive it. UI
-  conventions live in `.claude/rules/ui-conventions.md`.
+- `src/renderer/` — the React UI (components / hooks / lib). The project screen is a
+  Conductor-style layout: the active project's worktrees are sidebar rows (verdict dot +
+  git drift line, ⌘1–⌘9), the canvas keeps the top pane, and the selected node's detail
+  fills the full width below the seam — a worktree's pane is tabbed (Overview · Schema
+  changes · Data changes); no selection shows the project overview. Selection + tab live
+  in the project route's search params (`?sel`/`?tab`, validated in
+  `lib/selection.ts`); the single `useTopology` subscription is hoisted into
+  `TopologyDataProvider` (mounted in `_shell`), gated on the topology route MATCH — not
+  the raw `$projectId` param — so edit/settings screens never repoint main's poll/tray.
+  Promote-safety presentation comes from `@branchkit/core/promote-presentation`; do
+  **not** re-derive it. UI conventions live in `.claude/rules/ui-conventions.md`.
 - `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
   list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove|
   codex-setup`),

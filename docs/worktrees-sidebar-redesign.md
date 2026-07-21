@@ -1,6 +1,6 @@
 # Worktrees sidebar redesign
 
-Status: **agreed design, not yet implemented** · Branch: `claude/worktrees-sidebar-redesign-62zoti`
+Status: **implemented** (2026-07-21) · Branch: `claude/worktrees-sidebar-redesign-62zoti`
 
 Replace the bottom worktrees table (and the narrow right-hand detail rail) with a
 Conductor-style sidebar: worktree rows grouped under their project, and a full-width
