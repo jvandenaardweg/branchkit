@@ -1029,6 +1029,24 @@ describe("promoteWorktreeDb — guard", () => {
 describe("promoteWorktreeDb — success", () => {
   const paths = { source: "app_dev_wt_x", worktreePath: "/wt", mainWorktreePath: "/main" };
 
+  it("re-checks the guard after the preservation backup and refuses if the source drifted meanwhile", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.applied.set("app_dev", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
+    // Second read (the re-check) sees a migration applied to the source mid-promote.
+    let reads = 0;
+    adapter.listAppliedMigrations = () => Promise.resolve(++reads === 1 ? ["m1"] : ["m1", "m2"]);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
+    expect(reads).toBe(2);
+    expect(pg.dumps).toEqual([]); // base never replaced
+    expect(pg.dbs.has("app_dev")).toBe(true);
+  });
+
   it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass source -> base", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
