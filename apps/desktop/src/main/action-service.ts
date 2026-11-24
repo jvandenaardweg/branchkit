@@ -41,6 +41,12 @@ function isGitOnly(kind: ActionKind): boolean {
   return kind === "fetchOrigin";
 }
 
+/** Close a run's event stream as failed: the error line, then a non-zero exit. */
+function emitFailure(onEvent: OnEvent, message: string): void {
+  onEvent({ type: "error", data: message });
+  onEvent({ type: "exit", data: "1" });
+}
+
 /** Every side-effecting collaborator the service orchestrates — injectable for tests. */
 export interface ActionServicePorts {
   clearAppliedMigrationsCache(): void;
@@ -92,8 +98,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     const project = ports.getProject(projectId);
     if (!project) {
       const error = `project not found: ${projectId}`;
-      onEvent({ type: "error", data: error });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, error);
       return { code: 1, error };
     }
 
@@ -109,8 +114,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       : [...runControllers.values()].find((run) => run.projectId === projectId && !isGitOnly(run.kind));
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
-      onEvent({ type: "error", data: error });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, error);
       const result: ActionResult = { code: 1, error };
       ports.showNotification(notifier(result));
       return result;
@@ -199,8 +203,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
           ports.snapshotRuns.succeed(projectId, runId);
         }
       }
-      onEvent({ type: "error", data: message });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, message);
       const result: ActionResult = { code: 1, error: message };
       ports.showNotification(notifier(result));
       return result;
