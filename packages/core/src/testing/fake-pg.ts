@@ -6,7 +6,7 @@ export type AppliedState = string[] | "missing" | "error";
 /** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
 export type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
 
-/** Reverse of worktree-ops' escapeLikePrefix: LIKE pattern back to a literal prefix. */
+/** Reverse of db-catalog's escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {
   return pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
 }

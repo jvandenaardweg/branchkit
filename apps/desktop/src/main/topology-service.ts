@@ -345,7 +345,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 }
 
 /**
- * Single-entry cache for the polling connector, keyed by connection string ONLY —
+ * Single-entry cache for the poll's pooled connector, keyed by connection string ONLY —
  * deliberately not caching whole TopologyDeps: naming/migration settings can change
  * via projects:update without the connection string changing, and a whole-deps cache
  * would serve a stale adapter until restart. On swap the old pool is end()ed.
@@ -384,7 +384,7 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
   };
 }
 
-/** The exact topology deps the topology:get handler used to construct (8s read timeout). */
+/** The poll's topology deps for a project (pooled connector with an 8s read timeout, cached applied-migration reads). */
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
