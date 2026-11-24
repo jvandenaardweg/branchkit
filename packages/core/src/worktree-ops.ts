@@ -146,6 +146,7 @@ async function createEmptyDatabase(connector: PgConnector, dbName: string): Prom
 
 /** Replace `toDb` with a full (schema + data + migration history) copy of `fromDb` via dump/restore. */
 async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> {
+  assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await createEmptyDatabase(ctx.connector, toDb);
