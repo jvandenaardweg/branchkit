@@ -186,7 +186,11 @@ export class FakePg implements PgConnector, PgToolRunner {
       if (name && this.failCommentDbs.has(name)) {
         throw new Error(`fake: COMMENT rejected for "${name}"`);
       }
-      const raw = text.slice(text.indexOf("IS '") + 4, text.lastIndexOf("';")).replace(/''/g, "'");
+      // Mirrors Postgres' E'' literal: '' is a quote, \\ a backslash.
+      const raw = text
+        .slice(text.indexOf("IS E'") + 5, text.lastIndexOf("';"))
+        .replace(/''/g, "'")
+        .replace(/\\\\/g, "\\");
       if (name) {
         this.comments.set(name, JSON.parse(raw));
       }
