@@ -1,5 +1,6 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import {
+  AUTO_FETCH_INTERVAL_MINUTES,
   DEFAULT_DRIZZLE_MIGRATIONS_PATH,
   DEFAULT_PRISMA_MIGRATIONS_PATH,
   type ProjectInput,
@@ -100,13 +101,10 @@ const INJECTION_FORMAT_OPTIONS: ReadonlyArray<{ label: string; value: InjectionF
 ];
 
 /** Background fetch cadences; string values because Select works on strings — submit maps back to minutes. */
-const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
-  { label: "Off", value: "0" },
-  { label: "Every minute", value: "1" },
-  { label: "Every 5 minutes", value: "5" },
-  { label: "Every 10 minutes", value: "10" },
-  { label: "Every 15 minutes", value: "15" },
-];
+const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = AUTO_FETCH_INTERVAL_MINUTES.map((minutes) => ({
+  label: minutes === 0 ? "Off" : minutes === 1 ? "Every minute" : `Every ${minutes} minutes`,
+  value: String(minutes),
+}));
 
 /** Env files offered explicitly in the target-file Select, plus "auto"/"custom" sentinels. */
 const KNOWN_TARGET_FILES = [".env.local", ".env", ".env.development.local", ".env.development", ".envrc"] as const;
