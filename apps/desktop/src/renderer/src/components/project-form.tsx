@@ -27,6 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { useIpcResult } from "../hooks/use-ipc-result";
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
@@ -231,36 +232,24 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // Prefill the field with the stored connection string (decrypted in main), so it shows and
   // edits the real value. setValue on baseConnectionString is ignored by the autosave watch,
   // so hydrating on mount never triggers a save.
-  useEffect(() => {
-    let cancelled = false;
-    window.api.projects.connectionString(initial.id).then(
-      (value) => {
-        if (!cancelled && value) {
-          setValue("baseConnectionString", value);
-        }
-      },
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [initial.id, setValue]);
+  useIpcResult(
+    () => window.api.projects.connectionString(initial.id),
+    (value) => {
+      if (value) {
+        setValue("baseConnectionString", value);
+      }
+    },
+    () => {},
+    [initial.id, setValue]
+  );
 
   // The repo's origin remote as a browsable URL, shown disabled under the repository path.
-  useEffect(() => {
-    let cancelled = false;
-    window.api.projects.remoteUrl(initial.id).then(
-      (url) => {
-        if (!cancelled) {
-          setRemoteUrl(url);
-        }
-      },
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [initial.id]);
+  useIpcResult(
+    () => window.api.projects.remoteUrl(initial.id),
+    setRemoteUrl,
+    () => {},
+    [initial.id]
+  );
 
   const migrationType = watch("migration.type");
   // Reset the flat migrate-strategy/path fields to the new adapter's defaults whenever the
@@ -290,28 +279,13 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // is the active file-mode choice; cleared otherwise. Detection is fs-bound, so it runs
   // in main over IPC (the renderer can't scan the worktree).
   const [injectionPreview, setInjectionPreview] = useState<InjectionPreview | null>(null);
-  useEffect(() => {
-    if (injectionMode !== "file" || !injectionAutoDetect) {
-      setInjectionPreview(null);
-      return;
-    }
-    let cancelled = false;
-    window.api.projects.previewInjection(initial.id).then(
-      (preview) => {
-        if (!cancelled) {
-          setInjectionPreview(preview);
-        }
-      },
-      () => {
-        if (!cancelled) {
-          setInjectionPreview(null);
-        }
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [injectionMode, injectionAutoDetect, initial.id]);
+  const previewActive = injectionMode === "file" && injectionAutoDetect;
+  useIpcResult(
+    () => (previewActive ? window.api.projects.previewInjection(initial.id) : Promise.resolve(null)),
+    setInjectionPreview,
+    () => setInjectionPreview(null),
+    [previewActive, initial.id]
+  );
 
   // --- Autosave: debounced per-field persistence replaces an explicit Save button. ---
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

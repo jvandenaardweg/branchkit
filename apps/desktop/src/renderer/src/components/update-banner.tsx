@@ -3,6 +3,7 @@ import type { UpdateStatus } from "@shared/api";
 import { updatePresentation } from "@shared/update-presentation";
 import { useEffect, useState } from "react";
 
+import { useIpcResult } from "../hooks/use-ipc-result";
 import { isMac } from "../lib/platform";
 import { ChangelogDialog } from "./changelog-dialog";
 import { CircleCheckIcon, DownloadIcon, WarningIcon } from "./icons";
@@ -39,20 +40,9 @@ export function UpdateBanner() {
   const [busy, setBusy] = useState(false);
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(() => localStorage.getItem(DISMISS_KEY));
 
-  useEffect(() => {
-    let cancelled = false;
-    // Replay the last status for a window that opened after a check already ran.
-    window.api.update.getStatus().then((initial) => {
-      if (!cancelled) {
-        setStatus(initial);
-      }
-    });
-    const unsubscribe = window.api.update.onStatus((next) => setStatus(next));
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, []);
+  // Replay the last status for a window that opened after a check already ran.
+  useIpcResult(() => window.api.update.getStatus(), setStatus, undefined, []);
+  useEffect(() => window.api.update.onStatus((next) => setStatus(next)), []);
 
   const model = updatePresentation(status);
   if (!model.visible) {
