@@ -109,13 +109,20 @@ async function databasesExist(connector: PgConnector, dbNames: string[]): Promis
   });
 }
 
+/**
+ * The one DROP statement every drop site runs. No existence pre-check: IF EXISTS
+ * already handles absence (a NOTICE, not an error), and the check cost a full
+ * connect/disconnect per drop site. WITH (FORCE) (Postgres 13+) terminates remaining
+ * connections atomically, avoiding a terminate -> drop race if a client reconnects
+ * in between. Callers must have passed `dbName` through `assertSafeIdentifier`.
+ */
+function dropDatabaseSql(dbName: string): string {
+  return `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`;
+}
+
 async function dropDatabase(connector: PgConnector, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
-  // No existence pre-check: IF EXISTS already handles absence (a NOTICE, not an
-  // error), and the check cost a full connect/disconnect per drop site.
-  // WITH (FORCE) (Postgres 13+) terminates remaining connections atomically,
-  // avoiding a terminate -> drop race if a client reconnects in between.
-  await connector.withClient("postgres", (client) => client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`));
+  await connector.withClient("postgres", (client) => client.query(dropDatabaseSql(dbName)));
 }
 
 /**
@@ -188,12 +195,27 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
   }
-  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)`, async () => {
+  await rebuildSnapshotStep(ctx, "dump");
+  log(ctx, `snapshot ready: ${snapshotDbName}`);
+}
+
+/**
+ * The "refresh-snapshot" step shared by {@link refreshSnapshot} (dump/restore, so the
+ * live base keeps its connections) and {@link replaceBaseAndSnapshot} (TEMPLATE, as
+ * base was just rebuilt): rebuild the snapshot from base and stamp `snapshotAt`.
+ */
+async function rebuildSnapshotStep(ctx: WorktreeOpsContext, clone: "dump" | "template"): Promise<void> {
+  const { baseDbName, snapshotDbName } = ctx.naming;
+  const method = clone === "template" ? "TEMPLATE" : "pg_dump | pg_restore";
+  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (${method})`, async () => {
     ctx.onSnapshotRebuildStart?.();
-    await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    if (clone === "template") {
+      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
+    } else {
+      await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    }
     await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
   });
-  log(ctx, `snapshot ready: ${snapshotDbName}`);
 }
 
 /** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
@@ -232,16 +254,21 @@ export async function repairCollation(ctx: WorktreeOpsContext): Promise<void> {
   log(ctx, `collation repaired: ${baseDbName}`);
 }
 
-export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
-  assertNamingSafe(ctx.naming);
+/** Refuse `verb`-ing `name` unless it is a backup database (never base or the snapshot). */
+function assertBackupDb(naming: NamingConfig, name: string, verb: "drop" | "restore"): void {
+  assertNamingSafe(naming);
   assertSafeIdentifier("database name", name);
-  const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
-  if (!isBackupDbName(name, ctx.naming)) {
-    throw new RefusalError(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+  const { baseDbName, snapshotDbName, backupInfix } = naming;
+  if (!isBackupDbName(name, naming)) {
+    throw new RefusalError(`refusing to ${verb} "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new RefusalError(`refusing to drop protected database "${name}"`);
+    throw new RefusalError(`refusing to ${verb} protected database "${name}"${verb === "restore" ? " onto itself" : ""}`);
   }
+}
+
+export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
+  assertBackupDb(ctx.naming, name, "drop");
   await assertNotProtectedDb(ctx.connector, name);
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
@@ -282,15 +309,7 @@ export async function backupBehindMain(
  * source, so the backup being restored survives.
  */
 export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void> {
-  assertNamingSafe(ctx.naming);
-  assertSafeIdentifier("database name", name);
-  const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
-  if (!isBackupDbName(name, ctx.naming)) {
-    throw new RefusalError(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
-  }
-  if (name === baseDbName || name === snapshotDbName) {
-    throw new RefusalError(`refusing to restore protected database "${name}" onto itself`);
-  }
+  assertBackupDb(ctx.naming, name, "restore");
   if (!(await databaseExists(ctx.connector, name))) {
     throw new Error(`backup database "${name}" does not exist — nothing to restore`);
   }
@@ -375,11 +394,7 @@ async function replaceBaseAndSnapshot(
       }
     );
 
-    await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (TEMPLATE)`, async () => {
-      ctx.onSnapshotRebuildStart?.();
-      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
-      await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
-    });
+    await rebuildSnapshotStep(ctx, "template");
   } catch (error) {
     if (backup) {
       ctx.onEvent({
@@ -667,7 +682,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
         skipped.push(dbName);
         continue;
       }
-      await client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`);
+      await client.query(dropDatabaseSql(dbName));
       log(ctx, `dropped ${dbName}`);
       dropped.push(dbName);
     }
@@ -756,7 +771,7 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   // fail-fast preserved — the first error aborts with prior drops already logged.
   await ctx.connector.withClient("postgres", async (client) => {
     for (const { name } of managed) {
-      await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);`);
+      await client.query(dropDatabaseSql(name));
       log(ctx, `dropped ${name}`);
       dropped.push(name);
     }
