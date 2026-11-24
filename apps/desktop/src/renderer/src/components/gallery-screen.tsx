@@ -321,6 +321,10 @@ function BadgesSection() {
           Ghost
         </Button>
       </Notice>
+      <Notice className="flex flex-col gap-3" outline size="panel" tone="red">
+        <h2 className="font-medium text-red text-sm">Outline red notice (size="panel")</h2>
+        <p className="text-muted-foreground text-xs">Toned border only, no fill or token re-scoping — the settings danger zone.</p>
+      </Notice>
       <Notice flush size="lg" tone="amber">
         Flush amber notice (lg) — edge-to-edge strip under a header (square corners, bottom border only).
       </Notice>
