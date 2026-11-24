@@ -130,8 +130,8 @@ const PROMOTE_DIFF_BUDGET_MS = 10_000;
  * confirmDestructive refuses instantly, so a guaranteed refusal must not first
  * pay a two-database scan.
  */
-async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<string> {
-  if (!process.stdin.isTTY) {
+async function promoteDataDiffLine(deps: CommandDeps, cli: CliContext, dbName: string): Promise<string> {
+  if (!deps.isInteractive()) {
     return "";
   }
   const controller = new AbortController();
@@ -201,7 +201,7 @@ export async function runPromote(
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   // Only when someone is actually reading the prompt — `--yes` callers shouldn't
   // pay for a scan of both databases.
-  const dataLine = args.yes ? "" : await promoteDataDiffLine(cli, dbName);
+  const dataLine = args.yes ? "" : await promoteDataDiffLine(deps, cli, dbName);
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).${dataLine}`;
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;

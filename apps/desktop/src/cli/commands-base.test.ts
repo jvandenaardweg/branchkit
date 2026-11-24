@@ -41,6 +41,7 @@ describe("DEFAULT_DEPS fetchOrigin (TTY gate)", () => {
 describe("DEFAULT_DEPS process boundaries", () => {
   it("pgToolsAvailable probes the bundled root and confirm honors --yes without prompting", async () => {
     expect(typeof DEFAULT_DEPS.pgToolsAvailable()).toBe("boolean");
+    expect(typeof DEFAULT_DEPS.isInteractive()).toBe("boolean");
     await expect(DEFAULT_DEPS.confirm("prompt", true)).resolves.toBe(true);
   });
 
