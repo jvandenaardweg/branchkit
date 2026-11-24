@@ -100,14 +100,14 @@ export function note(message: string): void {
 }
 
 /**
- * Destructive gate: prints "aborted." and returns false when declined, so every
- * command aborts with the same copy.
+ * Destructive gate: notes "aborted." on stderr and returns false when declined, so
+ * every command aborts with the same copy and stdout stays data-only under --json.
  */
-export async function confirmOrAbort(deps: CommandDeps, print: Print, prompt: string, yes: boolean): Promise<boolean> {
+export async function confirmOrAbort(deps: CommandDeps, prompt: string, yes: boolean): Promise<boolean> {
   if (await deps.confirm(prompt, yes)) {
     return true;
   }
-  print("aborted.");
+  note("aborted.");
   return false;
 }
 

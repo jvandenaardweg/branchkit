@@ -447,7 +447,7 @@ describe("runCreate", () => {
 
     await runCreate({ json: false, worktree: "/wt", yes: false }, deps, print);
 
-    expect(lines).toEqual(["aborted."]);
+    expect(lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(pg.applied.get("app_wt_feature_foo")).toEqual(["precious"]);
   });
 
@@ -493,7 +493,7 @@ describe("runDrop", () => {
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
     await runDrop({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dbs.has("app_wt_feature_foo")).toBe(true);
 
     const accepted = fakeDeps();
@@ -608,7 +608,7 @@ describe("runPromote", () => {
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
     await runPromote({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dumps).toEqual([]);
 
     const accepted = fakeDeps();

@@ -119,7 +119,7 @@ describe("runBackupDrop", () => {
 
     expect(calls).toContainEqual(["confirm", expect.stringContaining('DROPS the backup database "app_dev_bak_20260101000000"'), false]);
     expect(pg.dbs.has("app_dev_bak_20260101000000")).toBe(true);
-    expect(lines).toEqual(["aborted."]);
+    expect(lines).toEqual([]); // "aborted." goes to stderr, never stdout
   });
 });
 
@@ -146,7 +146,7 @@ describe("runBackupRestore", () => {
     declined.pg.dbs.add("app_dev_bak_20260101000000");
     const aborted = collectPrint();
     await runBackupRestore({ json: false, name: "app_dev_bak_20260101000000", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.applied.get("app_dev")).toBeUndefined(); // untouched
 
     const { deps, pg } = fakeDeps();
@@ -221,7 +221,7 @@ describe("runSweep", () => {
     seedWorktreeDb(declined.pg, "app_wt_gone");
     const aborted = collectPrint();
     await runSweep({ json: false, yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines[aborted.lines.length - 1]).toBe("aborted.");
+    expect(aborted.lines).not.toContain("aborted.");
     expect(declined.pg.dbs.has("app_wt_gone")).toBe(true);
 
     const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
