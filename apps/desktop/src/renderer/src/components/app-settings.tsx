@@ -61,13 +61,60 @@ export function AppSettings({
   );
 }
 
-function GeneralSection() {
+/**
+ * One settings write: `busy` while `write` runs, its result handed to `apply`, and a failure
+ * logged under `logLabel` and surfaced as `failure` (cleared by the next success).
+ */
+function useSettingWrite<A, T>(write: (arg: A) => Promise<T>, apply: (value: T) => void, logLabel: string, failure: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [autoUpdateBusy, setAutoUpdateBusy] = useState(false);
-  const [autoUpdateError, setAutoUpdateError] = useState<string | null>(null);
-  const [refreshIntervalBusy, setRefreshIntervalBusy] = useState(false);
-  const [refreshIntervalError, setRefreshIntervalError] = useState<string | null>(null);
+  const run = async (arg: A) => {
+    setBusy(true);
+    try {
+      apply(await write(arg));
+      setError(null);
+    } catch (err) {
+      console.error(`${logLabel} failed:`, err);
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run, setError };
+}
+
+function GeneralSection() {
+  const {
+    busy,
+    error,
+    setError,
+    run: toggle,
+  } = useSettingWrite(
+    (openAtLogin: boolean) => window.api.loginItem.set(openAtLogin),
+    (next) => setState(next),
+    "loginItem.set",
+    "Couldn't update the launch-at-login setting."
+  );
+  const {
+    busy: autoUpdateBusy,
+    error: autoUpdateError,
+    run: toggleAutoUpdate,
+  } = useSettingWrite(
+    (enabled: boolean) => window.api.update.setAutoUpdate(enabled),
+    (next) => setAutoUpdate(next),
+    "update.setAutoUpdate",
+    "Couldn't update the automatic-updates setting."
+  );
+  const {
+    busy: refreshIntervalBusy,
+    error: refreshIntervalError,
+    run: setRefreshIntervalMs,
+  } = useSettingWrite(
+    (ms: number) => window.api.settings.setRefreshInterval(ms),
+    (next) => setRefreshInterval(next),
+    "settings.setRefreshInterval",
+    "Couldn't update the refresh interval."
+  );
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -89,19 +136,6 @@ function GeneralSection() {
     }
   );
 
-  const toggle = async (openAtLogin: boolean) => {
-    setBusy(true);
-    try {
-      setState(await window.api.loginItem.set(openAtLogin));
-      setError(null);
-    } catch (err) {
-      console.error("loginItem.set failed:", err);
-      setError("Couldn't update the launch-at-login setting.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   // Same source-of-truth pattern for the config-store settings.
   const [autoUpdate, setAutoUpdate] = useCachedIpcValue<boolean>(
     "auto-update",
@@ -115,31 +149,7 @@ function GeneralSection() {
     (err) => console.error("settings.getRefreshInterval failed:", err)
   );
 
-  const changeRefreshInterval = async (value: string) => {
-    setRefreshIntervalBusy(true);
-    try {
-      setRefreshInterval(await window.api.settings.setRefreshInterval(Number(value)));
-      setRefreshIntervalError(null);
-    } catch (err) {
-      console.error("settings.setRefreshInterval failed:", err);
-      setRefreshIntervalError("Couldn't update the refresh interval.");
-    } finally {
-      setRefreshIntervalBusy(false);
-    }
-  };
-
-  const toggleAutoUpdate = async (enabled: boolean) => {
-    setAutoUpdateBusy(true);
-    try {
-      setAutoUpdate(await window.api.update.setAutoUpdate(enabled));
-      setAutoUpdateError(null);
-    } catch (err) {
-      console.error("update.setAutoUpdate failed:", err);
-      setAutoUpdateError("Couldn't update the automatic-updates setting.");
-    } finally {
-      setAutoUpdateBusy(false);
-    }
-  };
+  const changeRefreshInterval = (value: string) => setRefreshIntervalMs(Number(value));
 
   return (
     <SettingsSection>
