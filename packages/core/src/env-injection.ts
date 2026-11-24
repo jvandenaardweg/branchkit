@@ -192,7 +192,10 @@ function runInjectionCommand(
   }
   const command = injection.command ?? "";
   return new Promise<void>((resolvePromise, reject) => {
-    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", "inherit", "inherit"] });
+    // The child's stdout goes to OUR stderr (fd 2): CLI stdout is data-only (--json,
+    // and claude-create's single worktree-path line), so a chatty command must not
+    // write into it.
+    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", 2, "inherit"] });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
