@@ -1,11 +1,27 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 import { isRefusalError } from "./errors";
+
+const execFileAsync = promisify(execFile);
+
+/** Whether `pid` is still a live (non-zombie) process; false once it's gone or reaped. */
+async function isRunning(pid: number): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
+    const procStat = stdout.trim();
+    return procStat !== "" && !procStat.startsWith("Z");
+  } catch {
+    return false;
+  }
+}
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "branchkit-inject-"));
@@ -253,6 +269,28 @@ describe("injectConnection", () => {
     await expect(
       injectConnection({ mode: "command", command: "echo hi" }, "/nonexistent-branchkit-worktree", "postgres://x/db")
     ).rejects.toThrow();
+  });
+
+  it("command mode kills the whole process tree on timeout, not just sh", async () => {
+    // Killing only `sh` would orphan what it started (here: the backgrounded sleep).
+    // The grandchild writes its pid to a file (the command's stdout goes to our stderr).
+    const dir = await tmp();
+    const pidFile = join(dir, "pid.txt");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let promise: Promise<unknown>;
+    try {
+      promise = injectConnection({ mode: "command", command: 'sleep 30 & echo "$!" > pid.txt; wait' }, dir, "postgres://x/db");
+      promise.catch(() => {});
+      while (!existsSync(pidFile) || (await readFile(pidFile, "utf8")).trim() === "") {
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+      }
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    const pid = Number((await readFile(pidFile, "utf8")).trim());
+    await expect(promise).rejects.toThrow(/timed out/);
+    await expect.poll(() => isRunning(pid)).toBe(false);
   });
 
   it("file mode with an empty target file writes nothing", async () => {

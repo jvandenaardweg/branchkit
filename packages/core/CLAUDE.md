@@ -33,6 +33,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
   in the app and CLI. Advisory only — it never gates promote.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
+- `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
+  (migrate + injection command) use on cancel/timeout.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
   actions, CLI, hooks) must go through it** so none can provision differently.
