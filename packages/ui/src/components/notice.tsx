@@ -1,8 +1,9 @@
 import { Alert } from "@branchkit/ui/components/alert";
+import type { Tone } from "@branchkit/ui/components/badge";
 import type * as React from "react";
 
-export type NoticeTone = "amber" | "green" | "red";
-type Size = "sm" | "md" | "lg";
+export type NoticeTone = Extract<Tone, "amber" | "green" | "red">;
+type Size = NonNullable<React.ComponentProps<typeof Alert>["size"]>;
 
 interface NoticeProps extends React.ComponentProps<"div"> {
   size?: Size;
