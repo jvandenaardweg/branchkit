@@ -31,7 +31,6 @@ interface RegisteredRun {
   controller: AbortController;
   kind: ActionKind;
   projectId: string;
-  worktreePath?: string;
 }
 
 /**
@@ -119,7 +118,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
     const connectionString = project.baseConnectionString;
     const controller = new AbortController();
-    runControllers.set(runId, { controller, kind: request.kind, projectId, worktreePath: request.worktreePath });
+    runControllers.set(runId, { controller, kind: request.kind, projectId });
 
     // Pre-abort any running data-diff compute: a promote/drop terminates its
     // connections mid-query, and an early abort reads as a clean cancellation

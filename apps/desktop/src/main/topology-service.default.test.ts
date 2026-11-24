@@ -30,7 +30,6 @@ const H = vi.hoisted(() => {
   };
   const listDatabases = vi.fn(async () => []);
   const listWorktrees = vi.fn(async () => []);
-  const getMainWorktreeRoot = vi.fn(async () => "/root");
   const defaultBranchRef = vi.fn(async () => "main");
   const getWorktreeGitInfo = vi.fn(async () => ({}) as never);
   const listTreeDirectories = vi.fn(async () => [] as string[]);
@@ -43,7 +42,6 @@ const H = vi.hoisted(() => {
     // Invoke every deps arrow so topologyDepsFor's closures are covered.
     await deps.listDatabases();
     await deps.listWorktrees();
-    await deps.getMainWorktreeRoot();
     await deps.getDefaultBranchRef("wt");
     await deps.getWorktreeGitInfo("wt", null);
     await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
@@ -64,7 +62,6 @@ const H = vi.hoisted(() => {
     state,
     listDatabases,
     listWorktrees,
-    getMainWorktreeRoot,
     defaultBranchRef,
     getWorktreeGitInfo,
     connectionStringForDb,
@@ -80,7 +77,6 @@ const H = vi.hoisted(() => {
 vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => H.state.windows } }));
 vi.mock("@branchkit/node/git", () => ({
   defaultBranchRef: H.defaultBranchRef,
-  getMainWorktreeRoot: H.getMainWorktreeRoot,
   getWorktreeGitInfo: H.getWorktreeGitInfo,
   listTreeDirectories: H.listTreeDirectories,
   listWorktrees: H.listWorktrees,
@@ -185,7 +181,6 @@ describe("topology-service default instance", () => {
     // topologyDepsFor arrows fired.
     expect(H.listDatabases).toHaveBeenCalled();
     expect(H.listWorktrees).toHaveBeenCalledWith("/repo/p1");
-    expect(H.getMainWorktreeRoot).toHaveBeenCalledWith("/repo/p1");
     expect(H.defaultBranchRef).toHaveBeenCalledWith("wt");
     expect(H.getWorktreeGitInfo).toHaveBeenCalledWith("wt", null);
     expect(H.listTreeDirectories).toHaveBeenCalledWith("/repo", "HEAD", "prisma/migrations");
