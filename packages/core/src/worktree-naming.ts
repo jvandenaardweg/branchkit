@@ -191,7 +191,9 @@ export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_N
     return null;
   }
   const stamp = name.slice(prefix.length);
-  if (stamp.length < 14) {
+  // Exactly the 14-digit stamp: this is the sole gate for backup drop/restore, so a
+  // longer name that merely starts with a stamp must not pass as a backup.
+  if (!/^\d{14}$/.test(stamp)) {
     return null;
   }
   const [y, mo, d, h, mi, s] = [
