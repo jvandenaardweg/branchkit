@@ -7,6 +7,7 @@
 import { resolve } from "node:path";
 
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import { dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
@@ -166,6 +167,22 @@ async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<str
 }
 
 /**
+ * The checkout that has `branch` checked out. Promote's guard compares the source DB
+ * against that branch's on-disk migrations, so a `[branch]` override must not be
+ * judged against whatever worktree the command happens to run in.
+ */
+async function checkoutOfBranch(deps: CommandDeps, startDir: string, branch: string): Promise<string> {
+  const { records } = await resolveWorktreeLayout(deps, startDir);
+  const record = records.find((r) => r.branch === branch);
+  if (!record) {
+    throw new RefusalError(
+      `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`
+    );
+  }
+  return record.path;
+}
+
+/**
  * Promote this branch's database into base (+ snapshot). Dump/restore based, so
  * it needs the bundled pg tools; migration safety is guarded in core against the
  * PRIMARY worktree's on-disk migrations plus origin's default branch (as last
@@ -177,7 +194,9 @@ export async function runPromote(
   print: Print = console.log
 ): Promise<void> {
   assertPgToolsAvailable(deps, "promote");
-  const { cli, dbName, worktree } = await worktreeTarget(args, deps);
+  const target = await worktreeTarget(args, deps);
+  const { cli, dbName } = target;
+  const worktree = args.branch ? await checkoutOfBranch(deps, target.worktree, args.branch) : target.worktree;
   // Before the confirm prompt, so both the prompt and the guard see fresh origin
   // state. A fetch failure propagates — hard exit 1, never a promote on stale refs.
   if (args.fetch) {
