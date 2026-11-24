@@ -174,14 +174,10 @@ export function ActivityLog({
           ))}
         </div>
         {atBottom ? null : (
-          <button
-            className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border-strong bg-surface-3 px-2.5 py-1 text-muted-foreground shadow-md outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={jumpToLatest}
-            type="button"
-          >
+          <Button className="absolute bottom-2 left-1/2 -translate-x-1/2" onClick={jumpToLatest} size="pill" variant="floating">
             <ChevronDownIcon className="size-3.5" />
             New lines
-          </button>
+          </Button>
         )}
       </div>
     </div>
