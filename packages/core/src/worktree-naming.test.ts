@@ -11,6 +11,7 @@ import {
   findOrphanDbNames,
   findSlugCollisions,
   isBackupDbName,
+  isWorktreeCloneDbName,
   MAX_DEV_DB_PREFIX_LENGTH,
   MAX_IDENTIFIER_LENGTH,
   type NamingConfig,
@@ -133,6 +134,17 @@ describe("isBackupDbName", () => {
   it("rejects worktree and base names", () => {
     expect(isBackupDbName("app_dev_main", DEFAULT_NAMING)).toBe(false);
     expect(isBackupDbName(BASE_DB, DEFAULT_NAMING)).toBe(false);
+  });
+});
+
+describe("isWorktreeCloneDbName", () => {
+  it("accepts dev-prefixed clones and shadows, never base, snapshot or a backup sharing the prefix", () => {
+    const naming = defaultNamingForBase("myapp_dev"); // backups (myapp_dev_bak_*) share the dev prefix
+    expect(isWorktreeCloneDbName("myapp_dev_feature", naming)).toBe(true);
+    expect(isWorktreeCloneDbName("myapp_dev_feature_shadow", naming)).toBe(true);
+    expect(isWorktreeCloneDbName("myapp_dev_bak_20260101000000", naming)).toBe(false);
+    expect(isWorktreeCloneDbName(naming.baseDbName, naming)).toBe(false);
+    expect(isWorktreeCloneDbName("other_db", naming)).toBe(false);
   });
 });
 

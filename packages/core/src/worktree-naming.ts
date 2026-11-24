@@ -217,6 +217,15 @@ export function isBackupDbName(name: string, cfg: NamingConfig): boolean {
 }
 
 /**
+ * Whether `name` is a worktree-clone database (incl. shadows): dev-prefixed and not
+ * base, snapshot or a promote backup — the prefix alone is not enough, since base/
+ * snapshot/backups can share it.
+ */
+export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean {
+  return name.startsWith(cfg.devDbPrefix) && name !== cfg.baseDbName && name !== cfg.snapshotDbName && !isBackupDbName(name, cfg);
+}
+
+/**
  * Dev-prefixed databases not claimed by any live worktree branch (and not
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
  * claimed when ANY live branch derives its name (so slug collisions keep it
@@ -234,16 +243,7 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
         return [dbName, shadowDbNameFor(dbName)];
       })
   );
-  return dbNames
-    .filter(
-      (name) =>
-        name.startsWith(cfg.devDbPrefix) &&
-        name !== cfg.baseDbName &&
-        name !== cfg.snapshotDbName &&
-        !isBackupDbName(name, cfg) &&
-        !claimed.has(name)
-    )
-    .sort();
+  return dbNames.filter((name) => isWorktreeCloneDbName(name, cfg) && !claimed.has(name)).sort();
 }
 
 /** Branches that slugify to the same dev database name (collision risk). */
