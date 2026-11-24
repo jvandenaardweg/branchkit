@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
-import { dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
+import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
@@ -332,10 +332,9 @@ export async function runStatus(
   }
   if (guarded) {
     print(`migrations: ${assessment.state}${assessment.promotable ? " — safe to promote" : ""}`);
-    const aheadLabel =
-      assessment.aheadMergedUpstream.length === assessment.ahead.length && assessment.ahead.length > 0
-        ? "ahead (already on origin — pull main)"
-        : "ahead (applied here, missing on main)";
+    const aheadLabel = aheadIsFullyMergedUpstream({ ...assessment, guarded })
+      ? "ahead (already on origin — pull main)"
+      : "ahead (applied here, missing on main)";
     for (const [label, names] of [
       [aheadLabel, assessment.ahead],
       ["behind (on main, missing here)", assessment.behind],
