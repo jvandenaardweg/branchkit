@@ -209,7 +209,7 @@ describe("command routing", () => {
     expect(codex.out.join("\n")).toContain(".codex/hooks.json");
 
     const { code: badCode, err } = await invoke(["hook", "zed"]);
-    expect(badCode).toBe(1);
+    expect(badCode).toBe(2); // usage error
     expect(err.join("")).toContain("unknown tool");
   });
 

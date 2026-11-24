@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
+import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import type { CliProjectEntry, CliProjectsFile } from "@branchkit/node/cli-projects";
@@ -111,12 +112,12 @@ export function readEnvLine(filePath: string, key: string): string | null {
 export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: string): string {
   const url = urlFlag || process.env.DATABASE_URL || readEnvLine(join(mainWorktreeRoot, ".env"), "DATABASE_URL");
   if (!url) {
-    throw new Error(
+    throw new RefusalError(
       `no connection string found — pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`
     );
   }
   if (!dbNameFromConnectionString(url)) {
-    throw new Error("connection string must be a postgres:// URL that includes a database name (used as the base database)");
+    throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
   }
   return url;
 }

@@ -1,3 +1,4 @@
+import { RefusalError } from "@branchkit/core/errors";
 /**
  * Branch → database-name resolution shared by the app's actions and the CLI, so both
  * reject a detached HEAD with the same error and derive the same name. Lives beside
@@ -8,7 +9,7 @@ import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-
 import { getBranchForPath } from "./git";
 
 export function detachedHeadError(worktreePath: string): Error {
-  return new Error(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
+  return new RefusalError(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
 }
 
 /** The worktree's branch, refusing detached HEAD. `getBranch` is injectable for tests. */
