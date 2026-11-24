@@ -13,6 +13,7 @@ import { resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
+import { killProcessGroup } from "./process-tree";
 
 // The settings contract lives in the dependency-free injection-settings module
 // (renderer-safe); re-exported here so injector callers keep one import.
@@ -194,12 +195,13 @@ function runInjectionCommand(
   return new Promise<void>((resolvePromise, reject) => {
     // The child's stdout goes to OUR stderr (fd 2): CLI stdout is data-only (--json,
     // and claude-create's single worktree-path line), so a chatty command must not
-    // write into it.
-    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", 2, "inherit"] });
+    // write into it. `detached` makes the command lead its own process group so the
+    // timeout kills everything it started, not just `sh` (see killProcessGroup).
+    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", 2, "inherit"], detached: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killProcessGroup(child);
     }, INJECTION_COMMAND_TIMEOUT_MS);
     child.on("error", (error) => {
       clearTimeout(timer);
