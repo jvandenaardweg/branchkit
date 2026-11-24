@@ -1,7 +1,8 @@
 /**
  * Shared domain types — the contract between the main process, the preload bridge,
- * and the renderer. No runtime imports here so it is safe to include from every
- * layer (including the browser renderer).
+ * and the renderer. Its only runtime code is renderer-safe (the re-exported
+ * provisioning default and the pure snapshotRebuildKind helper), so it is safe to
+ * include from every layer (including the browser renderer).
  */
 
 // ---------------------------------------------------------------------------
@@ -83,7 +84,7 @@ export interface RepoDirPick {
 export type { TestConnectionResult } from "@branchkit/node/pg-client";
 
 // ---------------------------------------------------------------------------
-// Topology (ported from apps/worktree-ui/lib/types.ts)
+// Topology
 // ---------------------------------------------------------------------------
 
 // Data-diff types are owned by @branchkit/core/data-diff (the engine runs in main,
