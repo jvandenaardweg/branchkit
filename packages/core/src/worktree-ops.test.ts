@@ -374,6 +374,20 @@ describe("parseDbMeta", () => {
 });
 
 describe("setWorktreeDbProtected", () => {
+  it("writes provenance as an E'' literal so quotes and backslashes round-trip", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    const tricky = String.raw`it's a \path\ "quoted"`;
+    pg.comments.set("app_dev_wt_x", { clonedFrom: tricky });
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
+
+    const sql = pg.sqlLog.find((s) => s.startsWith("COMMENT ON DATABASE"));
+    expect(sql).toContain(" IS E'");
+    expect(sql).toContain("it''s");
+    expect((await readDbMeta(pg, "app_dev_wt_x")).clonedFrom).toBe(tricky);
+  });
+
   it("merges the pin into existing provenance and unpin removes only the pin", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
