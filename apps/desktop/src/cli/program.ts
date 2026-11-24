@@ -193,10 +193,15 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .requiredOption("--worktree <path>", "the removed worktree's directory")
     .option("--repo <dir>", "managed repository (needed when the directory is already gone)")
     .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
+    .option("--json", "emit machine-readable JSON on stdout", false)
     .action((opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
-        await cmds.runRemoved({ onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, d);
+        await cmds.runRemoved(
+          { json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree },
+          d,
+          print
+        );
       })()
     );
 

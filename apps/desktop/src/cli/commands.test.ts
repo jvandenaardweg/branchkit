@@ -108,6 +108,18 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
+  it("--json reports what it did on stdout, and prints nothing without it", async () => {
+    const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+    seedWorktreeDb(pg);
+    const json = collectPrint();
+    await runRemoved({ json: true, worktree: "/wt" }, deps, json.print);
+    expect(json.lines.map((l) => JSON.parse(l))).toEqual([{ action: "marked", dbName: "app_wt_feature_foo" }]);
+
+    const plain = collectPrint();
+    await runRemoved({ worktree: "/wt" }, deps, plain.print);
+    expect(plain.lines).toEqual([]);
+  });
+
   it("drops (with its shadow) when the project opted into autoDrop", async () => {
     const { deps, pg } = fakeDeps({
       paths: ["/wt"],

@@ -50,7 +50,8 @@ The **unified, Docker-free CLI** lives in `apps/desktop/src/cli/` (commander-bas
 ships inside the app, and is the only CLI — the Docker-backed `worktree:db:*` scripts
 were retired at parity. Commands: `ensure | create | drop | promote | status | removed |
 list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
-claude-remove | codex-setup`. Every command takes `--json`; destructive ones confirm on a TTY and take
+claude-remove | codex-setup`. Every command takes `--json` except the agent-hook commands (`hook`,
+`claude-create`, `claude-remove`, `codex-setup`), whose stdout is a fixed contract; destructive ones confirm on a TTY and take
 `--yes`; dump/restore-based commands (refresh, backup, promote) need the app-bundled pg
 tools. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
 `pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>` — see
