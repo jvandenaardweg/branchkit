@@ -706,6 +706,17 @@ describe("dropBackupDb", () => {
     await expect(dropBackupDb(ctx, "app_dev_wt_x")).rejects.toThrow(/not a backup database/);
   });
 
+  it("refuses a pinned backup and leaves it in place", async () => {
+    const pg = new FakePg();
+    const name = "app_dev_bak_20260101000000";
+    pg.dbs.add(name);
+    pg.comments.set(name, { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropBackupDb(ctx, name)).rejects.toThrow(/protected \(pinned\)/);
+    expect(pg.dbs.has(name)).toBe(true);
+  });
+
   it("drops a valid backup database", async () => {
     const pg = new FakePg();
     const name = "app_dev_bak_20260101000000";
