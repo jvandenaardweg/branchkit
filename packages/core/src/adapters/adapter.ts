@@ -36,7 +36,7 @@ export interface MigrationAdapter {
    * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
    *
    * Invariant: callers comparing two databases' applied lists (e.g. via
-   * {@link ./worktree-migrations.migrationsBehind}) must pass the SAME journalDirs to
+   * {@link ./worktree-migrations.missingFrom}) must pass the SAME journalDirs to
    * both calls so both lists live in one namespace.
    */
   listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;

@@ -52,14 +52,18 @@ export function basePendingMigrations(applied: string[] | null, defaultBranchOnD
   if (applied === null) {
     return [];
   }
-  const appliedSet = new Set(applied);
-  return defaultBranchOnDisk.filter((m) => !appliedSet.has(m));
+  return missingFrom(applied, defaultBranchOnDisk);
 }
 
-/** Migrations applied in base but missing from snapshot (snapshot is schema-behind). */
-export function migrationsBehind(baseApplied: string[], snapshotApplied: string[]): string[] {
-  const snapshot = new Set(snapshotApplied);
-  return baseApplied.filter((name) => !snapshot.has(name));
+/**
+ * The names in `expected` that are absent from `target`, in `expected`'s order — a
+ * plain set difference (`expected \ target`). Read it as "what's missing from
+ * `target`": `missingFrom(snapshotApplied, baseApplied)` is the base migrations the
+ * snapshot lacks (snapshot behind); swapping the args gives what it has extra (ahead).
+ */
+export function missingFrom(target: string[], expected: string[]): string[] {
+  const targetSet = new Set(target);
+  return expected.filter((name) => !targetSet.has(name));
 }
 
 const UNKNOWN_ASSESSMENT: MigrationAssessment = {
