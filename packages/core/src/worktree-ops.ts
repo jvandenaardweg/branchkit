@@ -16,7 +16,7 @@ import { listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
-import { assessMigrationStatus, missingFrom } from "./worktree-migrations";
+import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
@@ -454,30 +454,34 @@ async function assertPromoteSafe(
   });
   const originName = origin.defaultBranch ?? "origin";
 
-  if (assessment.ahead.length > 0) {
-    if (assessment.aheadMergedUpstream.length === assessment.ahead.length) {
+  const blocker = firstPromoteBlocker(assessment);
+  if (blocker === null) {
+    return;
+  }
+  const count = blocker.migrations.length;
+  const list = blocker.migrations.join("\n");
+  switch (blocker.reason) {
+    case "ahead":
+      if (assessment.aheadMergedUpstream.length === count) {
+        throw new RefusalError(
+          `refusing to promote: ${count} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${list}`
+        );
+      }
       throw new RefusalError(
-        `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${assessment.ahead.join("\n")}`
+        `refusing to promote: ${count} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${list}`
       );
-    }
-    throw new RefusalError(
-      `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${assessment.ahead.join("\n")}`
-    );
-  }
-  if (assessment.behind.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: ${assessment.behind.length} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${assessment.behind.join("\n")}`
-    );
-  }
-  if (assessment.behindOrigin.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${assessment.behindOrigin.length} migration(s) committed on origin but missing locally. Pull main first:\n${assessment.behindOrigin.join("\n")}`
-    );
-  }
-  if (assessment.pending.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: ${assessment.pending.length} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${assessment.pending.join("\n")}`
-    );
+    case "behind":
+      throw new RefusalError(
+        `refusing to promote: ${count} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${list}`
+      );
+    case "behind_origin":
+      throw new RefusalError(
+        `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${count} migration(s) committed on origin but missing locally. Pull main first:\n${list}`
+      );
+    default: // "pending"
+      throw new RefusalError(
+        `refusing to promote: ${count} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${list}`
+      );
   }
 }
 
