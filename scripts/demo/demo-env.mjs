@@ -785,7 +785,6 @@ function app(fresh) {
       BRANCHKIT_USER_DATA: dataDir,
       ...(fresh ? {} : { BRANCHKIT_SEED_PROJECTS: SEED_FILE }),
       DATABASE_URL: url(HERO_DB),
-      WORKTREE_REPO_DIR: HERO_DIR,
     },
     stdio: "inherit",
   });
