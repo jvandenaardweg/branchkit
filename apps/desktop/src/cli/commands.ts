@@ -37,6 +37,7 @@ import {
   worktreeRecords,
   worktreeTarget,
 } from "./commands-base";
+import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
 
 export interface EnsureArgs {
@@ -169,17 +170,23 @@ async function promoteDataDiffLine(cli: CliContext, dbName: string): Promise<str
 /**
  * The checkout that has `branch` checked out. Promote's guard compares the source DB
  * against that branch's on-disk migrations, so a `[branch]` override must not be
- * judged against whatever worktree the command happens to run in.
+ * judged against whatever worktree the command happens to run in — unless the target
+ * worktree is detached, the override's documented use.
  */
 async function checkoutOfBranch(deps: CommandDeps, startDir: string, branch: string): Promise<string> {
   const { records } = await resolveWorktreeLayout(deps, startDir);
   const record = records.find((r) => r.branch === branch);
-  if (!record) {
-    throw new RefusalError(
-      `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`
-    );
+  if (record) {
+    return record.path;
   }
-  return record.path;
+  // The override's documented use: naming the branch of a DETACHED worktree. Its own
+  // files are then the right ones to judge.
+  if (records.find((r) => safeRealpath(r.path) === safeRealpath(startDir))?.branch === null) {
+    return startDir;
+  }
+  throw new RefusalError(
+    `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`
+  );
 }
 
 /**

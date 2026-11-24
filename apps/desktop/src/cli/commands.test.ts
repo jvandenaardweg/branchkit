@@ -568,6 +568,20 @@ describe("runPromote", () => {
     );
   });
 
+  it("judges a [branch] override on a DETACHED target worktree against that worktree", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_detached_work: ["m1"] });
+    const { deps, pg } = fakeDeps({
+      adapter,
+      gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nHEAD abc\n\n" },
+    });
+    seedServer(pg);
+    pg.dbs.add("app_wt_detached_work");
+    pg.applied.set("app_dev", ["m1"]);
+
+    await runPromote({ branch: "detached-work", json: false, worktree: "/wt", yes: true }, deps, () => {});
+    expect(pg.dumps).toContainEqual({ from: "app_wt_detached_work", to: "app_dev" });
+  });
+
   it("refuses a [branch] override no worktree has checked out", async () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
