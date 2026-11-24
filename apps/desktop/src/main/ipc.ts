@@ -226,14 +226,13 @@ export function registerIpc(): void {
       if (typeof payload?.worktreePath !== "string" || typeof payload.ref?.schema !== "string" || typeof payload.ref?.table !== "string") {
         throw new Error("worktreePath and table ref are required");
       }
-      return worktreeDataDiffRows(
-        dataDiffDeps(payload.projectId),
-        payload.worktreePath,
-        { schema: payload.ref.schema, table: payload.ref.table },
-        payload.bucket,
-        payload.offset,
-        payload.limit
-      );
+      return worktreeDataDiffRows(dataDiffDeps(payload.projectId), {
+        worktreePath: payload.worktreePath,
+        ref: { schema: payload.ref.schema, table: payload.ref.table },
+        bucket: payload.bucket,
+        offset: payload.offset,
+        limit: payload.limit,
+      });
     }
   );
 

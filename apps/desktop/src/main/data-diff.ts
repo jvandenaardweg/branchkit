@@ -204,13 +204,18 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   }
 }
 
+/** One page of a cached data diff's row bucket for one table. */
+export interface DataDiffRowsRequest {
+  bucket: RowDiffBucket;
+  limit: number;
+  offset: number;
+  ref: DataDiffTableRef;
+  worktreePath: string;
+}
+
 export async function worktreeDataDiffRows(
   deps: DataDiffDeps,
-  worktreePath: string,
-  ref: DataDiffTableRef,
-  bucket: RowDiffBucket,
-  offset: number,
-  limit: number
+  { worktreePath, ref, bucket, offset, limit }: DataDiffRowsRequest
 ): Promise<DataDiffRowPage> {
   const target = await requireWorktree(deps, worktreePath);
   if (!target.branch) {
