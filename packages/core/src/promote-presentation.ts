@@ -35,7 +35,7 @@ export interface MigrationPillLabel {
 }
 
 /** True when every ahead migration is already committed on origin — the remedy is a pull, not a merge. */
-function aheadIsFullyMergedUpstream(migrations: MigrationStatus): boolean {
+export function aheadIsFullyMergedUpstream(migrations: MigrationStatus): boolean {
   return migrations.ahead.length > 0 && migrations.aheadMergedUpstream.length === migrations.ahead.length;
 }
 
