@@ -3,6 +3,7 @@ import {
   AUTO_FETCH_INTERVAL_MINUTES,
   DEFAULT_DRIZZLE_MIGRATIONS_PATH,
   DEFAULT_PRISMA_MIGRATIONS_PATH,
+  MIGRATION_TYPES,
   type ProjectInput,
   projectInputSchema,
 } from "@branchkit/core/project-schema";
@@ -77,7 +78,7 @@ const migrationFormValuesSchema = z
   .object({
     migrateStrategy: z.string(),
     migrationsPath: z.string(),
-    type: z.enum(["prisma", "drizzle", "none"]),
+    type: z.enum(MIGRATION_TYPES),
   })
   .superRefine((migration, ctx) => {
     if (migration.type !== "none" && !migration.migrationsPath.trim()) {
