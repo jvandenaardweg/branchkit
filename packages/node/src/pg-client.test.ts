@@ -1,3 +1,4 @@
+import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,6 @@ import {
   connectionStringForDb,
   createConnector,
   createPollingConnector,
-  escapeLikePattern,
   databaseSizeBytes,
   isConnectionDropped,
   listDatabases,
@@ -172,10 +172,10 @@ describe("listDatabases", () => {
   });
 });
 
-describe("escapeLikePattern", () => {
+describe("escapeLikePrefix", () => {
   it("escapes the backslash first, then LIKE wildcards", () => {
-    expect(escapeLikePattern("a_b%c\\d")).toBe("a\\_b\\%c\\\\d");
-    expect(escapeLikePattern("plain")).toBe("plain");
+    expect(escapeLikePrefix("a_b%c\\d")).toBe("a\\_b\\%c\\\\d");
+    expect(escapeLikePrefix("plain")).toBe("plain");
   });
 });
 

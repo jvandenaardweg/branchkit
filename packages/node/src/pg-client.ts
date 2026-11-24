@@ -2,6 +2,7 @@
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
+import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { OnEvent, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -218,14 +219,6 @@ export async function databaseSizeBytes(connector: PgConnector, dbName: string):
 }
 
 /**
- * Escape LIKE wildcards (backslash first — it's the escape char) so a prefix matches
- * literally. Same escaping as the precedent in worktree-ops.ts listWorktreeDbs.
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
-}
-
-/**
  * The PG-15 collation-column probe, cached per connector: the server version
  * can't change without a restart, which drops the pooled connection and swaps
  * nothing here — worst case a just-upgraded server serves one stale tick and
@@ -246,12 +239,7 @@ const SERVER_VERSION_TTL_MS = 5 * 60_000;
 export async function listDatabases(connector: PgConnector, naming?: NamingConfig): Promise<CatalogDb[]> {
   const filter = naming ? `AND (d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\')` : "";
   const values = naming
-    ? [
-        naming.baseDbName,
-        naming.snapshotDbName,
-        `${escapeLikePattern(naming.devDbPrefix)}%`,
-        `${escapeLikePattern(backupDbPrefix(naming))}%`,
-      ]
+    ? [naming.baseDbName, naming.snapshotDbName, `${escapeLikePrefix(naming.devDbPrefix)}%`, `${escapeLikePrefix(backupDbPrefix(naming))}%`]
     : undefined;
   return connector.withClient("postgres", async (client) => {
     // datcollversion / pg_database_collation_actual_version() exist only on PG 15+.
