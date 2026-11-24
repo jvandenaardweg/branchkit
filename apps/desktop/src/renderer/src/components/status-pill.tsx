@@ -23,6 +23,7 @@ import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationStatus } from "@shared/domain";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { plural } from "../lib/plural";
 import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
 export type { MainCheckoutDriftStatus, PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
@@ -148,7 +149,7 @@ export function WorktreeStatusDot({ dbExists }: { dbExists: boolean }) {
 
 /** Human label for the active connection count, e.g. "12 connections active". */
 export function connectionsActiveLabel(count: number): string {
-  return `${count} connection${count === 1 ? "" : "s"} active`;
+  return `${count} connection${plural(count)} active`;
 }
 
 /**
