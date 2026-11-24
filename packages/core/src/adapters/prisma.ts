@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
@@ -110,6 +110,14 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
 
   listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
     return listOnDiskMigrations(worktreeDir, this.migrationsPath);
+  }
+
+  async hasMigrationsSource(worktreeDir: string): Promise<boolean> {
+    try {
+      return (await stat(join(worktreeDir, this.migrationsPath))).isDirectory();
+    } catch {
+      return false;
+    }
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {

@@ -417,6 +417,14 @@ async function assertPromoteSafe(
     return;
   }
 
+  // An unreadable migrations source lists as [] — indistinguishable from "no
+  // migrations" — so without this check a misconfigured path would assess in_sync.
+  if (!(await ctx.migrations.hasMigrationsSource(mainWorktreePath))) {
+    throw new RefusalError(
+      `refusing to promote: no readable migrations at "${ctx.migrations.migrationsRelativePath ?? "?"}" in the main checkout (${mainWorktreePath}) — check the project's migrations path`
+    );
+  }
+
   const applied = await listApplied(ctx, source, [worktreePath, mainWorktreePath]);
   if (applied === null) {
     throw new Error(`could not read applied migrations from "${source}" — apply migrations in this worktree first`);

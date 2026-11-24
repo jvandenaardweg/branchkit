@@ -47,6 +47,13 @@ export interface MigrationAdapter {
   listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
   /** Migration folder names committed on disk in a worktree (sorted). */
   listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
+  /**
+   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal)
+   * exists and is readable. {@link listOnDiskMigrations} returns `[]` both for "no
+   * migrations yet" and for a missing/misconfigured path; the promote guard uses this
+   * to refuse the latter instead of failing open.
+   */
+  hasMigrationsSource(worktreeDir: string): Promise<boolean>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

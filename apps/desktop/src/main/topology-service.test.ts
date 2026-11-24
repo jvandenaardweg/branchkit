@@ -500,6 +500,7 @@ describe("withCachedApplied", () => {
       },
       listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
       listOnDiskMigrations: () => Promise.resolve(["on-disk"]),
+      hasMigrationsSource: () => Promise.resolve(true),
       migrationsDir: (dir) => `${dir}/prisma/migrations`,
       readMigrationSql: () => Promise.resolve("SELECT 1;"),
     };

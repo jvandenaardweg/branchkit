@@ -385,6 +385,7 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
       ),
     listMigrationsOnRef: (reader, repoDir, ref) => adapter.listMigrationsOnRef(reader, repoDir, ref),
     listOnDiskMigrations: (worktreeDir) => adapter.listOnDiskMigrations(worktreeDir),
+    hasMigrationsSource: (worktreeDir) => adapter.hasMigrationsSource(worktreeDir),
     migrationsDir: (worktreeDir) => adapter.migrationsDir(worktreeDir),
     readMigrationSql: (worktreeDir, name) => adapter.readMigrationSql(worktreeDir, name),
   };

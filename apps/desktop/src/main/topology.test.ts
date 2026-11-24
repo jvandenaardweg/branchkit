@@ -46,6 +46,9 @@ class FakeAdapter implements MigrationAdapter {
     this.guardsPromote = guardsPromote;
     this.sqlByKey = sqlByKey;
   }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
@@ -537,6 +540,7 @@ describe("buildTopology migrationDiffCounts", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve(["m1"]),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: () => null,
       readMigrationSql: () => Promise.resolve(null),
