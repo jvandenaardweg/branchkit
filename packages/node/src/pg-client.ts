@@ -205,7 +205,11 @@ async function queryServerVersionNum(client: SqlClient): Promise<number> {
  */
 export async function serverMajorVersion(connector: PgConnector): Promise<number | null> {
   try {
-    return await connector.withClient("postgres", async (client) => majorFromVersionNum(await queryServerVersionNum(client)));
+    return await connector.withClient("postgres", async (client) => {
+      const versionNum = await queryServerVersionNum(client);
+      // No version row reads as a failed probe (null), not a NaN major.
+      return Number.isNaN(versionNum) ? null : majorFromVersionNum(versionNum);
+    });
   } catch {
     return null;
   }
