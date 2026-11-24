@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { injectConnection } from "@branchkit/core/env-injection";
+import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
@@ -87,7 +88,12 @@ function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
     adapter: new NoneAdapter(),
     getBranchForPath: () => Promise.resolve("feature/foo"),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
-    listWorktrees: () => Promise.resolve([{ path: "/repo", branch: "main", isMain: true, head: "aaa" }]),
+    listWorktrees: () =>
+      Promise.resolve([
+        { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+        { path: "/repo/wt", branch: "feature/foo", isMain: false, head: "bbb" },
+        { path: process.cwd(), branch: "main", isMain: false, head: "ccc" },
+      ]),
     connectionStringForDb: (db) => `postgres://u:p@localhost:5432/${db}`,
     fetchOrigin: () => Promise.resolve({ refUpdates: [] }),
     resolveOriginMigrations: () => Promise.resolve({ defaultBranch: null, lastFetchedAt: null, migrations: null }),
@@ -147,7 +153,8 @@ describe("runAction", () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
 
-    await runAction(makeDeps({ injection }), { kind: "create", worktreePath: dir }, onEvent, undefined, ops);
+    const listWorktrees = () => Promise.resolve([{ path: dir, branch: "feature/foo", isMain: false, head: "bbb" }]);
+    await runAction(makeDeps({ injection, listWorktrees }), { kind: "create", worktreePath: dir }, onEvent, undefined, ops);
 
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
   });
@@ -414,6 +421,19 @@ describe("runAction", () => {
     ).rejects.toThrow(/migrateBase requires a worktree/);
     expect(calls).toEqual([]);
   });
+
+  it.each(["create", "ensure", "drop", "promote", "migrateBase"] as const)(
+    "%s refuses a path that is not a worktree of the project, before touching anything",
+    async (kind) => {
+      const { ops, calls } = fakeOps();
+      const { onEvent } = collect();
+      const deps = makeDeps({ adapter: adapterWithCommand("true") });
+      await expect(runAction(deps, { kind, worktreePath: "/etc" }, onEvent, undefined, ops)).rejects.toSatisfy(
+        (e: unknown) => isRefusalError(e) && /not a worktree of this project/.test(String(e))
+      );
+      expect(calls).toEqual([]);
+    }
+  );
 
   it("migrateBase throws when the adapter has no migrate command", async () => {
     const { ops, calls } = fakeOps();
