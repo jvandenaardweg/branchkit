@@ -2,6 +2,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, listWorktrees, readTreeFile } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
+
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
  * the latest graph, and pushes it to both the renderer (IPC `topology:update`) and the
@@ -13,11 +14,10 @@ import { connectionStringForDb, createPooledConnector, type DisposableConnector,
  * exports delegate to a default instance wired to the real `buildTopology` / Electron /
  * git / pg ports, so callers keep importing `* as topologyService`.
  */
-import { BrowserWindow } from "electron";
-
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OriginFetchAttempt, ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { cachedListApplied, clearAppliedMigrationsCache } from "./applied-migrations-cache";
+import { broadcastToWindows } from "./broadcast";
 import { notifyDbDown } from "./notifications";
 import { originFetchAttempts } from "./origin-fetch-state";
 import { snapshotRuns } from "./snapshot-run-state";
@@ -410,13 +410,7 @@ const defaultService = createTopologyService({
   buildGraph: (project) => buildTopology(topologyDepsFor(project)),
   getSnapshotState: (projectId) => snapshotRuns.get(projectId),
   getFetchAttempt: (projectId) => originFetchAttempts.get(projectId),
-  broadcast: (update) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send(IPC.topologyUpdate, update);
-      }
-    }
-  },
+  broadcast: (update) => broadcastToWindows(IPC.topologyUpdate, update),
   notifyDown: (projectName) => notifyDbDown(projectName),
   schedule: (fn, ms) => {
     const handle = setTimeout(fn, ms);

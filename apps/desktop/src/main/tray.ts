@@ -10,12 +10,13 @@
 import { existsSync, statSync } from "node:fs";
 
 import { connectionStringForDb } from "@branchkit/node/pg-client";
-import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
+import { clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
 
 import { IPC, type TopologyUpdate, type UpdateStatus } from "../shared/api";
 import type { ActionKind, ActionRequest, ProjectSummary } from "../shared/domain";
 import { updatePresentation } from "../shared/update-presentation";
 import * as actionService from "./action-service";
+import { broadcastToWindows } from "./broadcast";
 import { getConfigStore } from "./store";
 import * as topologyService from "./topology-service";
 import { trayStatusIcon } from "./tray-icons";
@@ -287,11 +288,7 @@ function projectSwitcher(projects: ProjectSummary[], activeProjectId: string | n
 function switchActiveProject(id: string): void {
   getConfigStore().setLastActiveProjectId(id);
   topologyService.setActiveProject(id);
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.activeProjectChanged, id);
-    }
-  }
+  broadcastToWindows(IPC.activeProjectChanged, id);
 }
 
 function copyConnectionUrl(projectId: string, dbName: string): void {
