@@ -29,10 +29,10 @@ import {
   type CommandArgs,
   type CommandDeps,
   confirmOrAbort,
+  contextFor,
   DEFAULT_DEPS,
   note,
   type Print,
-  resolveBranch,
   resolveWorktreeLayout,
   type WorktreeCommandArgs,
   worktreeRecords,
@@ -81,17 +81,7 @@ export async function provision(
   { destructive = false, target }: { destructive?: boolean; target?: { cli: CliContext; dbName: string } } = {}
 ): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
-  let { cli, dbName } = target ?? {};
-  if (!(cli && dbName)) {
-    const layout = await resolveWorktreeLayout(deps, worktree);
-    cli ??= await deps.buildCliContext(
-      worktree,
-      args.url,
-      args.onEvent,
-      layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
-    );
-    dbName ??= devDbNameForBranch(args.branch ?? (await resolveBranch(deps, layout, worktree)), cli.entry.naming);
-  }
+  const { cli, dbName } = target ?? (await worktreeTarget(args, deps));
   const outcome = await provisionWorktreeDb(cli.ctx, dbName, {
     connectionStringForDb: cli.connectionStringForDb,
     destructive,
@@ -386,7 +376,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   }
 
   const records = await worktreeRecords(deps, startDir);
-  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
+  const cli = await contextFor(deps, startDir, records[0]?.path, args);
   const branch = worktreeExists
     ? await resolveWorktreeBranch(worktree, deps.getBranchForPath)
     : (records.find((r) => r.path === worktree)?.branch ?? null);

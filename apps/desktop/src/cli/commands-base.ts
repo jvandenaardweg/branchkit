@@ -181,6 +181,19 @@ export interface WorktreeCommandArgs extends CommandArgs {
   worktree?: string;
 }
 
+/**
+ * The run's cli context, handing in the primary root a porcelain listing already
+ * found (null/undefined: the context resolves it via git itself).
+ */
+export function contextFor(
+  deps: CommandDeps,
+  startDir: string,
+  mainRoot: string | null | undefined,
+  args: Pick<CommandArgs, "onEvent" | "url"> = {}
+): Promise<CliContext> {
+  return deps.buildCliContext(startDir, args.url, args.onEvent, mainRoot ? { mainWorktreeRoot: mainRoot } : undefined);
+}
+
 /** Resolve the target worktree, its cli context, and its database name. */
 export async function worktreeTarget(
   args: WorktreeCommandArgs,
@@ -188,12 +201,7 @@ export async function worktreeTarget(
 ): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
   const worktree = resolve(args.worktree ?? process.cwd());
   const layout = await resolveWorktreeLayout(deps, worktree);
-  const cli = await deps.buildCliContext(
-    worktree,
-    args.url,
-    args.onEvent,
-    layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
-  );
+  const cli = await contextFor(deps, worktree, layout.mainRoot, args);
   const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
   return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
 }
