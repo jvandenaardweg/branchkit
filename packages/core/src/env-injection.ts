@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
+import { RefusalError } from "./errors";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 
 // The settings contract lives in the dependency-free injection-settings module
@@ -143,7 +144,7 @@ export async function injectConnection(
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
-      throw new Error(`injection target "${targetFile}" resolves outside the worktree`);
+      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`);
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {
