@@ -30,6 +30,7 @@ import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-
 import type { WorktreeInfo } from "@branchkit/node/git";
 
 import type { DataDiffPayload } from "../shared/api";
+import { requireLinkedWorktree } from "./linked-worktree";
 
 export interface DataDiffDeps {
   /** Engine override for tests; defaults to core's computeDataDiff. */
@@ -101,12 +102,7 @@ export function invalidateDataDiffCache(projectId?: string): void {
 }
 
 async function requireWorktree(deps: DataDiffDeps, worktreePath: string): Promise<WorktreeInfo> {
-  const worktrees = await deps.listWorktrees();
-  const target = worktrees.find((wt) => wt.path === worktreePath && !wt.isMain);
-  if (!target) {
-    throw new Error(`refusing data diff for "${worktreePath}" — not a linked worktree of this project`);
-  }
-  return target;
+  return requireLinkedWorktree(await deps.listWorktrees(), worktreePath, "data diff");
 }
 
 const EMPTY_TOTALS = { addedRows: 0, baseRowsLost: 0, changedRows: 0, removedRows: 0, tablesDiffering: 0 };
