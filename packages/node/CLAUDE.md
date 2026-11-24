@@ -25,6 +25,8 @@ runtime dependency; this package is where pg-composing infra lives.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
   electron path resolution stays in `main/pg-tools.ts`).
+- `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
+  postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.
 - `migration-factory.ts` — `buildMigrationAdapter(settings)` mapping migration settings
   onto core's adapters.

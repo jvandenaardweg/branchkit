@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
+import { pgConnectionParams } from "./pg-connection-url";
 import { pickPgMajor } from "./pg-major";
 
 type PgTool = "pg_dump" | "pg_restore";
@@ -138,14 +139,13 @@ export function createPgToolRunnerAt(
   if (major === null) {
     throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
   }
-  const url = new URL(connectionString);
-  const host = url.hostname || "localhost";
-  const port = url.port || "5432";
-  const user = decodeURIComponent(url.username) || "postgres";
+  const params = pgConnectionParams(connectionString);
+  const { host, user } = params;
+  const port = String(params.port);
   const libDir = join(pgRootDir, String(major), "lib");
   const env = {
     ...process.env,
-    PGPASSWORD: decodeURIComponent(url.password),
+    PGPASSWORD: params.password,
     ...loaderEnv(existsSync(libDir) ? libDir : null),
   };
 
