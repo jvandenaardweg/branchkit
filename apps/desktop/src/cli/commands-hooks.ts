@@ -187,7 +187,7 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   }
 
   try {
-    await provision({ worktree, json: false }, deps, note, false, { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) });
+    await provision({ worktree, json: false }, deps, note, { target: { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) } });
   } catch (error) {
     note(`warning: database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
   }
