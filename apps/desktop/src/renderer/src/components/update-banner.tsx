@@ -1,9 +1,9 @@
 import { Button } from "@branchkit/ui/components/button";
 import type { UpdateStatus } from "@shared/api";
+import { updatePresentation } from "@shared/update-presentation";
 import { useEffect, useState } from "react";
 
 import { isMac } from "../lib/platform";
-import { updateBannerModel } from "../lib/update-banner-model";
 import { ChangelogDialog } from "./changelog-dialog";
 import { CircleCheckIcon, DownloadIcon, WarningIcon } from "./icons";
 import { useToast } from "./ui/toast";
@@ -27,7 +27,7 @@ const DISMISS_KEY = "branchkit:updateBannerDismissedVersion";
 /**
  * Update strip mounted globally (in the root layout, above every screen). Subscribes to
  * the pushed updater status and replays the last one on mount — a status can be broadcast
- * before this window opened. All presentation comes from the pure `updateBannerModel`;
+ * before this window opened. All presentation comes from the pure `updatePresentation`;
  * this component only wires the buttons. The passive "update available" state can be
  * dismissed per version ("Later" — the tray still carries the status); download progress,
  * the restart prompt, and errors stay.
@@ -54,7 +54,7 @@ export function UpdateBanner() {
     };
   }, []);
 
-  const model = updateBannerModel(status);
+  const model = updatePresentation(status);
   if (!model.visible) {
     return null;
   }
