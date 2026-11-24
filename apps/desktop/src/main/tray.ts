@@ -1,4 +1,3 @@
-import { connectionStringForDb } from "@branchkit/node/pg-client";
 /**
  * The menu-bar/status-area Tray (designed for macOS; degrades gracefully on Linux,
  * where a broken tray stack must never kill startup). Lives in the main process and
@@ -8,6 +7,9 @@ import { connectionStringForDb } from "@branchkit/node/pg-client";
  * attention icon. Destructive actions fire directly behind a native confirm dialog
  * (Promote = simple Yes/No).
  */
+import { existsSync, statSync } from "node:fs";
+
+import { connectionStringForDb } from "@branchkit/node/pg-client";
 import { BrowserWindow, clipboard, dialog, Menu, type MenuItemConstructorOptions, nativeTheme, shell, Tray } from "electron";
 
 import { IPC, type TopologyUpdate, type UpdateStatus } from "../shared/api";
@@ -216,9 +218,16 @@ async function runUpdateInstall(): Promise<void> {
   }
 }
 
+/** Same rule as the reveal IPC handler: only ever open an existing directory, never a file. */
+function revealDirectory(path: string): void {
+  if (existsSync(path) && statSync(path).isDirectory()) {
+    void shell.openPath(path);
+  }
+}
+
 function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean): MenuItemConstructorOptions[] {
   const sub: MenuItemConstructorOptions[] = [];
-  sub.push({ label: "Reveal folder", click: () => void shell.openPath(wt.path) });
+  sub.push({ label: "Reveal folder", click: () => revealDirectory(wt.path) });
   if (wt.dbExists) {
     sub.push({ label: "Copy connection URL", click: () => copyConnectionUrl(projectId, wt.dbName) });
   }
