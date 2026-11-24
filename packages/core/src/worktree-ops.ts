@@ -327,6 +327,8 @@ async function replaceBaseAndSnapshot(
     cloneBase: "dump" | "template";
     /** Names the operation in the failure message. */
     opLabel: "promote" | "restore";
+    /** Re-validates the source right before base is replaced (after the preservation backup). */
+    recheck?: () => Promise<void>;
   }
 ): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -350,6 +352,10 @@ async function replaceBaseAndSnapshot(
   } else {
     log(ctx, `${baseDbName} does not exist — creating it from ${source} (no preservation backup needed).`);
   }
+
+  // Outside the try: a refusal here leaves base untouched, so the "base may be
+  // missing" recovery message below would be wrong.
+  await opts.recheck?.();
 
   try {
     await step(
@@ -689,7 +695,8 @@ export async function promoteWorktreeDb(
     throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
-  await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
+  const guard = () => assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
+  await guard();
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.
@@ -697,6 +704,9 @@ export async function promoteWorktreeDb(
     baseMeta: { promotedFrom: source, promotedAt: nowIso() },
     cloneBase: "dump",
     opLabel: "promote",
+    // The preservation backup takes a moment; migrations applied to the source (or a
+    // main-checkout change) during it must not be promoted unguarded.
+    recheck: guard,
   });
 
   // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
