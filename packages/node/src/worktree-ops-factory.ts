@@ -38,7 +38,9 @@ export function createLazyPgToolRunner(connectionString: string, connector: PgCo
         // Match the bundled pg_dump/pg_restore to the server's major (version-skewed
         // tools break restores, e.g. pg_restore 18's SET transaction_timeout on a v16 server).
         serverMajorPromise ??= serverMajorVersion(connector);
-        runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, opts.signal, await serverMajorPromise, {
+        runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, {
+          serverMajor: await serverMajorPromise,
+          signal: opts.signal,
           sourceSizeBytes: (db) => databaseSizeBytes(connector, db),
         });
       }

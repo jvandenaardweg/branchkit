@@ -44,7 +44,9 @@ describe("createLazyPgToolRunner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith(CONNECTOR);
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, signal, 16, {
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
+      serverMajor: 16,
+      signal,
       sourceSizeBytes: expect.any(Function),
     });
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
@@ -71,7 +73,7 @@ describe("createLazyPgToolRunner", () => {
     await tools.dumpRestore("a", "b", () => {});
 
     mocks.databaseSizeBytes.mockResolvedValue(42);
-    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][4] as {
+    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][2] as {
       sourceSizeBytes: (db: string) => Promise<number | null>;
     };
     await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
@@ -104,7 +106,8 @@ describe("createWorktreeOpsContext", () => {
 
     // The tools are the lazy runner over this same connector and root.
     await ctx.tools.dumpRestore("a", "b", () => {});
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, undefined, 16, {
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
+      serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
   });

@@ -70,16 +70,19 @@ export function connectionStringForDb(connectionString: string, database: string
 }
 
 export interface ConnectorOptions {
-  /**
-   * Pool option (createPooledConnector only): let the process exit while the
-   * maintenance connection idles — for the CLI, whose invocation must not be
-   * held open by a parked connection.
-   */
-  allowExitOnIdle?: boolean;
-  /** Pool option (createPooledConnector only): idle teardown; default 30s. */
-  idleTimeoutMillis?: number;
   /** Per-query timeout in ms; omit for unbounded (clone/restore SQL). */
   queryTimeoutMs?: number;
+}
+
+/** {@link createPooledConnector}'s options: the per-call ones plus the maintenance-pool tuning. */
+export interface PooledConnectorOptions extends ConnectorOptions {
+  /**
+   * Let the process exit while the maintenance connection idles — for the CLI,
+   * whose invocation must not be held open by a parked connection.
+   */
+  allowExitOnIdle?: boolean;
+  /** Idle teardown; default 30s. */
+  idleTimeoutMillis?: number;
 }
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
@@ -145,7 +148,7 @@ export function isConnectionDropped(error: unknown): boolean {
  * runs), whose maintenance-DB micro-steps would otherwise each pay a fresh
  * connect/auth cycle.
  */
-export function createPooledConnector(connectionString: string, options: ConnectorOptions = {}): DisposableConnector {
+export function createPooledConnector(connectionString: string, options: PooledConnectorOptions = {}): DisposableConnector {
   const pool = new Pool({
     ...clientConfigFor(connectionString, "postgres", options.queryTimeoutMs),
     max: 1,
