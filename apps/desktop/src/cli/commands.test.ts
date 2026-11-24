@@ -538,6 +538,32 @@ describe("runPromote", () => {
     expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
   });
 
+  it("a [branch] override is guarded against THAT branch's checkout, not the cwd worktree", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"], "/wt-other": ["m1", "m2"] }, { app_wt_other: ["m1"] });
+    const { deps, pg } = fakeDeps({
+      adapter,
+      gitResults: {
+        "worktree list --porcelain":
+          "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt-other\nbranch refs/heads/other\n\n",
+      },
+    });
+    seedServer(pg);
+    pg.dbs.add("app_wt_other");
+
+    // /wt-other has m2 on disk but unapplied: pending — invisible if judged against /wt.
+    await expect(runPromote({ branch: "other", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
+      /pending migration/
+    );
+  });
+
+  it("refuses a [branch] override no worktree has checked out", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    await expect(runPromote({ branch: "nowhere", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(
+      (e: unknown) => isRefusalError(e) && /no worktree has it checked out/.test(String(e))
+    );
+  });
+
   it("--fetch fetches the primary checkout before the confirm prompt and the origin guard", async () => {
     const { deps, pg, calls } = fakeDeps();
     seedServer(pg);
