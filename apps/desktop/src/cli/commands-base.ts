@@ -113,10 +113,16 @@ export async function confirmOrAbort(deps: CommandDeps, prompt: string, yes: boo
   return false;
 }
 
+/** One `git worktree list --porcelain` entry; `branch` is null for a detached HEAD. */
+export interface WorktreeRecord {
+  branch: string | null;
+  path: string;
+}
+
 /** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
-export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
+export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<WorktreeRecord[]> {
   const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
-  const records: Array<{ branch: string | null; path: string }> = [];
+  const records: WorktreeRecord[] = [];
   for (const rawLine of stdout.split("\n")) {
     const line = rawLine.trim();
     if (line.startsWith("worktree ")) {
@@ -138,7 +144,7 @@ export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<
 export async function resolveWorktreeLayout(
   deps: CommandDeps,
   startDir: string
-): Promise<{ mainRoot: string | null; records: Array<{ branch: string | null; path: string }> }> {
+): Promise<{ mainRoot: string | null; records: WorktreeRecord[] }> {
   const records = await worktreeRecords(deps, startDir).catch(() => []);
   return { mainRoot: records[0]?.path ?? null, records };
 }
@@ -149,11 +155,7 @@ export async function resolveWorktreeLayout(
  * when it doesn't — the target can be a SUBDIRECTORY of a worktree, which the
  * root-only porcelain listing never matches.
  */
-export async function resolveBranch(
-  deps: CommandDeps,
-  layout: { records: Array<{ branch: string | null; path: string }> },
-  worktree: string
-): Promise<string> {
+export async function resolveBranch(deps: CommandDeps, layout: { records: WorktreeRecord[] }, worktree: string): Promise<string> {
   const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
   if (!record) {
     return resolveWorktreeBranch(worktree, deps.getBranchForPath);
@@ -164,13 +166,17 @@ export async function resolveBranch(
   return record.branch;
 }
 
-/** Args shared by every worktree-targeted command. */
-export interface WorktreeCommandArgs {
-  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
-  branch?: string;
+/** Output + connection args every command takes (`--json`, `--url`, the progress renderer). */
+export interface CommandArgs {
   json: boolean;
   onEvent?: OnEvent;
   url?: string;
+}
+
+/** Args shared by every worktree-targeted command. */
+export interface WorktreeCommandArgs extends CommandArgs {
+  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
+  branch?: string;
   /** Defaults to the current directory, so `cd <worktree> && branchkit <cmd>` works. */
   worktree?: string;
 }

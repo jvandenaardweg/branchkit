@@ -6,7 +6,6 @@
  */
 import { resolve } from "node:path";
 
-import type { OnEvent } from "@branchkit/core/pg-ports";
 import { findOrphanDbNames, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
@@ -19,15 +18,20 @@ import {
   sweepOrphanDbs,
 } from "@branchkit/core/worktree-ops";
 
-import { assertPgToolsAvailable, type CommandDeps, confirmOrAbort, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands-base";
+import {
+  assertPgToolsAvailable,
+  type CommandArgs,
+  type CommandDeps,
+  confirmOrAbort,
+  DEFAULT_DEPS,
+  type Print,
+  worktreeRecords,
+} from "./commands-base";
 import type { CliContext } from "./context";
 
 /** Args shared by every project-targeted command. */
-export interface ServerCommandArgs {
-  json: boolean;
-  onEvent?: OnEvent;
+export interface ServerCommandArgs extends CommandArgs {
   repo?: string;
-  url?: string;
 }
 
 async function projectContext(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; startDir: string }> {
