@@ -8,10 +8,9 @@
  * This module depends only on the equally dependency-free `./errors`, so it is safe
  * to import from the tsx CLI and from the app's renderer alike.
  *
- * Every naming helper accepts an optional trailing {@link NamingConfig} so the
- * desktop app can drive naming per-project. When omitted it falls back to
- * {@link DEFAULT_NAMING} (the generic, env-overridable defaults),
- * so the existing CLI keeps working unchanged.
+ * Every naming helper takes the project's {@link NamingConfig} explicitly — there is
+ * no silent fallback to {@link DEFAULT_NAMING}, so a caller can never derive another
+ * project's (or the generic `app_development`) names by omission.
  */
 
 import { RefusalError } from "./errors";
@@ -151,7 +150,7 @@ export function slugifyBranch(branch: string, devDbPrefix: string = DEV_DB_PREFI
   return slug.slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
-export function devDbNameForBranch(branch: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+export function devDbNameForBranch(branch: string, cfg: NamingConfig): string {
   return `${cfg.devDbPrefix}${slugifyBranch(branch, cfg.devDbPrefix)}`;
 }
 
@@ -178,18 +177,18 @@ export function shadowDbNameFor(dbName: string): string {
  * ({@link backupDbName}) and consumers ({@link parseBackupTimestamp}, LIKE-pattern
  * discovery) all derive the prefix here so the name still round-trips and lists.
  */
-export function backupDbPrefix(cfg: NamingConfig = DEFAULT_NAMING): string {
+export function backupDbPrefix(cfg: NamingConfig): string {
   const maxBase = Math.max(0, MAX_IDENTIFIER_LENGTH - cfg.backupInfix.length - BACKUP_TIMESTAMP_LENGTH);
   return `${cfg.baseDbName.slice(0, maxBase)}${cfg.backupInfix}`;
 }
 
 /** Name of a timestamped backup database created before a promote. */
-export function backupDbName(timestamp: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+export function backupDbName(timestamp: string, cfg: NamingConfig): string {
   return `${backupDbPrefix(cfg)}${timestamp}`;
 }
 
 /** Parse the trailing 14-digit stamp from a backup db name (<base>_bak_YYYYMMDDHHMMSS) to ISO. */
-export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_NAMING): string | null {
+export function parseBackupTimestamp(name: string, cfg: NamingConfig): string | null {
   const prefix = backupDbPrefix(cfg);
   if (!name.startsWith(prefix)) {
     return null;
@@ -213,7 +212,7 @@ export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_N
 }
 
 /** Whether `name` matches the timestamped backup naming convention. */
-export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING): boolean {
+export function isBackupDbName(name: string, cfg: NamingConfig): boolean {
   return parseBackupTimestamp(name, cfg) !== null;
 }
 
@@ -226,7 +225,7 @@ export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING)
  * claims its shadow database name, so an opt-in shadow DB is never reported as
  * an orphan while its worktree lives — but IS orphaned (and swept) with it.
  */
-export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig = DEFAULT_NAMING): string[] {
+export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig): string[] {
   const claimed = new Set(
     liveBranches
       .filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0)
@@ -248,7 +247,7 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
 }
 
 /** Branches that slugify to the same dev database name (collision risk). */
-export function findSlugCollisions(branches: string[], cfg: NamingConfig = DEFAULT_NAMING): Map<string, string[]> {
+export function findSlugCollisions(branches: string[], cfg: NamingConfig): Map<string, string[]> {
   const byDb = new Map<string, string[]>();
   for (const branch of branches) {
     const dbName = devDbNameForBranch(branch, cfg);
