@@ -13,6 +13,22 @@ import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/cor
 import type { RepoDirPick } from "@shared/domain";
 import { z } from "zod";
 
+/**
+ * The core default naming for a connection string's base DB, or null when no base name can be
+ * read from it or that name can't yield a safe naming set — the one connection→naming gate.
+ */
+export function namingForConnection(connection: string): ReturnType<typeof defaultNamingForBase> | null {
+  const baseDb = dbNameFromConnectionString(connection);
+  if (!baseDb) {
+    return null;
+  }
+  try {
+    return defaultNamingForBase(baseDb);
+  } catch {
+    return null;
+  }
+}
+
 export const setupProjectSchema = z.object({
   name: z.string().trim().min(1),
   /**
@@ -22,18 +38,12 @@ export const setupProjectSchema = z.object({
    */
   orm: z.enum(MIGRATION_TYPES).nullable().refine(Boolean, "Choose the migration tool this project uses."),
   repo: z.custom<RepoDirPick | null>().refine((repo) => Boolean(repo?.isGitRepo), "Choose a git repository."),
-  connection: z.string().refine((value) => {
-    const baseDb = dbNameFromConnectionString(value);
-    if (!baseDb) {
-      return false;
-    }
-    try {
-      defaultNamingForBase(baseDb);
-      return true;
-    } catch {
-      return false;
-    }
-  }, "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."),
+  connection: z
+    .string()
+    .refine(
+      (value) => namingForConnection(value) !== null,
+      "Enter a postgres:// URL whose database name uses only letters, digits, and underscores."
+    ),
 });
 
 export type SetupProjectValues = z.infer<typeof setupProjectSchema>;
