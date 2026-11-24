@@ -42,7 +42,7 @@ export interface ActionServicePorts {
   createOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext };
   /** The fetch-service's fetch+record, so manual failures feed the same quiet hint as background ones. */
   fetchOriginForProject(projectId: string, repoDir: string): Promise<FetchOriginResult>;
-  getBranchForPath(worktreePath: string): Promise<string>;
+  getBranchForPath(worktreePath: string): Promise<string | null>;
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;
   invalidateDataDiffCache(projectId: string): void;

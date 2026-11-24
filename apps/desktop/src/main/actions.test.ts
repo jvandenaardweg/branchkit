@@ -315,7 +315,7 @@ describe("runAction", () => {
     const { onEvent } = collect();
     await expect(
       runAction(
-        makeDeps({ getBranchForPath: () => Promise.resolve("HEAD") }),
+        makeDeps({ getBranchForPath: () => Promise.resolve(null) }),
         { kind: "create", worktreePath: "/repo/wt" },
         onEvent,
         undefined,

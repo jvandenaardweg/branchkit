@@ -618,10 +618,12 @@ export async function getWorktreeGitInfo(worktreePath: string, baseRef: string |
   return { ...commit, ...divergence, dirtyCount: dirty };
 }
 
-/** Current branch of an arbitrary worktree directory. */
-export async function getBranchForPath(worktreePath: string): Promise<string> {
+/** Current branch of an arbitrary worktree directory; null when HEAD is detached (like {@link WorktreeInfo.branch}). */
+export async function getBranchForPath(worktreePath: string): Promise<string | null> {
   const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-parse", "--abbrev-ref", "HEAD"]);
-  return stdout.trim();
+  const branch = stdout.trim();
+  // `--abbrev-ref HEAD` prints the literal "HEAD" for a detached checkout.
+  return branch === "HEAD" ? null : branch;
 }
 
 /** Prune git's records for worktrees whose directory no longer exists. */
