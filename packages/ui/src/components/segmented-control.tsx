@@ -4,7 +4,7 @@ import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface SegmentedControlProps<T extends string> {
-  /** Label/hint wiring (from a Field/SettingRow) — the root is a non-labelable group, so name it via aria-labelledby. */
+  /** Label/hint wiring (from a LabeledField/SettingRow) — the root is a non-labelable group, so name it via aria-labelledby. */
   "aria-describedby"?: string;
   "aria-labelledby"?: string;
   className?: string;

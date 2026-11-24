@@ -3,7 +3,7 @@
  *
  * Each is a thin `useController` wrapper generic over the form's field values. The
  * text/select/segmented adapters are **bare**: they render only the control (plus its
- * validation error) and expect a {@link SettingRow} — or a {@link Field} — to supply the
+ * validation error) and expect a {@link SettingRow} — or a {@link LabeledField} — to supply the
  * label + description. `FormCheckboxField` keeps its own label row (checkbox-left layout).
  * Controlled (not `register`) sidesteps Base UI's uncontrolled edge cases, and the error
  * comes straight from `fieldState.error?.message` — the message produced by the shared zod
@@ -16,7 +16,7 @@ import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { useFieldControlContext } from "@branchkit/ui/components/labeled-field";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { Switch } from "@branchkit/ui/components/switch";
 import { cn } from "@branchkit/ui/lib/utils";
 import { type ComponentProps, type ReactNode, useId } from "react";
@@ -36,7 +36,7 @@ interface FormControlProps<T extends FieldValues> {
 type BareControlProps<T extends FieldValues> = Pick<FormControlProps<T>, "className" | "control" | "name">;
 
 /**
- * Wires a bare control to the label + hint published by its enclosing {@link Field} /
+ * Wires a bare control to the label + hint published by its enclosing {@link LabeledField} /
  * SettingRow (via {@link useFieldControlContext}) and to its own error node: returns the
  * control `id`, `aria-invalid`, and an `aria-describedby` pointing at the hint(s) and — when
  * present — the {@link ControlError}, plus that error's stable id and the label's id (for
@@ -59,7 +59,7 @@ function useControlAria(hasError: boolean): {
   };
 }
 
-/** Validation message shown directly under a bare control, matching the {@link Field} error style. */
+/** Validation message shown directly under a bare control, matching the {@link LabeledField} error style. */
 function ControlError({ error, id }: { error?: { message?: string }; id?: string }) {
   return error?.message ? <FieldError className="text-red text-xs" errors={[error]} id={id} /> : null;
 }
@@ -132,7 +132,7 @@ export function FormSelect<T extends FieldValues, V extends string>({
   const { aria, errorId } = useControlAria(Boolean(fieldState.error));
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <Select
+      <SimpleSelect
         className={selectClassName}
         disabled={disabled}
         onValueChange={field.onChange}

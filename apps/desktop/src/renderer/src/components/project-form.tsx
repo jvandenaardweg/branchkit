@@ -5,7 +5,7 @@ import { FieldError } from "@branchkit/ui/components/field";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Notice } from "@branchkit/ui/components/notice";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type {
   DrizzleMigrateStrategy,
@@ -585,7 +585,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   control={control}
                   name="autoFetchIntervalMinutes"
                   render={({ field }) => (
-                    <Select
+                    <SimpleSelect
                       className="w-[180px]"
                       onValueChange={(value) => field.onChange(Number(value))}
                       options={AUTO_FETCH_OPTIONS}
@@ -714,7 +714,9 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
             {injectionMode === "file" ? (
               <>
                 <SettingRow
-                  control={<Select className="w-[236px]" onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />}
+                  control={
+                    <SimpleSelect className="w-[236px]" onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />
+                  }
                   description={
                     injectionAutoDetect ? "Resolved per worktree at create time — the preview below is the primary checkout." : undefined
                   }

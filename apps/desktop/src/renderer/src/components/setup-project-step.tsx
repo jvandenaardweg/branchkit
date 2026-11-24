@@ -3,7 +3,7 @@ import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/cor
 import { Button } from "@branchkit/ui/components/button";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Spinner } from "@branchkit/ui/components/spinner";
 /**
@@ -262,7 +262,7 @@ export function SetupProjectStep({
         <p className="mt-1 text-muted-foreground text-sm">Branch your database the way you branch code.</p>
       </div>
       <div className="mt-8 flex flex-col gap-3">
-        <Field
+        <LabeledField
           error={
             duplicateProject
               ? `Already used by project “${duplicateProject.name}”. Pick a different directory.`
@@ -278,8 +278,8 @@ export function SetupProjectStep({
               <InputGroupButton onClick={browse}>Browse</InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-        </Field>
-        <Field label="Project name">
+        </LabeledField>
+        <LabeledField label="Project name">
           <Input
             onBlur={nameControl.onBlur}
             onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })}
@@ -287,8 +287,8 @@ export function SetupProjectStep({
             ref={nameControl.ref}
             value={name}
           />
-        </Field>
-        <Field
+        </LabeledField>
+        <LabeledField
           error={
             formState.errors.connection?.message ??
             (connectionCheck && !connectionCheck.ok ? (
@@ -335,8 +335,8 @@ export function SetupProjectStep({
                 : ""}
           </span>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
-        </Field>
-        <Field label="ORM">
+        </LabeledField>
+        <LabeledField label="ORM">
           <div className="flex flex-col gap-1.5">
             <OrmCards
               detected={detectedOrm}
@@ -362,7 +362,7 @@ export function SetupProjectStep({
               )}
             </p>
           </div>
-        </Field>
+        </LabeledField>
         {rootError?.message ? (
           <Notice className="flex items-center justify-between gap-3" tone="red">
             <span>{rootError.message}</span>
