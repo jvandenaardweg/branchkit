@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
-import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
+import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
@@ -26,6 +26,7 @@ import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
 
 import {
   assertPgToolsAvailable,
+  type CommandArgs,
   type CommandDeps,
   confirmOrAbort,
   DEFAULT_DEPS,
@@ -40,12 +41,9 @@ import {
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
 
-export interface EnsureArgs {
+export interface EnsureArgs extends CommandArgs {
   /** Known branch (claude-create just created it); skips the git lookup. */
   branch?: string;
-  json: boolean;
-  onEvent?: OnEvent;
-  url?: string;
   worktree: string;
 }
 
@@ -363,11 +361,10 @@ export async function runStatus(
   }
 }
 
-export interface RemovedArgs {
+export interface RemovedArgs extends Omit<CommandArgs, "json"> {
+  /** Optional: the claude-remove hook wrapper never asks for JSON. */
   json?: boolean;
-  onEvent?: OnEvent;
   repo?: string;
-  url?: string;
   worktree: string;
 }
 
@@ -440,11 +437,8 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
   }
 }
 
-export interface ListArgs {
-  json: boolean;
-  onEvent?: OnEvent;
+export interface ListArgs extends CommandArgs {
   repo?: string;
-  url?: string;
   worktree?: string;
 }
 

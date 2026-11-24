@@ -12,9 +12,10 @@ import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integratio
 import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
 
 import { provision, runEnsure, runRemoved } from "./commands";
-import { type CommandDeps, DEFAULT_DEPS, note, type Print, worktreeRecords } from "./commands-base";
+import { type CommandDeps, DEFAULT_DEPS, note, type Print, type WorktreeRecord, worktreeRecords } from "./commands-base";
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
+import { HOOK_TOOLS_LABEL, type HookTool, isHookTool } from "./hook-tools";
 
 // ---------------------------------------------------------------------------
 // Claude Code hook wrappers (JSON on stdin; see code.claude.com/docs/en/hooks)
@@ -150,7 +151,7 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   // One porcelain listing answers both questions: the primary checkout (its
   // first block — never give the primary a worktree DB, it runs on base) and
   // this worktree's branch (worktree is a root, so its record is present).
-  let records: Array<{ branch: string | null; path: string }>;
+  let records: WorktreeRecord[];
   try {
     records = await worktreeRecords(deps, worktree);
     if (records.length === 0) {
@@ -202,22 +203,22 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
  * writes — and therefore always detects as "configured" (integration-config
  * matches exactly).
  */
+const HOOK_SNIPPETS: Record<HookTool, () => string> = {
+  claude: () => `Merge into .claude/settings.json:\n${mergeClaude(null).trimEnd()}`,
+  codex: () => `Merge into .codex/hooks.json (trust it once via /hooks in Codex):\n${mergeCodex(null).trimEnd()}`,
+  cursor: () => `Merge into .cursor/worktrees.json (runs inside the new worktree):\n${mergeCursor(null).trimEnd()}`,
+  conductor: () =>
+    [
+      "Merge into .conductor/settings.toml:",
+      "[scripts]",
+      `setup = '${PORTABLE_SHIM} ensure --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+      `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
+    ].join("\n"),
+};
+
 export function hookSnippet(tool: string): string {
-  switch (tool) {
-    case "claude":
-      return `Merge into .claude/settings.json:\n${mergeClaude(null).trimEnd()}`;
-    case "codex":
-      return `Merge into .codex/hooks.json (trust it once via /hooks in Codex):\n${mergeCodex(null).trimEnd()}`;
-    case "cursor":
-      return `Merge into .cursor/worktrees.json (runs inside the new worktree):\n${mergeCursor(null).trimEnd()}`;
-    case "conductor":
-      return [
-        "Merge into .conductor/settings.toml:",
-        "[scripts]",
-        `setup = '${PORTABLE_SHIM} ensure --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
-        `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
-      ].join("\n");
-    default:
-      throw new RefusalError(`unknown tool "${tool}" — expected claude, codex, cursor, or conductor`);
+  if (!isHookTool(tool)) {
+    throw new RefusalError(`unknown tool "${tool}" — expected ${HOOK_TOOLS_LABEL}`);
   }
+  return HOOK_SNIPPETS[tool]();
 }

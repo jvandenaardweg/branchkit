@@ -13,6 +13,7 @@ import { Command, CommanderError } from "commander";
 // ms of module evaluation that `--version` and help must not pay on every
 // git-hook invocation. Type-only imports are erased at compile time.
 import type { CommandDeps } from "./commands-base";
+import { HOOK_TOOLS_LABEL } from "./hook-tools";
 import { type CliIo, createEventRenderer, defaultIo, type EventRenderer, exitCodeForError } from "./output";
 
 type Commands = typeof import("./commands");
@@ -295,7 +296,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   program
     .command("hook")
     .description("print the hook config snippet for a tool")
-    .argument("<tool>", "claude, codex, cursor, or conductor")
+    .argument("<tool>", HOOK_TOOLS_LABEL)
     .action(async (tool) => {
       const { cmds } = await hookCommands();
       print(cmds.hookSnippet(tool));
