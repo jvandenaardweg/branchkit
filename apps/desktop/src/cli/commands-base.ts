@@ -42,6 +42,8 @@ export interface CommandDeps {
   getBranchForPath(worktreePath: string): Promise<string | null>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
+  /** Whether stdin is a TTY — i.e. a human can answer a prompt. */
+  isInteractive(): boolean;
   pathExists(path: string): boolean;
   /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
   pgToolsAvailable(): boolean;
@@ -73,6 +75,7 @@ export const DEFAULT_DEPS: CommandDeps = {
     process.stdin.isTTY ? fetchOrigin(repoDir) : fetchOrigin(repoDir, { nonInteractive: true, timeoutMs: FETCH_TIMEOUT_MS }),
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
+  isInteractive: () => Boolean(process.stdin.isTTY),
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),

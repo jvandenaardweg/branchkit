@@ -35,6 +35,8 @@ export interface FakeOptions {
   confirmAnswer?: boolean;
   entry?: CliProjectEntry;
   gitResults?: Record<string, string | Error>;
+  /** Whether a human can answer prompts (stdin is a TTY; default: false). */
+  interactive?: boolean;
   paths?: string[];
   /** Origin default-branch migration names (default: null — origin unresolvable). */
   originMigrations?: string[] | null;
@@ -80,6 +82,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       }
       return Promise.resolve(result ?? "");
     },
+    isInteractive: () => options.interactive ?? false,
     pathExists: (path) => (options.paths ?? []).includes(path),
     pgToolsAvailable: () => options.pgTools ?? true,
     readStdin: () => Promise.resolve(options.stdin ?? ""),

@@ -348,21 +348,6 @@ describe("status --data / promote data line", () => {
     return { calls, deps, pg };
   }
 
-  /** Temporarily fake a TTY stdin (promoteDataDiffLine only scans when a human reads the prompt). */
-  async function onTty(body: () => Promise<void>): Promise<void> {
-    const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
-    try {
-      await body();
-    } finally {
-      if (desc) {
-        Object.defineProperty(process.stdin, "isTTY", desc);
-      } else {
-        Reflect.deleteProperty(process.stdin, "isTTY");
-      }
-    }
-  }
-
   it("status --data emits the diff summary in the JSON payload", async () => {
     const { deps } = await dataDeps();
     const { print, lines } = collectPrint();
@@ -413,19 +398,19 @@ describe("status --data / promote data line", () => {
   });
 
   it("appends the advisory data line to promote's confirmation on a TTY", async () => {
-    const { calls, deps } = await dataDeps({ confirmAnswer: false });
+    const { calls, deps } = await dataDeps({ confirmAnswer: false, interactive: true });
 
-    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+    await runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {});
 
     expect(calls).toContainEqual(["confirm", expect.stringContaining("Data:"), false]);
   });
 
   it("omits the data line when the diff fails — it never gates a promote", async () => {
-    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false, interactive: true });
     seedServer(pg);
     seedWorktreeDb(pg);
 
-    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+    await runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {});
 
     const [, prompt] = calls.find(([name]) => name === "confirm") ?? [];
     expect(prompt).toContain("This OVERWRITES");
