@@ -22,6 +22,7 @@ import {
   assertSafeIdentifier,
   backupDbName,
   isBackupDbName,
+  isWorktreeCloneDbName,
   type NamingConfig,
   shadowDbNameFor,
 } from "./worktree-naming";
@@ -646,7 +647,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
   for (const dbName of dbNames) {
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
-    if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
+    if (!isWorktreeCloneDbName(dbName, ctx.naming)) {
       throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
   }

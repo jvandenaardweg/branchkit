@@ -4,7 +4,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import type { OnEvent, PgConnector, PgToolRunner } from "@branchkit/core/pg-ports";
-import { findOrphanDbNames, isBackupDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { findOrphanDbNames, isBackupDbName, isWorktreeCloneDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -209,7 +209,7 @@ export async function runAction(
       break;
     }
     case "dropOrphan": {
-      if (!request.dbName?.startsWith(deps.naming.devDbPrefix)) {
+      if (!request.dbName || !isWorktreeCloneDbName(request.dbName, deps.naming)) {
         throw new Error("dropOrphan requires a worktree-clone database name");
       }
       const orphans = await computeOrphans(deps, ops);

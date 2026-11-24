@@ -4,7 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { DATA_DIFF_CANCELLED } from "@branchkit/core/data-diff";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { isBackupDbName } from "@branchkit/core/worktree-naming";
+import { isBackupDbName, isWorktreeCloneDbName } from "@branchkit/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import {
   getMainWorktreeRoot,
@@ -336,7 +336,7 @@ export function registerIpc(): void {
   // cancel, and it must not be blocked by the one-action-at-a-time busy state.
   handle(IPC.dbSetProtected, async (_event, projectId: string, dbName: string, value: boolean) => {
     const project = requireProject(store, projectId);
-    if (typeof dbName !== "string" || !dbName.startsWith(project.naming.devDbPrefix)) {
+    if (typeof dbName !== "string" || !isWorktreeCloneDbName(dbName, project.naming)) {
       throw new Error(`refusing to change protection of "${dbName}" — not a worktree-clone database`);
     }
     await setWorktreeDbProtected(createConnector(project.baseConnectionString), project.naming, dbName, value === true);
