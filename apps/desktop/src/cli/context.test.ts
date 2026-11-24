@@ -172,12 +172,13 @@ describe("lazy tool runner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith({ connector: true });
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, undefined, 16, {
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
+      serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
     // The progress size probe delegates to pg-client's databaseSizeBytes over this context's connector.
     mocks.databaseSizeBytes.mockResolvedValue(42);
-    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][4] as {
+    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][2] as {
       sourceSizeBytes: (db: string) => Promise<number | null>;
     };
     await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
