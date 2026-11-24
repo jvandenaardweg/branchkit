@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
@@ -121,6 +123,24 @@ function redactConnectionString(connectionString: string): string {
 }
 
 /**
+ * The request's worktree path, refused unless it is a checkout of THIS project:
+ * provisioning writes an env file under it and migrateBase / injection commands run
+ * with it as cwd, so a renderer-supplied path must never reach those sinks
+ * unchecked (the diff/reveal handlers apply the same membership rule).
+ */
+async function requireProjectWorktree(deps: RunActionDeps, request: ActionRequest, missing: string): Promise<string> {
+  if (!request.worktreePath) {
+    throw new Error(missing);
+  }
+  const target = resolve(request.worktreePath);
+  const worktrees = await deps.listWorktrees();
+  if (!worktrees.some((wt) => resolve(wt.path) === target)) {
+    throw new RefusalError(`refusing ${request.kind} for "${request.worktreePath}" — not a worktree of this project`);
+  }
+  return request.worktreePath;
+}
+
+/**
  * Execute an action against a project's Postgres, streaming progress via `onEvent`.
  * Cancellation is delivered through `signal` (the tool runner kills spawned
  * pg_dump/pg_restore; SQL-only ops finish quickly).
@@ -170,25 +190,21 @@ export async function runAction(
     }
     case "create":
     case "ensure": {
-      if (!request.worktreePath) {
-        throw new Error(`${request.kind} requires a worktree`);
-      }
-      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
+      const worktreePath = await requireProjectWorktree(deps, request, `${request.kind} requires a worktree`);
+      const dbName = await resolveWorktreeDbName(worktreePath, deps.naming, deps.getBranchForPath);
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
         injection: deps.injection,
         shadowDb: deps.provisioning.shadowDb,
-        worktreePath: request.worktreePath,
+        worktreePath,
       });
       onEvent({ type: "log", data: `connection string: ${redactConnectionString(outcome.connectionString)}` });
       break;
     }
     case "drop": {
-      if (!request.worktreePath) {
-        throw new Error("drop requires a worktree");
-      }
-      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
+      const worktreePath = await requireProjectWorktree(deps, request, "drop requires a worktree");
+      const dbName = await resolveWorktreeDbName(worktreePath, deps.naming, deps.getBranchForPath);
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -218,16 +234,14 @@ export async function runAction(
       await ops.purgeProjectDbs(ctx);
       break;
     case "promote": {
-      if (!request.worktreePath) {
-        throw new Error("promote requires a worktree");
-      }
-      const dbName = await resolveWorktreeDbName(request.worktreePath, deps.naming, deps.getBranchForPath);
+      const worktreePath = await requireProjectWorktree(deps, request, "promote requires a worktree");
+      const dbName = await resolveWorktreeDbName(worktreePath, deps.naming, deps.getBranchForPath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       // Same origin state the CLI's promote resolves, so the two guards cannot diverge.
       const origin = await (deps.resolveOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainWorktreePath);
       await ops.promoteWorktreeDb(ctx, {
         source: dbName,
-        worktreePath: request.worktreePath,
+        worktreePath,
         mainWorktreePath,
         defaultBranch: origin.defaultBranch,
         originMigrations: origin.migrations,
@@ -246,15 +260,17 @@ export async function runAction(
       break;
     }
     case "migrateBase": {
-      if (!request.worktreePath) {
-        throw new Error("migrateBase requires a worktree with the default branch checked out");
-      }
+      const worktreePath = await requireProjectWorktree(
+        deps,
+        request,
+        "migrateBase requires a worktree with the default branch checked out"
+      );
       const command = deps.adapter.migrateCommand;
       if (!command) {
         throw new Error("no migration command configured for this project");
       }
       const connectionString = deps.connectionStringForDb(deps.naming.baseDbName);
-      await runMigrateCommand({ command, connectionString, cwd: request.worktreePath, onEvent, signal });
+      await runMigrateCommand({ command, connectionString, cwd: worktreePath, onEvent, signal });
       onEvent({ type: "log", data: "migrations applied — refreshing snapshot…" });
       deps.onSnapshotRebuildStart?.();
       await ops.refreshSnapshot(ctx);
