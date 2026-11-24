@@ -76,14 +76,18 @@ async function snapshotDrift(
   };
 }
 
+interface MigrationStatusInput {
+  dbExists: boolean;
+  dbName: string;
+  journalDirs: readonly string[] | undefined;
+  mainOnDisk: string[];
+  originMigrations: string[] | undefined;
+  worktreeOnDisk: string[];
+}
+
 async function migrationStatusFor(
   deps: TopologyDeps,
-  dbExists: boolean,
-  dbName: string,
-  mainOnDisk: string[],
-  worktreeOnDisk: string[],
-  journalDirs: readonly string[] | undefined,
-  originMigrations: string[] | undefined
+  { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }: MigrationStatusInput
 ): Promise<MigrationStatus> {
   const applied = dbExists ? await deps.adapter.listAppliedMigrations(deps.connector, dbName, journalDirs) : null;
   const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, originMigrations, worktreeOnDisk });
@@ -254,7 +258,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       const worktreeOnDisk = await deps.adapter.listOnDiskMigrations(wt.path);
       const journalDirs = mainWorktree ? [wt.path, mainWorktree.path] : [wt.path];
       const [migrations, gitInfo] = await Promise.all([
-        migrationStatusFor(deps, dbExists, dbName, mainOnDisk, worktreeOnDisk, journalDirs, originMigrations),
+        migrationStatusFor(deps, { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
       const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);
