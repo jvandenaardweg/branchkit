@@ -20,17 +20,23 @@ runtime dependency; this package is where pg-composing infra lives.
   identical state everywhere. It never fetches itself; freshness comes from the
   per-project opt-in background fetch, the app's Fetch now action, or the CLI's
   explicit `--fetch` — all via `fetchOrigin`.
-- `pg-client.ts` — node-postgres `PgConnector` implementations (polling connector,
+- `pg-client.ts` — node-postgres `PgConnector` implementations (`createConnector`, `createPooledConnector`,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
   electron path resolution stays in `main/pg-tools.ts`).
+- `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
+  postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.
 - `migration-factory.ts` — `buildMigrationAdapter(settings)` mapping migration settings
   onto core's adapters.
 - `integration-templates.ts` / `integration-config.ts` — agent-hook config templates +
   detect/merge logic (`.claude/settings.json`, `.cursor/worktrees.json`,
   `.codex/hooks.json`); owns `IntegrationTool`.
+- `worktree-db-name.ts` — branch → database-name resolution shared by the app's actions
+  and the CLI (refuses detached HEAD with one shared error).
+- `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
+  (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,
   `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
 - `testing/with-platform.ts` — test helper overriding `process.platform`.

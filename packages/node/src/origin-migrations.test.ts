@@ -19,6 +19,7 @@ function adapter(overrides: Partial<MigrationAdapter> = {}): MigrationAdapter {
     listAppliedMigrations: () => Promise.resolve(null),
     listMigrationsOnRef: () => Promise.resolve([]),
     listOnDiskMigrations: () => Promise.resolve([]),
+    hasMigrationsSource: () => Promise.resolve(true),
     migrationsDir: () => null,
     readMigrationSql: () => Promise.resolve(null),
     ...overrides,

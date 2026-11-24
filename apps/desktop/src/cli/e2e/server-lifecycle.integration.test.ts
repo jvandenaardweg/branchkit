@@ -154,14 +154,18 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
     await server.run("postgres", `CREATE DATABASE "${SEEDED_BACKUP}"`);
 
-    // Drops without confirmation by design — the name guard is the safety.
-    const dropped = await cli(["backup", "drop", SEEDED_BACKUP, "--repo", repo.root, "--url", url]);
+    // Off a TTY without --yes it refuses before touching anything.
+    const unconfirmed = await cli(["backup", "drop", SEEDED_BACKUP, "--repo", repo.root, "--url", url]);
+    expect(unconfirmed.code).toBe(2);
+    expect(await server.dbExists(SEEDED_BACKUP)).toBe(true);
+
+    const dropped = await cli(["backup", "drop", SEEDED_BACKUP, "--repo", repo.root, "--url", url, "--yes"]);
     expect(dropped.code).toBe(0);
     expect(dropped.out.join("\n")).toContain(`dropped backup ${SEEDED_BACKUP}`);
     expect(await server.dbExists(SEEDED_BACKUP)).toBe(false);
 
     for (const name of [BASE_DB, devDb]) {
-      const res = await cli(["backup", "drop", name, "--repo", repo.root, "--url", url]);
+      const res = await cli(["backup", "drop", name, "--repo", repo.root, "--url", url, "--yes"]);
       expect(res.code).toBe(2);
       expect(res.err.join("")).toContain("refusing to drop");
       expect(await server.dbExists(name)).toBe(true);

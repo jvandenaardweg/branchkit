@@ -52,6 +52,13 @@ interface FakeTrayLike {
   setToolTip: ReturnType<typeof vi.fn>;
 }
 
+const fsMock = vi.hoisted(() => ({ isDirectory: true }));
+vi.mock("node:fs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs")>()),
+  existsSync: vi.fn(() => true),
+  statSync: vi.fn(() => ({ isDirectory: () => fsMock.isDirectory })),
+}));
+
 vi.mock("electron", () => ({
   Tray: electronMock.Tray,
   Menu: electronMock.Menu,
@@ -429,8 +436,17 @@ describe("worktree submenu actions", () => {
   });
 
   it("Reveal folder opens the worktree path", () => {
+    fsMock.isDirectory = true;
     findItem("Reveal folder")?.click?.(undefined as never, undefined as never, undefined as never);
     expect(electronMock.shell.openPath).toHaveBeenCalledWith("/repo/wt");
+  });
+
+  it("Reveal folder never opens a path that is not a directory", () => {
+    fsMock.isDirectory = false;
+    electronMock.shell.openPath.mockClear();
+    findItem("Reveal folder")?.click?.(undefined as never, undefined as never, undefined as never);
+    expect(electronMock.shell.openPath).not.toHaveBeenCalled();
+    fsMock.isDirectory = true;
   });
 
   it("Copy connection URL writes the derived URL, and no-ops without a base connection string", () => {

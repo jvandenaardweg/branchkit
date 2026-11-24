@@ -31,19 +31,20 @@ export interface InjectionSettings {
   mode: InjectionMode;
   /**
    * File to patch, relative to a worktree root (file mode). e.g. ".env.local".
-   * When `autoDetect` is on this is only the fallback used if no known env file
-   * exists in the worktree.
+   * Ignored when `autoDetect` is on: detection picks the file, and its own fixed
+   * fallback (`.env.local`) applies when no known env file exists in the worktree.
    */
   targetFile?: string;
 }
 
 /**
  * `autoDetect` on by default: rather than assume one file, resolve the worktree's
- * actual env file (`.env.local`, `.env`, `.envrc`, …) at inject time, falling back
- * to creating `.env.local` when none exists. `.env.local` (not `.env`) is that
- * fallback because it conventionally wins over `.env` in loaders and is what
- * worktree copy-files conventions (.worktreeinclude, Cursor setup `cp` idioms)
- * propagate — injection then overwrites the copied value that still points at base.
+ * actual env file (`.env.development.local`, `.env.local`, `.envrc`) at inject time,
+ * falling back to creating `.env.local` when none exists. Plain `.env` is never
+ * detected (projects often commit it). `.env.local` is the fallback because it
+ * conventionally wins over `.env` in loaders and is what worktree copy-files
+ * conventions (.worktreeinclude, Cursor setup `cp` idioms) propagate — injection
+ * then overwrites the copied value that still points at base.
  */
 export const DEFAULT_INJECTION: InjectionSettings = {
   mode: "file",

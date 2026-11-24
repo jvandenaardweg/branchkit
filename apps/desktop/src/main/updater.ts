@@ -1,8 +1,9 @@
-import { app, BrowserWindow } from "electron";
+import { app } from "electron";
 import type { AppUpdater } from "electron-updater";
 
 import { IPC, type UpdateStatus } from "../shared/api";
 import * as actionService from "./action-service";
+import { broadcastToWindows } from "./broadcast";
 import { handle } from "./ipc";
 import { getConfigStore } from "./store";
 
@@ -25,11 +26,7 @@ const statusListeners = new Set<(status: UpdateStatus) => void>();
 
 function broadcast(status: UpdateStatus): void {
   lastStatus = status;
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.updateStatus, status);
-    }
-  }
+  broadcastToWindows(IPC.updateStatus, status);
   for (const listener of statusListeners) {
     listener(status);
   }

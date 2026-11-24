@@ -13,7 +13,8 @@ import { Command, CommanderError } from "commander";
 // ms of module evaluation that `--version` and help must not pay on every
 // git-hook invocation. Type-only imports are erased at compile time.
 import type { CommandDeps } from "./commands-base";
-import { type CliIo, createEventRenderer, defaultIo, type EventRenderer, exitCodeForError } from "./output";
+import { HOOK_TOOLS_LABEL } from "./hook-tools";
+import { type CliIo, createEventRenderer, defaultIo, errorMessage, type EventRenderer, exitCodeForError } from "./output";
 
 type Commands = typeof import("./commands");
 type ServerCommands = typeof import("./commands-server");
@@ -24,6 +25,9 @@ type HookCommands = typeof import("./commands-hooks");
 declare const __BRANCHKIT_VERSION__: string | undefined;
 /* v8 ignore next */
 const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION__ : "dev";
+
+const FETCH_HELP =
+  "run `git fetch origin` first so origin state is current (may prompt for credentials on a TTY; never prompts and is time-bounded off one)";
 
 /**
  * Wrap a command body with the event renderer's lifecycle so a spinner can
@@ -49,18 +53,17 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   // Injected deps (tests) win; otherwise DEFAULT_DEPS comes from the lazily
   // loaded base module so building/routing the program never evaluates it.
   const resolveDeps = async (): Promise<CommandDeps> => deps ?? (await import("./commands-base")).DEFAULT_DEPS;
-  const commands = async (): Promise<{ cmds: Commands; deps: CommandDeps }> => {
-    const [cmds, d] = await Promise.all([import("./commands"), resolveDeps()]);
-    return { cmds, deps: d };
-  };
-  const serverCommands = async (): Promise<{ cmds: ServerCommands; deps: CommandDeps }> => {
-    const [cmds, d] = await Promise.all([import("./commands-server"), resolveDeps()]);
-    return { cmds, deps: d };
-  };
-  const hookCommands = async (): Promise<{ cmds: HookCommands; deps: CommandDeps }> => {
-    const [cmds, d] = await Promise.all([import("./commands-hooks"), resolveDeps()]);
-    return { cmds, deps: d };
-  };
+  // Each command module paired with the deps, loaded on first use. The literal
+  // import() specifiers stay at the call sites so the bundler still resolves them.
+  const lazy =
+    <M>(load: () => Promise<M>) =>
+    async (): Promise<{ cmds: M; deps: CommandDeps }> => {
+      const [cmds, d] = await Promise.all([load(), resolveDeps()]);
+      return { cmds, deps: d };
+    };
+  const commands = lazy<Commands>(() => import("./commands"));
+  const serverCommands = lazy<ServerCommands>(() => import("./commands-server"));
+  const hookCommands = lazy<HookCommands>(() => import("./commands-hooks"));
 
   program
     .name("branchkit")
@@ -80,10 +83,10 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
       writeOut: (text) => io.writeOut(text.replace(/\n$/, "")),
     });
 
-  const worktreeArgs = (cmd: Command, destructive: boolean): Command => {
+  // --url / --json (+ --yes for destructive commands), declared after each
+  // command's own target options so help keeps listing them last.
+  const connectionArgs = (cmd: Command, destructive = false): Command => {
     cmd
-      .argument("[branch]", "branch to derive the database name from (default: the worktree's checked-out branch)")
-      .option("--worktree <path>", "target worktree directory (default: the current directory)")
       .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
       .option("--json", "emit machine-readable JSON on stdout", false);
     if (destructive) {
@@ -92,29 +95,28 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     return cmd;
   };
 
-  const serverArgs = (cmd: Command, destructive: boolean): Command => {
-    cmd
-      .option("--repo <dir>", "managed repository (default: the current directory)")
-      .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
-      .option("--json", "emit machine-readable JSON on stdout", false);
-    if (destructive) {
-      cmd.option("--yes", "skip the confirmation prompt (required off a TTY)", false);
-    }
-    return cmd;
-  };
-
-  program
-    .command("ensure")
-    .description("provision this worktree's database (idempotent) and write its connection into the env file")
-    .requiredOption("--worktree <path>", "target worktree directory")
-    .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
-    .option("--json", "emit machine-readable JSON on stdout", false)
-    .action((opts) =>
-      act(io, async (renderer) => {
-        const { cmds, deps: d } = await commands();
-        await cmds.runEnsure({ json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, d, print);
-      })()
+  const worktreeArgs = (cmd: Command, destructive: boolean): Command =>
+    connectionArgs(
+      cmd
+        .argument("[branch]", "branch to derive the database name from (default: the worktree's checked-out branch)")
+        .option("--worktree <path>", "target worktree directory (default: the current directory)"),
+      destructive
     );
+
+  const serverArgs = (cmd: Command, destructive: boolean): Command =>
+    connectionArgs(cmd.option("--repo <dir>", "managed repository (default: the current directory)"), destructive);
+
+  connectionArgs(
+    program
+      .command("ensure")
+      .description("provision this worktree's database (idempotent) and write its connection into the env file")
+      .requiredOption("--worktree <path>", "target worktree directory")
+  ).action((opts) =>
+    act(io, async (renderer) => {
+      const { cmds, deps: d } = await commands();
+      await cmds.runEnsure({ json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, d, print);
+    })()
+  );
 
   worktreeArgs(program.command("create"), true)
     .description("drop + re-clone this worktree's database from the snapshot (destructive)")
@@ -144,11 +146,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
 
   worktreeArgs(program.command("promote"), true)
     .description("replace base + snapshot with this branch's database (base is backed up first)")
-    .option(
-      "--fetch",
-      "run `git fetch origin` first so origin state is current (may prompt for credentials on a TTY; never prompts and is time-bounded off one)",
-      false
-    )
+    .option("--fetch", FETCH_HELP, false)
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
@@ -163,11 +161,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   worktreeArgs(program.command("status"), false)
     .description("this worktree's database + migration drift (same verdict the app shows)")
     .option("--data", "also compare table data against base (scans both databases)", false)
-    .option(
-      "--fetch",
-      "run `git fetch origin` first so origin state is current (may prompt for credentials on a TTY; never prompts and is time-bounded off one)",
-      false
-    )
+    .option("--fetch", FETCH_HELP, false)
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
@@ -187,36 +181,35 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
       })()
     );
 
-  program
-    .command("removed")
-    .description("handle a removed worktree: drop its database (if the project opted into auto-drop) or mark it for sweeping")
-    .requiredOption("--worktree <path>", "the removed worktree's directory")
-    .option("--repo <dir>", "managed repository (needed when the directory is already gone)")
-    .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
-    .action((opts) =>
-      act(io, async (renderer) => {
-        const { cmds, deps: d } = await commands();
-        await cmds.runRemoved({ onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, d);
-      })()
-    );
+  connectionArgs(
+    program
+      .command("removed")
+      .description("handle a removed worktree: drop its database (if the project opted into auto-drop) or mark it for sweeping")
+      .requiredOption("--worktree <path>", "the removed worktree's directory")
+      .option("--repo <dir>", "managed repository (needed when the directory is already gone)")
+  ).action((opts) =>
+    act(io, async (renderer) => {
+      const { cmds, deps: d } = await commands();
+      await cmds.runRemoved(
+        { json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree },
+        d,
+        print
+      );
+    })()
+  );
 
-  program
-    .command("list")
-    .description("list this project's worktree databases with provenance tags")
-    .option("--repo <dir>", "managed repository (default: the current directory)")
-    .option("--worktree <path>", "resolve the project from a worktree directory instead")
-    .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
-    .option("--json", "emit machine-readable JSON on stdout", false)
-    .action((opts) =>
-      act(io, async (renderer) => {
-        const { cmds, deps: d } = await commands();
-        await cmds.runList(
-          { json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree },
-          d,
-          print
-        );
-      })()
-    );
+  connectionArgs(
+    program
+      .command("list")
+      .description("list this project's worktree databases with provenance tags")
+      .option("--repo <dir>", "managed repository (default: the current directory)")
+      .option("--worktree <path>", "resolve the project from a worktree directory instead")
+  ).action((opts) =>
+    act(io, async (renderer) => {
+      const { cmds, deps: d } = await commands();
+      await cmds.runList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, d, print);
+    })()
+  );
 
   serverArgs(program.command("refresh"), false)
     .description("rebuild the snapshot from base (needs the app-bundled pg tools)")
@@ -242,13 +235,17 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
         await cmds.runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
-  serverArgs(backup.command("drop"), false)
+  serverArgs(backup.command("drop"), true)
     .description("drop a backup database (refuses non-backup names)")
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
-        await cmds.runBackupDrop({ json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
+        await cmds.runBackupDrop(
+          { json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes },
+          d,
+          print
+        );
       })()
     );
   serverArgs(backup.command("restore"), true)
@@ -286,7 +283,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   program
     .command("hook")
     .description("print the hook config snippet for a tool")
-    .argument("<tool>", "claude, codex, cursor, or conductor")
+    .argument("<tool>", HOOK_TOOLS_LABEL)
     .action(async (tool) => {
       const { cmds } = await hookCommands();
       print(cmds.hookSnippet(tool));
@@ -336,7 +333,7 @@ export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = def
       // Commander has already printed its message through configureOutput.
       return error.exitCode === 0 ? 0 : 2;
     }
-    io.writeErr(`branchkit: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.writeErr(`branchkit: ${errorMessage(error)}\n`);
     return exitCodeForError(error);
   }
 }

@@ -19,6 +19,11 @@ import { createColors } from "picocolors";
  * pg tools) — are typed {@link RefusalError}s; the mapping never depends on
  * message text.
  */
+/** An unknown thrown value's message (non-Error throws are stringified). */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function exitCodeForError(error: unknown): 1 | 2 {
   return isRefusalError(error) ? 2 : 1;
 }

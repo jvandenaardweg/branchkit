@@ -13,9 +13,9 @@ stay in `apps/desktop/src/renderer/src/components/ui/` (`ConfirmDialog`, `Form*`
 adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndicator`).
 
 1. **Primitives first, from `@branchkit/ui/components/*`.** Never hand-roll a control
-   that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `Field`
-   (`labeled-field`), `Checkbox`/`CheckboxField`, `Select` (`select-simple` wrapper or the
-   compositional `select` parts), `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
+   that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `LabeledField`
+   (`labeled-field`), `Checkbox`/`CheckboxField`, `SimpleSelect` (`select-simple` wrapper) or
+   the compositional `select` parts, `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
    (on Alert), `EmptyState` (on Empty), `Tooltip`, `Collapsible`, `DropdownMenu`,
    `AlertDialog`, `Spinner` (the one loading indicator — never hand-roll a spinning icon),
    Sonner `Toaster`/`toast`. App-side: `ConfirmDialog`, `useToast` (action
@@ -24,7 +24,8 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
    `pnpm dlx shadcn@latest add <name> -c packages/ui`, then
    `pnpm --filter=@branchkit/ui format`. Manage upstream drift with `add --diff`.
    **Never run `add --overwrite` or `eject` blindly** — `button`, `badge`, `card`,
-   `alert`, `tooltip`, `collapsible`, `sonner`, `input` carry app customizations marked
+   `alert`, `tooltip`, `collapsible`, `sonner`, `input`, `input-group`, `spinner`,
+   `textarea`, `dialog` carry app customizations marked
    by header comments (re-apply them after any overwrite).
 3. **`className` on a primitive stays layout-only by convention** (`flex-1`, `w-full`,
    `mt-2`); visual variation goes through props (`variant` / `tone` / `padding` / `size` /

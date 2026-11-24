@@ -16,12 +16,13 @@ import { listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
-import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
+import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
   backupDbName,
   isBackupDbName,
+  isWorktreeCloneDbName,
   type NamingConfig,
   shadowDbNameFor,
 } from "./worktree-naming";
@@ -108,13 +109,20 @@ async function databasesExist(connector: PgConnector, dbNames: string[]): Promis
   });
 }
 
+/**
+ * The one DROP statement every drop site runs. No existence pre-check: IF EXISTS
+ * already handles absence (a NOTICE, not an error), and the check cost a full
+ * connect/disconnect per drop site. WITH (FORCE) (Postgres 13+) terminates remaining
+ * connections atomically, avoiding a terminate -> drop race if a client reconnects
+ * in between. Callers must have passed `dbName` through `assertSafeIdentifier`.
+ */
+function dropDatabaseSql(dbName: string): string {
+  return `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`;
+}
+
 async function dropDatabase(connector: PgConnector, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
-  // No existence pre-check: IF EXISTS already handles absence (a NOTICE, not an
-  // error), and the check cost a full connect/disconnect per drop site.
-  // WITH (FORCE) (Postgres 13+) terminates remaining connections atomically,
-  // avoiding a terminate -> drop race if a client reconnects in between.
-  await connector.withClient("postgres", (client) => client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`));
+  await connector.withClient("postgres", (client) => client.query(dropDatabaseSql(dbName)));
 }
 
 /**
@@ -146,6 +154,7 @@ async function createEmptyDatabase(connector: PgConnector, dbName: string): Prom
 
 /** Replace `toDb` with a full (schema + data + migration history) copy of `fromDb` via dump/restore. */
 async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> {
+  assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await createEmptyDatabase(ctx.connector, toDb);
@@ -186,12 +195,27 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
   }
-  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)`, async () => {
+  await rebuildSnapshotStep(ctx, "dump");
+  log(ctx, `snapshot ready: ${snapshotDbName}`);
+}
+
+/**
+ * The "refresh-snapshot" step shared by {@link refreshSnapshot} (dump/restore, so the
+ * live base keeps its connections) and {@link replaceBaseAndSnapshot} (TEMPLATE, as
+ * base was just rebuilt): rebuild the snapshot from base and stamp `snapshotAt`.
+ */
+async function rebuildSnapshotStep(ctx: WorktreeOpsContext, clone: "dump" | "template"): Promise<void> {
+  const { baseDbName, snapshotDbName } = ctx.naming;
+  const method = clone === "template" ? "TEMPLATE" : "pg_dump | pg_restore";
+  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (${method})`, async () => {
     ctx.onSnapshotRebuildStart?.();
-    await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    if (clone === "template") {
+      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
+    } else {
+      await cloneViaDump(ctx, baseDbName, snapshotDbName);
+    }
     await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
   });
-  log(ctx, `snapshot ready: ${snapshotDbName}`);
 }
 
 /** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
@@ -230,16 +254,22 @@ export async function repairCollation(ctx: WorktreeOpsContext): Promise<void> {
   log(ctx, `collation repaired: ${baseDbName}`);
 }
 
-export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
-  assertNamingSafe(ctx.naming);
+/** Refuse `verb`-ing `name` unless it is a backup database (never base or the snapshot). */
+function assertBackupDb(naming: NamingConfig, name: string, verb: "drop" | "restore"): void {
+  assertNamingSafe(naming);
   assertSafeIdentifier("database name", name);
-  const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
-  if (!isBackupDbName(name, ctx.naming)) {
-    throw new RefusalError(`refusing to drop "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
+  const { baseDbName, snapshotDbName, backupInfix } = naming;
+  if (!isBackupDbName(name, naming)) {
+    throw new RefusalError(`refusing to ${verb} "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
   }
   if (name === baseDbName || name === snapshotDbName) {
-    throw new RefusalError(`refusing to drop protected database "${name}"`);
+    throw new RefusalError(`refusing to ${verb} protected database "${name}"${verb === "restore" ? " onto itself" : ""}`);
   }
+}
+
+export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
+  assertBackupDb(ctx.naming, name, "drop");
+  await assertNotProtectedDb(ctx.connector, name);
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
 }
@@ -265,7 +295,7 @@ export async function backupBehindMain(
     if (applied === null) {
       return null;
     }
-    return migrationsBehind(await migrations.listOnDiskMigrations(mainWorktreePath), applied);
+    return missingFrom(applied, await migrations.listOnDiskMigrations(mainWorktreePath));
   } catch {
     return null;
   }
@@ -279,15 +309,7 @@ export async function backupBehindMain(
  * source, so the backup being restored survives.
  */
 export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void> {
-  assertNamingSafe(ctx.naming);
-  assertSafeIdentifier("database name", name);
-  const { baseDbName, snapshotDbName, backupInfix } = ctx.naming;
-  if (!isBackupDbName(name, ctx.naming)) {
-    throw new RefusalError(`refusing to restore "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`);
-  }
-  if (name === baseDbName || name === snapshotDbName) {
-    throw new RefusalError(`refusing to restore protected database "${name}" onto itself`);
-  }
+  assertBackupDb(ctx.naming, name, "restore");
   if (!(await databaseExists(ctx.connector, name))) {
     throw new Error(`backup database "${name}" does not exist — nothing to restore`);
   }
@@ -327,6 +349,8 @@ async function replaceBaseAndSnapshot(
     cloneBase: "dump" | "template";
     /** Names the operation in the failure message. */
     opLabel: "promote" | "restore";
+    /** Re-validates the source right before base is replaced (after the preservation backup). */
+    recheck?: () => Promise<void>;
   }
 ): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -351,6 +375,10 @@ async function replaceBaseAndSnapshot(
     log(ctx, `${baseDbName} does not exist — creating it from ${source} (no preservation backup needed).`);
   }
 
+  // Outside the try: a refusal here leaves base untouched, so the "base may be
+  // missing" recovery message below would be wrong.
+  await opts.recheck?.();
+
   try {
     await step(
       ctx,
@@ -366,11 +394,7 @@ async function replaceBaseAndSnapshot(
       }
     );
 
-    await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (TEMPLATE)`, async () => {
-      ctx.onSnapshotRebuildStart?.();
-      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
-      await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
-    });
+    await rebuildSnapshotStep(ctx, "template");
   } catch (error) {
     if (backup) {
       ctx.onEvent({
@@ -385,10 +409,6 @@ async function replaceBaseAndSnapshot(
   if (backup) {
     log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
   }
-}
-
-async function listApplied(ctx: WorktreeOpsContext, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null> {
-  return ctx.migrations.listAppliedMigrations(ctx.connector, dbName, journalDirs);
 }
 
 /** Origin-side context for the promote guard, resolved by callers (core has no git access). */
@@ -417,9 +437,19 @@ async function assertPromoteSafe(
     return;
   }
 
-  const applied = await listApplied(ctx, source, [worktreePath, mainWorktreePath]);
+  // An unreadable migrations source lists as [] — indistinguishable from "no
+  // migrations" — so without this check a misconfigured path would assess in_sync.
+  if (!(await ctx.migrations.hasMigrationsSource(mainWorktreePath))) {
+    throw new RefusalError(
+      `refusing to promote: no readable migrations at "${ctx.migrations.migrationsRelativePath ?? "?"}" in the main checkout (${mainWorktreePath}) — check the project's migrations path`
+    );
+  }
+
+  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, source, [worktreePath, mainWorktreePath]);
   if (applied === null) {
-    throw new Error(`could not read applied migrations from "${source}" — apply migrations in this worktree first`);
+    throw new RefusalError(
+      `refusing to promote: could not read applied migrations from "${source}" — apply migrations in this worktree first`
+    );
   }
 
   const [mainOnDisk, worktreeOnDisk] = await Promise.all([
@@ -435,30 +465,34 @@ async function assertPromoteSafe(
   });
   const originName = origin.defaultBranch ?? "origin";
 
-  if (assessment.ahead.length > 0) {
-    if (assessment.aheadMergedUpstream.length === assessment.ahead.length) {
+  const blocker = firstPromoteBlocker(assessment);
+  if (blocker === null) {
+    return;
+  }
+  const count = blocker.migrations.length;
+  const list = blocker.migrations.join("\n");
+  switch (blocker.reason) {
+    case "ahead":
+      if (assessment.aheadMergedUpstream.length === count) {
+        throw new RefusalError(
+          `refusing to promote: ${count} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${list}`
+        );
+      }
       throw new RefusalError(
-        `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${assessment.ahead.join("\n")}`
+        `refusing to promote: ${count} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${list}`
       );
-    }
-    throw new RefusalError(
-      `refusing to promote: ${assessment.ahead.length} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${assessment.ahead.join("\n")}`
-    );
-  }
-  if (assessment.behind.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: ${assessment.behind.length} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${assessment.behind.join("\n")}`
-    );
-  }
-  if (assessment.behindOrigin.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${assessment.behindOrigin.length} migration(s) committed on origin but missing locally. Pull main first:\n${assessment.behindOrigin.join("\n")}`
-    );
-  }
-  if (assessment.pending.length > 0) {
-    throw new RefusalError(
-      `refusing to promote: ${assessment.pending.length} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${assessment.pending.join("\n")}`
-    );
+    case "behind":
+      throw new RefusalError(
+        `refusing to promote: ${count} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${list}`
+      );
+    case "behind_origin":
+      throw new RefusalError(
+        `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${count} migration(s) committed on origin but missing locally. Pull main first:\n${list}`
+      );
+    default: // "pending"
+      throw new RefusalError(
+        `refusing to promote: ${count} pending migration(s) on disk but not applied in "${source}". Apply migrations first:\n${list}`
+      );
   }
 }
 
@@ -483,16 +517,19 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     return;
   }
   try {
-    // No journalDirs: this is a hash-vs-hash comparison via migrationsBehind, which is
+    // No journalDirs: this is a hash-vs-hash comparison via missingFrom, which is
     // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
     // carries no repo path to resolve a journal from.
-    const [baseApplied, snapshotApplied] = await Promise.all([listApplied(ctx, baseDbName), listApplied(ctx, snapshotDbName)]);
+    const [baseApplied, snapshotApplied] = await Promise.all([
+      ctx.migrations.listAppliedMigrations(ctx.connector, baseDbName),
+      ctx.migrations.listAppliedMigrations(ctx.connector, snapshotDbName),
+    ]);
     if (baseApplied === null || snapshotApplied === null) {
       warn(ctx, "could not compare base/snapshot migrations — using snapshot as-is (refresh if needed)");
       return;
     }
-    const behind = migrationsBehind(baseApplied, snapshotApplied);
-    const ahead = migrationsBehind(snapshotApplied, baseApplied);
+    const behind = missingFrom(snapshotApplied, baseApplied);
+    const ahead = missingFrom(baseApplied, snapshotApplied);
     if (behind.length > 0 || ahead.length > 0) {
       log(
         ctx,
@@ -505,11 +542,32 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   }
 }
 
+/**
+ * Refuse to clone a worktree DB under a name no live branch can claim. A branch with
+ * no `[a-z0-9]` characters slugifies to "", deriving the bare dev prefix — which
+ * {@link findOrphanDbNames} never treats as claimed, so the fresh clone would be
+ * swept as an orphan. Backup-shaped names are refused too (see below).
+ */
+function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void {
+  if (dbName === naming.devDbPrefix) {
+    throw new RefusalError(
+      `refusing to create "${dbName}": the branch name has no letters or digits to derive a database name from — rename the branch`
+    );
+  }
+  // When base ends in `_dev`, the backup prefix (`<base>_bak_`) lies inside the dev
+  // prefix, so a branch like `bak/20260101000000` derives a backup-shaped name that
+  // backup drop/restore would then accept as a real backup.
+  if (isBackupDbName(dbName, naming)) {
+    throw new RefusalError(`refusing to create "${dbName}": the name is reserved for promote backups — rename the branch`);
+  }
+}
+
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). */
 async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+  assertClaimableWorktreeName(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
@@ -607,7 +665,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
   for (const dbName of dbNames) {
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
-    if (!dbName.startsWith(ctx.naming.devDbPrefix)) {
+    if (!isWorktreeCloneDbName(dbName, ctx.naming)) {
       throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
   }
@@ -623,7 +681,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
         skipped.push(dbName);
         continue;
       }
-      await client.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`);
+      await client.query(dropDatabaseSql(dbName));
       log(ctx, `dropped ${dbName}`);
       dropped.push(dbName);
     }
@@ -660,7 +718,8 @@ export async function promoteWorktreeDb(
     throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
-  await assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
+  const guard = () => assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
+  await guard();
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.
@@ -668,6 +727,9 @@ export async function promoteWorktreeDb(
     baseMeta: { promotedFrom: source, promotedAt: nowIso() },
     cloneBase: "dump",
     opLabel: "promote",
+    // The preservation backup takes a moment; migrations applied to the source (or a
+    // main-checkout change) during it must not be promoted unguarded.
+    recheck: guard,
   });
 
   // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
@@ -708,7 +770,7 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   // fail-fast preserved — the first error aborts with prior drops already logged.
   await ctx.connector.withClient("postgres", async (client) => {
     for (const { name } of managed) {
-      await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE);`);
+      await client.query(dropDatabaseSql(name));
       log(ctx, `dropped ${name}`);
       dropped.push(name);
     }

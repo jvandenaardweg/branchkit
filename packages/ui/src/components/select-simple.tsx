@@ -1,10 +1,11 @@
-import { SelectContent, SelectItem, Select as SelectRoot, SelectTrigger, SelectValue } from "@branchkit/ui/components/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@branchkit/ui/components/select";
+import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 
 type Variant = "default" | "inline";
 
-interface SelectProps<T extends string> {
-  /** Label/hint/error wiring (from a Field/SettingRow's useFieldControl) — forwarded to the trigger button. */
+interface SimpleSelectProps<T extends string> {
+  /** Label/hint/error wiring (from a LabeledField/SettingRow's useFieldControl) — forwarded to the trigger button. */
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   "aria-required"?: boolean;
@@ -13,7 +14,7 @@ interface SelectProps<T extends string> {
   id?: string;
   mono?: boolean;
   onValueChange: (value: T) => void;
-  options: ReadonlyArray<{ label: string; value: T }>;
+  options: ReadonlyArray<ControlOption<T>>;
   value: T;
   /** `inline` is a borderless trigger for composing inside a labeled shell. */
   variant?: Variant;
@@ -23,7 +24,7 @@ interface SelectProps<T extends string> {
  * Options-array convenience wrapper over the compositional shadcn Select parts.
  * Filters Base UI's nullable onValueChange so consumers only ever see a `T`.
  */
-export function Select<T extends string>({
+export function SimpleSelect<T extends string>({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   "aria-required": ariaRequired,
@@ -35,9 +36,9 @@ export function Select<T extends string>({
   options,
   value,
   variant = "default",
-}: SelectProps<T>) {
+}: SimpleSelectProps<T>) {
   return (
-    <SelectRoot
+    <Select
       disabled={disabled}
       items={options}
       onValueChange={(next) => {
@@ -67,6 +68,6 @@ export function Select<T extends string>({
           </SelectItem>
         ))}
       </SelectContent>
-    </SelectRoot>
+    </Select>
   );
 }

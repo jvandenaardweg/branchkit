@@ -2,7 +2,14 @@ import { Spinner } from "@branchkit/ui/components/spinner";
 import type { NodeProps } from "@xyflow/react";
 
 import { DownloadIcon, LayersIcon } from "../icons";
-import { collationStatus, connectionsActiveLabel, StatusDot, type StatusTone, snapshotDriftStatus } from "../status-pill";
+import {
+  collationStatus,
+  connectionsActiveLabel,
+  mainCheckoutDriftStatus,
+  StatusDot,
+  type StatusTone,
+  snapshotDriftStatus,
+} from "../status-pill";
 import type { FlowNode } from "./node-data";
 import { NodeShell } from "./node-shell";
 
@@ -28,11 +35,9 @@ function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: Sta
   if (collation) {
     return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
   }
-  if (data.behindOriginMigrations && data.behindOriginMigrations > 0) {
-    return {
-      status: `main checkout ${data.behindOriginMigrations} migration${data.behindOriginMigrations === 1 ? "" : "s"} behind origin`,
-      tone: "amber",
-    };
+  const originDrift = mainCheckoutDriftStatus(data.mainCheckoutDrift ?? null);
+  if (originDrift.pullNeeded) {
+    return { status: originDrift.label, tone: originDrift.tone };
   }
   if (data.pendingMigrations && data.pendingMigrations > 0) {
     return { status: `${data.pendingMigrations} pending migration${data.pendingMigrations === 1 ? "" : "s"}`, tone: "amber" };

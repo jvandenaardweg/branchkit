@@ -6,7 +6,7 @@ import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
-import type { NamingConfig } from "./worktree-naming";
+import { defaultNamingForBase, devDbNameForBranch, type NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
@@ -53,6 +53,9 @@ class FakeAdapter implements MigrationAdapter {
     this.onDisk = onDisk;
     this.appliedByDb = appliedByDb;
   }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
@@ -92,6 +95,34 @@ describe("listWorktreeDbs", () => {
 });
 
 describe("createWorktreeDb", () => {
+  it("refuses the bare dev prefix an empty branch slug derives, before any clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    const bare = devDbNameForBranch("ñ/é", NAMING);
+    expect(bare).toBe("app_dev_wt_");
+
+    await expect(createWorktreeDb(ctx, bare)).rejects.toSatisfy(isRefusalError);
+    await expect(ensureWorktreeDb(ctx, bare)).rejects.toThrow(/no letters or digits/);
+    expect(pg.dbs.has(bare)).toBe(false);
+  });
+
+  it("refuses a branch-derived name that lands in the backup namespace", async () => {
+    // Base ending in `_dev` puts `<base>_bak_` inside the dev prefix `<stem>_dev_`.
+    const naming = defaultNamingForBase("myapp_dev");
+    const pg = new FakePg();
+    pg.dbs.add("myapp_dev");
+    pg.dbs.add(naming.snapshotDbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = naming;
+    const dbName = devDbNameForBranch("bak/20260101000000", naming);
+    expect(dbName).toBe("myapp_dev_bak_20260101000000");
+
+    await expect(ensureWorktreeDb(ctx, dbName)).rejects.toThrow(/reserved for promote backups/);
+    expect(pg.dbs.has(dbName)).toBe(false);
+  });
+
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
@@ -343,6 +374,20 @@ describe("parseDbMeta", () => {
 });
 
 describe("setWorktreeDbProtected", () => {
+  it("writes provenance as an E'' literal so quotes and backslashes round-trip", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    const tricky = String.raw`it's a \path\ "quoted"`;
+    pg.comments.set("app_dev_wt_x", { clonedFrom: tricky });
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
+
+    const sql = pg.sqlLog.find((s) => s.startsWith("COMMENT ON DATABASE"));
+    expect(sql).toContain(" IS E'");
+    expect(sql).toContain("it''s");
+    expect((await readDbMeta(pg, "app_dev_wt_x")).clonedFrom).toBe(tricky);
+  });
+
   it("merges the pin into existing provenance and unpin removes only the pin", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
@@ -675,6 +720,17 @@ describe("dropBackupDb", () => {
     await expect(dropBackupDb(ctx, "app_dev_wt_x")).rejects.toThrow(/not a backup database/);
   });
 
+  it("refuses a pinned backup and leaves it in place", async () => {
+    const pg = new FakePg();
+    const name = "app_dev_bak_20260101000000";
+    pg.dbs.add(name);
+    pg.comments.set(name, { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropBackupDb(ctx, name)).rejects.toThrow(/protected \(pinned\)/);
+    expect(pg.dbs.has(name)).toBe(true);
+  });
+
   it("drops a valid backup database", async () => {
     const pg = new FakePg();
     const name = "app_dev_bak_20260101000000";
@@ -859,6 +915,7 @@ describe("backupBehindMain", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.reject(new Error("disk read failed")),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),
@@ -971,6 +1028,18 @@ describe("promoteWorktreeDb — guard", () => {
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/nothing to promote/);
   });
 
+  it("refuses when the main checkout's migrations source is missing, instead of assessing [] as in sync", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({}, { app_dev_wt_x: [] });
+    adapter.hasMigrationsSource = () => Promise.resolve(false);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/no readable migrations/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
+  });
+
   it("throws when the source's applied migrations cannot be read", async () => {
     const pg = new FakePg();
     seed(pg);
@@ -979,11 +1048,30 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/could not read applied migrations from "app_dev_wt_x"/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
   });
 });
 
 describe("promoteWorktreeDb — success", () => {
   const paths = { source: "app_dev_wt_x", worktreePath: "/wt", mainWorktreePath: "/main" };
+
+  it("re-checks the guard after the preservation backup and refuses if the source drifted meanwhile", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.applied.set("app_dev", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
+    // Second read (the re-check) sees a migration applied to the source mid-promote.
+    let reads = 0;
+    adapter.listAppliedMigrations = () => Promise.resolve(++reads === 1 ? ["m1"] : ["m1", "m2"]);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
+    expect(reads).toBe(2);
+    expect(pg.dumps).toEqual([]); // base never replaced
+    expect(pg.dbs.has("app_dev")).toBe(true);
+  });
 
   it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass source -> base", async () => {
     const pg = new FakePg();
@@ -1089,6 +1177,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve([]),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),

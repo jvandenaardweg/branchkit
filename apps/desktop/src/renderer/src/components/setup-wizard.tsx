@@ -202,7 +202,7 @@ export function SetupWizard({
           <div className="px-8">
             <StepIndicator current={step} steps={stepperSteps} />
           </div>
-          <Card className="w-full p-8 shadow-[0_8px_50px_0] shadow-black/30" variant="shell">
+          <Card className="w-full" elevated padding="lg" variant="shell">
             {/* The project form stays mounted (hidden past step 1) so stepping Back preserves
                 its input; existingProjectId makes a re-Continue update rather than re-create. */}
             <div className={index === 0 ? "" : "hidden"}>

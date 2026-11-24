@@ -26,7 +26,8 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   (`graph.originFetch`); `git-watcher-service.ts` watches the active project's shared
   gitdir (recursive `fs.watch`, debounced) so external git activity — a terminal
   fetch/checkout/worktree add — refreshes the topology within ~300ms instead of the
-  next poll tick (it only observes: never runs git, never fetches; every failure
+  next poll tick (it only observes: beyond one read-only `rev-parse --git-common-dir` to locate the
+  gitdir it never runs git, never fetches; every failure
   degrades to poll-only); `migration-scan-cache.ts` caches immutable
   migration SQL scans across poll ticks; `migration-diff.ts` builds the on-demand full
   schema diff for one worktree.
@@ -88,8 +89,9 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   wrappers; `output.ts` renders),
   bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
-  Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
-  (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
+  Destructive commands confirm on a TTY / take `--yes`; every command except the agent-hook
+  ones (`hook`, `claude-create`, `claude-remove`, `codex-setup`: fixed stdout contracts) takes
+  `--json` (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
   codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. `status` and `promote` take
   `--fetch` (explicit foreground `git fetch origin` before resolving origin state;
   fetch failure = exit 1). It resolves the connection from

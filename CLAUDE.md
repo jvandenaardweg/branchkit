@@ -8,7 +8,10 @@ Branchkit is a **database branching tool for local Postgres** — not a worktree
 manager. Every git worktree/branch gets its own database, instantly cloned from an idle
 snapshot of a base database, so parallel branches never stomp each other's schema or
 migration history (Prisma or Drizzle). Git worktrees/branches are only how databases are named and
-discovered — the tool never creates or removes worktrees. It ships as a standalone,
+discovered — the tool never creates or removes worktrees, with two deliberate exceptions:
+the `claude-create` hook runs `git worktree add` (Claude Code's `WorktreeCreate` hook
+replaces git's own creation), and the app's prune action runs `git worktree prune`
+(which only clears records whose directories are already gone). It ships as a standalone,
 multi-project **Electron app** (`apps/desktop`) that runs all DB operations in-process
 against bundled `pg_dump`/`pg_restore` (no Docker).
 
@@ -33,10 +36,10 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; packages/core and apps/desktop)
+pnpm test                 # turbo run test (vitest; packages/core, packages/node and apps/desktop)
 ```
 
-Single test (tests are co-located `*.test.ts` in `packages/core` and `apps/desktop`):
+Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node` and `apps/desktop`):
 
 ```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
@@ -50,9 +53,11 @@ The **unified, Docker-free CLI** lives in `apps/desktop/src/cli/` (commander-bas
 ships inside the app, and is the only CLI — the Docker-backed `worktree:db:*` scripts
 were retired at parity. Commands: `ensure | create | drop | promote | status | removed |
 list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
-claude-remove | codex-setup`. Every command takes `--json`; destructive ones confirm on a TTY and take
+claude-remove | codex-setup`. Every command takes `--json` except the agent-hook commands (`hook`,
+`claude-create`, `claude-remove`, `codex-setup`), whose stdout is a fixed contract; destructive ones confirm on a TTY and take
 `--yes`; dump/restore-based commands (refresh, backup, promote) need the app-bundled pg
-tools. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
+tools, and so do `ensure`/`create` when they must first rebuild a missing or drifted
+snapshot. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
 `pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>` — see
 `apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
 tests.
@@ -73,7 +78,8 @@ template to have zero active connections and the dev server is always connected 
 
 - **Never guess database names or reimplement migration logic in the app.** Import from
   `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`: it is
+- **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus` (the
+  `none` adapter skips the guard with a "schema safety unverified" warning): it is
   refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
   as last fetched — has migrations missing everywhere locally; the fix is pulling the main
   checkout), or has `pending` on-disk-but-unapplied migrations. Promote-safety is compared
@@ -84,11 +90,11 @@ template to have zero active connections and the dev server is always connected 
   explicit `--fetch`, all through `@branchkit/node/git`'s `fetchOrigin`.
 - **DB names are string-interpolated into SQL**, so every name must pass `assertSafeIdentifier`
   / originate from `slugifyBranch`, and destructive ops must refuse the base/snapshot names.
-  Preserve these guards when touching `worktree-db.ts` or `worktree-ops.ts`.
+  Preserve these guards when touching `worktree-naming.ts` or `worktree-ops.ts`.
 - **Provenance is stored in the databases themselves** as a JSON `COMMENT ON DATABASE`
   (read via `shobj_description`) — there is no datastore and no migrations for the tool itself.
-- **The managed repo can differ from where the tool runs**: `WORKTREE_REPO_DIR` / `--repo`
-  selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
+- **The managed repo can differ from where the tool runs**: `--repo` (server commands) /
+  `--worktree` selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
   by `--worktree <path>` (worktrees may live outside the repo, e.g. under `~/.cursor/worktrees`).
 - **The desktop app runs locally only.** IPC handlers in `src/main` have no auth (they trust
   the local renderer); the renderer reaches them exclusively through the `window.api` bridge.

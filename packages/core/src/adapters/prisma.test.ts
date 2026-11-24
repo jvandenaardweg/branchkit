@@ -78,6 +78,16 @@ describe("PrismaMigrationAdapter.listMigrationsOnRef", () => {
   });
 });
 
+describe("PrismaMigrationAdapter.hasMigrationsSource", () => {
+  it("is true only when the migrations directory exists", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new PrismaMigrationAdapter();
+    expect(await adapter.hasMigrationsSource(root)).toBe(false);
+    await mkdir(join(root, "prisma", "migrations"), { recursive: true });
+    expect(await adapter.hasMigrationsSource(root)).toBe(true);
+  });
+});
+
 describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
   it("lists only timestamped migration folders at the configured path", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));

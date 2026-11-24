@@ -84,8 +84,10 @@ export function parseDbMeta(comment: string | null): DbMeta {
  */
 export async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta): Promise<void> {
   assertSafeIdentifier("database name", dbName);
-  const json = JSON.stringify(meta).replace(/'/g, "''");
-  await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS '${json}';`));
+  // An E'' literal escapes backslashes itself, so the JSON (whose escapes are
+  // backslashes) round-trips whatever the server's standard_conforming_strings is.
+  const literal = JSON.stringify(meta).replace(/\\/g, "\\\\").replace(/'/g, "''");
+  await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS E'${literal}';`));
 }
 
 /** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */

@@ -10,8 +10,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
+import { pgConnectionParams } from "./pg-connection-url";
 import { pickPgMajor } from "./pg-major";
 
 type PgTool = "pg_dump" | "pg_restore";
@@ -111,6 +113,10 @@ export function formatProgress(bytes: number, totalBytes: number | null): string
 }
 
 export interface PgToolRunnerOptions {
+  /** The server's major version, matched to a bundled tools major (null/absent = newest bundled). */
+  serverMajor?: number | null;
+  /** Aborting kills both pg_dump and pg_restore. */
+  signal?: AbortSignal;
   /** Emit at most one progress event per this many ms (default 500). */
   progressIntervalMs?: number;
   /**
@@ -124,27 +130,21 @@ export interface PgToolRunnerOptions {
 /**
  * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
  * using the bundled binaries under `pgRootDir`. The tools major is matched to
- * `serverMajor` (see {@link pickPgMajor} for why). Aborting `signal` kills both processes.
+ * `options.serverMajor` (see {@link pickPgMajor} for why). Aborting `options.signal` kills both processes.
  */
-export function createPgToolRunnerAt(
-  pgRootDir: string,
-  connectionString: string,
-  signal?: AbortSignal,
-  serverMajor: number | null = null,
-  options: PgToolRunnerOptions = {}
-): PgToolRunner {
+export function createPgToolRunnerAt(pgRootDir: string, connectionString: string, options: PgToolRunnerOptions = {}): PgToolRunner {
+  const { serverMajor = null, signal } = options;
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
-    throw new Error(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
+    throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
   }
-  const url = new URL(connectionString);
-  const host = url.hostname || "localhost";
-  const port = url.port || "5432";
-  const user = decodeURIComponent(url.username) || "postgres";
+  const params = pgConnectionParams(connectionString);
+  const { host, user } = params;
+  const port = String(params.port);
   const libDir = join(pgRootDir, String(major), "lib");
   const env = {
     ...process.env,
-    PGPASSWORD: decodeURIComponent(url.password),
+    PGPASSWORD: params.password,
     ...loaderEnv(existsSync(libDir) ? libDir : null),
   };
 

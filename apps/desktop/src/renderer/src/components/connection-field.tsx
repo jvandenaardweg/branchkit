@@ -1,22 +1,14 @@
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
-import { useState } from "react";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 
-import { copyText } from "../lib/copy-text";
+import { useCopiedFlash } from "../hooks/use-copied-flash";
 import { CheckIcon, CopyIcon } from "./icons";
 
 export function ConnectionField({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    if (await copyText(value)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  };
+  const { copied, copy } = useCopiedFlash();
 
   return (
-    <Field className="gap-1" label={<span className="font-normal text-muted-foreground text-xs">Connection string</span>}>
+    <LabeledField className="gap-1" label={<span className="font-normal text-muted-foreground text-xs">Connection string</span>}>
       <InputGroup>
         <InputGroupInput
           autoCapitalize="off"
@@ -28,12 +20,12 @@ export function ConnectionField({ value }: { value: string }) {
           value={value}
         />
         <InputGroupAddon align="inline-end">
-          <InputGroupButton aria-label="Copy connection string" onClick={copy}>
+          <InputGroupButton aria-label="Copy connection string" onClick={() => copy(value)}>
             {copied ? <CheckIcon className="size-4 text-green" /> : <CopyIcon className="size-4" />}
             {copied ? "copied" : "copy"}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-    </Field>
+    </LabeledField>
   );
 }

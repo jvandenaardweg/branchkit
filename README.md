@@ -148,7 +148,9 @@ Before a promote, the branch's applied migrations are compared to your **primary
 checkout's** on-disk migrations, and promote is refused if the branch is:
 
 - **ahead** — has migrations main doesn't (unmerged work),
-- **behind** — is missing migrations main already has, or
+- **behind** — is missing migrations main already has,
+- **behind origin** — your main checkout lacks migrations already on origin's default
+  branch (as last fetched; pull main first), or
 - **pending** — has migrations on disk not yet applied.
 
 So a promote can never rewrite schema your migration history doesn't describe — and a
@@ -165,18 +167,21 @@ Install the bundled **`branchkit`** CLI from **Settings → "Install command-lin
 
 ```bash
 branchkit ensure  --worktree <path>   # clone the branch DB if missing + write .env.local
-branchkit status                      # this branch's DB + migration drift (same verdict as the app)
+branchkit status [--data] [--fetch]   # this branch's DB + migration drift (same verdict as the app)
 branchkit list [--json]               # list branch databases with provenance
-branchkit create | drop | promote     # re-clone / drop / promote this branch's DB (guarded, confirmed)
+branchkit create | drop | promote [branch]   # re-clone / drop / promote a branch's DB (guarded, confirmed)
 branchkit refresh                     # rebuild the snapshot from base
 branchkit backup [list|drop|restore]  # manage timestamped backups of base
 branchkit orphans | sweep             # find / drop clone DBs whose worktree is gone
 branchkit removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
 branchkit hook <claude|codex|cursor|conductor>   # print the hook config for that tool
+branchkit claude-create | claude-remove | codex-setup   # agent-hook entry points (run by the hooks)
 ```
 
-Every command has `--help` and `--json`; destructive ones confirm on a TTY and take
-`--yes` for scripts. Long operations show a live checklist with byte-level progress.
+Every command has `--help`, and every non-hook command takes `--json`; destructive ones
+confirm on a TTY and take `--yes` for scripts. `promote --fetch` / `status --fetch` fetch
+origin first; `status --data` also diffs table data against base. Set `BRANCHKIT_PG_DIR`
+to point the CLI at a directory of `pg_dump`/`pg_restore` binaries. Long operations show a live checklist with byte-level progress.
 Connection resolves from `--url` → `$DATABASE_URL` → your primary checkout's `.env`.
 
 ## Zero-click provisioning for agents & worktrees

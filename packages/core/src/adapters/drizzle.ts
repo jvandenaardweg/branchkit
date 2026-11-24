@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
 import type { PgConnector } from "../pg-ports";
-import type { DrizzleMigrateStrategy } from "../project-schema";
+import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, type DrizzleMigrateStrategy } from "../project-schema";
 import {
   type DirEntry,
   findRepoDir,
@@ -18,10 +18,13 @@ import {
 
 export type { ListDirEntries };
 
-const DRIZZLE_APPLIED_QUERY = 'SELECT hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at, id;';
+/** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
+export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
-/** Default Drizzle migrations location relative to a worktree root. */
-export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
+const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" ORDER BY created_at, id;`;
+
+// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
+export { DEFAULT_DRIZZLE_MIGRATIONS_PATH };
 
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
 export const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
@@ -188,7 +191,7 @@ export async function findDrizzleMigrationsPath(repoDir: string, list: ListDirEn
  */
 export async function detectDrizzleMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query('SELECT 1 FROM "drizzle"."__drizzle_migrations" LIMIT 1;'));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
@@ -202,16 +205,14 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
-  private readonly migrationsPath: string;
 
   constructor(migrationsPath: string = DEFAULT_DRIZZLE_MIGRATIONS_PATH, migrateStrategy: DrizzleMigrateStrategy = "migrate") {
-    this.migrationsPath = migrationsPath;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = DRIZZLE_COMMANDS[migrateStrategy];
   }
 
   migrationsDir(worktreeDir: string): string {
-    return join(worktreeDir, this.migrationsPath);
+    return join(worktreeDir, this.migrationsRelativePath);
   }
 
   async listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
@@ -219,10 +220,14 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return entries === null ? [] : entries.map((entry) => entry.tag);
   }
 
+  async hasMigrationsSource(worktreeDir: string): Promise<boolean> {
+    return (await readJournal(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"))) !== null;
+  }
+
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
-    const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsPath}/meta/_journal.json`);
+    const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
     if (text === null) {
       return [];
     }
@@ -276,7 +281,9 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     // then filled sequentially in journalDirs order so the first dir to claim a `when`
     // still wins. An unreadable journal contributes nothing; later dirs (or the hash
     // fallback) may still resolve these rows.
-    const parsed = await Promise.all(journalDirs.map((dir) => readJournal(join(dir, this.migrationsPath, "meta", "_journal.json"))));
+    const parsed = await Promise.all(
+      journalDirs.map((dir) => readJournal(join(dir, this.migrationsRelativePath, "meta", "_journal.json")))
+    );
     const whenMap = new Map<string, string>();
     const journals: Array<{ dir: string; entries: DrizzleJournalEntry[] }> = [];
     for (const [i, dir] of journalDirs.entries()) {
@@ -302,7 +309,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return named as string[];
     }
     const files = journals.flatMap(({ dir, entries }) => entries.map((entry) => ({ dir, tag: entry.tag })));
-    const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsPath, `${tag}.sql`))));
+    const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsRelativePath, `${tag}.sql`))));
     const hashMap = new Map<string, string>();
     for (const [i, { tag }] of files.entries()) {
       const hash = hashes[i];

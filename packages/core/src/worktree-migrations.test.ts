@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, migrationsBehind } from "./worktree-migrations";
+import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "./worktree-migrations";
 
 describe("basePendingMigrations", () => {
   it("returns default-branch migrations not yet applied in base", () => {
@@ -16,17 +16,17 @@ describe("basePendingMigrations", () => {
   });
 });
 
-describe("migrationsBehind", () => {
+describe("missingFrom", () => {
   it("returns migrations applied in base but missing from snapshot", () => {
-    expect(migrationsBehind(["20260101_init", "20260630_feature"], ["20260101_init"])).toEqual(["20260630_feature"]);
+    expect(missingFrom(["20260101_init"], ["20260101_init", "20260630_feature"])).toEqual(["20260630_feature"]);
   });
 
   it("returns empty when snapshot has every base migration", () => {
-    expect(migrationsBehind(["20260101_init"], ["20260101_init"])).toEqual([]);
+    expect(missingFrom(["20260101_init"], ["20260101_init"])).toEqual([]);
   });
 
   it("returns empty when snapshot is ahead of base", () => {
-    expect(migrationsBehind(["20260101_init"], ["20260101_init", "20260630_extra"])).toEqual([]);
+    expect(missingFrom(["20260101_init", "20260630_extra"], ["20260101_init"])).toEqual([]);
   });
 });
 

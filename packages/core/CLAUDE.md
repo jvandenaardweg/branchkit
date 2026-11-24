@@ -10,7 +10,10 @@ promote-safety verdict that differs from what the actual DB operations do.
   goes through an injected `PgConnector`, dump/restore through an injected
   `PgToolRunner`, progress via `onEvent` (log lines plus `step:start`/`step:done`/
   `progress` events that renderers turn into checklists). Refuses to touch
-  base/snapshot and honors pins. Re-exports the split-out provenance/catalog modules,
+  base/snapshot and honors pins — except `purgeProjectDbs` (delete-project cleanup),
+  which deliberately drops the snapshot and pinned databases too, selecting by name
+  prefix alone (no provenance check), so it only ever runs behind the delete-project
+  confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.
@@ -21,7 +24,7 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — pure drift assessment (`assessMigrationStatus`,
-  `migrationsBehind`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
+  `missingFrom`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
   promote-safety; optional `originMigrations` input adds the origin-aware verdicts
   (`aheadMergedUpstream`, `behindOrigin`).
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
@@ -30,6 +33,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
   in the app and CLI. Advisory only — it never gates promote.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
+- `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
+  (migrate + injection command) use on cancel/timeout.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
   actions, CLI, hooks) must go through it** so none can provision differently.

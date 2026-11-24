@@ -1,9 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
 import type { PgConnector } from "../pg-ports";
-import type { PrismaMigrateStrategy } from "../project-schema";
+import { DEFAULT_PRISMA_MIGRATIONS_PATH, type PrismaMigrateStrategy } from "../project-schema";
 import {
   type DirEntry,
   findRepoDir,
@@ -16,10 +16,13 @@ import {
 
 export type { ListDirEntries };
 
-const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";
+/** Prisma's migration bookkeeping table (in the default schema). */
+export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
 
-/** Default Prisma migrations location relative to a worktree root. */
-export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+const PRISMA_APPLIED_QUERY = `SELECT migration_name FROM ${PRISMA_MIGRATIONS_TABLE} WHERE finished_at IS NOT NULL ORDER BY migration_name;`;
+
+// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
+export { DEFAULT_PRISMA_MIGRATIONS_PATH };
 
 // Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
 // optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
@@ -63,7 +66,7 @@ export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEnt
  */
 export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query("SELECT 1 FROM _prisma_migrations LIMIT 1;"));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${PRISMA_MIGRATIONS_TABLE} LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
@@ -100,25 +103,31 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
-  private readonly migrationsPath: string;
 
   constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH, migrateStrategy: PrismaMigrateStrategy = "migrate-deploy") {
-    this.migrationsPath = migrationsPath;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
   }
 
   listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
-    return listOnDiskMigrations(worktreeDir, this.migrationsPath);
+    return listOnDiskMigrations(worktreeDir, this.migrationsRelativePath);
+  }
+
+  async hasMigrationsSource(worktreeDir: string): Promise<boolean> {
+    try {
+      return (await stat(join(worktreeDir, this.migrationsRelativePath))).isDirectory();
+    } catch {
+      return false;
+    }
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
-    const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsPath);
+    const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath);
     return names.filter((n) => PRISMA_MIGRATION_DIR_PATTERN.test(n)).sort();
   }
 
   migrationsDir(worktreeDir: string): string {
-    return join(worktreeDir, this.migrationsPath);
+    return join(worktreeDir, this.migrationsRelativePath);
   }
 
   async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {

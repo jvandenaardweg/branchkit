@@ -67,7 +67,8 @@ function buildStored(input: ProjectInput, naming: NamingSettings, encryptedConne
   };
 }
 
-function toSummary(stored: StoredProject): ProjectSummary {
+/** The non-secret fields shared by ProjectSummary and ProjectConfig, with defaults for pre-setting projects. */
+function publicFields(stored: StoredProject): Omit<ProjectSummary, "hasConnection"> {
   return {
     id: stored.id,
     name: stored.name,
@@ -77,8 +78,11 @@ function toSummary(stored: StoredProject): ProjectSummary {
     injection: stored.injection,
     provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
     autoFetchIntervalMinutes: stored.autoFetchIntervalMinutes ?? 0,
-    hasConnection: Boolean(stored.encryptedConnection),
   };
+}
+
+function toSummary(stored: StoredProject): ProjectSummary {
+  return { ...publicFields(stored), hasConnection: Boolean(stored.encryptedConnection) };
 }
 
 /**
@@ -145,14 +149,7 @@ export class ConfigStore {
       return null;
     }
     return {
-      id: stored.id,
-      name: stored.name,
-      repoDir: stored.repoDir,
-      naming: stored.naming,
-      migration: stored.migration,
-      injection: stored.injection,
-      provisioning: stored.provisioning ?? DEFAULT_PROVISIONING,
-      autoFetchIntervalMinutes: stored.autoFetchIntervalMinutes ?? 0,
+      ...publicFields(stored),
       baseConnectionString: stored.encryptedConnection ? this.decrypt(stored.encryptedConnection) : "",
     };
   }
