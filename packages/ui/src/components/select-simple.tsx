@@ -1,4 +1,5 @@
 import { SelectContent, SelectItem, Select as SelectRoot, SelectTrigger, SelectValue } from "@branchkit/ui/components/select";
+import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 
 type Variant = "default" | "inline";
@@ -13,7 +14,7 @@ interface SelectProps<T extends string> {
   id?: string;
   mono?: boolean;
   onValueChange: (value: T) => void;
-  options: ReadonlyArray<{ label: string; value: T }>;
+  options: ReadonlyArray<ControlOption<T>>;
   value: T;
   /** `inline` is a borderless trigger for composing inside a labeled shell. */
   variant?: Variant;

@@ -1,4 +1,5 @@
 import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
+import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
@@ -11,7 +12,7 @@ interface SegmentedControlProps<T extends string> {
   /** Rendered inside the shell before the options (e.g. a "Show" label cell). */
   leading?: ReactNode;
   onValueChange: (value: T) => void;
-  options: ReadonlyArray<{ label: ReactNode; value: T }>;
+  options: ReadonlyArray<ControlOption<T, ReactNode>>;
   value: T;
 }
 
