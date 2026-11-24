@@ -8,6 +8,7 @@ import { injectConnection } from "@branchkit/core/env-injection";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
 
 import type { InjectionSettings, ProvisioningSettings } from "../shared/domain";
@@ -78,14 +79,18 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
 
 const PROVISIONING: ProvisioningSettings = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
 
-function makeDeps(overrides: Partial<RunActionDeps> = {}): RunActionDeps {
+function makeDeps({ ctx, ...overrides }: Partial<Omit<RunActionDeps, "ctx">> & { ctx?: Partial<WorktreeOpsContext> } = {}): RunActionDeps {
   return {
-    naming: NAMING,
+    ctx: {
+      naming: NAMING,
+      connector: {} as unknown as PgConnector,
+      tools: {} as unknown as PgToolRunner,
+      migrations: new NoneAdapter(),
+      onEvent: () => {},
+      ...ctx,
+    },
     injection: { mode: "display" },
     provisioning: PROVISIONING,
-    connector: {} as unknown as PgConnector,
-    tools: {} as unknown as PgToolRunner,
-    adapter: new NoneAdapter(),
     getBranchForPath: () => Promise.resolve("feature/foo"),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
     listWorktrees: () =>
@@ -417,7 +422,7 @@ describe("runAction", () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
     await expect(
-      runAction(makeDeps({ adapter: adapterWithCommand("true") }), { kind: "migrateBase" }, onEvent, undefined, ops)
+      runAction(makeDeps({ ctx: { migrations: adapterWithCommand("true") } }), { kind: "migrateBase" }, onEvent, undefined, ops)
     ).rejects.toThrow(/migrateBase requires a worktree/);
     expect(calls).toEqual([]);
   });
@@ -427,7 +432,7 @@ describe("runAction", () => {
     async (kind) => {
       const { ops, calls } = fakeOps();
       const { onEvent } = collect();
-      const deps = makeDeps({ adapter: adapterWithCommand("true") });
+      const deps = makeDeps({ ctx: { migrations: adapterWithCommand("true") } });
       await expect(runAction(deps, { kind, worktreePath: "/etc" }, onEvent, undefined, ops)).rejects.toSatisfy(
         (e: unknown) => isRefusalError(e) && /not a worktree of this project/.test(String(e))
       );
@@ -449,9 +454,11 @@ describe("runAction", () => {
     const { onEvent, events } = collect();
     let rebuildStarted = false;
     const deps = makeDeps({
-      adapter: adapterWithCommand("true"),
-      onSnapshotRebuildStart: () => {
-        rebuildStarted = true;
+      ctx: {
+        migrations: adapterWithCommand("true"),
+        onSnapshotRebuildStart: () => {
+          rebuildStarted = true;
+        },
       },
     });
 
@@ -465,7 +472,7 @@ describe("runAction", () => {
   it("migrateBase does NOT refresh the snapshot when the migration command fails", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
-    const deps = makeDeps({ adapter: adapterWithCommand("exit 1") });
+    const deps = makeDeps({ ctx: { migrations: adapterWithCommand("exit 1") } });
 
     await expect(runAction(deps, { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops)).rejects.toThrow(
       /exited with code 1/

@@ -172,18 +172,14 @@ export function createActionService(ports: ActionServicePorts): ActionService {
         });
       }
       const deps: RunActionDeps = {
-        naming: project.naming,
+        ctx,
         injection: project.injection,
         provisioning: project.provisioning,
-        connector,
-        tools: ctx.tools,
-        adapter: ctx.migrations,
         getBranchForPath: ports.getBranchForPath,
         getMainWorktreeRoot: () => ports.getMainWorktreeRoot(project.repoDir),
         listWorktrees: () => ports.listWorktrees(project.repoDir),
         connectionStringForDb: (database) => ports.connectionStringForDb(connectionString, database),
         fetchOrigin: () => ports.fetchOriginForProject(project.id, project.repoDir),
-        onSnapshotRebuildStart: ctx.onSnapshotRebuildStart,
       };
       await ports.runAction(deps, request, onEvent, controller.signal);
       if (rebuildKind) {

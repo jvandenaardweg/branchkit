@@ -158,8 +158,8 @@ describe("runProjectAction", () => {
     await promise;
 
     const deps = ports.runAction.mock.calls[0][0];
-    expect(deps.tools).toBe(opsCtx.tools);
-    expect(deps.adapter).toBe(opsCtx.migrations);
+    expect(deps.ctx.tools).toBe(opsCtx.tools);
+    expect(deps.ctx.migrations).toBe(opsCtx.migrations);
     expect(ports.runAction).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(Function), expect.any(AbortSignal));
   });
 
@@ -343,8 +343,8 @@ describe("runProjectAction", () => {
     });
 
     it("marks the rebuild failed when the snapshot mutation had started", async () => {
-      ports.runAction.mockImplementation((deps: { onSnapshotRebuildStart: () => void }) => {
-        deps.onSnapshotRebuildStart();
+      ports.runAction.mockImplementation((deps: { ctx: { onSnapshotRebuildStart: () => void } }) => {
+        deps.ctx.onSnapshotRebuildStart();
         return Promise.reject(new Error("mid-rebuild"));
       });
       const { promise } = run({ runId: "run-fail", request: { kind: "refresh" } });
