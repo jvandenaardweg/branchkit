@@ -29,19 +29,21 @@ const cardVariants = cva("text-card-foreground", {
   },
 });
 
+type CardVariantProps = VariantProps<typeof cardVariants>;
+
 /** Each variant's canonical padding; override with `padding` when a consumer needs less. */
 const VARIANT_PADDING = {
   default: "md",
   inset: "sm",
   shell: "none",
-} as const;
+} as const satisfies Record<NonNullable<CardVariantProps["variant"]>, NonNullable<CardVariantProps["padding"]>>;
 
-interface CardProps extends React.HTMLAttributes<HTMLElement>, Pick<VariantProps<typeof cardVariants>, "padding"> {
+interface CardProps extends React.HTMLAttributes<HTMLElement>, Pick<CardVariantProps, "padding"> {
   as?: "div" | "fieldset" | "section";
   /** Renders a `<legend>` — use with `as="fieldset"`. */
   legend?: ReactNode;
   ref?: Ref<HTMLElement>;
-  variant?: "default" | "inset" | "shell";
+  variant?: keyof typeof VARIANT_PADDING;
 }
 
 function Card({ as: Tag = "div", children, className, legend, padding, ref, variant = "default", ...props }: CardProps) {
