@@ -257,7 +257,7 @@ export function registerIpc(): void {
   });
 
   // --- topology (main-process push model; the service owns the single poll) ---
-  handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));
+  handle(IPC.topologyGet, (_event, projectId: string) => topologyService.getAndWatch(projectId));
   handle(IPC.topologyRefresh, () => topologyService.refreshNow());
 
   // --- actions ---

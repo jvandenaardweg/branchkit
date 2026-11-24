@@ -51,7 +51,8 @@ export interface TopologyServicePorts {
 }
 
 export interface TopologyService {
-  ensure(projectId: string): Promise<TopologyGraph>;
+  /** The project's graph (cached when warm) — and repoints the single poll at it, so it stays watched. */
+  getAndWatch(projectId: string): Promise<TopologyGraph>;
   getActiveProjectId(): string | null;
   getLatest(): TopologyUpdate | null;
   refreshNow(): void;
@@ -62,7 +63,7 @@ export interface TopologyService {
   setSuspended(value: boolean): void;
   start(): void;
   subscribe(fn: (update: TopologyUpdate) => void): () => void;
-  /** Fires with the new id whenever the single poll repoints (start(), setActiveProject, ensure()). */
+  /** Fires with the new id whenever the single poll repoints (start(), setActiveProject, getAndWatch()). */
   subscribeActiveProject(fn: (id: string | null) => void): () => void;
 }
 
@@ -88,7 +89,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   let foreground = true;
   /** Machine is asleep — pause polling entirely until resume. */
   let suspended = false;
-  /** The one build currently running, shared so a poll and an ensure() never build twice. */
+  /** The one build currently running, shared so a poll and a getAndWatch() never build twice. */
   let inFlight: { projectId: string; promise: Promise<TopologyGraph> } | null = null;
   /** Per-project last-known reachability, to fire "went down" only on a true→false edge. */
   const lastReachableByProject = new Map<string, boolean>();
@@ -120,7 +121,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
    * Cache the freshly-built graph, fire the down-edge notification, and push to
    * subscribers — but only emit when the graph actually changed, so an idle 8s poll
    * doesn't re-render the window and rebuild the tray menu for identical data.
-   * `latest` still refreshes on every successful build (keeps ensure()'s cache warm
+   * `latest` still refreshes on every successful build (keeps getAndWatch()'s cache warm
    * and `builtAt` honest) and reachability is noted unconditionally (the down-edge
    * detector must see every sample); only the emit is gated.
    */
@@ -146,7 +147,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 
   /**
    * Build the graph for a project, coalescing concurrent callers (a poll and an
-   * ensure()) onto one raw build promise — each caller keeps its own post-build
+   * getAndWatch()) onto one raw build promise — each caller keeps its own post-build
    * handling, including rejection.
    */
   function buildOnce(projectId: string, project: ProjectConfig): Promise<TopologyGraph> {
@@ -291,7 +292,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     }
   }
 
-  async function ensure(projectId: string): Promise<TopologyGraph> {
+  async function getAndWatch(projectId: string): Promise<TopologyGraph> {
     // Repoint the single poll at this project WITHOUT kicking a second concurrent cycle;
     // we build once below and the periodic timer continues on its own schedule.
     if (activeProjectId !== projectId) {
@@ -304,7 +305,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
-    // ensure() returns graphs directly to topology:get, so the merge must happen here
+    // getAndWatch() returns graphs directly to topology:get, so the merge must happen here
     // too — not only in the poll path — or a fresh mount would miss the pending state.
     const graph = withLiveState(projectId, await buildOnce(projectId, project));
     if (activeProjectId === projectId) {
@@ -329,7 +330,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     refreshNow() {
       void runCycle();
     },
-    ensure,
+    getAndWatch,
     getLatest: () => latest,
     getActiveProjectId: () => activeProjectId,
     subscribe(fn) {
@@ -428,7 +429,7 @@ export const refreshNow = (): void => {
   clearAppliedMigrationsCache();
   defaultService.refreshNow();
 };
-export const ensure = (projectId: string): Promise<TopologyGraph> => defaultService.ensure(projectId);
+export const getAndWatch = (projectId: string): Promise<TopologyGraph> => defaultService.getAndWatch(projectId);
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();
 export const getActiveProjectId = (): string | null => defaultService.getActiveProjectId();
 export const subscribe = (fn: (update: TopologyUpdate) => void): (() => void) => defaultService.subscribe(fn);

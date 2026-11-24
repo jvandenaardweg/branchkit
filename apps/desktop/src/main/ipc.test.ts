@@ -64,7 +64,7 @@ const h = vi.hoisted(() => {
     // ./git-watcher-service
     watcherRearm: fn(),
     // ./topology-service
-    ensure: fn(),
+    getAndWatch: fn(),
     refreshNow: fn(),
     setActiveProject: fn(),
   };
@@ -119,7 +119,7 @@ vi.mock("./repo-inspect", () => ({ inspectRepoDir: h.inspectRepoDir }));
 vi.mock("./action-service", () => ({ runProjectAction: h.runProjectAction, cancel: h.cancel }));
 vi.mock("./fetch-service", () => ({ runNow: h.fetchRunNow }));
 vi.mock("./git-watcher-service", () => ({ rearm: h.watcherRearm }));
-vi.mock("./topology-service", () => ({ ensure: h.ensure, refreshNow: h.refreshNow, setActiveProject: h.setActiveProject }));
+vi.mock("./topology-service", () => ({ getAndWatch: h.getAndWatch, refreshNow: h.refreshNow, setActiveProject: h.setActiveProject }));
 
 import { IPC } from "../shared/api";
 import { invalidateDataDiffCache } from "./data-diff";
@@ -376,10 +376,10 @@ describe("migrationsDiff", () => {
 });
 
 describe("topology channels", () => {
-  it("topologyGet ensures the project", () => {
-    h.ensure.mockReturnValue("graph");
+  it("topologyGet gets and watches the project", () => {
+    h.getAndWatch.mockReturnValue("graph");
     expect(call(IPC.topologyGet, "p1")).toBe("graph");
-    expect(h.ensure).toHaveBeenCalledWith("p1");
+    expect(h.getAndWatch).toHaveBeenCalledWith("p1");
   });
 
   it("topologyRefresh forces a re-poll", () => {

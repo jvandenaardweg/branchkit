@@ -161,7 +161,7 @@ describe("topology-service default instance", () => {
   // NOTE: these run in order and share the singleton; `start()` (which flips the
   // one-time `started` flag) is only called once, in the "start()" test.
 
-  it("ensure() builds via the real ports, broadcasts to live windows, skips destroyed ones, and caches", async () => {
+  it("getAndWatch() builds via the real ports, broadcasts to live windows, skips destroyed ones, and caches", async () => {
     const live = makeWin(false);
     const dead = makeWin(true);
     H.state.windows = [live, dead];
@@ -169,7 +169,7 @@ describe("topology-service default instance", () => {
     H.state.originFetch = { at: 42, error: null, ok: true };
     H.state.projectsById = { p1: proj("p1", "connA") };
 
-    const graph = await topo.ensure("p1");
+    const graph = await topo.getAndWatch("p1");
 
     expect(graph.reachable).toBe(true);
     expect(graph.snapshotState).toEqual({ kind: "refresh", runId: "r1", status: "rebuilding" });
@@ -192,12 +192,12 @@ describe("topology-service default instance", () => {
     expect(topo.getActiveProjectId()).toBe("p1");
     expect(topo.getLatest()?.projectId).toBe("p1");
 
-    // Second ensure of the same id returns the warm cache without rebuilding.
-    const again = await topo.ensure("p1");
+    // Second getAndWatch of the same id returns the warm cache without rebuilding.
+    const again = await topo.getAndWatch("p1");
     expect(again.reachable).toBe(true);
     expect(H.buildTopology).toHaveBeenCalledTimes(1);
 
-    await expect(topo.ensure("missing")).rejects.toThrow("project not found: missing");
+    await expect(topo.getAndWatch("missing")).rejects.toThrow("project not found: missing");
   });
 
   it("connectorFor reuses the pool per connection string and end()s the old one on change", async () => {
@@ -208,19 +208,19 @@ describe("topology-service default instance", () => {
     };
 
     // Prior test left the cache at "connA"; conn-1 differs, so this creates a fresh pool.
-    await topo.ensure("a1");
+    await topo.getAndWatch("a1");
     const createdAfterA1 = H.createPooledConnector.mock.calls.length;
     const pool1 = H.createPooledConnector.mock.results.at(-1)?.value as { end: ReturnType<typeof vi.fn> };
 
     // Same connection string → pool reused, nothing created, old pool kept alive.
-    await topo.ensure("a2");
+    await topo.getAndWatch("a2");
     expect(H.createPooledConnector.mock.calls.length).toBe(createdAfterA1);
     expect(pool1.end).not.toHaveBeenCalled();
 
     // Different connection string → new pool created and the previous one end()ed. A
     // rejected end() must be swallowed (fire-and-forget close of the superseded pool).
     pool1.end.mockRejectedValueOnce(new Error("pool close failed"));
-    await topo.ensure("a3");
+    await topo.getAndWatch("a3");
     await flush();
     expect(H.createPooledConnector.mock.calls.length).toBe(createdAfterA1 + 1);
     expect(pool1.end).toHaveBeenCalledTimes(1);
@@ -232,11 +232,11 @@ describe("topology-service default instance", () => {
     const fn = vi.fn();
     const off = topo.subscribe(fn);
 
-    await topo.ensure("s1");
+    await topo.getAndWatch("s1");
     expect(fn).toHaveBeenCalledTimes(1);
 
     off();
-    await topo.ensure("s2");
+    await topo.getAndWatch("s2");
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
@@ -297,7 +297,7 @@ describe("topology-service default instance", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("coalesces an in-flight poll with ensure() and a re-entrant refreshNow, and survives a build failure", async () => {
+  it("coalesces an in-flight poll with getAndWatch() and a re-entrant refreshNow, and survives a build failure", async () => {
     vi.useFakeTimers();
     H.state.windows = [makeWin(false)];
     H.state.projectsById = { e1: proj("e1", "conn-e") };
@@ -310,14 +310,14 @@ describe("topology-service default instance", () => {
     });
 
     topo.setActiveProject("e1"); // started → kicks a cycle; poll's build is now gated in-flight
-    const ensured = topo.ensure("e1"); // coalesces onto the same in-flight build
+    const ensured = topo.getAndWatch("e1"); // coalesces onto the same in-flight build
     topo.refreshNow(); // re-entrant while polling → queues an immediate follow-up poll
 
     H.state.gate = null;
     release();
     await vi.advanceTimersByTimeAsync(0);
     await expect(ensured).resolves.toEqual(expect.objectContaining({ reachable: true }));
-    // One coalesced build for the poll+ensure, then the queued follow-up poll → 2 total.
+    // One coalesced build for the poll+getAndWatch, then the queued follow-up poll → 2 total.
     expect(H.buildTopology).toHaveBeenCalledTimes(2);
 
     // A hard build failure is logged and treated as unreachable.
@@ -327,7 +327,7 @@ describe("topology-service default instance", () => {
     expect(console.error).toHaveBeenCalled();
   });
 
-  it("drops a poll and an ensure result whose project changed mid-build (and skips noteReachability on a stale failure)", async () => {
+  it("drops a poll and a getAndWatch result whose project changed mid-build (and skips noteReachability on a stale failure)", async () => {
     vi.useFakeTimers();
     H.state.windows = [makeWin(false)];
     H.state.projectsById = { x1: proj("x1", "conn-x"), x2: proj("x2", "conn-x") };
@@ -346,13 +346,13 @@ describe("topology-service default instance", () => {
     // The x1 result was dropped; the queued follow-up polled x2.
     expect(topo.getLatest()?.projectId).toBe("x2");
 
-    // ensure() whose active project changes mid-build skips applyGraph but still returns.
+    // getAndWatch() whose active project changes mid-build skips applyGraph but still returns.
     let release2: () => void = () => {};
     H.state.gate = new Promise<void>((r) => {
       release2 = r;
     });
-    const pending = topo.ensure("x1"); // repoints active to x1, build gated
-    topo.setActiveProject("x2"); // switch back to x2 while the ensure build is in-flight
+    const pending = topo.getAndWatch("x1"); // repoints active to x1, build gated
+    topo.setActiveProject("x2"); // switch back to x2 while the getAndWatch build is in-flight
     H.state.gate = null;
     release2();
     await vi.advanceTimersByTimeAsync(0);
@@ -381,11 +381,11 @@ describe("topology-service default instance", () => {
     H.state.graph = g(true);
     H.state.snapshot = null;
 
-    await topo.ensure("m1"); // fresh build, snapshot null
+    await topo.getAndWatch("m1"); // fresh build, snapshot null
 
     // Different project forces a rebuild path; a non-null snapshot merges in.
     H.state.snapshot = { kind: "refresh", runId: "run9", status: "rebuilding" };
-    const out = await topo.ensure("m2");
+    const out = await topo.getAndWatch("m2");
     expect(out.snapshotState).toEqual({ kind: "refresh", runId: "run9", status: "rebuilding" });
     await flush();
   });
