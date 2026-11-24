@@ -90,6 +90,33 @@ const lastCommitCache = new Map<string, CacheEntry<Pick<WorktreeGitInfo, "lastCo
 /** Per repoDir FETCH_HEAD mtime, on the short {@link WORKTREE_INFO_TTL_MS} (a fetch can happen any time). */
 const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
 
+// Cache groups, each defined once. Worktree-keyed maps clear wholesale (a repo-level
+// event cannot be mapped back to worktree paths); the repo-keyed lastFetchAt is
+// invalidated per repoDir by the callers instead.
+/** What a fetch can stale-date: the default-branch ref and ahead/behind counts. */
+const FETCH_STALED_CACHES: ReadonlyArray<{ clear(): void }> = [defaultBranchRefCache, aheadBehindCache];
+/** What any external git op (fetch, checkout, commit, branch move, worktree add/remove) can stale-date. */
+const REPO_STATE_CACHES: ReadonlyArray<{ clear(): void }> = [
+  ...FETCH_STALED_CACHES,
+  aheadBehindWinnerCache,
+  dirtyCountCache,
+  lastCommitCache,
+];
+/** Every cache in this module (test hook). */
+const ALL_GIT_CACHES: ReadonlyArray<{ clear(): void }> = [
+  ...REPO_STATE_CACHES,
+  originRemoteUrlCache,
+  treeDirectoriesCache,
+  treeFileCache,
+  lastFetchAtCache,
+];
+
+function clearAll(caches: ReadonlyArray<{ clear(): void }>): void {
+  for (const cache of caches) {
+    cache.clear();
+  }
+}
+
 function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number = GIT_CACHE_TTL_MS): CacheEntry<T> | undefined {
   const entry = map.get(key);
   if (entry && Date.now() - entry.at < ttlMs) {
@@ -100,15 +127,7 @@ function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number
 
 /** Test hook. */
 export function clearGitCaches(): void {
-  defaultBranchRefCache.clear();
-  aheadBehindWinnerCache.clear();
-  aheadBehindCache.clear();
-  originRemoteUrlCache.clear();
-  treeDirectoriesCache.clear();
-  treeFileCache.clear();
-  dirtyCountCache.clear();
-  lastCommitCache.clear();
-  lastFetchAtCache.clear();
+  clearAll(ALL_GIT_CACHES);
 }
 
 /**
@@ -120,11 +139,7 @@ export function clearGitCaches(): void {
  * (config-driven; the watcher ignores `config`), and in-flight fetch coalescing.
  */
 export function invalidateRepoStateCaches(repoDir: string): void {
-  defaultBranchRefCache.clear();
-  aheadBehindWinnerCache.clear();
-  aheadBehindCache.clear();
-  dirtyCountCache.clear();
-  lastCommitCache.clear();
+  clearAll(REPO_STATE_CACHES);
   lastFetchAtCache.delete(repoDir);
 }
 
@@ -221,8 +236,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
     throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
   }
   lastFetchAtCache.delete(repoDir);
-  defaultBranchRefCache.clear();
-  aheadBehindCache.clear();
+  clearAll(FETCH_STALED_CACHES);
   // Git reports the fetch summary on stderr: a "From <url>" header plus one
   // "<old>..<new>  <from> -> <to>" line per moved ref — keep only the ref lines.
   return {
