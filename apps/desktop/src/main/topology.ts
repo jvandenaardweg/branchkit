@@ -2,7 +2,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
-import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, migrationsBehind } from "@branchkit/core/worktree-migrations";
+import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -72,8 +72,8 @@ async function snapshotDrift(
     return null;
   }
   return {
-    ahead: migrationsBehind(snapshotApplied, baseApplied).length,
-    behind: migrationsBehind(baseApplied, snapshotApplied).length,
+    ahead: missingFrom(baseApplied, snapshotApplied).length,
+    behind: missingFrom(snapshotApplied, baseApplied).length,
   };
 }
 

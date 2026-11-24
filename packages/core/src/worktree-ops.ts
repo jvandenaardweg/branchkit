@@ -16,7 +16,7 @@ import { listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
-import { assessMigrationStatus, migrationsBehind } from "./worktree-migrations";
+import { assessMigrationStatus, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
@@ -268,7 +268,7 @@ export async function backupBehindMain(
     if (applied === null) {
       return null;
     }
-    return migrationsBehind(await migrations.listOnDiskMigrations(mainWorktreePath), applied);
+    return missingFrom(applied, await migrations.listOnDiskMigrations(mainWorktreePath));
   } catch {
     return null;
   }
@@ -502,7 +502,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     return;
   }
   try {
-    // No journalDirs: this is a hash-vs-hash comparison via migrationsBehind, which is
+    // No journalDirs: this is a hash-vs-hash comparison via missingFrom, which is
     // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
     // carries no repo path to resolve a journal from.
     const [baseApplied, snapshotApplied] = await Promise.all([listApplied(ctx, baseDbName), listApplied(ctx, snapshotDbName)]);
@@ -510,8 +510,8 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
       warn(ctx, "could not compare base/snapshot migrations — using snapshot as-is (refresh if needed)");
       return;
     }
-    const behind = migrationsBehind(baseApplied, snapshotApplied);
-    const ahead = migrationsBehind(snapshotApplied, baseApplied);
+    const behind = missingFrom(snapshotApplied, baseApplied);
+    const ahead = missingFrom(baseApplied, snapshotApplied);
     if (behind.length > 0 || ahead.length > 0) {
       log(
         ctx,
