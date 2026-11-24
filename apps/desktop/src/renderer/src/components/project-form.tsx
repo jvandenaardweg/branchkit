@@ -628,7 +628,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   {/* role=status so the test outcome (and the "Testing…" swap above) is announced when it appears. */}
                   <div role="status">
                     {testing ? <span className="sr-only">Testing connection…</span> : null}
-                    {!testing && testResult ? <TestResultBadge result={testResult} /> : null}
+                    {!testing && testResult ? <ConnectionTestResult result={testResult} /> : null}
                   </div>
                 </div>
               }
@@ -799,7 +799,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   );
 }
 
-function TestResultBadge({ result }: { result: TestConnectionResult }) {
+function ConnectionTestResult({ result }: { result: TestConnectionResult }) {
   if (!result.ok) {
     return (
       <Notice tone="red">
