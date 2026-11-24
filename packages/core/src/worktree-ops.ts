@@ -513,11 +513,26 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   }
 }
 
+/**
+ * Refuse to clone a worktree DB under a name no live branch can claim. A branch with
+ * no `[a-z0-9]` characters slugifies to "", deriving the bare dev prefix — which
+ * {@link findOrphanDbNames} never treats as claimed, so the fresh clone would be
+ * swept as an orphan.
+ */
+function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void {
+  if (dbName === naming.devDbPrefix) {
+    throw new RefusalError(
+      `refusing to create "${dbName}": the branch name has no letters or digits to derive a database name from — rename the branch`
+    );
+  }
+}
+
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). */
 async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+  assertClaimableWorktreeName(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
   const { snapshotDbName } = ctx.naming;
   await syncSnapshotBeforeClone(ctx);
