@@ -12,6 +12,7 @@ import { Tooltip } from "@branchkit/ui/components/tooltip";
 import type { StaleWorktree } from "@shared/domain";
 import { useState } from "react";
 
+import { plural } from "../lib/plural";
 import { useToast } from "./ui/toast";
 
 /**
@@ -43,7 +44,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
     setPreviewError(null);
     try {
       const pruned = await window.api.prune(projectId);
-      toast({ title: pruned.length > 0 ? `Pruned ${pruned.length} stale worktree${pruned.length === 1 ? "" : "s"}` : "Nothing to prune" });
+      toast({ title: pruned.length > 0 ? `Pruned ${pruned.length} stale worktree${plural(pruned.length)}` : "Nothing to prune" });
       onPruned();
       setOpen(false);
     } catch (err) {
@@ -85,7 +86,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
           {preview && preview.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <p className="text-muted-foreground text-xs">
-                {preview.length} stale worktree{preview.length === 1 ? "" : "s"} will be removed:
+                {preview.length} stale worktree{plural(preview.length)} will be removed:
               </p>
               <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto rounded-md bg-surface-2 px-2 py-1.5 text-xs">
                 {preview.map((wt) => (
