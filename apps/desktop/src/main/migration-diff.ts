@@ -16,6 +16,8 @@ import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 
+import { requireLinkedWorktree } from "./linked-worktree";
+
 export interface MigrationDiffDeps {
   adapter: MigrationAdapter;
   connector: PgConnector;
@@ -30,10 +32,7 @@ const EMPTY_DIFF: MigrationDiff = { counts: { destructive: 0, total: 0, warn: 0 
 
 export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePath: string): Promise<MigrationDiff> {
   const worktrees = await deps.listWorktrees();
-  const target = worktrees.find((wt) => wt.path === worktreePath && !wt.isMain);
-  if (!target) {
-    throw new Error(`refusing schema diff for "${worktreePath}" — not a linked worktree of this project`);
-  }
+  const target = requireLinkedWorktree(worktrees, worktreePath, "schema diff");
   // Detached HEAD claims no database, so there is no applied history to diff against.
   if (!target.branch) {
     return EMPTY_DIFF;
