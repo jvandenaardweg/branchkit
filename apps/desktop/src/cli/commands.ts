@@ -40,6 +40,7 @@ import {
 } from "./commands-base";
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
+import { errorMessage } from "./output";
 
 export interface EnsureArgs extends CommandArgs {
   /** Known branch (claude-create just created it); skips the git lookup. */
@@ -282,7 +283,7 @@ export async function runStatus(
     try {
       dataDiff = (await computeDataDiff(cli.ctx.connector, cli.entry.naming.baseDbName, dbName)).summary;
     } catch (error) {
-      dataDiffError = error instanceof Error ? error.message : String(error);
+      dataDiffError = errorMessage(error);
     }
   }
 

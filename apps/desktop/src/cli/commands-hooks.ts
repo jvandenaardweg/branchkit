@@ -16,6 +16,7 @@ import { type CommandDeps, contextFor, DEFAULT_DEPS, note, type Print, type Work
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
 import { HOOK_TOOLS_LABEL, type HookTool, isHookTool } from "./hook-tools";
+import { errorMessage } from "./output";
 
 // ---------------------------------------------------------------------------
 // Claude Code hook wrappers (JSON on stdin; see code.claude.com/docs/en/hooks)
@@ -83,7 +84,7 @@ export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT
     // The branch is the isolation name we just created — no git lookup needed.
     await runEnsure({ branch: name, json: false, worktree: dir }, deps, note);
   } catch (error) {
-    note(`warning: worktree created but database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+    note(`warning: worktree created but database provisioning failed: ${errorMessage(error)}`);
   }
 
   print(dir);
@@ -99,7 +100,7 @@ export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT
     }
     await runRemoved({ worktree: payload.worktree_path }, deps);
   } catch (error) {
-    note(`warning: ${error instanceof Error ? error.message : String(error)}`);
+    note(`warning: ${errorMessage(error)}`);
   }
 }
 
@@ -182,14 +183,14 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   try {
     cli = await contextFor(deps, worktree, mainRoot);
   } catch (error) {
-    note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
+    note(`not a branchkit-managed project (${errorMessage(error)}) — skipping database provisioning`);
     return;
   }
 
   try {
     await provision({ worktree, json: false }, deps, note, { target: { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) } });
   } catch (error) {
-    note(`warning: database provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+    note(`warning: database provisioning failed: ${errorMessage(error)}`);
   }
 }
 
