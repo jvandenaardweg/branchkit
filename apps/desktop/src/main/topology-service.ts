@@ -230,18 +230,23 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     scheduleNext();
   }
 
-  function setActiveProject(id: string | null): void {
-    // Same-id echoes (the renderer's launch seed, a tray switch bouncing back through the
-    // window) must not rebuild or reset the backoff — keep `latest` warm and do nothing.
-    if (id === activeProjectId) {
-      return;
-    }
+  /** Point the single poll at a different project (callers skip same-id echoes). */
+  function repoint(id: string | null): void {
     activeProjectId = id;
     notifyActiveProject();
     lastPollReachable = true; // reset backoff so a switch polls promptly
     if (latest && latest.projectId !== id) {
       latest = null; // drop a stale cache so getLatest() never returns another project's graph
     }
+  }
+
+  function setActiveProject(id: string | null): void {
+    // Same-id echoes (the renderer's launch seed, a tray switch bouncing back through the
+    // window) must not rebuild or reset the backoff — keep `latest` warm and do nothing.
+    if (id === activeProjectId) {
+      return;
+    }
+    repoint(id);
     if (started) {
       void runCycle();
     }
@@ -290,12 +295,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     // Repoint the single poll at this project WITHOUT kicking a second concurrent cycle;
     // we build once below and the periodic timer continues on its own schedule.
     if (activeProjectId !== projectId) {
-      activeProjectId = projectId;
-      notifyActiveProject();
-      lastPollReachable = true;
-      if (latest && latest.projectId !== projectId) {
-        latest = null;
-      }
+      repoint(projectId);
     }
     if (latest && latest.projectId === projectId) {
       return latest.graph;
