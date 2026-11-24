@@ -30,14 +30,16 @@ export function PathField({ label, value }: { label: string; value: string }) {
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
         <Tooltip content={`Open in file manager: ${value}`}>
-          <button
-            className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-foreground text-xs hover:text-green hover:underline"
+          <Button
+            className="block min-w-0 shrink overflow-hidden text-ellipsis text-left"
             dir="rtl"
+            inline
             onClick={() => reveal(value)}
-            type="button"
+            size="xs"
+            variant="reveal"
           >
             <bdi>{value}</bdi>
-          </button>
+          </Button>
         </Tooltip>
         <CopyButton label="Copy path" value={value} />
       </div>

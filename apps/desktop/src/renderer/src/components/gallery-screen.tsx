@@ -166,6 +166,34 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+      <p className="text-muted-foreground text-xs">app pairings — floating + size="pill", nav + size="row", reveal + inline</p>
+      <div className="relative h-16 overflow-hidden rounded-lg border border-border bg-card">
+        <Button className="absolute bottom-2 left-1/2 -translate-x-1/2" size="pill" variant="floating">
+          <ChevronDownIcon className="size-3.5" />
+          New lines
+        </Button>
+      </div>
+      <div className="flex w-60 flex-col gap-1">
+        <Button aria-current="page" className="w-full" size="row" variant="nav">
+          <SettingsIcon className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium">nav row (aria-current=page)</span>
+        </Button>
+        <Button className="w-full" size="row" variant="nav">
+          <TagIcon className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium">nav row</span>
+        </Button>
+      </div>
+      <div className="flex min-w-0 items-center gap-3">
+        <Button className="block min-w-0 shrink overflow-hidden text-ellipsis text-left" dir="rtl" inline size="xs" variant="reveal">
+          <bdi>/Users/you/Projects/app/worktrees/feature-branch</bdi>
+        </Button>
+        <span className="text-muted-foreground text-xs">
+          Running text with an{" "}
+          <Button inline size="sm" variant="link">
+            inline link
+          </Button>
+        </span>
+      </div>
     </Card>
   );
 }

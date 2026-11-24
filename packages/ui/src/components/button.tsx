@@ -13,6 +13,10 @@ import { cva, type VariantProps } from "class-variance-authority";
  *   - `gap-1.5` (icon↔text) on every size (stock sm/xs use gap-1).
  *   - `loading` boolean: leading spinner + aria-busy + disabled — the one busy-button
  *     pattern; never hand-roll a spinner inside a Button.
+ *   - `floating` variant + `pill` size: the round "jump to latest" pill over a scrolled log.
+ *   - `nav` variant + `row` size: a full-width settings sub-nav row (aria-current=page = selected).
+ *   - `reveal` variant: borderless mono text that turns green/underlined on hover (path reveal).
+ *   - `inline` boolean drops the size's height and padding so a link-style button hugs text.
  */
 
 const BUTTON_VARIANTS = {
@@ -29,6 +33,13 @@ const BUTTON_VARIANTS = {
   // App: amber-filled confirm for base/snapshot overwrites (ConfirmDialog tone).
   snapshot: "bg-amber text-black hover:bg-amber/90",
   link: "text-primary underline-offset-4 hover:underline",
+  // App: floating pill over a scrolled log (jump to latest). Pair with size="pill".
+  floating:
+    "border-border-strong bg-surface-3 bg-clip-border font-normal text-muted-foreground shadow-md transition-colors hover:text-foreground focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring",
+  // App: settings sub-nav row; aria-current=page marks the selected row. Pair with size="row".
+  nav: "justify-start text-left font-normal text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-surface-3 aria-[current=page]:text-foreground aria-[current=page]:hover:bg-surface-3",
+  // App: borderless mono text that reveals as a link on hover (click-to-reveal paths).
+  reveal: "border-0 font-mono font-normal text-foreground transition-none hover:text-green hover:underline",
 } as const;
 
 const buttonVariants = cva(
@@ -46,6 +57,9 @@ const buttonVariants = cva(
           "size-6 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),10px)] [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-7 in-data-[slot=button-group]:rounded-lg rounded-[min(var(--radius-md),12px)]",
         "icon-lg": "size-9",
+        // App: content-height sizes for the floating pill and nav-row variants.
+        pill: "h-auto gap-1 rounded-full px-2.5 py-1 text-xs",
+        row: "h-auto gap-2.5 border-0 px-2 py-2",
       },
     },
     defaultVariants: {
@@ -84,12 +98,15 @@ type ButtonProps = ButtonPrimitive.Props &
     square?: boolean;
     /** Busy state: shows a leading spinner, sets aria-busy, and disables the button. */
     loading?: boolean;
+    /** Hug the content: drops the size's fixed height and padding (link-style buttons inside running text). */
+    inline?: boolean;
   };
 
 function Button({
   children,
   className,
   disabled,
+  inline = false,
   loading = false,
   variant = "default",
   size = "default",
@@ -101,7 +118,7 @@ function Button({
   return (
     <ButtonPrimitive
       aria-busy={loading || undefined}
-      className={cn(buttonVariants({ variant, size: resolvedSize, className }))}
+      className={cn(buttonVariants({ variant, size: resolvedSize }), inline && "h-auto p-0", className)}
       data-slot="button"
       disabled={loading || disabled}
       {...props}
