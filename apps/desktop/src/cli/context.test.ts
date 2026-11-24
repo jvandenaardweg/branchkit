@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   getMainWorktreeRoot: vi.fn(),
   buildMigrationAdapter: vi.fn(),
   connectionStringForDb: vi.fn(),
-  createPollingConnector: vi.fn(),
+  createPooledConnector: vi.fn(),
   databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock("@branchkit/node/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktr
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
 vi.mock("@branchkit/node/pg-client", () => ({
   connectionStringForDb: mocks.connectionStringForDb,
-  createPollingConnector: mocks.createPollingConnector,
+  createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
@@ -69,7 +69,7 @@ beforeEach(() => {
   mocks.resolveProjectEntry.mockReturnValue(EXPORTED_ENTRY);
   mocks.cliProjectsPath.mockReturnValue("/cfg/cli-projects.json");
   mocks.fallbackEntry.mockReturnValue(FALLBACK_ENTRY);
-  mocks.createPollingConnector.mockReturnValue({ connector: true });
+  mocks.createPooledConnector.mockReturnValue({ connector: true });
   mocks.buildMigrationAdapter.mockReturnValue({ adapter: true });
   mocks.connectionStringForDb.mockImplementation((cs: string, db: string) => `${cs}::${db}`);
   mocks.serverMajorVersion.mockResolvedValue(16);
@@ -112,7 +112,7 @@ describe("buildCliContext", () => {
 
     expect(result.ctx.connector).toEqual({ connector: true });
     // Maintenance-pooled, no query timeout, and never holding the process open.
-    expect(mocks.createPollingConnector).toHaveBeenCalledWith(CONNECTION, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
+    expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
     expect(result.ctx.naming).toBe(EXPORTED_ENTRY.naming);
     expect(result.ctx.migrations).toEqual({ adapter: true });
     expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(EXPORTED_ENTRY.migration);

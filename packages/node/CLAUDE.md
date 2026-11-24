@@ -20,7 +20,7 @@ runtime dependency; this package is where pg-composing infra lives.
   identical state everywhere. It never fetches itself; freshness comes from the
   per-project opt-in background fetch, the app's Fetch now action, or the CLI's
   explicit `--fetch` — all via `fetchOrigin`.
-- `pg-client.ts` — node-postgres `PgConnector` implementations (polling connector,
+- `pg-client.ts` — node-postgres `PgConnector` implementations (`createConnector`, `createPooledConnector`,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
