@@ -9,7 +9,7 @@ import {
   readTreeFile,
 } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
-import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
+import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
  * the latest graph, and pushes it to both the renderer (IPC `topology:update`) and the
@@ -362,7 +362,7 @@ let cachedConnector: { connectionString: string; connector: DisposableConnector 
 function connectorFor(connectionString: string): DisposableConnector {
   if (cachedConnector?.connectionString !== connectionString) {
     void cachedConnector?.connector.end().catch(() => {});
-    cachedConnector = { connectionString, connector: createPollingConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
+    cachedConnector = { connectionString, connector: createPooledConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
   }
   return cachedConnector.connector;
 }

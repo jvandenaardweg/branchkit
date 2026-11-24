@@ -36,7 +36,7 @@ const H = vi.hoisted(() => {
   const listTreeDirectories = vi.fn(async () => [] as string[]);
   const readTreeFile = vi.fn(async () => null as string | null);
   const connectionStringForDb = vi.fn((cs: string, db: string) => `${cs}/${db}`);
-  const createPollingConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
+  const createPooledConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
   const notifyDbDown = vi.fn();
   const buildTopology = vi.fn(async (deps: TopologyDeps) => {
@@ -68,7 +68,7 @@ const H = vi.hoisted(() => {
     defaultBranchRef,
     getWorktreeGitInfo,
     connectionStringForDb,
-    createPollingConnector,
+    createPooledConnector,
     buildMigrationAdapter,
     notifyDbDown,
     buildTopology,
@@ -90,7 +90,7 @@ vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.b
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
 vi.mock("@branchkit/node/pg-client", () => ({
   connectionStringForDb: H.connectionStringForDb,
-  createPollingConnector: H.createPollingConnector,
+  createPooledConnector: H.createPooledConnector,
   listDatabases: H.listDatabases,
 }));
 vi.mock("./snapshot-run-state", () => ({ snapshotRuns: { get: () => H.state.snapshot } }));
@@ -181,7 +181,7 @@ describe("topology-service default instance", () => {
     // Default ports actually ran.
     expect(H.buildTopology).toHaveBeenCalledTimes(1);
     expect(H.buildMigrationAdapter).toHaveBeenCalledTimes(1);
-    expect(H.createPollingConnector).toHaveBeenCalledWith("connA", { queryTimeoutMs: 8000 });
+    expect(H.createPooledConnector).toHaveBeenCalledWith("connA", { queryTimeoutMs: 8000 });
     // topologyDepsFor arrows fired.
     expect(H.listDatabases).toHaveBeenCalled();
     expect(H.listWorktrees).toHaveBeenCalledWith("/repo/p1");
@@ -214,12 +214,12 @@ describe("topology-service default instance", () => {
 
     // Prior test left the cache at "connA"; conn-1 differs, so this creates a fresh pool.
     await topo.ensure("a1");
-    const createdAfterA1 = H.createPollingConnector.mock.calls.length;
-    const pool1 = H.createPollingConnector.mock.results.at(-1)?.value as { end: ReturnType<typeof vi.fn> };
+    const createdAfterA1 = H.createPooledConnector.mock.calls.length;
+    const pool1 = H.createPooledConnector.mock.results.at(-1)?.value as { end: ReturnType<typeof vi.fn> };
 
     // Same connection string → pool reused, nothing created, old pool kept alive.
     await topo.ensure("a2");
-    expect(H.createPollingConnector.mock.calls.length).toBe(createdAfterA1);
+    expect(H.createPooledConnector.mock.calls.length).toBe(createdAfterA1);
     expect(pool1.end).not.toHaveBeenCalled();
 
     // Different connection string → new pool created and the previous one end()ed. A
@@ -227,7 +227,7 @@ describe("topology-service default instance", () => {
     pool1.end.mockRejectedValueOnce(new Error("pool close failed"));
     await topo.ensure("a3");
     await flush();
-    expect(H.createPollingConnector.mock.calls.length).toBe(createdAfterA1 + 1);
+    expect(H.createPooledConnector.mock.calls.length).toBe(createdAfterA1 + 1);
     expect(pool1.end).toHaveBeenCalledTimes(1);
   });
 

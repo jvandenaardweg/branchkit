@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   connectionStringForDb,
   createConnector,
-  createPollingConnector,
+  createPooledConnector,
   databaseSizeBytes,
   isConnectionDropped,
   listDatabases,
@@ -248,9 +248,9 @@ describe("createConnector", () => {
   });
 });
 
-describe("createPollingConnector", () => {
+describe("createPooledConnector", () => {
   it("configures a max-1 idle pool on the postgres maintenance DB", () => {
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     expect(pg.poolConfigs[0]).toMatchObject({ database: "postgres", max: 1, idleTimeoutMillis: 30_000 });
     expect(pg.poolErrorHandlers).toHaveLength(1);
     return connector.end();
@@ -258,7 +258,7 @@ describe("createPollingConnector", () => {
 
   it("runs postgres queries on the pool and releases without destroying on success", async () => {
     pg.poolQuery.mockResolvedValue({ rows: [{ ok: true }] });
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     const result = await connector.withClient("postgres", async (client) => {
       await client.query("SELECT 1");
       return "done";
@@ -271,7 +271,7 @@ describe("createPollingConnector", () => {
 
   it("delegates non-postgres databases to the per-call fallback connector", async () => {
     pg.clientQuery.mockResolvedValue({ rows: [{ v: 1 }] });
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     const result = await connector.withClient("app_dev", (client) => client.query("SELECT 1"));
     expect(result).toEqual({ rows: [{ v: 1 }] });
     expect(pg.clientConnect).toHaveBeenCalledTimes(1);
@@ -282,7 +282,7 @@ describe("createPollingConnector", () => {
     pg.poolQuery.mockRejectedValueOnce(withCode("terminating connection due to administrator command", "57P01")).mockResolvedValue({
       rows: [{ ok: true }],
     });
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     const result = await connector.withClient("postgres", async (client) => {
       await client.query("SELECT 1");
       return "recovered";
@@ -297,7 +297,7 @@ describe("createPollingConnector", () => {
     pg.poolQuery
       .mockRejectedValueOnce(withCode("terminating connection due to administrator command", "57P01"))
       .mockRejectedValueOnce(withCode("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"));
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow(
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
@@ -305,33 +305,33 @@ describe("createPollingConnector", () => {
 
   it("rethrows a non-dropped, non-unreachable pool error as-is and destroys the connection", async () => {
     pg.poolQuery.mockRejectedValue(new Error("boom"));
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow("boom");
     expect(pg.poolRelease).toHaveBeenCalledWith(true);
   });
 
   it("rewrites a non-dropped unreachable pool error to a friendly message", async () => {
     pg.poolQuery.mockRejectedValue(withCode("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"));
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow(
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
   });
 
   it("swallows idle pool errors and ends the pool on dispose", async () => {
-    const connector = createPollingConnector("postgres://u:p@localhost:5432/base");
+    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     expect(() => pg.poolErrorHandlers[0](new Error("idle disconnect"))).not.toThrow();
     await connector.end();
     expect(pg.poolEnd).toHaveBeenCalledTimes(1);
   });
 
   it("defaults the pool to a parked 30s connection that holds the event loop", () => {
-    createPollingConnector("postgres://u:p@localhost:5432/base");
+    createPooledConnector("postgres://u:p@localhost:5432/base");
     expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, idleTimeoutMillis: 30_000, max: 1 });
   });
 
   it("passes the ops-flow pool options through (CLI: exit on idle, shorter park)", () => {
-    createPollingConnector("postgres://u:p@localhost:5432/base", { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
+    createPooledConnector("postgres://u:p@localhost:5432/base", { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
     expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: true, idleTimeoutMillis: 10_000, max: 1 });
   });
 });

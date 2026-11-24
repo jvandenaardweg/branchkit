@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // behavior is covered by its own tests).
 const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
-  createPollingConnector: vi.fn(),
+  createPooledConnector: vi.fn(),
   databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
 vi.mock("./pg-client", () => ({
-  createPollingConnector: mocks.createPollingConnector,
+  createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
@@ -27,7 +27,7 @@ const CONNECTOR = { connector: true } as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.createPollingConnector.mockReturnValue(CONNECTOR);
+  mocks.createPooledConnector.mockReturnValue(CONNECTOR);
   mocks.buildMigrationAdapter.mockReturnValue({ adapter: true });
   mocks.serverMajorVersion.mockResolvedValue(16);
   mocks.runnerDumpRestore.mockResolvedValue(undefined);
@@ -93,7 +93,7 @@ describe("createWorktreeOpsContext", () => {
     const onSnapshotRebuildStart = () => {};
     const { connector, ctx } = createWorktreeOpsContext({ ...OPTS, onSnapshotRebuildStart });
 
-    expect(mocks.createPollingConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
+    expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
     expect(connector).toBe(CONNECTOR);
     expect(ctx.connector).toBe(CONNECTOR);
     expect(ctx.naming).toBe(OPTS.naming);

@@ -10,7 +10,7 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { buildMigrationAdapter } from "./migration-factory";
-import { createPollingConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
+import { createPooledConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunnerAt } from "./pg-tool-runner";
 
 export interface LazyToolRunnerOptions {
@@ -65,7 +65,7 @@ export interface WorktreeOpsContextOptions {
  * lifetime (`connector.end()` when the run/invocation finishes).
  */
 export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext } {
-  const connector = createPollingConnector(opts.connectionString, opts.pool);
+  const connector = createPooledConnector(opts.connectionString, opts.pool);
   return {
     connector,
     ctx: {
