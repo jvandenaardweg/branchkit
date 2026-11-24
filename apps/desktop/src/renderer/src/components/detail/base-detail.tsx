@@ -20,15 +20,8 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon, WarningIcon } from "../icons";
-import {
-  collationStatus,
-  fetchAgeLabel,
-  InlineStatus,
-  mainCheckoutDriftStatus,
-  NodeMetaLine,
-  RoleBadge,
-  snapshotDriftStatus,
-} from "../status-pill";
+import { FetchNowButton, originFreshness } from "../origin-freshness";
+import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
@@ -173,8 +166,7 @@ function OriginFreshnessSection({
   if (!status) {
     return null;
   }
-  const drift = mainCheckoutDriftStatus(status.drift);
-  const fetchAge = fetchAgeLabel(status.lastFetchedAt, Date.now());
+  const { drift, fetchAge } = originFreshness(status);
   return (
     <div className="flex flex-col gap-2">
       {drift.pullNeeded ? (
@@ -184,15 +176,7 @@ function OriginFreshnessSection({
       ) : null}
       <div className="flex items-center gap-2">
         <span className="flex-1 text-muted-foreground text-xs">{fetchAge ?? "origin never fetched"}</span>
-        <Button
-          disabled={busy !== null}
-          loading={busy === "fetchOrigin"}
-          onClick={() => onAction({ kind: "fetchOrigin" })}
-          size="sm"
-          variant="outline"
-        >
-          Fetch now
-        </Button>
+        <FetchNowButton busy={busy} onAction={onAction} />
       </div>
       {originFetch?.ok === false ? (
         <p className="text-faint text-xs" title={originFetch.error ?? undefined}>

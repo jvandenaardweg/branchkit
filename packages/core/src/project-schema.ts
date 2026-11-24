@@ -95,6 +95,12 @@ const drizzleMigrateStrategySchema = z.enum(["migrate", "push"]);
 /** Drizzle-specific migration execution strategy. */
 export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema>;
 
+/** Default Prisma migrations location relative to a worktree root (re-exported by the prisma adapter). */
+export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+
+/** Default Drizzle migrations location relative to a worktree root (re-exported by the drizzle adapter). */
+export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
+
 // A present-but-blank migrationsPath is a mistake; an absent one is fine (the adapter
 // falls back to the conventional default). Attaching the refine to the field (rather
 // than a superRefine on the object) keeps the issue path at ["migrationsPath"].
@@ -122,6 +128,9 @@ export const migrationSchema = z.discriminatedUnion("type", [
 export type MigrationSettings = z.infer<typeof migrationSchema>;
 /** Migration adapter kind. Inferred from the schema so app + core never diverge. */
 export type MigrationType = MigrationSettings["type"];
+
+/** Every migration adapter type, for UI enums (ORM cards, flat form schemas) that must match {@link migrationSchema}. */
+export const MIGRATION_TYPES = ["prisma", "drizzle", "none"] as const satisfies readonly MigrationType[];
 
 // ---------------------------------------------------------------------------
 // Connection injection

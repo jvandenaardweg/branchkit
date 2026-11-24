@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+
+import { useIpcResult } from "./use-ipc-result";
 
 // Module-level cache so re-rendering or remounting the sidebar (e.g. navigating between
 // screens) neither re-flashes avatars nor re-hits IPC. Keyed by projectId; the value is
@@ -10,25 +12,19 @@ const cache = new Map<string, string | null>();
 export function useProjectAvatar(projectId: string): string | null {
   const [avatar, setAvatar] = useState<string | null>(() => cache.get(projectId) ?? null);
 
-  useEffect(() => {
-    if (cache.has(projectId)) {
-      setAvatar(cache.get(projectId) ?? null);
-      return;
-    }
-    let active = true;
-    window.api.projects
-      .avatar(projectId)
-      .then((uri) => {
-        cache.set(projectId, uri);
-        if (active) {
-          setAvatar(uri);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [projectId]);
+  useIpcResult(
+    // A miss fills the cache even when superseded, so the next mount of this project skips IPC.
+    () =>
+      cache.has(projectId)
+        ? Promise.resolve(cache.get(projectId) ?? null)
+        : window.api.projects.avatar(projectId).then((uri) => {
+            cache.set(projectId, uri);
+            return uri;
+          }),
+    setAvatar,
+    () => {},
+    [projectId]
+  );
 
   return avatar;
 }

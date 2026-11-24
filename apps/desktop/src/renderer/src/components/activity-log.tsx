@@ -102,6 +102,23 @@ export function ActivityLog({
     </Button>
   );
 
+  // Cancel/Clear/toggle — the same trailing controls on the collapsed strip and the expanded header.
+  const headerActions = (
+    <>
+      {busy && onCancel ? (
+        <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
+          Cancel
+        </Button>
+      ) : null}
+      {events.length > 0 ? (
+        <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
+          Clear
+        </Button>
+      ) : null}
+      {toggle}
+    </>
+  );
+
   if (!expanded) {
     return (
       <div className={cn("flex shrink-0 items-center gap-2 border-border border-b bg-card px-4 py-1.5 text-xs", className)}>
@@ -116,17 +133,7 @@ export function ActivityLog({
             <span className="min-w-0 flex-1 truncate font-mono text-faint">No activity yet</span>
           )}
         </span>
-        {busy && onCancel ? (
-          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
-            Cancel
-          </Button>
-        ) : null}
-        {events.length > 0 ? (
-          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-            Clear
-          </Button>
-        ) : null}
-        {toggle}
+        {headerActions}
       </div>
     );
   }
@@ -146,17 +153,7 @@ export function ActivityLog({
             · {events.length} event{events.length === 1 ? "" : "s"}
           </span>
         </span>
-        {busy && onCancel ? (
-          <Button className="shrink-0" onClick={onCancel} size="sm" variant="ghost">
-            Cancel
-          </Button>
-        ) : null}
-        {events.length > 0 ? (
-          <Button className="shrink-0" onClick={onClear} size="sm" variant="ghost">
-            Clear
-          </Button>
-        ) : null}
-        {toggle}
+        {headerActions}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col bg-background text-xs">
         <div
@@ -177,14 +174,10 @@ export function ActivityLog({
           ))}
         </div>
         {atBottom ? null : (
-          <button
-            className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border-strong bg-surface-3 px-2.5 py-1 text-muted-foreground shadow-md outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={jumpToLatest}
-            type="button"
-          >
+          <Button className="absolute bottom-2 left-1/2 -translate-x-1/2" onClick={jumpToLatest} size="pill" variant="floating">
             <ChevronDownIcon className="size-3.5" />
             New lines
-          </button>
+          </Button>
         )}
       </div>
     </div>

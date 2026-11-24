@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import type { OnEvent } from "./pg-ports";
+import { killProcessGroup } from "./process-tree";
 
 const MIGRATE_COMMAND_TIMEOUT_MS = 5 * 60_000;
 
@@ -25,29 +26,18 @@ export function runMigrateCommand(opts: {
     }
 
     // `detached` makes the child lead its own process group so a cancel/timeout can
-    // SIGKILL the whole tree (sh → npx → prisma). Killing just child.pid would leave
-    // the prisma process orphaned, still applying migrations to the base DB after we
-    // report the run as cancelled/failed.
+    // SIGKILL the whole tree (sh → npx → prisma) via killProcessGroup. Killing just
+    // child.pid would leave the prisma process orphaned, still applying migrations to
+    // the base DB after we report the run as cancelled/failed.
     const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 
-    const killTree = () => {
-      if (child.pid === undefined) {
-        return;
-      }
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // The group is already gone (ESRCH) — nothing left to kill.
-      }
-    };
-
-    const onAbort = () => killTree();
+    const onAbort = () => killProcessGroup(child);
     signal?.addEventListener("abort", onAbort, { once: true });
 
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree();
+      killProcessGroup(child);
     }, timeoutMs);
 
     // Stream stdout/stderr line-by-line to the event log. Error listeners on both the

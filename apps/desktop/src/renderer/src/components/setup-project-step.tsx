@@ -1,9 +1,10 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, DEFAULT_PRISMA_MIGRATIONS_PATH } from "@branchkit/core/project-schema";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { Button } from "@branchkit/ui/components/button";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Spinner } from "@branchkit/ui/components/spinner";
 /**
@@ -34,7 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
-import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
+import { namingForConnection, type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
@@ -90,16 +91,7 @@ export function SetupProjectStep({
 
   // Naming for the ProjectInput — always core-derived, never re-implemented here.
   const baseDb = dbNameFromConnectionString(connection);
-  const naming = useMemo(() => {
-    if (!baseDb) {
-      return null;
-    }
-    try {
-      return defaultNamingForBase(baseDb);
-    } catch {
-      return null;
-    }
-  }, [baseDb]);
+  const naming = useMemo(() => namingForConnection(connection), [connection]);
 
   // The connection probe surfaces an unreachable server, a role that can't CREATE DATABASE,
   // and bundled-tools compatibility warnings (server newer than our pg_dump/pg_restore). The
@@ -208,9 +200,9 @@ export function SetupProjectStep({
       // the path is the repo scan's real location when it found one, else the convention.
       migration:
         values.orm === "prisma"
-          ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? "prisma/migrations" }
+          ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? DEFAULT_PRISMA_MIGRATIONS_PATH }
           : values.orm === "drizzle"
-            ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? "drizzle" }
+            ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? DEFAULT_DRIZZLE_MIGRATIONS_PATH }
             : { type: "none" },
       injection: DEFAULT_INJECTION,
       provisioning: DEFAULT_PROVISIONING,
@@ -262,7 +254,7 @@ export function SetupProjectStep({
         <p className="mt-1 text-muted-foreground text-sm">Branch your database the way you branch code.</p>
       </div>
       <div className="mt-8 flex flex-col gap-3">
-        <Field
+        <LabeledField
           error={
             duplicateProject
               ? `Already used by project “${duplicateProject.name}”. Pick a different directory.`
@@ -278,8 +270,8 @@ export function SetupProjectStep({
               <InputGroupButton onClick={browse}>Browse</InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-        </Field>
-        <Field label="Project name">
+        </LabeledField>
+        <LabeledField label="Project name">
           <Input
             onBlur={nameControl.onBlur}
             onChange={(e) => setValue("name", e.target.value, { shouldValidate: true })}
@@ -287,8 +279,8 @@ export function SetupProjectStep({
             ref={nameControl.ref}
             value={name}
           />
-        </Field>
-        <Field
+        </LabeledField>
+        <LabeledField
           error={
             formState.errors.connection?.message ??
             (connectionCheck && !connectionCheck.ok ? (
@@ -335,8 +327,8 @@ export function SetupProjectStep({
                 : ""}
           </span>
           {connectionCheck?.ok && connectionCheck.warning ? <Notice tone="amber">{connectionCheck.warning}</Notice> : null}
-        </Field>
-        <Field label="ORM">
+        </LabeledField>
+        <LabeledField label="ORM">
           <div className="flex flex-col gap-1.5">
             <OrmCards
               detected={detectedOrm}
@@ -349,11 +341,11 @@ export function SetupProjectStep({
             <p className="text-muted-foreground text-xs">
               {orm === "prisma" ? (
                 <>
-                  Migrations tracked in <span className="font-mono">{repo?.prismaMigrationsPath ?? "prisma/migrations"}</span>.
+                  Migrations tracked in <span className="font-mono">{repo?.prismaMigrationsPath ?? DEFAULT_PRISMA_MIGRATIONS_PATH}</span>.
                 </>
               ) : orm === "drizzle" ? (
                 <>
-                  Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? "drizzle"}</span>.
+                  Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? DEFAULT_DRIZZLE_MIGRATIONS_PATH}</span>.
                 </>
               ) : orm === "none" ? (
                 "Raw SQL or another ORM — migration status isn't tracked."
@@ -362,7 +354,7 @@ export function SetupProjectStep({
               )}
             </p>
           </div>
-        </Field>
+        </LabeledField>
         {rootError?.message ? (
           <Notice className="flex items-center justify-between gap-3" tone="red">
             <span>{rootError.message}</span>

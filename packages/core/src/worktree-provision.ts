@@ -8,7 +8,7 @@
  * Keeping clone + shadow + injection in one core orchestrator is what guarantees
  * a hook-triggered CLI run and an app action can never provision differently.
  */
-import { type InjectionSettings, injectConnection, shadowKeyFor } from "./env-injection";
+import { type InjectionOutcome, type InjectionSettings, injectConnection, shadowKeyFor } from "./env-injection";
 import { createWorktreeDb, ensureShadowDb, ensureWorktreeDb, type WorktreeOpsContext } from "./worktree-ops";
 
 export interface ProvisionRequest {
@@ -22,13 +22,9 @@ export interface ProvisionRequest {
   worktreePath: string;
 }
 
-export interface ProvisionOutcome {
-  connectionString: string;
+/** The injection outcome plus the database that was provisioned. */
+export interface ProvisionOutcome extends InjectionOutcome {
   dbName: string;
-  /** Command mode: the command that was run. */
-  ranCommand?: string;
-  shadowConnectionString?: string;
-  wroteFile?: string;
 }
 
 export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome> {

@@ -1,11 +1,18 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
-import { type ProjectInput, projectInputSchema } from "@branchkit/core/project-schema";
+import {
+  AUTO_FETCH_INTERVAL_MINUTES,
+  DEFAULT_DRIZZLE_MIGRATIONS_PATH,
+  DEFAULT_PRISMA_MIGRATIONS_PATH,
+  MIGRATION_TYPES,
+  type ProjectInput,
+  projectInputSchema,
+} from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { FieldError } from "@branchkit/ui/components/field";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Notice } from "@branchkit/ui/components/notice";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type {
   DrizzleMigrateStrategy,
@@ -20,6 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { useIpcResult } from "../hooks/use-ipc-result";
 import { DeleteProjectSection } from "./delete-project-section";
 import { BotIcon, BranchIcon, CircleCheckIcon, DatabaseIcon, KeyRoundIcon, MergeIcon, RefreshIcon, Settings2Icon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
@@ -58,8 +66,8 @@ const DRIZZLE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: DrizzleMig
 /** Per-adapter defaults for the flat migrate-strategy/path fields — used both to prefill an
  * existing "none" project (so switching the Adapter cards shows sensible values) and to
  * reset those fields when the user switches adapter. */
-const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: "prisma/migrations" } as const;
-const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: "drizzle" } as const;
+const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: DEFAULT_PRISMA_MIGRATIONS_PATH } as const;
+const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: DEFAULT_DRIZZLE_MIGRATIONS_PATH } as const;
 
 /**
  * `migration` as a flat, non-discriminated shape for the form. RHF's `Path<T>` degrades on
@@ -71,7 +79,7 @@ const migrationFormValuesSchema = z
   .object({
     migrateStrategy: z.string(),
     migrationsPath: z.string(),
-    type: z.enum(["prisma", "drizzle", "none"]),
+    type: z.enum(MIGRATION_TYPES),
   })
   .superRefine((migration, ctx) => {
     if (migration.type !== "none" && !migration.migrationsPath.trim()) {
@@ -95,13 +103,10 @@ const INJECTION_FORMAT_OPTIONS: ReadonlyArray<{ label: string; value: InjectionF
 ];
 
 /** Background fetch cadences; string values because Select works on strings — submit maps back to minutes. */
-const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
-  { label: "Off", value: "0" },
-  { label: "Every minute", value: "1" },
-  { label: "Every 5 minutes", value: "5" },
-  { label: "Every 10 minutes", value: "10" },
-  { label: "Every 15 minutes", value: "15" },
-];
+const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = AUTO_FETCH_INTERVAL_MINUTES.map((minutes) => ({
+  label: minutes === 0 ? "Off" : minutes === 1 ? "Every minute" : `Every ${minutes} minutes`,
+  value: String(minutes),
+}));
 
 /** Env files offered explicitly in the target-file Select, plus "auto"/"custom" sentinels. */
 const KNOWN_TARGET_FILES = [".env.local", ".env", ".env.development.local", ".env.development", ".envrc"] as const;
@@ -227,36 +232,24 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // Prefill the field with the stored connection string (decrypted in main), so it shows and
   // edits the real value. setValue on baseConnectionString is ignored by the autosave watch,
   // so hydrating on mount never triggers a save.
-  useEffect(() => {
-    let cancelled = false;
-    window.api.projects.connectionString(initial.id).then(
-      (value) => {
-        if (!cancelled && value) {
-          setValue("baseConnectionString", value);
-        }
-      },
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [initial.id, setValue]);
+  useIpcResult(
+    () => window.api.projects.connectionString(initial.id),
+    (value) => {
+      if (value) {
+        setValue("baseConnectionString", value);
+      }
+    },
+    () => {},
+    [initial.id, setValue]
+  );
 
   // The repo's origin remote as a browsable URL, shown disabled under the repository path.
-  useEffect(() => {
-    let cancelled = false;
-    window.api.projects.remoteUrl(initial.id).then(
-      (url) => {
-        if (!cancelled) {
-          setRemoteUrl(url);
-        }
-      },
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [initial.id]);
+  useIpcResult(
+    () => window.api.projects.remoteUrl(initial.id),
+    setRemoteUrl,
+    () => {},
+    [initial.id]
+  );
 
   const migrationType = watch("migration.type");
   // Reset the flat migrate-strategy/path fields to the new adapter's defaults whenever the
@@ -286,28 +279,13 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // is the active file-mode choice; cleared otherwise. Detection is fs-bound, so it runs
   // in main over IPC (the renderer can't scan the worktree).
   const [injectionPreview, setInjectionPreview] = useState<InjectionPreview | null>(null);
-  useEffect(() => {
-    if (injectionMode !== "file" || !injectionAutoDetect) {
-      setInjectionPreview(null);
-      return;
-    }
-    let cancelled = false;
-    window.api.projects.previewInjection(initial.id).then(
-      (preview) => {
-        if (!cancelled) {
-          setInjectionPreview(preview);
-        }
-      },
-      () => {
-        if (!cancelled) {
-          setInjectionPreview(null);
-        }
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [injectionMode, injectionAutoDetect, initial.id]);
+  const previewActive = injectionMode === "file" && injectionAutoDetect;
+  useIpcResult(
+    () => (previewActive ? window.api.projects.previewInjection(initial.id) : Promise.resolve(null)),
+    setInjectionPreview,
+    () => setInjectionPreview(null),
+    [previewActive, initial.id]
+  );
 
   // --- Autosave: debounced per-field persistence replaces an explicit Save button. ---
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -552,7 +530,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               />
             </SettingsSection>
             {onDelete ? (
-              <div className="flex flex-col gap-3 rounded-xl border border-red/40 p-4">
+              <Notice className="flex flex-col gap-3" outline size="panel" tone="red">
                 <div>
                   <h2 className="font-medium text-red text-sm">Danger zone</h2>
                   <p className="mt-0.5 text-muted-foreground text-xs">
@@ -560,7 +538,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   </p>
                 </div>
                 <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} />
-              </div>
+              </Notice>
             ) : null}
           </>
         ) : null}
@@ -585,7 +563,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   control={control}
                   name="autoFetchIntervalMinutes"
                   render={({ field }) => (
-                    <Select
+                    <SimpleSelect
                       className="w-[180px]"
                       onValueChange={(value) => field.onChange(Number(value))}
                       options={AUTO_FETCH_OPTIONS}
@@ -628,7 +606,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   {/* role=status so the test outcome (and the "Testing…" swap above) is announced when it appears. */}
                   <div role="status">
                     {testing ? <span className="sr-only">Testing connection…</span> : null}
-                    {!testing && testResult ? <TestResultBadge result={testResult} /> : null}
+                    {!testing && testResult ? <ConnectionTestResult result={testResult} /> : null}
                   </div>
                 </div>
               }
@@ -714,7 +692,9 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
             {injectionMode === "file" ? (
               <>
                 <SettingRow
-                  control={<Select className="w-[236px]" onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />}
+                  control={
+                    <SimpleSelect className="w-[236px]" onValueChange={onTargetChoice} options={TARGET_OPTIONS} value={targetChoice} />
+                  }
                   description={
                     injectionAutoDetect ? "Resolved per worktree at create time — the preview below is the primary checkout." : undefined
                   }
@@ -797,7 +777,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   );
 }
 
-function TestResultBadge({ result }: { result: TestConnectionResult }) {
+function ConnectionTestResult({ result }: { result: TestConnectionResult }) {
   if (!result.ok) {
     return (
       <Notice tone="red">

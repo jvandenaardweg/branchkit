@@ -31,7 +31,20 @@ interface RegisteredRun {
   controller: AbortController;
   kind: ActionKind;
   projectId: string;
-  worktreePath?: string;
+}
+
+/**
+ * fetchOrigin is git-only: it touches no database and never takes .git/index.lock, so it
+ * is exempt from the per-project mutex, the Postgres probe, and the busy flag.
+ */
+function isGitOnly(kind: ActionKind): boolean {
+  return kind === "fetchOrigin";
+}
+
+/** Close a run's event stream as failed: the error line, then a non-zero exit. */
+function emitFailure(onEvent: OnEvent, message: string): void {
+  onEvent({ type: "error", data: message });
+  onEvent({ type: "exit", data: "1" });
 }
 
 /** Every side-effecting collaborator the service orchestrates — injectable for tests. */
@@ -42,7 +55,7 @@ export interface ActionServicePorts {
   createOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext };
   /** The fetch-service's fetch+record, so manual failures feed the same quiet hint as background ones. */
   fetchOriginForProject(projectId: string, repoDir: string): Promise<FetchOriginResult>;
-  getBranchForPath(worktreePath: string): Promise<string>;
+  getBranchForPath(worktreePath: string): Promise<string | null>;
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;
   invalidateDataDiffCache(projectId: string): void;
@@ -85,8 +98,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     const project = ports.getProject(projectId);
     if (!project) {
       const error = `project not found: ${projectId}`;
-      onEvent({ type: "error", data: error });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, error);
       return { code: 1, error };
     }
 
@@ -97,14 +109,12 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // fetchOrigin is exempt in BOTH directions: a git fetch touches no database and never
     // takes .git/index.lock, so it can neither corrupt a running DB action nor be corrupted
     // by one — and a hung fetch (up to 120s) must not block a promote, or vice versa.
-    const conflict =
-      request.kind === "fetchOrigin"
-        ? undefined
-        : [...runControllers.values()].find((run) => run.projectId === projectId && run.kind !== "fetchOrigin");
+    const conflict = isGitOnly(request.kind)
+      ? undefined
+      : [...runControllers.values()].find((run) => run.projectId === projectId && !isGitOnly(run.kind));
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
-      onEvent({ type: "error", data: error });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, error);
       const result: ActionResult = { code: 1, error };
       ports.showNotification(notifier(result));
       return result;
@@ -112,7 +122,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
     const connectionString = project.baseConnectionString;
     const controller = new AbortController();
-    runControllers.set(runId, { controller, kind: request.kind, projectId, worktreePath: request.worktreePath });
+    runControllers.set(runId, { controller, kind: request.kind, projectId });
 
     // Pre-abort any running data-diff compute: a promote/drop terminates its
     // connections mid-query, and an early abort reads as a clean cancellation
@@ -160,24 +170,20 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       // dying server. Probe before doing any work: the failure is then the connector's
       // friendly connect error, not raw pg_dump/pg_restore stderr mid-action.
       // fetchOrigin is git-only and must keep working with Postgres down — no probe.
-      if (request.kind !== "fetchOrigin") {
+      if (!isGitOnly(request.kind)) {
         await connector.withClient("postgres", async (client) => {
           await client.query("SELECT 1;");
         });
       }
       const deps: RunActionDeps = {
-        naming: project.naming,
+        ctx,
         injection: project.injection,
         provisioning: project.provisioning,
-        connector,
-        tools: ctx.tools,
-        adapter: ctx.migrations,
         getBranchForPath: ports.getBranchForPath,
         getMainWorktreeRoot: () => ports.getMainWorktreeRoot(project.repoDir),
         listWorktrees: () => ports.listWorktrees(project.repoDir),
         connectionStringForDb: (database) => ports.connectionStringForDb(connectionString, database),
         fetchOrigin: () => ports.fetchOriginForProject(project.id, project.repoDir),
-        onSnapshotRebuildStart: ctx.onSnapshotRebuildStart,
       };
       await ports.runAction(deps, request, onEvent, controller.signal);
       if (rebuildKind) {
@@ -197,8 +203,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
           ports.snapshotRuns.succeed(projectId, runId);
         }
       }
-      onEvent({ type: "error", data: message });
-      onEvent({ type: "exit", data: "1" });
+      emitFailure(onEvent, message);
       const result: ActionResult = { code: 1, error: message };
       ports.showNotification(notifier(result));
       return result;
@@ -220,7 +225,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // fetchOrigin doesn't count as busy: it conflicts with nothing (see the mutex
     // exemption above), so it must not disable tray items, defer an update install,
     // or pause the auto-provision backstop for up to its 120s runtime.
-    isBusy: () => [...runControllers.values()].some((run) => run.kind !== "fetchOrigin"),
+    isBusy: () => [...runControllers.values()].some((run) => !isGitOnly(run.kind)),
     runProjectAction: runProjectActionImpl,
   };
 }

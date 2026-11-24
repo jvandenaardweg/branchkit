@@ -12,6 +12,9 @@ import type * as React from "react";
  *     --muted) to tone-tinted values, so nested primitives (outline/ghost
  *     Buttons, muted spans, AlertDescription) harmonize with the tint instead
  *     of dropping to neutral gray. Focus rings stay neutral (--ring untouched).
+ *   - `<tone>-outline` variants (Notice `outline`): a toned border only — no fill, no
+ *     token re-scoping, inherited text — for set-apart blocks like a danger zone; and a
+ *     `panel` size (rounded-xl p-4, inherited text size) for them.
  */
 
 const alertVariants = cva(
@@ -26,12 +29,16 @@ const alertVariants = cva(
           "border-amber/30 bg-amber-soft text-amber [--input:color-mix(in_oklch,var(--amber)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--amber)_65%,transparent)] [--muted:color-mix(in_oklch,var(--amber)_20%,transparent)]",
         green:
           "border-green/30 bg-green-soft text-green [--input:color-mix(in_oklch,var(--green)_40%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--green)_65%,transparent)] [--muted:color-mix(in_oklch,var(--green)_20%,transparent)]",
+        "amber-outline": "border-amber/40 bg-transparent",
+        "green-outline": "border-green/40 bg-transparent",
+        "red-outline": "border-red/40 bg-transparent",
         red: "border-red/30 bg-red-soft text-red-bright [--input:color-mix(in_oklch,var(--red)_45%,transparent)] [--muted-foreground:color-mix(in_oklch,var(--red-bright)_65%,transparent)] [--muted:color-mix(in_oklch,var(--red)_25%,transparent)]",
       },
       size: {
         sm: "rounded-lg px-3 py-2 text-xs",
         md: "rounded-lg px-2.5 py-2 text-sm",
         lg: "rounded-xl px-4 py-2.5 text-sm",
+        panel: "rounded-xl p-4",
       },
     },
     defaultVariants: {

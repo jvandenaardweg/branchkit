@@ -102,21 +102,19 @@ export function SettingsNav({
 function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; active: boolean; onNavigate: (value: string) => void }) {
   const Icon = item.icon;
   return (
-    <button
+    // The nav variant keys the selected fill off aria-current: surface-3 (brighter than the
+    // surface-2 hover), so the active section never looks merely hovered.
+    <Button
       aria-current={active ? "page" : undefined}
-      className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-        // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
-        // active section never looks merely hovered.
-        active ? "bg-surface-3 text-foreground" : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-      )}
+      className="relative w-full"
       onClick={() => onNavigate(item.value)}
-      type="button"
+      size="row"
+      variant="nav"
     >
       <Icon className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
       {item.error ? <span className={cn("size-2 shrink-0 rounded-full", DOT_TONES.red)} /> : null}
-    </button>
+    </Button>
   );
 }
 

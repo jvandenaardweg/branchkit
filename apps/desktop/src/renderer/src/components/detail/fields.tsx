@@ -3,9 +3,8 @@ import { Notice } from "@branchkit/ui/components/notice";
 import { Tooltip } from "@branchkit/ui/components/tooltip";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
-import { useState } from "react";
 
-import { copyText } from "../../lib/copy-text";
+import { useCopiedFlash } from "../../hooks/use-copied-flash";
 import { reveal } from "../../lib/reveal";
 import { CheckIcon, CopyIcon } from "../icons";
 
@@ -26,32 +25,25 @@ export function DetailRow({ label, value, mono, title }: { label: string; mono?:
 }
 
 export function PathField({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    if (await copyText(value)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  };
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
-        <Tooltip content={`Open in file manager: ${value}`}>
-          <button
-            className="min-w-0 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap text-left font-mono text-foreground text-xs hover:text-green hover:underline"
+        {/* The tooltip explains the click; the native title reveals the start-truncated full path (rule 9). */}
+        <Tooltip content="Open in file manager">
+          <Button
+            className="block min-w-0 shrink overflow-hidden text-ellipsis text-left"
             dir="rtl"
+            inline
             onClick={() => reveal(value)}
-            type="button"
+            size="xs"
+            title={value}
+            variant="reveal"
           >
             <bdi>{value}</bdi>
-          </button>
-        </Tooltip>
-        <Tooltip content="Copy path">
-          <Button aria-label="Copy path" className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
-            {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
           </Button>
         </Tooltip>
+        <CopyButton label="Copy path" value={value} />
       </div>
     </div>
   );
@@ -59,13 +51,6 @@ export function PathField({ label, value }: { label: string; value: string }) {
 
 /** A read-only value row with a copy button — like {@link PathField} but for a plain identifier (no file-manager reveal). */
 export function CopyField({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    if (await copyText(value)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  };
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
@@ -73,13 +58,21 @@ export function CopyField({ label, value }: { label: string; value: string }) {
         <span className="min-w-0 truncate font-mono text-foreground text-xs" title={value}>
           {value}
         </span>
-        <Tooltip content={`Copy ${label}`}>
-          <Button aria-label={`Copy ${label}`} className="-my-1.5 shrink-0" onClick={copy} size="icon-xs" variant="ghost">
-            {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
-          </Button>
-        </Tooltip>
+        <CopyButton label={`Copy ${label}`} value={value} />
       </div>
     </div>
+  );
+}
+
+/** The ghost copy icon shared by {@link PathField} and {@link CopyField}; flips to a check after a successful copy. */
+function CopyButton({ label, value }: { label: string; value: string }) {
+  const { copied, copy } = useCopiedFlash();
+  return (
+    <Tooltip content={label}>
+      <Button aria-label={label} className="-my-1.5 shrink-0" onClick={() => copy(value)} size="icon-xs" variant="ghost">
+        {copied ? <CheckIcon className="size-3.5 text-green" /> : <CopyIcon className="size-3.5" />}
+      </Button>
+    </Tooltip>
   );
 }
 

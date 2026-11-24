@@ -36,7 +36,7 @@ export interface MigrationAdapter {
    * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
    *
    * Invariant: callers comparing two databases' applied lists (e.g. via
-   * {@link ./worktree-migrations.migrationsBehind}) must pass the SAME journalDirs to
+   * {@link ./worktree-migrations.missingFrom}) must pass the SAME journalDirs to
    * both calls so both lists live in one namespace.
    */
   listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
@@ -47,6 +47,13 @@ export interface MigrationAdapter {
   listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
   /** Migration folder names committed on disk in a worktree (sorted). */
   listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
+  /**
+   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal)
+   * exists and is readable. {@link listOnDiskMigrations} returns `[]` both for "no
+   * migrations yet" and for a missing/misconfigured path; the promote guard uses this
+   * to refuse the latter instead of failing open.
+   */
+  hasMigrationsSource(worktreeDir: string): Promise<boolean>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

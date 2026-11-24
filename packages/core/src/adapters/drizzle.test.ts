@@ -146,6 +146,16 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
   });
 });
 
+describe("DrizzleMigrationAdapter.hasMigrationsSource", () => {
+  it("is true only when the journal is present and parseable", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new DrizzleMigrationAdapter();
+    expect(await adapter.hasMigrationsSource(root)).toBe(false);
+    await writeJournal(root, "drizzle", []);
+    expect(await adapter.hasMigrationsSource(root)).toBe(true);
+  });
+});
+
 describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
   it("lists tags in idx order even when journal entries are listed out of order", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));

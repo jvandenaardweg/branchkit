@@ -235,30 +235,46 @@ describe("worktreeDataDiffRows", () => {
   const REF = { schema: "public", table: "users" };
 
   it("requires a live cache entry", async () => {
-    await expect(worktreeDataDiffRows(deps(), "/repo/wt-feature", REF, "added", 0, 50)).rejects.toThrow(/expired/);
+    await expect(
+      worktreeDataDiffRows(deps(), { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 0, limit: 50 })
+    ).rejects.toThrow(/expired/);
   });
 
   it("validates bucket and page bounds", async () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
-    await expect(worktreeDataDiffRows(d, "/repo/wt-feature", REF, "nope" as never, 0, 50)).rejects.toThrow(/invalid row-diff bucket/);
-    await expect(worktreeDataDiffRows(d, "/repo/wt-feature", REF, "added", -1, 50)).rejects.toThrow(/invalid row-diff page/);
-    await expect(worktreeDataDiffRows(d, "/repo/wt-feature", REF, "added", 0, 0)).rejects.toThrow(/invalid row-diff page/);
-    await expect(worktreeDataDiffRows(d, "/repo/wt-feature", REF, "added", 0.5 as never, 50)).rejects.toThrow(/invalid row-diff page/);
+    await expect(
+      worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "nope" as never, offset: 0, limit: 50 })
+    ).rejects.toThrow(/invalid row-diff bucket/);
+    await expect(
+      worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: -1, limit: 50 })
+    ).rejects.toThrow(/invalid row-diff page/);
+    await expect(
+      worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 0, limit: 0 })
+    ).rejects.toThrow(/invalid row-diff page/);
+    await expect(
+      worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 0.5 as never, limit: 50 })
+    ).rejects.toThrow(/invalid row-diff page/);
   });
 
   it("errors for a table without row detail", async () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
-    await expect(worktreeDataDiffRows(d, "/repo/wt-feature", { schema: "public", table: "nopk" }, "added", 0, 50)).rejects.toThrow(
-      /no row diff available/
-    );
+    await expect(
+      worktreeDataDiffRows(d, {
+        worktreePath: "/repo/wt-feature",
+        ref: { schema: "public", table: "nopk" },
+        bucket: "added",
+        offset: 0,
+        limit: 50,
+      })
+    ).rejects.toThrow(/no row diff available/);
   });
 
   it("slices the cached PK list by offset/limit and delegates to the engine", async () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
-    await worktreeDataDiffRows(d, "/repo/wt-feature", REF, "added", 1, 2);
+    await worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 1, limit: 2 });
     expect(d.fetchRows).toHaveBeenCalledWith(CONNECTOR, "app_dev", "app_dev_wt_feature", {
       bucket: "added",
       pkColumns: ["id"],

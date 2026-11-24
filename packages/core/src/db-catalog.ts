@@ -11,7 +11,7 @@ import { backupDbPrefix, type NamingConfig } from "./worktree-naming";
  * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
  * escape char), then the wildcards, so the prefix matches literally.
  */
-function escapeLikePrefix(prefix: string): string {
+export function escapeLikePrefix(prefix: string): string {
   return prefix.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
 }
 

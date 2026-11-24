@@ -148,7 +148,9 @@ describe("createPgToolRunnerAt", () => {
     const events: WorktreeOpEvent[] = [];
 
     // Platform-pinned (not host-derived): the mac loader wiring must stay asserted on linux CI too.
-    const runner = withPlatform("darwin", () => createPgToolRunnerAt(root, "postgresql://myuser:p%40ss@myhost:5433/db", undefined, 16));
+    const runner = withPlatform("darwin", () =>
+      createPgToolRunnerAt(root, "postgresql://myuser:p%40ss@myhost:5433/db", { serverMajor: 16 })
+    );
     const p = runner.dumpRestore("src_db", "dst_db", (e) => events.push(e));
 
     // stderr is surfaced as log lines; blank lines are dropped.
@@ -283,7 +285,7 @@ describe("createPgToolRunnerAt", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", controller.signal);
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { signal: controller.signal });
     const p = runner.dumpRestore("a", "b", () => {});
     await expect(p).rejects.toThrow("action cancelled");
     expect(dump.kill).toHaveBeenCalledWith("SIGTERM");
@@ -312,7 +314,8 @@ describe("createPgToolRunnerAt", () => {
     const events: WorktreeOpEvent[] = [];
 
     // progressIntervalMs 0: every chunk may emit, keeping the test time-independent.
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", undefined, 16, {
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", {
+      serverMajor: 16,
       progressIntervalMs: 0,
       sourceSizeBytes: (db) => Promise.resolve(db === "src_db" ? 1_000_000 : null),
     });
@@ -337,7 +340,8 @@ describe("createPgToolRunnerAt", () => {
     const { dump, restore } = spawnPair();
     const events: WorktreeOpEvent[] = [];
 
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", undefined, 16, {
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", {
+      serverMajor: 16,
       progressIntervalMs: 0,
       sourceSizeBytes: () => Promise.reject(new Error("probe failed")),
     });
@@ -359,7 +363,7 @@ describe("createPgToolRunnerAt", () => {
     const { dump, restore } = spawnPair();
     const controller = new AbortController();
 
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", controller.signal);
+    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { signal: controller.signal });
     const p = runner.dumpRestore("a", "b", () => {});
     controller.abort();
     await expect(p).rejects.toThrow("action cancelled");

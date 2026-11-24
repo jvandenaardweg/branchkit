@@ -11,7 +11,9 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
+import { RefusalError } from "./errors";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
+import { killProcessGroup } from "./process-tree";
 
 // The settings contract lives in the dependency-free injection-settings module
 // (renderer-safe); re-exported here so injector callers keep one import.
@@ -143,7 +145,7 @@ export async function injectConnection(
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
-      throw new Error(`injection target "${targetFile}" resolves outside the worktree`);
+      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`);
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {
@@ -191,11 +193,15 @@ function runInjectionCommand(
   }
   const command = injection.command ?? "";
   return new Promise<void>((resolvePromise, reject) => {
-    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", "inherit", "inherit"] });
+    // The child's stdout goes to OUR stderr (fd 2): CLI stdout is data-only (--json,
+    // and claude-create's single worktree-path line), so a chatty command must not
+    // write into it. `detached` makes the command lead its own process group so the
+    // timeout kills everything it started, not just `sh` (see killProcessGroup).
+    const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", 2, "inherit"], detached: true });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killProcessGroup(child);
     }, INJECTION_COMMAND_TIMEOUT_MS);
     child.on("error", (error) => {
       clearTimeout(timer);

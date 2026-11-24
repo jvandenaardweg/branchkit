@@ -39,9 +39,11 @@ export interface CommandDeps {
   confirm(prompt: string, yes: boolean): Promise<boolean>;
   /** `--fetch`: foreground `git fetch origin` (interactive on a TTY; non-interactive + bounded off one); failure is a hard exit 1. */
   fetchOrigin(repoDir: string): Promise<FetchOriginResult>;
-  getBranchForPath(worktreePath: string): Promise<string>;
+  getBranchForPath(worktreePath: string): Promise<string | null>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
+  /** Whether stdin is a TTY — i.e. a human can answer a prompt. */
+  isInteractive(): boolean;
   pathExists(path: string): boolean;
   /** Whether the app-bundled pg_dump/pg_restore are present for this install. */
   pgToolsAvailable(): boolean;
@@ -73,6 +75,7 @@ export const DEFAULT_DEPS: CommandDeps = {
     process.stdin.isTTY ? fetchOrigin(repoDir) : fetchOrigin(repoDir, { nonInteractive: true, timeoutMs: FETCH_TIMEOUT_MS }),
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
+  isInteractive: () => Boolean(process.stdin.isTTY),
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),
@@ -82,7 +85,9 @@ export const DEFAULT_DEPS: CommandDeps = {
 /**
  * Fail a dump/restore-based command (refresh, backup, promote) up front — before
  * anything is dropped or cloned — when the bundled pg tools are absent. Template
- * clone commands (ensure/create/drop/sweep/backup restore) never need them.
+ * clone commands (ensure/create/drop/sweep/backup restore) skip this check: they need
+ * the tools only when ensure/create must first rebuild a missing or drifted snapshot,
+ * and then fail at that step instead.
  */
 export function assertPgToolsAvailable(deps: CommandDeps, command: string): void {
   if (!deps.pgToolsAvailable()) {
@@ -100,21 +105,27 @@ export function note(message: string): void {
 }
 
 /**
- * Destructive gate: prints "aborted." and returns false when declined, so every
- * command aborts with the same copy.
+ * Destructive gate: notes "aborted." on stderr and returns false when declined, so
+ * every command aborts with the same copy and stdout stays data-only under --json.
  */
-export async function confirmOrAbort(deps: CommandDeps, print: Print, prompt: string, yes: boolean): Promise<boolean> {
+export async function confirmOrAbort(deps: CommandDeps, prompt: string, yes: boolean): Promise<boolean> {
   if (await deps.confirm(prompt, yes)) {
     return true;
   }
-  print("aborted.");
+  note("aborted.");
   return false;
 }
 
+/** One `git worktree list --porcelain` entry; `branch` is null for a detached HEAD. */
+export interface WorktreeRecord {
+  branch: string | null;
+  path: string;
+}
+
 /** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
-export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<Array<{ branch: string | null; path: string }>> {
+export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<WorktreeRecord[]> {
   const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
-  const records: Array<{ branch: string | null; path: string }> = [];
+  const records: WorktreeRecord[] = [];
   for (const rawLine of stdout.split("\n")) {
     const line = rawLine.trim();
     if (line.startsWith("worktree ")) {
@@ -136,7 +147,7 @@ export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<
 export async function resolveWorktreeLayout(
   deps: CommandDeps,
   startDir: string
-): Promise<{ mainRoot: string | null; records: Array<{ branch: string | null; path: string }> }> {
+): Promise<{ mainRoot: string | null; records: WorktreeRecord[] }> {
   const records = await worktreeRecords(deps, startDir).catch(() => []);
   return { mainRoot: records[0]?.path ?? null, records };
 }
@@ -147,11 +158,7 @@ export async function resolveWorktreeLayout(
  * when it doesn't — the target can be a SUBDIRECTORY of a worktree, which the
  * root-only porcelain listing never matches.
  */
-export async function resolveBranch(
-  deps: CommandDeps,
-  layout: { records: Array<{ branch: string | null; path: string }> },
-  worktree: string
-): Promise<string> {
+export async function resolveBranch(deps: CommandDeps, layout: { records: WorktreeRecord[] }, worktree: string): Promise<string> {
   const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
   if (!record) {
     return resolveWorktreeBranch(worktree, deps.getBranchForPath);
@@ -162,15 +169,32 @@ export async function resolveBranch(
   return record.branch;
 }
 
-/** Args shared by every worktree-targeted command. */
-export interface WorktreeCommandArgs {
-  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
-  branch?: string;
+/** Output + connection args every command takes (`--json`, `--url`, the progress renderer). */
+export interface CommandArgs {
   json: boolean;
   onEvent?: OnEvent;
   url?: string;
+}
+
+/** Args shared by every worktree-targeted command. */
+export interface WorktreeCommandArgs extends CommandArgs {
+  /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
+  branch?: string;
   /** Defaults to the current directory, so `cd <worktree> && branchkit <cmd>` works. */
   worktree?: string;
+}
+
+/**
+ * The run's cli context, handing in the primary root a porcelain listing already
+ * found (null/undefined: the context resolves it via git itself).
+ */
+export function contextFor(
+  deps: CommandDeps,
+  startDir: string,
+  mainRoot: string | null | undefined,
+  args: Pick<CommandArgs, "onEvent" | "url"> = {}
+): Promise<CliContext> {
+  return deps.buildCliContext(startDir, args.url, args.onEvent, mainRoot ? { mainWorktreeRoot: mainRoot } : undefined);
 }
 
 /** Resolve the target worktree, its cli context, and its database name. */
@@ -180,12 +204,7 @@ export async function worktreeTarget(
 ): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
   const worktree = resolve(args.worktree ?? process.cwd());
   const layout = await resolveWorktreeLayout(deps, worktree);
-  const cli = await deps.buildCliContext(
-    worktree,
-    args.url,
-    args.onEvent,
-    layout.mainRoot ? { mainWorktreeRoot: layout.mainRoot } : undefined
-  );
+  const cli = await contextFor(deps, worktree, layout.mainRoot, args);
   const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
   return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
 }
