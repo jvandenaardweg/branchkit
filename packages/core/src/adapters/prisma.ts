@@ -16,7 +16,10 @@ import {
 
 export type { ListDirEntries };
 
-const PRISMA_APPLIED_QUERY = "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name;";
+/** Prisma's migration bookkeeping table (in the default schema). */
+export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
+
+const PRISMA_APPLIED_QUERY = `SELECT migration_name FROM ${PRISMA_MIGRATIONS_TABLE} WHERE finished_at IS NOT NULL ORDER BY migration_name;`;
 
 /** Default Prisma migrations location relative to a worktree root. */
 export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
@@ -63,7 +66,7 @@ export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEnt
  */
 export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query("SELECT 1 FROM _prisma_migrations LIMIT 1;"));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${PRISMA_MIGRATIONS_TABLE} LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
