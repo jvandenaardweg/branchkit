@@ -1,8 +1,7 @@
-import { Button } from "@branchkit/ui/components/button";
 import { Notice } from "@branchkit/ui/components/notice";
 import type { ActionKind, ActionRequest, MainCheckoutStatus, OriginFetchAttempt } from "@shared/domain";
 
-import { fetchAgeLabel, mainCheckoutDriftStatus } from "./status-pill";
+import { FetchNowButton, originFreshness } from "./origin-freshness";
 
 /**
  * Screen-level "pull main" strip below the header: shown only when origin's default
@@ -26,11 +25,10 @@ export function MainCheckoutBanner({
   if (!status) {
     return null;
   }
-  const drift = mainCheckoutDriftStatus(status.drift);
+  const { drift, fetchAge } = originFreshness(status);
   if (!drift.pullNeeded) {
     return null;
   }
-  const fetchAge = fetchAgeLabel(status.lastFetchedAt, Date.now());
   return (
     <Notice className="shrink-0 rounded-none border-x-0 border-t-0" size="lg" tone="amber">
       <div className="flex items-center gap-3">
@@ -44,15 +42,7 @@ export function MainCheckoutBanner({
             </span>
           ) : null}
         </span>
-        <Button
-          disabled={busy !== null}
-          loading={busy === "fetchOrigin"}
-          onClick={() => onAction({ kind: "fetchOrigin" })}
-          size="sm"
-          variant="outline"
-        >
-          Fetch now
-        </Button>
+        <FetchNowButton busy={busy} onAction={onAction} />
       </div>
     </Notice>
   );
