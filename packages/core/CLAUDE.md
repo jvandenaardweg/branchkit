@@ -10,7 +10,10 @@ promote-safety verdict that differs from what the actual DB operations do.
   goes through an injected `PgConnector`, dump/restore through an injected
   `PgToolRunner`, progress via `onEvent` (log lines plus `step:start`/`step:done`/
   `progress` events that renderers turn into checklists). Refuses to touch
-  base/snapshot and honors pins. Re-exports the split-out provenance/catalog modules,
+  base/snapshot and honors pins — except `purgeProjectDbs` (delete-project cleanup),
+  which deliberately drops the snapshot and pinned databases too, selecting by name
+  prefix alone (no provenance check), so it only ever runs behind the delete-project
+  confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.

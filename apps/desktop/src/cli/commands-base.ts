@@ -82,7 +82,9 @@ export const DEFAULT_DEPS: CommandDeps = {
 /**
  * Fail a dump/restore-based command (refresh, backup, promote) up front — before
  * anything is dropped or cloned — when the bundled pg tools are absent. Template
- * clone commands (ensure/create/drop/sweep/backup restore) never need them.
+ * clone commands (ensure/create/drop/sweep/backup restore) skip this check: they need
+ * the tools only when ensure/create must first rebuild a missing or drifted snapshot,
+ * and then fail at that step instead.
  */
 export function assertPgToolsAvailable(deps: CommandDeps, command: string): void {
   if (!deps.pgToolsAvailable()) {
