@@ -31,6 +31,10 @@ runtime dependency; this package is where pg-composing infra lives.
 - `integration-templates.ts` / `integration-config.ts` — agent-hook config templates +
   detect/merge logic (`.claude/settings.json`, `.cursor/worktrees.json`,
   `.codex/hooks.json`); owns `IntegrationTool`.
+- `worktree-db-name.ts` — branch → database-name resolution shared by the app's actions
+  and the CLI (refuses detached HEAD with one shared error).
+- `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
+  (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,
   `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
 - `testing/with-platform.ts` — test helper overriding `process.platform`.
