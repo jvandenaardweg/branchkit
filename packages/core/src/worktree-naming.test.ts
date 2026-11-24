@@ -4,6 +4,7 @@ import {
   assertSafeIdentifier,
   BASE_DB,
   backupDbName,
+  DEFAULT_NAMING,
   dbNameFromConnectionString,
   defaultNamingForBase,
   devDbNameForBranch,
@@ -49,7 +50,7 @@ describe("slugifyBranch", () => {
 
 describe("devDbNameForBranch", () => {
   it("prefixes slug with dev db prefix", () => {
-    expect(devDbNameForBranch("main")).toBe("app_dev_main");
+    expect(devDbNameForBranch("main", DEFAULT_NAMING)).toBe("app_dev_main");
   });
 });
 
@@ -69,7 +70,7 @@ describe("shadowDbNameFor", () => {
   it("does not change how parent names themselves are derived", () => {
     // The shadow budget must never shorten existing worktree DB names.
     const longBranch = "a".repeat(100);
-    const parent = devDbNameForBranch(longBranch);
+    const parent = devDbNameForBranch(longBranch, DEFAULT_NAMING);
     expect(parent.length).toBe(MAX_IDENTIFIER_LENGTH);
     expect(shadowDbNameFor(parent).length).toBe(MAX_IDENTIFIER_LENGTH);
   });
@@ -77,7 +78,7 @@ describe("shadowDbNameFor", () => {
 
 describe("backupDbName", () => {
   it("embeds timestamp after backup infix", () => {
-    expect(backupDbName("20260630120000")).toBe(`${BASE_DB}_bak_20260630120000`);
+    expect(backupDbName("20260630120000", DEFAULT_NAMING)).toBe(`${BASE_DB}_bak_20260630120000`);
   });
 });
 
@@ -96,42 +97,42 @@ describe("backupDbName length cap", () => {
   });
 
   it("is unchanged for the default (short) base", () => {
-    expect(backupDbName("20260630120000")).toBe(`${BASE_DB}_bak_20260630120000`);
+    expect(backupDbName("20260630120000", DEFAULT_NAMING)).toBe(`${BASE_DB}_bak_20260630120000`);
   });
 });
 
 describe("parseBackupTimestamp", () => {
   it("parses backup db names to ISO timestamps", () => {
-    const name = backupDbName("20260630143022");
-    expect(parseBackupTimestamp(name)).toBe("2026-06-30T14:30:22.000Z");
+    const name = backupDbName("20260630143022", DEFAULT_NAMING);
+    expect(parseBackupTimestamp(name, DEFAULT_NAMING)).toBe("2026-06-30T14:30:22.000Z");
   });
 
   it("returns null for unrelated database names", () => {
-    expect(parseBackupTimestamp("app_dev_feature")).toBeNull();
+    expect(parseBackupTimestamp("app_dev_feature", DEFAULT_NAMING)).toBeNull();
   });
 
   it("returns null when the trailing stamp is too short", () => {
-    expect(parseBackupTimestamp(`${BASE_DB}_bak_2026`)).toBeNull();
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_2026`, DEFAULT_NAMING)).toBeNull();
   });
 
   it("returns null when anything follows the 14-digit stamp", () => {
-    expect(parseBackupTimestamp(`${BASE_DB}_bak_20260630143022_extra`)).toBeNull();
-    expect(parseBackupTimestamp(`${BASE_DB}_bak_202606301430229`)).toBeNull();
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_20260630143022_extra`, DEFAULT_NAMING)).toBeNull();
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_202606301430229`, DEFAULT_NAMING)).toBeNull();
   });
 
   it("returns null when the stamp is not a valid date", () => {
-    expect(parseBackupTimestamp(`${BASE_DB}_bak_99999999999999`)).toBeNull();
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_99999999999999`, DEFAULT_NAMING)).toBeNull();
   });
 });
 
 describe("isBackupDbName", () => {
   it("accepts timestamped backup names", () => {
-    expect(isBackupDbName(backupDbName("20260630143022"))).toBe(true);
+    expect(isBackupDbName(backupDbName("20260630143022", DEFAULT_NAMING), DEFAULT_NAMING)).toBe(true);
   });
 
   it("rejects worktree and base names", () => {
-    expect(isBackupDbName("app_dev_main")).toBe(false);
-    expect(isBackupDbName(BASE_DB)).toBe(false);
+    expect(isBackupDbName("app_dev_main", DEFAULT_NAMING)).toBe(false);
+    expect(isBackupDbName(BASE_DB, DEFAULT_NAMING)).toBe(false);
   });
 });
 
@@ -147,20 +148,20 @@ describe("findOrphanDbNames", () => {
   ];
 
   it("returns dev-prefixed databases no live branch claims, sorted", () => {
-    expect(findOrphanDbNames(dbs, ["main"])).toEqual(["app_dev_feature_foo", "app_dev_gone_branch"]);
+    expect(findOrphanDbNames(dbs, ["main"], DEFAULT_NAMING)).toEqual(["app_dev_feature_foo", "app_dev_gone_branch"]);
   });
 
   it("never reports base, snapshot, backup, or non-prefixed databases", () => {
-    expect(findOrphanDbNames(dbs, [])).toEqual(["app_dev_feature_foo", "app_dev_gone_branch", "app_dev_main"]);
+    expect(findOrphanDbNames(dbs, [], DEFAULT_NAMING)).toEqual(["app_dev_feature_foo", "app_dev_gone_branch", "app_dev_main"]);
   });
 
   it("treats a slug-collision database as claimed while either branch lives", () => {
-    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature/foo"])).toEqual([]);
-    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature-foo"])).toEqual([]);
+    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature/foo"], DEFAULT_NAMING)).toEqual([]);
+    expect(findOrphanDbNames(["app_dev_feature_foo"], ["feature-foo"], DEFAULT_NAMING)).toEqual([]);
   });
 
   it("does not let an empty-slug branch claim the bare prefix", () => {
-    expect(findOrphanDbNames(["app_dev_"], ["///"])).toEqual(["app_dev_"]);
+    expect(findOrphanDbNames(["app_dev_"], ["///"], DEFAULT_NAMING)).toEqual(["app_dev_"]);
   });
 
   it("respects a custom naming config", () => {
@@ -170,18 +171,18 @@ describe("findOrphanDbNames", () => {
 
   it("treats a live branch's shadow database as claimed", () => {
     const names = ["app_dev_main", "app_dev_main_shadow"];
-    expect(findOrphanDbNames(names, ["main"])).toEqual([]);
+    expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual([]);
   });
 
   it("reports a dead branch's shadow database as orphaned alongside its parent", () => {
     const names = ["app_dev_gone", "app_dev_gone_shadow"];
-    expect(findOrphanDbNames(names, ["main"])).toEqual(["app_dev_gone", "app_dev_gone_shadow"]);
+    expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual(["app_dev_gone", "app_dev_gone_shadow"]);
   });
 });
 
 describe("findSlugCollisions", () => {
   it("groups branches that map to the same dev database", () => {
-    const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"]);
+    const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"], DEFAULT_NAMING);
     expect(collisions.size).toBe(1);
     expect(collisions.get("app_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
   });
@@ -223,7 +224,7 @@ describe("custom NamingConfig", () => {
   });
 
   it("does not treat a default-named backup as a backup under a custom config", () => {
-    const defaultBackup = backupDbName("20260630143022");
+    const defaultBackup = backupDbName("20260630143022", DEFAULT_NAMING);
     expect(isBackupDbName(defaultBackup, CUSTOM)).toBe(false);
   });
 
