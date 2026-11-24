@@ -433,7 +433,9 @@ async function assertPromoteSafe(
 
   const applied = await listApplied(ctx, source, [worktreePath, mainWorktreePath]);
   if (applied === null) {
-    throw new Error(`could not read applied migrations from "${source}" — apply migrations in this worktree first`);
+    throw new RefusalError(
+      `refusing to promote: could not read applied migrations from "${source}" — apply migrations in this worktree first`
+    );
   }
 
   const [mainOnDisk, worktreeOnDisk] = await Promise.all([

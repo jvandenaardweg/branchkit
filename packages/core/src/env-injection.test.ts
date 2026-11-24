@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
+import { isRefusalError } from "./errors";
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "branchkit-inject-"));
@@ -184,6 +185,9 @@ describe("injectConnection", () => {
     await expect(
       injectConnection({ mode: "file", targetFile: "/etc/branchkit-evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
     ).rejects.toThrow(/outside the worktree/);
+    await expect(
+      injectConnection({ mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" }, dir, "postgres://x/db")
+    ).rejects.toSatisfy(isRefusalError);
   });
 
   it("auto-detect writes the detected .envrc with export format", async () => {

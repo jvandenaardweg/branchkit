@@ -1023,6 +1023,7 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/could not read applied migrations from "app_dev_wt_x"/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
   });
 });
 
