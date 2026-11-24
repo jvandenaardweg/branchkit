@@ -6,7 +6,7 @@ import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
-import { devDbNameForBranch, type NamingConfig } from "./worktree-naming";
+import { defaultNamingForBase, devDbNameForBranch, type NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
@@ -106,6 +106,21 @@ describe("createWorktreeDb", () => {
     await expect(createWorktreeDb(ctx, bare)).rejects.toSatisfy(isRefusalError);
     await expect(ensureWorktreeDb(ctx, bare)).rejects.toThrow(/no letters or digits/);
     expect(pg.dbs.has(bare)).toBe(false);
+  });
+
+  it("refuses a branch-derived name that lands in the backup namespace", async () => {
+    // Base ending in `_dev` puts `<base>_bak_` inside the dev prefix `<stem>_dev_`.
+    const naming = defaultNamingForBase("myapp_dev");
+    const pg = new FakePg();
+    pg.dbs.add("myapp_dev");
+    pg.dbs.add(naming.snapshotDbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = naming;
+    const dbName = devDbNameForBranch("bak/20260101000000", naming);
+    expect(dbName).toBe("myapp_dev_bak_20260101000000");
+
+    await expect(ensureWorktreeDb(ctx, dbName)).rejects.toThrow(/reserved for promote backups/);
+    expect(pg.dbs.has(dbName)).toBe(false);
   });
 
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {

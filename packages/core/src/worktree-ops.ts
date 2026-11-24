@@ -517,13 +517,19 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
  * Refuse to clone a worktree DB under a name no live branch can claim. A branch with
  * no `[a-z0-9]` characters slugifies to "", deriving the bare dev prefix — which
  * {@link findOrphanDbNames} never treats as claimed, so the fresh clone would be
- * swept as an orphan.
+ * swept as an orphan. Backup-shaped names are refused too (see below).
  */
 function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void {
   if (dbName === naming.devDbPrefix) {
     throw new RefusalError(
       `refusing to create "${dbName}": the branch name has no letters or digits to derive a database name from — rename the branch`
     );
+  }
+  // When base ends in `_dev`, the backup prefix (`<base>_bak_`) lies inside the dev
+  // prefix, so a branch like `bak/20260101000000` derives a backup-shaped name that
+  // backup drop/restore would then accept as a real backup.
+  if (isBackupDbName(dbName, naming)) {
+    throw new RefusalError(`refusing to create "${dbName}": the name is reserved for promote backups — rename the branch`);
   }
 }
 
