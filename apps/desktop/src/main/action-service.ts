@@ -34,6 +34,14 @@ interface RegisteredRun {
   worktreePath?: string;
 }
 
+/**
+ * fetchOrigin is git-only: it touches no database and never takes .git/index.lock, so it
+ * is exempt from the per-project mutex, the Postgres probe, and the busy flag.
+ */
+function isGitOnly(kind: ActionKind): boolean {
+  return kind === "fetchOrigin";
+}
+
 /** Every side-effecting collaborator the service orchestrates — injectable for tests. */
 export interface ActionServicePorts {
   clearAppliedMigrationsCache(): void;
@@ -97,10 +105,9 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // fetchOrigin is exempt in BOTH directions: a git fetch touches no database and never
     // takes .git/index.lock, so it can neither corrupt a running DB action nor be corrupted
     // by one — and a hung fetch (up to 120s) must not block a promote, or vice versa.
-    const conflict =
-      request.kind === "fetchOrigin"
-        ? undefined
-        : [...runControllers.values()].find((run) => run.projectId === projectId && run.kind !== "fetchOrigin");
+    const conflict = isGitOnly(request.kind)
+      ? undefined
+      : [...runControllers.values()].find((run) => run.projectId === projectId && !isGitOnly(run.kind));
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
       onEvent({ type: "error", data: error });
@@ -160,7 +167,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       // dying server. Probe before doing any work: the failure is then the connector's
       // friendly connect error, not raw pg_dump/pg_restore stderr mid-action.
       // fetchOrigin is git-only and must keep working with Postgres down — no probe.
-      if (request.kind !== "fetchOrigin") {
+      if (!isGitOnly(request.kind)) {
         await connector.withClient("postgres", async (client) => {
           await client.query("SELECT 1;");
         });
@@ -220,7 +227,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // fetchOrigin doesn't count as busy: it conflicts with nothing (see the mutex
     // exemption above), so it must not disable tray items, defer an update install,
     // or pause the auto-provision backstop for up to its 120s runtime.
-    isBusy: () => [...runControllers.values()].some((run) => run.kind !== "fetchOrigin"),
+    isBusy: () => [...runControllers.values()].some((run) => !isGitOnly(run.kind)),
     runProjectAction: runProjectActionImpl,
   };
 }
