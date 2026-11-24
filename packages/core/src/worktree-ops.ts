@@ -240,6 +240,7 @@ export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promi
   if (name === baseDbName || name === snapshotDbName) {
     throw new RefusalError(`refusing to drop protected database "${name}"`);
   }
+  await assertNotProtectedDb(ctx.connector, name);
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
 }
