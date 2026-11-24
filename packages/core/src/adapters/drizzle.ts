@@ -18,7 +18,10 @@ import {
 
 export type { ListDirEntries };
 
-const DRIZZLE_APPLIED_QUERY = 'SELECT hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at, id;';
+/** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
+export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
+
+const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" ORDER BY created_at, id;`;
 
 /** Default Drizzle migrations location relative to a worktree root. */
 export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
@@ -188,7 +191,7 @@ export async function findDrizzleMigrationsPath(repoDir: string, list: ListDirEn
  */
 export async function detectDrizzleMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query('SELECT 1 FROM "drizzle"."__drizzle_migrations" LIMIT 1;'));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
