@@ -1,3 +1,4 @@
+import type { Tone } from "@branchkit/ui/components/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@branchkit/ui/components/empty";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
@@ -6,7 +7,7 @@ interface EmptyStateProps {
   className?: string;
   description?: ReactNode;
   title: ReactNode;
-  tone?: "muted" | "red";
+  tone?: Extract<Tone, "muted" | "red">;
   /** `card` wraps the message in a bordered shell (dashboard-style); `plain` centers it bare. */
   variant?: "card" | "plain";
 }
