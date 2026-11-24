@@ -1,6 +1,6 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, DEFAULT_PRISMA_MIGRATIONS_PATH } from "@branchkit/core/project-schema";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { Button } from "@branchkit/ui/components/button";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
@@ -35,7 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
 
 import { useProjectsContext } from "../hooks/projects-context";
-import { type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
+import { namingForConnection, type SetupProjectValues, setupProjectSchema } from "../lib/setup-project-schema";
 import { CircleCheckIcon, XIcon } from "./icons";
 import { OrmCards } from "./orm-cards";
 import { SetupStepIcon } from "./setup-step-icon";
@@ -91,16 +91,7 @@ export function SetupProjectStep({
 
   // Naming for the ProjectInput — always core-derived, never re-implemented here.
   const baseDb = dbNameFromConnectionString(connection);
-  const naming = useMemo(() => {
-    if (!baseDb) {
-      return null;
-    }
-    try {
-      return defaultNamingForBase(baseDb);
-    } catch {
-      return null;
-    }
-  }, [baseDb]);
+  const naming = useMemo(() => namingForConnection(connection), [connection]);
 
   // The connection probe surfaces an unreachable server, a role that can't CREATE DATABASE,
   // and bundled-tools compatibility warnings (server newer than our pg_dump/pg_restore). The
