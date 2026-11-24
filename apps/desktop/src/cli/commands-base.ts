@@ -39,7 +39,7 @@ export interface CommandDeps {
   confirm(prompt: string, yes: boolean): Promise<boolean>;
   /** `--fetch`: foreground `git fetch origin` (interactive on a TTY; non-interactive + bounded off one); failure is a hard exit 1. */
   fetchOrigin(repoDir: string): Promise<FetchOriginResult>;
-  getBranchForPath(worktreePath: string): Promise<string>;
+  getBranchForPath(worktreePath: string): Promise<string | null>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
   pathExists(path: string): boolean;

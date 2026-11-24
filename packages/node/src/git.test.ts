@@ -644,6 +644,12 @@ describe("getBranchForPath", () => {
     expect(await getBranchForPath("/wt")).toBe("feature/foo");
     expect(gitCalls()[0]).toEqual(["-C", "/wt", "rev-parse", "--abbrev-ref", "HEAD"]);
   });
+
+  it("returns null for a detached HEAD", async () => {
+    mockGit(() => "HEAD\n");
+
+    expect(await getBranchForPath("/wt")).toBeNull();
+  });
 });
 
 describe("pruneWorktrees", () => {

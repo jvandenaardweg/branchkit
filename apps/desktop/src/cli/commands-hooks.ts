@@ -169,8 +169,8 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   // unlisted) one falls back to asking git directly.
   const branch =
     records.find((r) => safeRealpath(r.path) === safeRealpath(worktree))?.branch ??
-    (await deps.getBranchForPath(worktree).catch(() => "HEAD"));
-  if (branch === "HEAD") {
+    (await deps.getBranchForPath(worktree).catch(() => null));
+  if (branch === null) {
     note(
       `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit ensure --worktree" after checking out a branch to provision manually)`
     );

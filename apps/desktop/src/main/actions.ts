@@ -69,7 +69,7 @@ export interface RunActionDeps {
   connector: PgConnector;
   /** Manual "Fetch now": `git fetch origin` for the project repo, resolving with the outcome, rejecting with git's stderr. */
   fetchOrigin(): Promise<FetchOriginResult>;
-  getBranchForPath(worktreePath: string): Promise<string>;
+  getBranchForPath(worktreePath: string): Promise<string | null>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
   listWorktrees(): Promise<WorktreeInfo[]>;

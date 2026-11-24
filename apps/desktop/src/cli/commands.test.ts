@@ -55,7 +55,7 @@ describe("runEnsure", () => {
   });
 
   it("refuses a detached HEAD worktree", async () => {
-    const { deps } = fakeDeps({ branch: "HEAD" });
+    const { deps } = fakeDeps({ branch: null });
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
 

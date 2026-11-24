@@ -163,7 +163,7 @@ describe("runCodexSetup", () => {
   });
 
   it("skips a detached HEAD worktree before even building a context", async () => {
-    const { deps, pg, calls } = fakeDeps({ branch: "HEAD", gitResults: gitFor("/wt") });
+    const { deps, pg, calls } = fakeDeps({ branch: null, gitResults: gitFor("/wt") });
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);

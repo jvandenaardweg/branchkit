@@ -29,7 +29,8 @@ export function entry(overrides: Partial<CliProjectEntry> = {}): CliProjectEntry
 export interface FakeOptions {
   /** Migration adapter for the context (default: NoneAdapter). */
   adapter?: MigrationAdapter;
-  branch?: string;
+  /** Branch getBranchForPath reports; null = detached HEAD. */
+  branch?: string | null;
   /** What the confirmation prompt returns when --yes was not passed (default: accept). */
   confirmAnswer?: boolean;
   entry?: CliProjectEntry;
@@ -69,7 +70,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       calls.push(["fetchOrigin", repoDir]);
       return options.fetchError ? Promise.reject(options.fetchError) : Promise.resolve({ refUpdates: [] });
     },
-    getBranchForPath: () => Promise.resolve(options.branch ?? "feature/foo"),
+    getBranchForPath: () => Promise.resolve(options.branch === undefined ? "feature/foo" : options.branch),
     git: (args) => {
       const key = args.join(" ");
       calls.push(["git", key]);
