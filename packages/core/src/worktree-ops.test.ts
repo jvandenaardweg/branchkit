@@ -6,7 +6,7 @@ import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
-import type { NamingConfig } from "./worktree-naming";
+import { devDbNameForBranch, type NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
@@ -95,6 +95,19 @@ describe("listWorktreeDbs", () => {
 });
 
 describe("createWorktreeDb", () => {
+  it("refuses the bare dev prefix an empty branch slug derives, before any clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    const bare = devDbNameForBranch("ñ/é", NAMING);
+    expect(bare).toBe("app_dev_wt_");
+
+    await expect(createWorktreeDb(ctx, bare)).rejects.toSatisfy(isRefusalError);
+    await expect(ensureWorktreeDb(ctx, bare)).rejects.toThrow(/no letters or digits/);
+    expect(pg.dbs.has(bare)).toBe(false);
+  });
+
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
