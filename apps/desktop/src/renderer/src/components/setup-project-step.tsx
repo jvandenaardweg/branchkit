@@ -1,4 +1,5 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, DEFAULT_PRISMA_MIGRATIONS_PATH } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { Button } from "@branchkit/ui/components/button";
 import { Input } from "@branchkit/ui/components/input";
@@ -208,9 +209,9 @@ export function SetupProjectStep({
       // the path is the repo scan's real location when it found one, else the convention.
       migration:
         values.orm === "prisma"
-          ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? "prisma/migrations" }
+          ? { type: "prisma", migrationsPath: values.repo.prismaMigrationsPath ?? DEFAULT_PRISMA_MIGRATIONS_PATH }
           : values.orm === "drizzle"
-            ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? "drizzle" }
+            ? { type: "drizzle", migrationsPath: values.repo.drizzleMigrationsPath ?? DEFAULT_DRIZZLE_MIGRATIONS_PATH }
             : { type: "none" },
       injection: DEFAULT_INJECTION,
       provisioning: DEFAULT_PROVISIONING,
@@ -349,11 +350,11 @@ export function SetupProjectStep({
             <p className="text-muted-foreground text-xs">
               {orm === "prisma" ? (
                 <>
-                  Migrations tracked in <span className="font-mono">{repo?.prismaMigrationsPath ?? "prisma/migrations"}</span>.
+                  Migrations tracked in <span className="font-mono">{repo?.prismaMigrationsPath ?? DEFAULT_PRISMA_MIGRATIONS_PATH}</span>.
                 </>
               ) : orm === "drizzle" ? (
                 <>
-                  Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? "drizzle"}</span>.
+                  Migrations tracked in <span className="font-mono">{repo?.drizzleMigrationsPath ?? DEFAULT_DRIZZLE_MIGRATIONS_PATH}</span>.
                 </>
               ) : orm === "none" ? (
                 "Raw SQL or another ORM — migration status isn't tracked."

@@ -1,5 +1,10 @@
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
-import { type ProjectInput, projectInputSchema } from "@branchkit/core/project-schema";
+import {
+  DEFAULT_DRIZZLE_MIGRATIONS_PATH,
+  DEFAULT_PRISMA_MIGRATIONS_PATH,
+  type ProjectInput,
+  projectInputSchema,
+} from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { FieldError } from "@branchkit/ui/components/field";
 import { Input } from "@branchkit/ui/components/input";
@@ -58,8 +63,8 @@ const DRIZZLE_STRATEGY_OPTIONS: ReadonlyArray<{ label: string; value: DrizzleMig
 /** Per-adapter defaults for the flat migrate-strategy/path fields — used both to prefill an
  * existing "none" project (so switching the Adapter cards shows sensible values) and to
  * reset those fields when the user switches adapter. */
-const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: "prisma/migrations" } as const;
-const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: "drizzle" } as const;
+const PRISMA_MIGRATION_DEFAULTS = { migrateStrategy: "migrate-deploy", migrationsPath: DEFAULT_PRISMA_MIGRATIONS_PATH } as const;
+const DRIZZLE_MIGRATION_DEFAULTS = { migrateStrategy: "migrate", migrationsPath: DEFAULT_DRIZZLE_MIGRATIONS_PATH } as const;
 
 /**
  * `migration` as a flat, non-discriminated shape for the form. RHF's `Path<T>` degrades on

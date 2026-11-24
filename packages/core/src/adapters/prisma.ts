@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
 import type { PgConnector } from "../pg-ports";
-import type { PrismaMigrateStrategy } from "../project-schema";
+import { DEFAULT_PRISMA_MIGRATIONS_PATH, type PrismaMigrateStrategy } from "../project-schema";
 import {
   type DirEntry,
   findRepoDir,
@@ -21,8 +21,8 @@ export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
 
 const PRISMA_APPLIED_QUERY = `SELECT migration_name FROM ${PRISMA_MIGRATIONS_TABLE} WHERE finished_at IS NOT NULL ORDER BY migration_name;`;
 
-/** Default Prisma migrations location relative to a worktree root. */
-export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
+// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
+export { DEFAULT_PRISMA_MIGRATIONS_PATH };
 
 // Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
 // optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.

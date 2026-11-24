@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
 import type { PgConnector } from "../pg-ports";
-import type { DrizzleMigrateStrategy } from "../project-schema";
+import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, type DrizzleMigrateStrategy } from "../project-schema";
 import {
   type DirEntry,
   findRepoDir,
@@ -23,8 +23,8 @@ export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
 const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" ORDER BY created_at, id;`;
 
-/** Default Drizzle migrations location relative to a worktree root. */
-export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
+// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
+export { DEFAULT_DRIZZLE_MIGRATIONS_PATH };
 
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
 export const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
