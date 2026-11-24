@@ -358,6 +358,7 @@ export async function runStatus(
 }
 
 export interface RemovedArgs {
+  json?: boolean;
   onEvent?: OnEvent;
   repo?: string;
   url?: string;
@@ -373,13 +374,13 @@ export interface RemovedArgs {
  * promise), and pinned databases are kept. Unresolvable situations are notes,
  * not errors — the app's orphan sweep is the backstop.
  */
-export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
+async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<RemovedResult> {
   const worktree = resolve(args.worktree);
   const worktreeExists = deps.pathExists(worktree);
   const startDir = worktreeExists ? worktree : args.repo ? resolve(args.repo) : null;
   if (!startDir) {
     note(`worktree ${worktree} no longer exists and no --repo was given — leaving cleanup to the app's orphan sweep`);
-    return;
+    return { action: "skipped", reason: "worktree gone and no --repo given" };
   }
 
   const records = await worktreeRecords(deps, startDir);
@@ -389,7 +390,7 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
     : (records.find((r) => r.path === worktree)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
-    return;
+    return { action: "skipped", reason: "branch unresolved" };
   }
 
   const dbName = devDbNameForBranch(branch, cli.entry.naming);
@@ -398,7 +399,7 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
   );
   if (claimedBySurvivor) {
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);
-    return;
+    return { action: "kept", dbName, reason: "claimed by a live worktree" };
   }
 
   if (cli.entry.provisioning.autoDrop) {
@@ -406,16 +407,30 @@ export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_
     if (meta.protectedAt) {
       note(`${dbName} is protected — keeping it and marking the worktree as removed`);
       await markWorktreeRemoved(cli.ctx, dbName);
-      return;
+      return { action: "marked", dbName, reason: "protected" };
     }
     if (!meta.clonedAt) {
       note(`${dbName} was not cloned by branchkit — keeping it and marking the worktree as removed`);
       await markWorktreeRemoved(cli.ctx, dbName);
-      return;
+      return { action: "marked", dbName, reason: "not cloned by branchkit" };
     }
     await dropWorktreeDb(cli.ctx, dbName);
-  } else {
-    await markWorktreeRemoved(cli.ctx, dbName);
+    return { action: "dropped", dbName };
+  }
+  await markWorktreeRemoved(cli.ctx, dbName);
+  return { action: "marked", dbName };
+}
+
+/** What `removed` did — the `--json` payload. */
+export type RemovedResult =
+  | { action: "dropped" | "marked"; dbName: string; reason?: string }
+  | { action: "kept"; dbName: string; reason: string }
+  | { action: "skipped"; reason: string };
+
+export async function runRemoved(args: RemovedArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
+  const result = await handleRemoved(args, deps);
+  if (args.json) {
+    print(JSON.stringify(result));
   }
 }
 

@@ -88,8 +88,9 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   wrappers; `output.ts` renders),
   bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
-  Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
-  (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
+  Destructive commands confirm on a TTY / take `--yes`; every command except the agent-hook
+  ones (`hook`, `claude-create`, `claude-remove`, `codex-setup`: fixed stdout contracts) takes
+  `--json` (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
   codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. `status` and `promote` take
   `--fetch` (explicit foreground `git fetch origin` before resolving origin state;
   fetch failure = exit 1). It resolves the connection from
