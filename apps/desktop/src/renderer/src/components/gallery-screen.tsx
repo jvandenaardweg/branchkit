@@ -119,6 +119,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <TooltipSection />
       <ToastSection />
       <ConfirmDialogSection />
+      <ConfirmDialogDefaultToneSection />
       <DialogSection />
       <SwatchSection />
     </Page>
@@ -1103,6 +1104,31 @@ function ConfirmDialogSection() {
         open={open === "busy"}
         title="Promote branch?"
         tone="snapshot"
+      />
+    </Card>
+  );
+}
+
+function ConfirmDialogDefaultToneSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <SectionTitle>ConfirmDialog (tone default)</SectionTitle>
+      <p className="text-faint text-xs">
+        Primary confirm for reversible, no-data actions (e.g. prune stale worktrees); cancelLabel renames the dismiss button.
+      </p>
+      <Button onClick={() => setOpen(true)} variant="outline">
+        Default tone
+      </Button>
+      <ConfirmDialog
+        cancelLabel="Close"
+        confirmLabel="Prune stale"
+        description="Touches no files and no databases."
+        onConfirm={() => setOpen(false)}
+        onOpenChange={setOpen}
+        open={open}
+        title="Prune stale worktrees?"
+        tone="default"
       />
     </Card>
   );

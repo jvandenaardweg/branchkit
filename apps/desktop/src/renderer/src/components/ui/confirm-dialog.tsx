@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
   /** Swaps the confirm label and locks the dialog open while the action runs. */
   busy?: boolean;
   busyLabel?: string;
+  /** The dismiss button's label (e.g. "Close" when there is nothing left to confirm). */
+  cancelLabel?: string;
   /** Extra dialog body (advisory lists, checkboxes, log streams, errors). */
   children?: ReactNode;
   confirmDisabled?: boolean;
@@ -29,8 +31,8 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   title: ReactNode;
-  /** destructive = red (data loss), snapshot = amber (overwrites base/snapshot). */
-  tone: "destructive" | "snapshot";
+  /** destructive = red (data loss), snapshot = amber (overwrites base/snapshot), default = primary (reversible, no data touched). */
+  tone: "default" | "destructive" | "snapshot";
   /** Gate the confirm button on the user typing `expected` verbatim. */
   typeToConfirm?: { expected: string; placeholder?: string; prompt: ReactNode };
 }
@@ -46,6 +48,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   busy = false,
   busyLabel,
+  cancelLabel = "Cancel",
   children,
   confirmDisabled = false,
   confirmLabel,
@@ -105,12 +108,7 @@ export function ConfirmDialog({
           </div>
         ) : null}
         <AlertDialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
-          <Button
-            disabled={confirmDisabled || typeGateLocked}
-            loading={busy}
-            onClick={onConfirm}
-            variant={tone === "snapshot" ? "snapshot" : "destructive"}
-          >
+          <Button disabled={confirmDisabled || typeGateLocked} loading={busy} onClick={onConfirm} variant={tone}>
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
           </Button>
           {/* While busy the dialog is locked open; when the caller wires onCancelRun the
@@ -121,7 +119,7 @@ export function ConfirmDialog({
             </Button>
           ) : (
             <Button disabled={busy} onClick={() => onOpenChange(false)} variant="outline">
-              Cancel
+              {cancelLabel}
             </Button>
           )}
         </AlertDialogFooter>
