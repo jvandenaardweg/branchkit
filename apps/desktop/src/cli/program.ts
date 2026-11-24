@@ -242,13 +242,17 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
         await cmds.runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
-  serverArgs(backup.command("drop"), false)
+  serverArgs(backup.command("drop"), true)
     .description("drop a backup database (refuses non-backup names)")
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
-        await cmds.runBackupDrop({ json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
+        await cmds.runBackupDrop(
+          { json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes },
+          d,
+          print
+        );
       })()
     );
   serverArgs(backup.command("restore"), true)

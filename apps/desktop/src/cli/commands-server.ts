@@ -76,11 +76,14 @@ export async function runBackupList(args: ServerCommandArgs, deps: CommandDeps =
 
 /** Drop one backup database. Core refuses anything that isn't backup-named. */
 export async function runBackupDrop(
-  args: ServerCommandArgs & { name: string },
+  args: ServerCommandArgs & { name: string; yes: boolean },
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
   const { cli } = await projectContext(args, deps);
+  if (!(await confirmOrAbort(deps, print, `This permanently DROPS the backup database "${args.name}".`, args.yes))) {
+    return;
+  }
   await dropBackupDb(cli.ctx, args.name);
   print(args.json ? JSON.stringify({ dropped: args.name }) : `dropped backup ${args.name}`);
 }
