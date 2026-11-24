@@ -30,7 +30,7 @@ export function MainCheckoutBanner({
     return null;
   }
   return (
-    <Notice className="shrink-0 rounded-none border-x-0 border-t-0" size="lg" tone="amber">
+    <Notice className="shrink-0" flush size="lg" tone="amber">
       <div className="flex items-center gap-3">
         <span className="flex-1">
           {drift.label}

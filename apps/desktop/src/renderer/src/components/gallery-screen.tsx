@@ -276,6 +276,22 @@ function BadgesSection() {
         ))}
         <span className="text-muted-foreground text-xs">size="count" — fixed 16px circle for a single number/glyph</span>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {BADGE_TONES.map((tone) => (
+          <Badge key={tone} size="sm" tone={tone}>
+            {tone}
+          </Badge>
+        ))}
+        <span className="text-muted-foreground text-xs">size="sm" — tiny chip for small cards (e.g. "Detected")</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Tooltip content="focusable badges are tooltip triggers reachable by keyboard">
+          <Badge focusable tone="amber">
+            focusable
+          </Badge>
+        </Tooltip>
+        <span className="text-muted-foreground text-xs">focusable — tab stop + neutral focus ring</span>
+      </div>
       <div className="flex items-center gap-3">
         {BADGE_TONES.map((tone) => (
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={tone}>
@@ -303,6 +319,9 @@ function BadgesSection() {
         <Button size="sm" variant="ghost">
           Ghost
         </Button>
+      </Notice>
+      <Notice flush size="lg" tone="amber">
+        Flush amber notice (lg) — edge-to-edge strip under a header (square corners, bottom border only).
       </Notice>
       <Alert>
         <AlertTitle>Raw Alert (default)</AlertTitle>
@@ -900,6 +919,12 @@ function CardsSection() {
       <Card className="p-4" variant="shell">
         <p className="text-muted-foreground text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
       </Card>
+      <Card selected variant="inset">
+        <p className="text-muted-foreground text-xs">selected — emphasis ring for the card picked elsewhere.</p>
+      </Card>
+      <Card elevated padding="lg" variant="shell">
+        <p className="text-muted-foreground text-xs">elevated + padding="lg" — the setup wizard's floating shell.</p>
+      </Card>
     </Card>
   );
 }
@@ -1085,6 +1110,7 @@ function ConfirmDialogSection() {
 
 function DialogSection() {
   const [open, setOpen] = useState(false);
+  const [compactOpen, setCompactOpen] = useState(false);
   return (
     <Card>
       <SectionTitle>Dialog (plain, informational)</SectionTitle>
@@ -1102,6 +1128,20 @@ function DialogSection() {
             <DialogDescription>Read-only content; Esc or a click outside closes it.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
+            <DialogClose>Close</DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Button onClick={() => setCompactOpen(true)} variant="outline">
+        Open compact dialog
+      </Button>
+      <Dialog onOpenChange={setCompactOpen} open={compactOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle size="sm">Compact title (size="sm")</DialogTitle>
+            <DialogDescription>The footer below uses variant="inline": flush, left-aligned, no muted band.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter variant="inline">
             <DialogClose>Close</DialogClose>
           </DialogFooter>
         </DialogContent>
