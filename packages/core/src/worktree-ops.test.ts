@@ -53,6 +53,9 @@ class FakeAdapter implements MigrationAdapter {
     this.onDisk = onDisk;
     this.appliedByDb = appliedByDb;
   }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
@@ -859,6 +862,7 @@ describe("backupBehindMain", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.reject(new Error("disk read failed")),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),
@@ -969,6 +973,18 @@ describe("promoteWorktreeDb — guard", () => {
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new FakeAdapter({}, {}));
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/nothing to promote/);
+  });
+
+  it("refuses when the main checkout's migrations source is missing, instead of assessing [] as in sync", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({}, { app_dev_wt_x: [] });
+    adapter.hasMigrationsSource = () => Promise.resolve(false);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/no readable migrations/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
   });
 
   it("throws when the source's applied migrations cannot be read", async () => {
@@ -1089,6 +1105,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve([]),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),

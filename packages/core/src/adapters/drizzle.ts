@@ -219,6 +219,10 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return entries === null ? [] : entries.map((entry) => entry.tag);
   }
 
+  async hasMigrationsSource(worktreeDir: string): Promise<boolean> {
+    return (await readJournal(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"))) !== null;
+  }
+
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.

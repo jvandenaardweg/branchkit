@@ -11,6 +11,10 @@ export class NoneAdapter implements MigrationAdapter {
     return Promise.resolve([]);
   }
 
+  hasMigrationsSource(_worktreeDir?: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   listMigrationsOnRef(_reader?: RefTreeReader, _repoDir?: string, _ref?: string): Promise<string[]> {
     return Promise.resolve([]);
   }

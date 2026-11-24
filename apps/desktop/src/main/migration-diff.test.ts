@@ -23,6 +23,9 @@ class FakeAdapter implements MigrationAdapter {
     this.appliedByDb = appliedByDb;
     this.sqlByKey = sqlByKey;
   }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }

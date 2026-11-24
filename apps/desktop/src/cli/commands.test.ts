@@ -608,6 +608,7 @@ function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<st
     },
     listMigrationsOnRef: () => Promise.resolve([]),
     listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
+    hasMigrationsSource: () => Promise.resolve(true),
     migrationsDir: () => null,
     readMigrationSql: () => Promise.resolve(null),
   };
