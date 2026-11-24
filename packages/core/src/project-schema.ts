@@ -129,6 +129,9 @@ export type MigrationSettings = z.infer<typeof migrationSchema>;
 /** Migration adapter kind. Inferred from the schema so app + core never diverge. */
 export type MigrationType = MigrationSettings["type"];
 
+/** Every migration adapter type, for UI enums (ORM cards, flat form schemas) that must match {@link migrationSchema}. */
+export const MIGRATION_TYPES = ["prisma", "drizzle", "none"] as const satisfies readonly MigrationType[];
+
 // ---------------------------------------------------------------------------
 // Connection injection
 // ---------------------------------------------------------------------------

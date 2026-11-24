@@ -8,6 +8,7 @@
  * safe default naming set (the same gate the old imperative form applied via its
  * `defaultNamingForBase` try/catch), so Continue is enabled only when creation can succeed.
  */
+import { MIGRATION_TYPES } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import type { RepoDirPick } from "@shared/domain";
 import { z } from "zod";
@@ -19,7 +20,7 @@ export const setupProjectSchema = z.object({
    * Null until the user picks a card or detection settles on one — the picker starts blank rather
    * than pre-selecting "Other" for a repo it hasn't looked at yet.
    */
-  orm: z.enum(["prisma", "drizzle", "none"]).nullable().refine(Boolean, "Choose the migration tool this project uses."),
+  orm: z.enum(MIGRATION_TYPES).nullable().refine(Boolean, "Choose the migration tool this project uses."),
   repo: z.custom<RepoDirPick | null>().refine((repo) => Boolean(repo?.isGitRepo), "Choose a git repository."),
   connection: z.string().refine((value) => {
     const baseDb = dbNameFromConnectionString(value);
