@@ -1,13 +1,5 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import {
-  defaultBranchRef,
-  getMainWorktreeRoot,
-  getWorktreeGitInfo,
-  lastFetchAt,
-  listTreeDirectories,
-  listWorktrees,
-  readTreeFile,
-} from "@branchkit/node/git";
+import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, listWorktrees, readTreeFile } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 /**
@@ -401,7 +393,6 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
     listWorktrees: () => listWorktrees(project.repoDir),
-    getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),

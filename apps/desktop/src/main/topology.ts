@@ -37,7 +37,6 @@ export interface TopologyDeps {
   getDefaultBranchRef(worktreePath: string): Promise<string | null>;
   /** FETCH_HEAD mtime (epoch ms) — how fresh the origin-tracking state is; null when never fetched. */
   getLastFetchAt(repoDir: string): Promise<number | null>;
-  getMainWorktreeRoot(): Promise<string>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
   listDatabases(): Promise<CatalogDb[]>;
   /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */

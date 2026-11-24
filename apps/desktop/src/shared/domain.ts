@@ -326,13 +326,6 @@ export interface ActionResult {
   error?: string;
 }
 
-/** Result of injecting a per-worktree connection string after a create. */
-export interface InjectionResult {
-  connectionString: string;
-  /** File that was written (file mode), if any. */
-  wroteFile?: string;
-}
-
 /**
  * A dry-run of file-mode injection against a project's primary worktree, for the
  * edit form's live "we'd write X" hint. Advisory: each branch worktree detects

@@ -91,7 +91,6 @@ function deps(
         ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?"))
         : Promise.resolve(databases),
     listWorktrees: () => Promise.resolve(worktrees),
-    getMainWorktreeRoot: () => Promise.resolve("/repo"),
     getDefaultBranchRef: () => Promise.resolve(null),
     getLastFetchAt: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
