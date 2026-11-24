@@ -43,21 +43,13 @@ export function appDataRoot(
 }
 
 /**
- * Candidate export locations, most authoritative first: the explicit override,
- * then the app's userData (productName `Branchkit`, shared by packaged and dev runs).
+ * The app's export file — the explicit `$BRANCHKIT_CONFIG` override, else the app's
+ * userData (productName `Branchkit`, shared by packaged and dev runs) — or null when
+ * it doesn't exist.
  */
-function cliProjectsCandidates(): string[] {
-  const override = process.env.BRANCHKIT_CONFIG;
-  if (override) {
-    return [override];
-  }
-  const appData = appDataRoot();
-  return [join(appData, "Branchkit", "cli-projects.json")];
-}
-
-/** The first export file that exists, or null when none does. */
 export function cliProjectsPath(): string | null {
-  return cliProjectsCandidates().find((path) => existsSync(path)) ?? null;
+  const path = process.env.BRANCHKIT_CONFIG || join(appDataRoot(), "Branchkit", "cli-projects.json");
+  return existsSync(path) ? path : null;
 }
 
 /**

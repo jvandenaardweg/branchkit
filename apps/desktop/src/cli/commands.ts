@@ -49,7 +49,7 @@ export interface EnsureArgs extends CommandArgs {
 
 /** Idempotent provisioning of the worktree's database (+ env, + optional shadow). */
 export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<ProvisionOutcome> {
-  return provision({ ...args, worktree: args.worktree }, deps, print, false);
+  return provision(args, deps, print);
 }
 
 /**
@@ -66,7 +66,7 @@ export async function runCreate(
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
-  await provision({ ...args, worktree }, deps, print, true, { cli, dbName });
+  await provision({ ...args, worktree }, deps, print, { destructive: true, target: { cli, dbName } });
 }
 
 /**
@@ -78,8 +78,7 @@ export async function provision(
   args: EnsureArgs,
   deps: CommandDeps,
   print: Print,
-  destructive: boolean,
-  target?: { cli: CliContext; dbName: string }
+  { destructive = false, target }: { destructive?: boolean; target?: { cli: CliContext; dbName: string } } = {}
 ): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
   let { cli, dbName } = target ?? {};
