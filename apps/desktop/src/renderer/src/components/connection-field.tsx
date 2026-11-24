@@ -1,5 +1,5 @@
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
-import { Field } from "@branchkit/ui/components/labeled-field";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { useState } from "react";
 
 import { copyText } from "../lib/copy-text";
@@ -16,7 +16,7 @@ export function ConnectionField({ value }: { value: string }) {
   };
 
   return (
-    <Field className="gap-1" label={<span className="font-normal text-muted-foreground text-xs">Connection string</span>}>
+    <LabeledField className="gap-1" label={<span className="font-normal text-muted-foreground text-xs">Connection string</span>}>
       <InputGroup>
         <InputGroupInput
           autoCapitalize="off"
@@ -34,6 +34,6 @@ export function ConnectionField({ value }: { value: string }) {
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-    </Field>
+    </LabeledField>
   );
 }

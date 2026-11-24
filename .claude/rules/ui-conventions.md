@@ -13,9 +13,9 @@ stay in `apps/desktop/src/renderer/src/components/ui/` (`ConfirmDialog`, `Form*`
 adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndicator`).
 
 1. **Primitives first, from `@branchkit/ui/components/*`.** Never hand-roll a control
-   that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `Field`
-   (`labeled-field`), `Checkbox`/`CheckboxField`, `Select` (`select-simple` wrapper or the
-   compositional `select` parts), `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
+   that exists there: `Button`, `Badge`, `Card`, `Input`/`InputGroup`, `LabeledField`
+   (`labeled-field`), `Checkbox`/`CheckboxField`, `SimpleSelect` (`select-simple` wrapper) or
+   the compositional `select` parts, `Switch`, `SegmentedControl` (on ToggleGroup), `Notice`
    (on Alert), `EmptyState` (on Empty), `Tooltip`, `Collapsible`, `DropdownMenu`,
    `AlertDialog`, `Spinner` (the one loading indicator — never hand-roll a spinning icon),
    Sonner `Toaster`/`toast`. App-side: `ConfirmDialog`, `useToast` (action

@@ -1,5 +1,5 @@
 import { Button } from "@branchkit/ui/components/button";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { Switch } from "@branchkit/ui/components/switch";
 import { type CliInstallStatus, DEFAULT_REFRESH_INTERVAL_MS, type LoginItemState, REFRESH_INTERVAL_OPTIONS_MS } from "@shared/api";
 import { type ReactNode, useId, useState } from "react";
@@ -194,7 +194,7 @@ function GeneralSection() {
       />
       <SettingRow
         control={
-          <Select
+          <SimpleSelect
             className="w-36"
             disabled={refreshInterval === null || refreshIntervalBusy}
             onValueChange={changeRefreshInterval}

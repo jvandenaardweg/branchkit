@@ -11,7 +11,7 @@ export const FIELD_CONTROL_CLASSES =
  * App customization (keep when re-running `shadcn add input`): `mono` opts into
  * the mono font for technical values (identifiers, paths). Focus shows a neutral
  * border (border-ring) only — no ring glow, and never a status color. Consumes the
- * enclosing Field/SettingRow's label wiring (id/aria) automatically; explicit props win.
+ * enclosing LabeledField/SettingRow's label wiring (id/aria) automatically; explicit props win.
  * The shared border/focus/invalid classes live in FIELD_CONTROL_CLASSES (also used by Textarea).
  */
 function Input({ className, mono = false, type, ...props }: React.ComponentProps<"input"> & { mono?: boolean }) {

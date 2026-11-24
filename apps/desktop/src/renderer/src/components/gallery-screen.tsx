@@ -26,11 +26,11 @@ import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Label } from "@branchkit/ui/components/label";
-import { Field } from "@branchkit/ui/components/labeled-field";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { Separator } from "@branchkit/ui/components/separator";
 import { Spinner } from "@branchkit/ui/components/spinner";
 import { Switch } from "@branchkit/ui/components/switch";
@@ -493,30 +493,30 @@ function FormSection() {
     <Card>
       <SectionTitle>Input + Field</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
-        <Field hint="The description sits between the label and the control. Inputs are mono by default." label="Field with hint">
+        <LabeledField hint="The description sits between the label and the control. Inputs are mono by default." label="Field with hint">
           <Input onChange={(e) => setValue(e.target.value)} placeholder="postgres://…" value={value} />
-        </Field>
-        <Field error="This value is not valid." label="Field with error">
+        </LabeledField>
+        <LabeledField error="This value is not valid." label="Field with error">
           <Input defaultValue="bad value" />
-        </Field>
-        <Field label="Disabled">
+        </LabeledField>
+        <LabeledField label="Disabled">
           <Input disabled placeholder="derived elsewhere" />
-        </Field>
-        <Field hint="mono={false} for prose values." label="Prose input">
+        </LabeledField>
+        <LabeledField hint="mono={false} for prose values." label="Prose input">
           <Input mono={false} placeholder="My App" />
-        </Field>
+        </LabeledField>
       </div>
-      <Field hint="InputGroup: bare input + adjacent button under one border." label="Input group">
+      <LabeledField hint="InputGroup: bare input + adjacent button under one border." label="Input group">
         <InputGroup>
           <InputGroupInput readOnly value="postgres://postgres@localhost:5432/app_dev" />
           <InputGroupAddon align="inline-end">
             <InputGroupButton>copy</InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
-      </Field>
-      <Field hint="Multi-line prose; border-only focus like Input." label="Textarea">
+      </LabeledField>
+      <LabeledField hint="Multi-line prose; border-only focus like Input." label="Textarea">
         <Textarea placeholder="Notes…" />
-      </Field>
+      </LabeledField>
       <div className="flex items-center gap-2">
         <Label htmlFor="gallery-raw-label">Raw Label</Label>
         <Checkbox id="gallery-raw-label" />
@@ -589,8 +589,8 @@ function SelectSection() {
     <Card>
       <SectionTitle>Select</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
-        <Field hint="Keyboard: arrows, Enter, typeahead." label="Default variant">
-          <Select
+        <LabeledField hint="Keyboard: arrows, Enter, typeahead." label="Default variant">
+          <SimpleSelect
             onValueChange={setAdapter}
             options={[
               { label: "Prisma", value: "prisma" },
@@ -598,11 +598,11 @@ function SelectSection() {
             ]}
             value={adapter}
           />
-        </Field>
-        <Field hint="Inline variant inside a labeled shell." label="Inline variant">
+        </LabeledField>
+        <LabeledField hint="Inline variant inside a labeled shell." label="Inline variant">
           <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
             <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
-            <Select
+            <SimpleSelect
               mono={false}
               onValueChange={setInline}
               options={[
@@ -614,7 +614,7 @@ function SelectSection() {
               variant="inline"
             />
           </div>
-        </Field>
+        </LabeledField>
       </div>
     </Card>
   );
