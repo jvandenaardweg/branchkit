@@ -6,6 +6,7 @@
  */
 import { basename, dirname, join, resolve } from "node:path";
 
+import { RefusalError } from "@branchkit/core/errors";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integration-config";
 import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
@@ -217,6 +218,6 @@ export function hookSnippet(tool: string): string {
         `archive = '${PORTABLE_SHIM} removed --worktree "$CONDUCTOR_WORKSPACE_PATH"'`,
       ].join("\n");
     default:
-      throw new Error(`unknown tool "${tool}" — expected claude, codex, cursor, or conductor`);
+      throw new RefusalError(`unknown tool "${tool}" — expected claude, codex, cursor, or conductor`);
   }
 }

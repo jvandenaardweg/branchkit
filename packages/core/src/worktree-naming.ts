@@ -5,14 +5,16 @@
  * these constants and helpers. Keep all naming logic here so the app can never
  * predict a different name than the operations actually create.
  *
- * This module intentionally has no dependencies so it is safe to import from the
- * tsx CLI and from the app's renderer alike.
+ * This module depends only on the equally dependency-free `./errors`, so it is safe
+ * to import from the tsx CLI and from the app's renderer alike.
  *
  * Every naming helper accepts an optional trailing {@link NamingConfig} so the
  * desktop app can drive naming per-project. When omitted it falls back to
  * {@link DEFAULT_NAMING} (the generic, env-overridable defaults),
  * so the existing CLI keeps working unchanged.
  */
+
+import { RefusalError } from "./errors";
 
 /** Per-project database naming contract. */
 export interface NamingConfig {
@@ -55,7 +57,9 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
  */
 export function assertSafeIdentifier(label: string, value: string): void {
   if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
-    throw new Error(`invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`);
+    throw new RefusalError(
+      `invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`
+    );
   }
 }
 
@@ -73,18 +77,18 @@ export function assertNamingSafe(naming: NamingConfig): void {
   assertSafeIdentifier("baseDbName", naming.baseDbName);
   assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
   if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
-    throw new Error(
+    throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
     );
   }
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
-    throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
+    throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
   }
   // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
   // slug would derive their exact name and a create/drop would clobber the source of
   // truth. Reject the overlap at config time so it can never reach a destructive op.
   if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
-    throw new Error(
+    throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
     );
   }

@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { pickPgMajor } from "./pg-major";
@@ -135,7 +136,7 @@ export function createPgToolRunnerAt(
 ): PgToolRunner {
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
-    throw new Error(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
+    throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
   }
   const url = new URL(connectionString);
   const host = url.hostname || "localhost";
