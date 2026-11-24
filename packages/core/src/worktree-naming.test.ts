@@ -114,6 +114,11 @@ describe("parseBackupTimestamp", () => {
     expect(parseBackupTimestamp(`${BASE_DB}_bak_2026`)).toBeNull();
   });
 
+  it("returns null when anything follows the 14-digit stamp", () => {
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_20260630143022_extra`)).toBeNull();
+    expect(parseBackupTimestamp(`${BASE_DB}_bak_202606301430229`)).toBeNull();
+  });
+
   it("returns null when the stamp is not a valid date", () => {
     expect(parseBackupTimestamp(`${BASE_DB}_bak_99999999999999`)).toBeNull();
   });
