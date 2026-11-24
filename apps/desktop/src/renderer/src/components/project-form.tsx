@@ -530,7 +530,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
               />
             </SettingsSection>
             {onDelete ? (
-              <div className="flex flex-col gap-3 rounded-xl border border-red/40 p-4">
+              <Notice className="flex flex-col gap-3" outline size="panel" tone="red">
                 <div>
                   <h2 className="font-medium text-red text-sm">Danger zone</h2>
                   <p className="mt-0.5 text-muted-foreground text-xs">
@@ -538,7 +538,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   </p>
                 </div>
                 <DeleteProjectSection baseDbName={initial.naming.baseDbName} onDelete={onDelete} projectId={initial.id} />
-              </div>
+              </Notice>
             ) : null}
           </>
         ) : null}
