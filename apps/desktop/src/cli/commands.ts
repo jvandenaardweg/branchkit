@@ -35,6 +35,7 @@ import {
   type Print,
   resolveWorktreeLayout,
   type WorktreeCommandArgs,
+  type WorktreeRecord,
   worktreeRecords,
   worktreeTarget,
 } from "./commands-base";
@@ -378,9 +379,10 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
 
   const records = await worktreeRecords(deps, startDir);
   const cli = await contextFor(deps, startDir, records[0]?.path, args);
-  const branch = worktreeExists
-    ? await resolveWorktreeBranch(worktree, deps.getBranchForPath)
-    : (records.find((r) => r.path === worktree)?.branch ?? null);
+  // Canonical form, so a symlinked --worktree still matches git's own record of it.
+  const canonical = safeRealpath(worktree);
+  const isTarget = (r: WorktreeRecord): boolean => safeRealpath(r.path) === canonical;
+  const branch = worktreeExists ? await resolveWorktreeBranch(worktree, deps.getBranchForPath) : (records.find(isTarget)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
     return { action: "skipped", reason: "branch unresolved" };
@@ -388,7 +390,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
 
   const dbName = devDbNameForBranch(branch, cli.entry.naming);
   const claimedBySurvivor = records.some(
-    (r) => r.path !== worktree && r.branch !== null && devDbNameForBranch(r.branch, cli.entry.naming) === dbName
+    (r) => !isTarget(r) && r.branch !== null && devDbNameForBranch(r.branch, cli.entry.naming) === dbName
   );
   if (claimedBySurvivor) {
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);

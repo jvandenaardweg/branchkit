@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -178,6 +178,25 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
+    // git lists the canonical path; the hook hands us a symlink to the same directory.
+    const real = await realpath(await tmpWorktree());
+    const link = join(await tmpWorktree(), "link");
+    await symlink(real, link);
+    const { deps, pg } = fakeDeps({
+      paths: [link],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      gitResults: {
+        "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${real}\nbranch refs/heads/feature/foo\n\n`,
+      },
+    });
+    seedWorktreeDb(pg);
+
+    await runRemoved({ worktree: link }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
   });
 
   it("resolves the branch from git worktree records when the directory is gone", async () => {
