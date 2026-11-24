@@ -342,15 +342,25 @@ export async function getMainWorktreeRoot(repoDir: string): Promise<string> {
   return top.stdout.trim();
 }
 
-/** Parse `git worktree list --porcelain` into structured entries (prunable ones skipped). */
-export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
+/** One `git worktree list --porcelain` record, prunable ones included. */
+interface PorcelainWorktree {
+  branch: string | null;
+  head: string;
+  path: string;
+  prunable: boolean;
+  /** Git's prunable reason (empty when not prunable or git gave none). */
+  reason: string;
+}
+
+/** Every worktree record `git worktree list --porcelain` reports, in git's order (primary first). */
+async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
   const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
-  const worktrees: WorktreeInfo[] = [];
-  let current: (Partial<WorktreeInfo> & { prunable?: boolean }) | null = null;
+  const records: PorcelainWorktree[] = [];
+  let current: PorcelainWorktree | null = null;
 
   const flush = () => {
-    if (current?.path && !current.prunable) {
-      worktrees.push({ branch: current.branch ?? null, head: current.head ?? "", isMain: worktrees.length === 0, path: current.path });
+    if (current) {
+      records.push(current);
     }
     current = null;
   };
@@ -358,7 +368,7 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
   for (const rawLine of stdout.split("\n")) {
     const line = rawLine.trim();
     if (line.startsWith("worktree ")) {
-      current = { branch: null, head: "", path: line.slice("worktree ".length) };
+      current = { branch: null, head: "", path: line.slice("worktree ".length), prunable: false, reason: "" };
     } else if (line.startsWith("HEAD ") && current) {
       current.head = line.slice("HEAD ".length);
     } else if (line.startsWith("branch ") && current) {
@@ -367,12 +377,21 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
       current.branch = null;
     } else if (line.startsWith("prunable") && current) {
       current.prunable = true;
+      current.reason = line.slice("prunable".length).trim();
     } else if (line === "" && current) {
       flush();
     }
   }
   flush();
-  return worktrees;
+  return records;
+}
+
+/** Parse `git worktree list --porcelain` into structured entries (prunable ones skipped). */
+export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
+  const records = await readPorcelainWorktrees(repoDir);
+  return records
+    .filter((record) => record.path && !record.prunable)
+    .map((record, i) => ({ branch: record.branch, head: record.head, isMain: i === 0, path: record.path }));
 }
 
 async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
@@ -608,32 +627,6 @@ export async function pruneWorktrees(repoDir: string): Promise<string[]> {
  * prunability check, so this list is what the prune actually deletes.
  */
 export async function listStaleWorktrees(repoDir: string): Promise<StaleWorktree[]> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
-  const stale: StaleWorktree[] = [];
-  let current: { branch: string | null; path: string; prunable: boolean; reason: string } | null = null;
-
-  const flush = () => {
-    if (current?.prunable) {
-      stale.push({ branch: current.branch, path: current.path, reason: current.reason });
-    }
-    current = null;
-  };
-
-  for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.trim();
-    if (line.startsWith("worktree ")) {
-      current = { branch: null, path: line.slice("worktree ".length), prunable: false, reason: "" };
-    } else if (line.startsWith("branch ") && current) {
-      current.branch = line.slice("branch ".length).replace("refs/heads/", "");
-    } else if (line === "detached" && current) {
-      current.branch = null;
-    } else if (line.startsWith("prunable") && current) {
-      current.prunable = true;
-      current.reason = line.slice("prunable".length).trim();
-    } else if (line === "" && current) {
-      flush();
-    }
-  }
-  flush();
-  return stale;
+  const records = await readPorcelainWorktrees(repoDir);
+  return records.filter((record) => record.prunable).map(({ branch, path, reason }) => ({ branch, path, reason }));
 }
