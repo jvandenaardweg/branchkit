@@ -3,10 +3,13 @@
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
-import type { OnEvent, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
+
+import { pgConnectionParams } from "./pg-connection-url";
+import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 export interface TestConnectionResult {
   /** Whether the role can CREATE DATABASE. */
@@ -23,8 +26,6 @@ export interface TestConnectionResult {
   /** Non-blocking compatibility warning (e.g. server newer than the bundled pg tools). */
   warning?: string;
 }
-import { pgConnectionParams } from "./pg-connection-url";
-import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */
 export interface CatalogDb {
@@ -354,6 +355,3 @@ export async function testConnection(connectionString: string, availableToolMajo
     return { ok: false, error: error instanceof Error ? error.message : "connection failed" };
   }
 }
-
-/** Explicit re-export so callers can build tool runners with the same OnEvent type. */
-export type { OnEvent };

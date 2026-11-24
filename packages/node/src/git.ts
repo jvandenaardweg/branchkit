@@ -5,8 +5,6 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-// Type-only + relative (not the @shared alias) so this stays resolvable in the standalone
-// CLI's esbuild bundle, which configures no path aliases; erased at build, no runtime pull.
 /**
  * A worktree git reports as prunable — its recorded directory no longer exists — i.e.
  * exactly what "Prune stale" (`git worktree prune`) removes. The preview shown in that
