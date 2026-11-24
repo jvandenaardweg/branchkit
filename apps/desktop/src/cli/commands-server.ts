@@ -23,6 +23,7 @@ import {
   type CommandArgs,
   type CommandDeps,
   confirmOrAbort,
+  contextFor,
   DEFAULT_DEPS,
   type Print,
   worktreeRecords,
@@ -114,7 +115,7 @@ async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promi
   // record is the primary root, so the context doesn't run a second listing.
   const startDir = resolve(args.repo ?? process.cwd());
   const records = await worktreeRecords(deps, startDir);
-  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
+  const cli = await contextFor(deps, startDir, records[0]?.path, args);
   const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
   const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
   return { cli, orphans: findOrphanDbNames(names, branches, cli.entry.naming) };

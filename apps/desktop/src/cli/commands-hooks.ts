@@ -12,7 +12,7 @@ import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integratio
 import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
 
 import { provision, runEnsure, runRemoved } from "./commands";
-import { type CommandDeps, DEFAULT_DEPS, note, type Print, type WorktreeRecord, worktreeRecords } from "./commands-base";
+import { type CommandDeps, contextFor, DEFAULT_DEPS, note, type Print, type WorktreeRecord, worktreeRecords } from "./commands-base";
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
 import { HOOK_TOOLS_LABEL, type HookTool, isHookTool } from "./hook-tools";
@@ -180,7 +180,7 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
 
   let cli: CliContext;
   try {
-    cli = await deps.buildCliContext(worktree, undefined, undefined, { mainWorktreeRoot: mainRoot });
+    cli = await contextFor(deps, worktree, mainRoot);
   } catch (error) {
     note(`not a branchkit-managed project (${error instanceof Error ? error.message : String(error)}) — skipping database provisioning`);
     return;
