@@ -25,7 +25,7 @@ adapters, `useToast` shim, `Page`, `SectionHeader`, `SettingsLayout`, `StepIndic
    `pnpm --filter=@branchkit/ui format`. Manage upstream drift with `add --diff`.
    **Never run `add --overwrite` or `eject` blindly** — `button`, `badge`, `card`,
    `alert`, `tooltip`, `collapsible`, `sonner`, `input`, `input-group`, `spinner`,
-   `textarea` carry app customizations marked
+   `textarea`, `dialog` carry app customizations marked
    by header comments (re-apply them after any overwrite).
 3. **`className` on a primitive stays layout-only by convention** (`flex-1`, `w-full`,
    `mt-2`); visual variation goes through props (`variant` / `tone` / `padding` / `size` /

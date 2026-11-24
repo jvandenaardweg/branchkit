@@ -26,7 +26,7 @@ export function ChangelogDialog({ open, onOpenChange, version, releaseNotes }: C
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="max-h-[80vh] gap-3 sm:max-w-lg">
         <DialogHeader className="place-items-start gap-1 text-left">
-          <DialogTitle className="text-sm">{version ? `What's new in ${version}` : "What's new"}</DialogTitle>
+          <DialogTitle size="sm">{version ? `What's new in ${version}` : "What's new"}</DialogTitle>
         </DialogHeader>
         <div className="max-h-[56vh] overflow-y-auto pr-1 text-foreground text-sm">
           {releaseNotes ? (
@@ -37,7 +37,7 @@ export function ChangelogDialog({ open, onOpenChange, version, releaseNotes }: C
             <p className="text-muted-foreground">No release notes for this version.</p>
           )}
         </div>
-        <DialogFooter className="mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start">
+        <DialogFooter variant="inline">
           <Button onClick={() => onOpenChange(false)} variant="outline">
             Close
           </Button>

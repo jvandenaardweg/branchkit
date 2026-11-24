@@ -97,7 +97,7 @@ export function OrmCards({
             {/* Straddles the top border, centered — the top-right corner belongs to the
                 radio indicator. Smaller than the stock badge; the cards are tiny. */}
             {detected === type ? (
-              <Badge className="-top-2 absolute left-1/2 -translate-x-1/2 px-1.5 py-px text-[10px]" tone="green">
+              <Badge className="-top-2 absolute left-1/2 -translate-x-1/2" size="sm" tone="green">
                 Detected
               </Badge>
             ) : null}
