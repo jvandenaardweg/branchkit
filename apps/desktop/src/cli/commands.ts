@@ -64,7 +64,7 @@ export async function runCreate(
 ): Promise<void> {
   const { cli, dbName, worktree } = await worktreeTarget(args, deps);
   const prompt = `This DROPS "${dbName}" and re-clones it from ${cli.entry.naming.snapshotDbName}, destroying its data.`;
-  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
+  if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
   await provision({ ...args, worktree }, deps, print, true, { cli, dbName });
@@ -123,7 +123,7 @@ export async function runDrop(
 ): Promise<void> {
   const { cli, dbName } = await worktreeTarget(args, deps);
   const prompt = `This DROPS database "${dbName}" (and its shadow, if one was provisioned).`;
-  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
+  if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
   await dropWorktreeDb(cli.ctx, dbName);
@@ -208,7 +208,7 @@ export async function runPromote(
   // pay for a scan of both databases.
   const dataLine = args.yes ? "" : await promoteDataDiffLine(cli, dbName);
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${dbName}" (a backup of base is taken first).${dataLine}`;
-  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
+  if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
   const origin = await deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot);

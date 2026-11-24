@@ -81,7 +81,7 @@ export async function runBackupDrop(
   print: Print = console.log
 ): Promise<void> {
   const { cli } = await projectContext(args, deps);
-  if (!(await confirmOrAbort(deps, print, `This permanently DROPS the backup database "${args.name}".`, args.yes))) {
+  if (!(await confirmOrAbort(deps, `This permanently DROPS the backup database "${args.name}".`, args.yes))) {
     return;
   }
   await dropBackupDb(cli.ctx, args.name);
@@ -97,7 +97,7 @@ export async function runBackupRestore(
   const { cli } = await projectContext(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${args.name}" (the current base is preserved as a new backup first).`;
-  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
+  if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
   await restoreBackupDb(cli.ctx, args.name, cli.mainWorktreeRoot);
@@ -150,7 +150,7 @@ export async function runSweep(
       print(name);
     }
   }
-  if (!(await confirmOrAbort(deps, print, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
+  if (!(await confirmOrAbort(deps, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
     return;
   }
   const result = await sweepOrphanDbs(cli.ctx, orphans);
