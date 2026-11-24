@@ -29,13 +29,15 @@ export function PathField({ label, value }: { label: string; value: string }) {
     <div className="flex items-start justify-between gap-3">
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
       <div className="flex min-w-0 items-center gap-1.5">
-        <Tooltip content={`Open in file manager: ${value}`}>
+        {/* The tooltip explains the click; the native title reveals the start-truncated full path (rule 9). */}
+        <Tooltip content="Open in file manager">
           <Button
             className="block min-w-0 shrink overflow-hidden text-ellipsis text-left"
             dir="rtl"
             inline
             onClick={() => reveal(value)}
             size="xs"
+            title={value}
             variant="reveal"
           >
             <bdi>{value}</bdi>
