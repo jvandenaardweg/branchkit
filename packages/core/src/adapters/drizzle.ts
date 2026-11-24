@@ -205,16 +205,14 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
-  private readonly migrationsPath: string;
 
   constructor(migrationsPath: string = DEFAULT_DRIZZLE_MIGRATIONS_PATH, migrateStrategy: DrizzleMigrateStrategy = "migrate") {
-    this.migrationsPath = migrationsPath;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = DRIZZLE_COMMANDS[migrateStrategy];
   }
 
   migrationsDir(worktreeDir: string): string {
-    return join(worktreeDir, this.migrationsPath);
+    return join(worktreeDir, this.migrationsRelativePath);
   }
 
   async listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
@@ -229,7 +227,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
-    const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsPath}/meta/_journal.json`);
+    const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
     if (text === null) {
       return [];
     }
@@ -283,7 +281,9 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     // then filled sequentially in journalDirs order so the first dir to claim a `when`
     // still wins. An unreadable journal contributes nothing; later dirs (or the hash
     // fallback) may still resolve these rows.
-    const parsed = await Promise.all(journalDirs.map((dir) => readJournal(join(dir, this.migrationsPath, "meta", "_journal.json"))));
+    const parsed = await Promise.all(
+      journalDirs.map((dir) => readJournal(join(dir, this.migrationsRelativePath, "meta", "_journal.json")))
+    );
     const whenMap = new Map<string, string>();
     const journals: Array<{ dir: string; entries: DrizzleJournalEntry[] }> = [];
     for (const [i, dir] of journalDirs.entries()) {
@@ -309,7 +309,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return named as string[];
     }
     const files = journals.flatMap(({ dir, entries }) => entries.map((entry) => ({ dir, tag: entry.tag })));
-    const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsPath, `${tag}.sql`))));
+    const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsRelativePath, `${tag}.sql`))));
     const hashMap = new Map<string, string>();
     for (const [i, { tag }] of files.entries()) {
       const hash = hashes[i];
