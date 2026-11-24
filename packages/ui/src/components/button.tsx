@@ -66,6 +66,18 @@ const SQUARE_SIZES = {
   lg: "icon-lg",
 } as const;
 
+/**
+ * Spinner scale per size, matching the per-size svg sizes in the cva strings: Spinner
+ * carries its own size- class, so the base `[&_svg:not([class*='size-'])]` rules skip it.
+ * Sizes not listed keep Spinner's default size-4.
+ */
+const SPINNER_SIZES: Partial<Record<NonNullable<VariantProps<typeof buttonVariants>["size"]>, string>> = {
+  xs: "size-3",
+  "icon-xs": "size-3",
+  sm: "size-3.5",
+  "icon-sm": "size-3.5",
+};
+
 type ButtonProps = ButtonPrimitive.Props &
   VariantProps<typeof buttonVariants> & {
     /** Render as a square, icon-only button (equal width/height, no horizontal padding) so a single glyph sits centered. */
@@ -85,14 +97,7 @@ function Button({
   ...props
 }: ButtonProps) {
   const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
-  // Match the per-size icon scale explicitly: Spinner carries its own size- class, so the
-  // base `[&_svg:not([class*='size-'])]` sizing rules deliberately skip it.
-  const spinnerSize =
-    resolvedSize === "xs" || resolvedSize === "icon-xs"
-      ? "size-3"
-      : resolvedSize === "sm" || resolvedSize === "icon-sm"
-        ? "size-3.5"
-        : undefined;
+  const spinnerSize = resolvedSize ? SPINNER_SIZES[resolvedSize] : undefined;
   return (
     <ButtonPrimitive
       aria-busy={loading || undefined}
