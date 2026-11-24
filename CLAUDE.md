@@ -88,8 +88,8 @@ template to have zero active connections and the dev server is always connected 
   Preserve these guards when touching `worktree-db.ts` or `worktree-ops.ts`.
 - **Provenance is stored in the databases themselves** as a JSON `COMMENT ON DATABASE`
   (read via `shobj_description`) — there is no datastore and no migrations for the tool itself.
-- **The managed repo can differ from where the tool runs**: `WORKTREE_REPO_DIR` / `--repo`
-  selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
+- **The managed repo can differ from where the tool runs**: `--repo` (server commands) /
+  `--worktree` selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
   by `--worktree <path>` (worktrees may live outside the repo, e.g. under `~/.cursor/worktrees`).
 - **The desktop app runs locally only.** IPC handlers in `src/main` have no auth (they trust
   the local renderer); the renderer reaches them exclusively through the `window.api` bridge.
