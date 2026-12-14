@@ -37,7 +37,10 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
 - **The primary checkout has no branch database.** It works on the base, so `new` and
   `reset` refuse there — branch databases belong to worktrees.
 - **Local Postgres only.** A connection string whose host is not this machine is
-  refused; `--allow-remote` accepts one (a container's service name, a dev VM).
+  refused; `--allow-remote` accepts one (a container's service name, a dev VM). The
+  host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
+  (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
+  servers is always refused.
 
 ## Install
 
