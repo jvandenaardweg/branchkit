@@ -1,0 +1,230 @@
+/**
+ * End-to-end: the real `runCli()` against a real Postgres (testcontainers), real git
+ * worktrees in a tmp dir, and the machine's own pg_dump/pg_restore — the standalone
+ * CLI's whole premise. The tests run in order and build on each other's state.
+ *
+ * Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
+import { clearGitCaches } from "@branchkit/node/git";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { Io } from "./commands";
+import { parsePgMajor } from "./pg-tools";
+import { runCli } from "./program";
+
+function systemPgMajor(): number | null {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+    execFileSync("sh", ["-c", "command -v pg_restore"], { stdio: "ignore" });
+    return parsePgMajor(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }));
+  } catch {
+    return null;
+  }
+}
+
+const major = systemPgMajor();
+const suite = major === null ? describe.skip : describe;
+
+const NAMING = defaultNamingForBase("e2e_app");
+const FEATURE_DB = `${NAMING.devDbPrefix}feature`;
+const HOTFIX_DB = `${NAMING.devDbPrefix}hotfix`;
+const CHECKPOINT_DB = `ckpt_${FEATURE_DB}_before`;
+
+suite("standalone CLI against a real Postgres", () => {
+  let container: StartedPostgreSqlContainer;
+  let tmp: string;
+  let feature: string;
+  let hotfix: string;
+
+  function uriFor(db: string): string {
+    const url = new URL(container.getConnectionUri());
+    url.pathname = `/${db}`;
+    return url.toString();
+  }
+
+  async function sql(db: string, text: string): Promise<Record<string, unknown>[]> {
+    const client = new Client({ connectionString: uriFor(db) });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows as Record<string, unknown>[];
+    } finally {
+      await client.end();
+    }
+  }
+
+  const widgets = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS c FROM widget"))[0].c);
+  const dbNames = async (): Promise<string[]> =>
+    (await sql("postgres", "SELECT datname FROM pg_database")).map((row) => String(row.datname));
+  const comment = async (db: string): Promise<Record<string, string>> =>
+    JSON.parse(
+      String((await sql("postgres", `SELECT shobj_description(oid, 'pg_database') AS c FROM pg_database WHERE datname = '${db}'`))[0].c)
+    ) as Record<string, string>;
+
+  /** Run the CLI off a terminal: confirmation is impossible, exactly like a script or an agent. */
+  async function cli(...argv: string[]): Promise<{ code: number; err: string[]; json: Record<string, unknown>; out: string[] }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io: Io = {
+      confirm: () => Promise.reject(new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes")),
+      err: (line) => err.push(line),
+      out: (line) => out.push(line),
+    };
+    clearGitCaches();
+    const code = await runCli([...argv, "--json"], io);
+    return { code, err, json: code === 0 ? (JSON.parse(out.at(-1) ?? "{}") as Record<string, unknown>) : {}, out };
+  }
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer(`postgres:${major}`).start();
+    await sql("postgres", 'CREATE DATABASE "e2e_app"');
+    await sql("e2e_app", "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1), (2), (3);");
+
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-cli-")));
+    const repo = join(tmp, "repo");
+    const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("e2e_app")}\n`);
+    writeFileSync(join(repo, ".gitignore"), ".env*\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    feature = join(tmp, "feature");
+    hotfix = join(tmp, "hotfix");
+    git("worktree", "add", "-q", "-b", "feature", feature);
+    git("worktree", "add", "-q", "-b", "hotfix", hotfix);
+
+    // The host's own DATABASE_URL must never leak in; PATH tools are linked under tmp, not ~/.cache.
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("BRANCHKIT_PG_DIR", "");
+    vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
+  }, 180_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    rmSync(tmp, { force: true, recursive: true });
+    await container?.stop();
+  });
+
+  it("refuses to provision in the primary checkout, which works on the base database", async () => {
+    const result = await cli("new", "--worktree", join(tmp, "repo"));
+
+    expect(result.code).toBe(2);
+    expect(result.err.join("\n")).toContain("is the primary checkout");
+    expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}main`);
+    expect(existsSync(join(tmp, "repo", ".env.local"))).toBe(false);
+  });
+
+  it("refuses a remote host unless --allow-remote is passed", async () => {
+    const result = await cli("ls", "--worktree", feature, "--url", "postgres://db.example.com:5432/e2e_app");
+
+    expect(result.code).toBe(2);
+    expect(result.err.join("\n")).toContain("remote host");
+  });
+
+  it("new: clones the base's data with zero config and writes the URL into .env.local", async () => {
+    const result = await cli("new", "--worktree", feature);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toMatchObject({ envFile: join(feature, ".env.local"), name: FEATURE_DB });
+    expect(readFileSync(join(feature, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(FEATURE_DB)}`);
+    expect(await widgets(FEATURE_DB)).toBe(3);
+  }, 60_000);
+
+  it("checkpoint save: copies a database a client is connected to", async () => {
+    await sql(FEATURE_DB, "INSERT INTO widget VALUES (4)");
+    const devServer = new Client({ connectionString: uriFor(FEATURE_DB) });
+    devServer.on("error", () => {
+      // expected: the checkpoint disconnects the database's clients
+    });
+    await devServer.connect();
+
+    const result = await cli("checkpoint", "save", "before", "--worktree", feature);
+    await devServer.end().catch(() => undefined);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toMatchObject({ checkpoint: "before", database: CHECKPOINT_DB, of: FEATURE_DB });
+    expect(await widgets(CHECKPOINT_DB)).toBe(4);
+  }, 60_000);
+
+  it("a checkpoint is never mistaken for an orphaned worktree database", async () => {
+    expect(findOrphanDbNames(await dbNames(), [], NAMING)).toEqual([FEATURE_DB]);
+  });
+
+  it("checkpoint restore: refuses without --yes off a terminal, then rolls back in place keeping provenance", async () => {
+    await sql(FEATURE_DB, "DELETE FROM widget");
+
+    const refused = await cli("checkpoint", "restore", "before", "--worktree", feature);
+    expect(refused.code).toBe(2);
+    expect(await widgets(FEATURE_DB)).toBe(0);
+
+    const result = await cli("checkpoint", "restore", "before", "--yes", "--worktree", feature);
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(await widgets(FEATURE_DB)).toBe(4);
+    expect(await comment(FEATURE_DB)).toMatchObject({ clonedFrom: NAMING.snapshotDbName, restoredFrom: CHECKPOINT_DB });
+  }, 60_000);
+
+  it("new --from: forks another branch's database, data included", async () => {
+    const result = await cli("new", "--from", "feature", "--worktree", hotfix);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(await widgets(HOTFIX_DB)).toBe(4);
+    expect(await comment(HOTFIX_DB)).toMatchObject({ clonedFrom: FEATURE_DB });
+    expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(uriFor(HOTFIX_DB));
+  }, 60_000);
+
+  it("ls: lists branch databases with their branch, parent and checkpoints", async () => {
+    const result = await cli("ls", "--worktree", feature);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json.databases).toEqual([
+      expect.objectContaining({ branch: "feature", checkpoints: ["before"], current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
+      expect.objectContaining({ branch: "hotfix", checkpoints: [], current: false, from: FEATURE_DB, name: HOTFIX_DB }),
+    ]);
+  });
+
+  it("refuses a connection string that points at a branch database instead of base", async () => {
+    // What a shell that loaded the worktree's .env.local hands the next invocation.
+    vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
+    const result = await cli("new", "--worktree", feature);
+    vi.stubEnv("DATABASE_URL", "");
+
+    expect(result.code).toBe(2);
+    expect(result.err.join("\n")).toMatch(/is a Branchkit branch database, not your base/);
+    expect((await dbNames()).filter((name) => name.startsWith(`${FEATURE_DB}_`))).toEqual([]);
+  });
+
+  it("ls works from a detached HEAD, which simply has no current database", async () => {
+    execFileSync("git", ["-C", hotfix, "checkout", "-q", "--detach"]);
+    const result = await cli("ls", "--worktree", hotfix);
+    execFileSync("git", ["-C", hotfix, "checkout", "-q", "hotfix"]);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect((result.json.databases as Array<{ current: boolean }>).some((db) => db.current)).toBe(false);
+  });
+
+  it("reset: replaces the database with a fresh clone of the snapshot", async () => {
+    const result = await cli("reset", "--yes", "--worktree", hotfix);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(await widgets(HOTFIX_DB)).toBe(3);
+  }, 60_000);
+
+  it("rm: drops the database together with its checkpoints", async () => {
+    const result = await cli("rm", "--yes", "--worktree", feature);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toEqual({ checkpoints: [CHECKPOINT_DB], dropped: FEATURE_DB });
+    const names = await dbNames();
+    expect(names).not.toContain(FEATURE_DB);
+    expect(names).not.toContain(CHECKPOINT_DB);
+    expect(names).toContain("e2e_app");
+  }, 60_000);
+});
