@@ -19,6 +19,7 @@ import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } f
 import { readDbMeta, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
+import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
@@ -52,21 +53,43 @@ function readEnvLine(filePath: string, key: string): string | null {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 
+export interface ConnectionTargets {
+  /** Every host the string can reach, through either consumer. */
+  hosts: string[];
+  /** True when the driver and the pg tools resolve the same host and port. */
+  sameServer: boolean;
+}
+
 /**
- * True when a connection string reaches only this machine (TCP loopback or a unix
- * socket). Parsed with the driver's own parser, so the host checked is the host
- * dialled: a `?host=` parameter overrides the URL's hostname, a missing host falls
- * back to $PGHOST, and a `hostaddr` or a multi-host list must be local too.
+ * Where a connection string leads. It has TWO consumers that parse it differently:
+ * node-postgres (pg-connection-string: a `?host=`/`?port=` parameter overrides the
+ * URL's authority, and a missing one falls back to $PGHOST/$PGPORT) runs the SQL,
+ * while pg_dump/pg_restore get the URL's own hostname and port (pgConnectionParams).
+ * Both are resolved here, so a guard can never check one and connect to the other.
+ * Null when the string is not a URL both can parse.
  */
-export function isLocalConnectionString(connectionString: string, env: Record<string, string | undefined> = process.env): boolean {
-  let config: Record<string, unknown>;
+export function connectionTargets(
+  connectionString: string,
+  env: Record<string, string | undefined> = process.env
+): ConnectionTargets | null {
   try {
-    config = parse(connectionString) as unknown as Record<string, unknown>;
+    const driver = parse(connectionString) as unknown as Record<string, unknown>;
+    const tools = pgConnectionParams(connectionString);
+    const driverHost = String(driver.host || env.PGHOST || "localhost");
+    const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
+    const toolsHost = decodeURIComponent(tools.host);
+    return {
+      hosts: [driverHost, toolsHost, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
+      sameServer: driverHost.toLowerCase() === toolsHost.toLowerCase() && driverPort === tools.port,
+    };
   } catch {
-    return false;
+    return null;
   }
-  const hosts = [config.host || env.PGHOST || "localhost", ...(config.hostaddr ? [config.hostaddr] : [])];
-  return hosts.every((host) => typeof host === "string" && (host.startsWith("/") || LOCAL_HOSTS.has(host.toLowerCase())));
+}
+
+/** True when every host is this machine (TCP loopback or a unix socket). */
+export function isLocalTargets(targets: ConnectionTargets): boolean {
+  return targets.hosts.every((host) => host.startsWith("/") || LOCAL_HOSTS.has(host.toLowerCase()));
 }
 
 /** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
@@ -108,9 +131,15 @@ export async function buildContext(
   if (!baseDbName) {
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
   }
+  const targets = connectionTargets(connectionString);
+  if (!targets?.sameServer) {
+    throw new RefusalError(
+      "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database"
+    );
+  }
   // Zero-config means "whatever DATABASE_URL says" — and every verb here creates databases
   // and disconnects clients, which is only ever expected on a developer's own machine.
-  if (!(opts.allowRemote || isLocalConnectionString(connectionString))) {
+  if (!(opts.allowRemote || isLocalTargets(targets))) {
     throw new RefusalError(
       "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)"
     );
