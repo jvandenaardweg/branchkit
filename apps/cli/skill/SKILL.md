@@ -1,0 +1,63 @@
+---
+name: branchkit
+description: Per-worktree databases on a local dev Postgres with the `branchkit` CLI. Use when a git worktree needs its own database or DATABASE_URL, before running a migration or destructive query in a worktree (checkpoint, then roll back), to start a branch from another branch's data (fork), or to list, reset or drop branch databases.
+---
+
+# branchkit
+
+Every git worktree gets its own database on the local dev Postgres, cloned from the
+project's base dev database. The worktree's branch names the database, so run every
+command **inside the worktree** (or pass `--worktree <path>`). `branchkit <command>
+--help` lists the flags.
+
+The **primary checkout** is the exception: it works on the base database itself, so it
+has no branch database and no checkpoints. Risky work there needs a worktree first
+(`git worktree add <path> -b <branch>`) — propose it to the user; creating one is their
+call.
+
+## Working in a worktree
+
+1. **Provision** — `branchkit new --json`. Idempotent: it creates the database only when
+   missing and always rewrites `DATABASE_URL` in the worktree's `.env.local`. Done when it
+   exits 0 and the JSON carries `name` and `url`.
+2. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
+   `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0.
+3. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
+   the database to the checkpoint, in place. Same name, same URL.
+
+To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
+in the new worktree. To see what exists: `branchkit ls --json`.
+
+## Reading the result
+
+- **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
+  object: `new` → `{name, url, envFile, from?}`; `ls` → `{databases: [{name, branch,
+  from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`.
+- **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
+  guard *refused*: read the message and fix the cause. A refusal is deliberate, so
+  repeating the same command gets the same refusal.
+
+## What the help text leaves out
+
+- **Destructive commands** (`reset`, `rm`, `checkpoint restore`, `checkpoint rm`) ask for
+  confirmation on a terminal and refuse with exit 2 off one. Pass `--yes` once the user
+  has asked for that outcome.
+- **`checkpoint save` and `new --from` disconnect the source database's clients** for the
+  instant of the copy. A running dev server reconnects on its next query; if the command
+  fails with "is being accessed by other users", a client reconnected mid-copy — run it
+  again.
+- **"is a Branchkit branch database, not your base"** means `DATABASE_URL` in the
+  environment points at a branch database (a shell that loaded `.env.local`). Run with
+  `--url <base database URL>`, or with `DATABASE_URL` unset so the primary checkout's
+  `.env` is used.
+- **The first `new` in a project is slow**: it builds the clone template with
+  `pg_dump | pg_restore`, which must be the same major version as the server. Every later
+  command is a fast template copy.
+- **`reset` goes back to the base's data, not to your last good state.** To undo your own
+  changes, restore a checkpoint.
+- **"points at a remote host"** means the connection string is not this machine. The
+  tool creates databases and disconnects clients, so it stays on a local dev server;
+  `--allow-remote` is the user's call, for a host they say is their own dev server.
+- **A detached HEAD has no database** — commands that act on one refuse; `ls` still works.
+- **A failed `checkpoint restore` can leave the database missing.** The checkpoint is
+  intact: run the restore again.

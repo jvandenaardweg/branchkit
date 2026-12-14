@@ -1,0 +1,35 @@
+{
+  "name": "@branchkit/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Branchkit as a standalone CLI (exploration): database branching for local Postgres with no desktop app \u2014 new, ls, rm, reset, checkpoint, fork.",
+  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "bundle": "node scripts/bundle.mjs",
+    "test": "vitest run",
+    "type-check": "tsc --noEmit",
+    "lint": "oxlint --fix -c ../../oxlint.config.mjs",
+    "format": "oxfmt -c ../../oxfmt.config.mjs .",
+    "clean": "rm -rf .turbo node_modules coverage dist"
+  },
+  "dependencies": {
+    "@branchkit/core": "workspace:*",
+    "@branchkit/node": "workspace:*",
+    "commander": "^15.0.0",
+    "pg": "^8.22.0"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.0.4",
+    "@types/node": "^26.1.1",
+    "@types/pg": "^8.20.0",
+    "esbuild": "^0.28.1",
+    "oxfmt": "^0.59.0",
+    "oxlint": "^1.74.0",
+    "tsx": "^4.20.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

@@ -23,6 +23,7 @@ against bundled `pg_dump`/`pg_restore` (no Docker).
 | `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by main + CLI | `packages/node/CLAUDE.md` |
 | `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
+| `apps/cli` | **Exploration**: Branchkit as a standalone, app-free CLI (`new`/`ls`/`rm`/`reset`/`checkpoint`, forks via `new --from`). Shares only core + node with the desktop app; never import `apps/desktop` from it | `apps/cli/README.md` |
 
 ## Commands
 
@@ -50,7 +51,7 @@ The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scrip
 not via the turbo `build` task.
 
 The **unified, Docker-free CLI** lives in `apps/desktop/src/cli/` (commander-based),
-ships inside the app, and is the only CLI — the Docker-backed `worktree:db:*` scripts
+ships inside the app, and is the only shipped CLI (`apps/cli` is an app-free exploration, not yet a replacement) — the Docker-backed `worktree:db:*` scripts
 were retired at parity. Commands: `ensure | create | drop | promote | status | removed |
 list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
 claude-remove | codex-setup`. Every command takes `--json` except the agent-hook commands (`hook`,

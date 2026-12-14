@@ -1,0 +1,117 @@
+# @branchkit/cli — Branchkit as a standalone CLI (exploration)
+
+Database branching for local Postgres with **no desktop app**: no account, no config
+file, no bundled binaries. It lives beside `apps/desktop` and shares only
+`@branchkit/core` and `@branchkit/node` with it, so both derive the same database names.
+
+```bash
+cd ~/code/shop-checkout          # any git worktree of your repo
+branchkit new                    # this worktree's own database + DATABASE_URL in .env.local
+branchkit checkpoint save before-migration
+branchkit checkpoint restore before-migration
+branchkit new --from feature/checkout   # in another worktree: fork that branch's data
+branchkit ls
+branchkit reset                  # fresh clone of the snapshot
+branchkit rm                     # drop the database and its checkpoints
+```
+
+| Verb | What it does | Destructive |
+|---|---|---|
+| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into `.env.local`. | no |
+| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
+| `checkpoint save <name>` | Save point of this database, kept beside it. | no |
+| `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
+| `reset` | Replace this database with a fresh clone of the snapshot. | yes |
+| `rm` | Drop this database and its checkpoints. | yes |
+| `ls`, `checkpoint ls` | List branch databases / this database's checkpoints. | no |
+
+A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
+**reset** goes back to the snapshot of base.
+
+Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
+Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
+codes: 0 ok, 1 failed, 2 usage error or guard refusal.
+
+Two guards keep a zero-config tool from surprising you (both exit 2):
+
+- **The primary checkout has no branch database.** It works on the base, so `new` and
+  `reset` refuse there — branch databases belong to worktrees.
+- **Local Postgres only.** A connection string whose host is not this machine is
+  refused; `--allow-remote` accepts one (a container's service name, a dev VM).
+
+## Install
+
+```bash
+curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes
+```
+
+Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one file,
+verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
+`~/.local/bin/branchkit` to it. `--yes` also installs the agent skill and adds
+`~/.local/bin` to `PATH`; without it the installer prints those two steps instead. It
+never replaces a `branchkit` it did not install — see Known limits.
+
+> **Not live yet.** No release publishes `install.sh`, `branchkit.cjs` and
+> `branchkit.cjs.sha256` so far. Until one does, build and install from a checkout:
+> `pnpm --filter=@branchkit/cli bundle`, then
+> `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/install.sh`.
+
+## Agent skill
+
+`branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: provision,
+checkpoint before a risky change, restore when it goes wrong, and what each refusal
+means. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
+that directory into Codex's and OpenCode's skill directories when those tools are
+installed. The skill is baked into the bundle, so it always matches the installed CLI.
+
+Or hand the whole setup to your agent:
+
+```text
+Install the branchkit CLI with
+`curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
+then run `branchkit skill` and follow it to give this worktree its own database.
+```
+
+## How it resolves everything with zero config
+
+- **Repo** — git, from the worktree.
+- **Connection** — `--url` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`.
+  The database in that URL is the base.
+- **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the ones on `PATH`. Only the first
+  `new` (building the snapshot) needs them.
+
+## Run it
+
+```bash
+pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>
+pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + real git worktrees
+pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-tested
+```
+
+## Known limits
+
+- **Checkpoints and forks disconnect the source database's clients** for the instant of
+  the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
+  reconnects mid-copy makes Postgres refuse; nothing changes, retry.
+- **A failed restore can leave the database missing.** Restore drops the database, then
+  copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
+  intact, only the database's provenance (`clonedFrom`) is lost.
+- **Same command name as the desktop app's CLI.** The app installs its own
+  `~/.local/bin/branchkit` (agent hooks call it), with different verbs. The installer
+  refuses to replace it, and the app's hooks call that exact path, so removing it breaks
+  them. On a machine with the app's CLI installed, install into another `PATH` directory
+  (`BRANCHKIT_BIN_DIR`); `PATH` order then decides which one a bare `branchkit` runs.
+  Which of the two owns the name is undecided.
+- **A repo used without worktrees gets nothing.** The primary checkout always works on
+  the base, even when it has a feature branch checked out.
+- **The desktop app does not know about checkpoints.** They sit outside its catalog
+  patterns, so it never lists or sweeps them — and never cleans them up either: dropping
+  a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
+- **PATH tools must match the server's major.** Verified: Homebrew's v18 pg_dump/pg_restore
+  against a Postgres 16 server fail the first `new` (`pg_restore exited with code 1`).
+  So "no bundled binaries" only holds when the client tools come from the same install as
+  the server; shipping this for real needs per-major tools or a clear up-front refusal.
+- **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, per-project
+  settings (custom naming, shadow DB), expiry (`--delete-after`), a published release for
+  the installer. The desktop-bundled CLI still owns the first five.
