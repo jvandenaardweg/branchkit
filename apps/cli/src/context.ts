@@ -20,6 +20,7 @@ import { readDbMeta, type WorktreeOpsContext } from "@branchkit/core/worktree-op
 import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
+import { parse } from "pg-connection-string";
 
 import { pgToolsRoot } from "./pg-tools";
 
@@ -49,14 +50,23 @@ function readEnvLine(filePath: string, key: string): string | null {
   return null;
 }
 
-/** True when a postgres URL points at this machine (TCP loopback or a unix socket). */
-export function isLocalConnectionString(connectionString: string): boolean {
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+
+/**
+ * True when a connection string reaches only this machine (TCP loopback or a unix
+ * socket). Parsed with the driver's own parser, so the host checked is the host
+ * dialled: a `?host=` parameter overrides the URL's hostname, a missing host falls
+ * back to $PGHOST, and a `hostaddr` or a multi-host list must be local too.
+ */
+export function isLocalConnectionString(connectionString: string, env: Record<string, string | undefined> = process.env): boolean {
+  let config: Record<string, unknown>;
   try {
-    const host = decodeURIComponent(new URL(connectionString).hostname).toLowerCase();
-    return host === "" || host.startsWith("/") || ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"].includes(host);
+    config = parse(connectionString) as unknown as Record<string, unknown>;
   } catch {
     return false;
   }
+  const hosts = [config.host || env.PGHOST || "localhost", ...(config.hostaddr ? [config.hostaddr] : [])];
+  return hosts.every((host) => typeof host === "string" && (host.startsWith("/") || LOCAL_HOSTS.has(host.toLowerCase())));
 }
 
 /** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
