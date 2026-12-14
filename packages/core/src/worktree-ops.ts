@@ -12,7 +12,7 @@
  * modules — this module only owns orchestration.
  */
 import type { MigrationAdapter } from "./adapters/adapter";
-import { listManagedDbs } from "./db-catalog";
+import { listCheckpoints, listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
@@ -21,10 +21,14 @@ import {
   assertNamingSafe,
   assertSafeIdentifier,
   backupDbName,
+  backupDbPrefix,
+  checkpointDbName,
   isBackupDbName,
   isWorktreeCloneDbName,
+  MAX_CHECKPOINT_NAME_LENGTH,
   type NamingConfig,
   shadowDbNameFor,
+  slugifyCheckpointName,
 } from "./worktree-naming";
 
 // assertNamingSafe now lives in the dependency-free worktree-naming module (so the
@@ -33,7 +37,14 @@ import {
 // like the provenance model (./db-meta) and catalog enumeration (./db-catalog) split
 // out of this file — setDbComment stays private to the ops (not re-exported).
 export { assertNamingSafe };
-export { listManagedDbs, listWorktreeDbs, listWorktreeDbsWithMeta, type ManagedDb } from "./db-catalog";
+export {
+  type CheckpointInfo,
+  listCheckpoints,
+  listManagedDbs,
+  listWorktreeDbs,
+  listWorktreeDbsWithMeta,
+  type ManagedDb,
+} from "./db-catalog";
 export { type DbMeta, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
 export interface WorktreeOpsContext {
@@ -164,9 +175,10 @@ async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: strin
 /**
  * Replace `toDb` with an instant filesystem-level copy of `fromDb` via
  * `CREATE DATABASE … TEMPLATE`. Kicking the source's connections is acceptable only
- * where the caller overwrites `fromDb` moments later (promote) or the source is the
- * idle snapshot — which is why refreshSnapshot/backupBase (standalone actions against
- * the live base) intentionally stay dump/restore.
+ * where the caller overwrites `fromDb` moments later (promote), the source is the
+ * idle snapshot, or the user explicitly asked to copy a live WORKTREE database
+ * (checkpoint save, fork) — which is why refreshSnapshot/backupBase (standalone
+ * actions against the live base) intentionally stay dump/restore.
  *
  * The terminate + CREATE run on ONE connection but as two SEPARATE statements: a
  * combined multi-statement string runs inside an implicit transaction block, and
@@ -777,4 +789,138 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
   });
   log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
   return dropped;
+}
+
+// ---------------------------------------------------------------------------
+// Checkpoints (in-place save points) and forks (a branch cloned from a branch)
+// ---------------------------------------------------------------------------
+//
+// Both copy a LIVE worktree database with CREATE DATABASE … TEMPLATE, which needs
+// the source connection-free: the source's clients (a running dev server) are
+// disconnected for the instant of the copy and reconnect on their next query. A
+// client that reconnects inside that window makes Postgres refuse the copy
+// ("source database is being accessed by other users") — nothing is changed; retry.
+
+/** Resolve and guard the checkpoint database for `checkpoint` of the worktree DB `dbName`. */
+function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: string): { checkpointDb: string; slug: string } {
+  assertNamingSafe(naming);
+  assertSafeIdentifier("database name", dbName);
+  if (!isWorktreeCloneDbName(dbName, naming)) {
+    throw new RefusalError(`refusing to checkpoint "${dbName}": not a worktree clone (expected prefix "${naming.devDbPrefix}")`);
+  }
+  const slug = slugifyCheckpointName(checkpoint);
+  if (slug.length === 0 || slug.length > MAX_CHECKPOINT_NAME_LENGTH) {
+    throw new RefusalError(`checkpoint name "${checkpoint}" must contain 1-${MAX_CHECKPOINT_NAME_LENGTH} letters, digits or underscores`);
+  }
+  const checkpointDb = checkpointDbName(dbName, slug);
+  assertSafeIdentifier("checkpoint database", checkpointDb);
+  // The checkpoint prefix must stay outside every catalog pattern, or the name would
+  // be listed/swept as a worktree clone or accepted as a promote backup.
+  if (
+    checkpointDb === naming.baseDbName ||
+    checkpointDb === naming.snapshotDbName ||
+    checkpointDb.startsWith(naming.devDbPrefix) ||
+    checkpointDb.startsWith(backupDbPrefix(naming))
+  ) {
+    throw new RefusalError(`refusing to use "${checkpointDb}" as a checkpoint: it collides with this project's database naming`);
+  }
+  return { checkpointDb, slug };
+}
+
+/** The existing checkpoint `checkpoint` of `dbName`, refusing when there is none. */
+async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
+  const { checkpointDb, slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
+  if ((await readDbMeta(ctx.connector, checkpointDb)).checkpointOf !== dbName) {
+    throw new RefusalError(`"${dbName}" has no checkpoint "${slug}"`);
+  }
+  return checkpointDb;
+}
+
+/**
+ * Save a checkpoint: a full copy of the worktree DB as it is now, kept beside it for
+ * an in-place {@link restoreCheckpoint}. Never overwrites — an existing checkpoint of
+ * that name (or another branch's checkpoint deriving the same truncated name) refuses.
+ * Returns the checkpoint database's name.
+ */
+export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
+  const { checkpointDb, slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
+  const existing = await databasesExist(ctx.connector, [dbName, checkpointDb]);
+  if (!existing.has(dbName)) {
+    throw new RefusalError(`"${dbName}" does not exist — nothing to checkpoint`);
+  }
+  if (existing.has(checkpointDb)) {
+    const owner = (await readDbMeta(ctx.connector, checkpointDb)).checkpointOf;
+    throw new RefusalError(
+      owner === dbName
+        ? `"${dbName}" already has a checkpoint "${slug}" — remove it first or pick another name`
+        : `refusing to save checkpoint "${slug}": "${checkpointDb}" already exists and is not a checkpoint of "${dbName}"`
+    );
+  }
+  await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
+    await cloneViaTemplate(ctx, dbName, checkpointDb);
+    await setDbComment(ctx.connector, checkpointDb, { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso() });
+  });
+  return checkpointDb;
+}
+
+/**
+ * Destructive: roll the worktree DB back to a checkpoint, in place — everything
+ * written since is discarded and its clients are disconnected. The database keeps
+ * its name and its provenance (clonedFrom, shadow, …); refused while pinned.
+ */
+export async function restoreCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
+  const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
+  // Database comments are not copied by TEMPLATE and die with the DROP — carry them over.
+  const meta = await readDbMeta(ctx.connector, dbName);
+  if (meta.protectedAt) {
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+  }
+  await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
+    await cloneViaTemplate(ctx, checkpointDb, dbName);
+    await setDbComment(ctx.connector, dbName, { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb });
+  });
+}
+
+/** Drop one checkpoint of a worktree DB. */
+export async function dropCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
+  const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
+  await dropDatabase(ctx.connector, checkpointDb);
+  log(ctx, `dropped checkpoint ${checkpointDb}`);
+}
+
+/** Drop every checkpoint of a worktree DB (they are useless without it). Returns the dropped database names. */
+export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string): Promise<string[]> {
+  const checkpoints = await listCheckpoints(ctx.connector, ctx.naming, dbName);
+  for (const checkpoint of checkpoints) {
+    await dropDatabase(ctx.connector, checkpoint.dbName);
+    log(ctx, `dropped checkpoint ${checkpoint.dbName}`);
+  }
+  return checkpoints.map((checkpoint) => checkpoint.dbName);
+}
+
+/**
+ * Fork: create the worktree DB `dbName` as a copy of ANOTHER worktree's database
+ * instead of the snapshot, so a branch can start from a sibling branch's data.
+ * Never overwrites an existing database; provenance records the parent in `clonedFrom`.
+ */
+export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: string, dbName: string): Promise<void> {
+  assertNamingSafe(ctx.naming);
+  assertSafeIdentifier("source database", sourceDbName);
+  assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
+  assertClaimableWorktreeName(ctx.naming, dbName);
+  if (!isWorktreeCloneDbName(sourceDbName, ctx.naming)) {
+    throw new RefusalError(`refusing to fork from "${sourceDbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
+  }
+  const existing = await databasesExist(ctx.connector, [sourceDbName, dbName]);
+  if (!existing.has(sourceDbName)) {
+    throw new RefusalError(`cannot fork from "${sourceDbName}": it does not exist`);
+  }
+  if (existing.has(dbName)) {
+    throw new RefusalError(`refusing to fork into "${dbName}": it already exists — drop it first`);
+  }
+  await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
+    await cloneViaTemplate(ctx, sourceDbName, dbName);
+    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName });
+  });
 }

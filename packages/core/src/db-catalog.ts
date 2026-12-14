@@ -5,7 +5,7 @@
  */
 import { type DbMeta, parseDbMeta } from "./db-meta";
 import type { PgConnector } from "./pg-ports";
-import { backupDbPrefix, type NamingConfig } from "./worktree-naming";
+import { backupDbPrefix, CHECKPOINT_DB_PREFIX, isWorktreeCloneDbName, type NamingConfig } from "./worktree-naming";
 
 /**
  * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
@@ -27,24 +27,57 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
   });
 }
 
+/** Databases whose name starts with `prefix`, WITH parsed provenance — one catalog query. */
+function listDbsWithMetaByPrefix(connector: PgConnector, prefix: string): Promise<Array<{ meta: DbMeta; name: string }>> {
+  return connector.withClient("postgres", async (client) => {
+    const { rows } = await client.query<{ comment: string | null; name: string }>(
+      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+       WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
+      [`${escapeLikePrefix(prefix)}%`]
+    );
+    return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
+  });
+}
+
 /**
  * All per-worktree clone databases WITH parsed provenance — one catalog query,
  * where {@link listWorktreeDbs} + a per-name readDbMeta would open one
  * connection per database.
  */
-export async function listWorktreeDbsWithMeta(
-  connector: PgConnector,
-  naming: NamingConfig
-): Promise<Array<{ meta: DbMeta; name: string }>> {
-  const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
-  return connector.withClient("postgres", async (client) => {
-    const { rows } = await client.query<{ comment: string | null; name: string }>(
-      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
-       WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
-      [`${escapedPrefix}%`]
-    );
-    return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
-  });
+export function listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>> {
+  return listDbsWithMetaByPrefix(connector, naming.devDbPrefix);
+}
+
+/** A checkpoint (save point) of a worktree database. */
+export interface CheckpointInfo {
+  /** The checkpoint's own database. */
+  dbName: string;
+  /** The label it was saved under. */
+  name: string;
+  /** The worktree database it is a save point of. */
+  of: string;
+  savedAt: string | null;
+}
+
+/**
+ * Checkpoints of this project's worktree databases — of `dbName` only when given.
+ * Ownership comes from provenance (`checkpointOf`), never from the name: the
+ * checkpoint prefix is shared by every project on the server.
+ */
+export async function listCheckpoints(connector: PgConnector, naming: NamingConfig, dbName?: string): Promise<CheckpointInfo[]> {
+  const rows = await listDbsWithMetaByPrefix(connector, CHECKPOINT_DB_PREFIX);
+  const checkpoints: CheckpointInfo[] = [];
+  for (const { meta, name } of rows) {
+    const { checkpointName, checkpointOf } = meta;
+    if (checkpointName === undefined || checkpointOf === undefined) {
+      continue;
+    }
+    const mine = dbName === undefined ? isWorktreeCloneDbName(checkpointOf, naming) : checkpointOf === dbName;
+    if (mine) {
+      checkpoints.push({ dbName: name, name: checkpointName, of: checkpointOf, savedAt: meta.clonedAt ?? null });
+    }
+  }
+  return checkpoints;
 }
 
 /** A database this tool manages for a project. */
