@@ -8,6 +8,7 @@
  */
 import type { DataDiff } from "./data-diff";
 import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
+import type { SnapshotDataFreshness } from "./snapshot-freshness";
 import { firstPromoteBlocker, type MainCheckoutDrift, type MigrationAssessment } from "./worktree-migrations";
 
 export type StatusTone = "amber" | "green" | "muted" | "red";
@@ -169,7 +170,28 @@ export interface SnapshotDriftStatus {
   tone: StatusTone;
 }
 
-export function snapshotDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
+/**
+ * The snapshot's verdict against base. Schema drift (`drift`) wins: it is repaired
+ * automatically before the next clone. Otherwise, when base has rows written since the
+ * snapshot was taken (`data`, from snapshot-freshness), new clones will lack them until
+ * the snapshot is refreshed — reported even when schema drift is unknown (no adapter).
+ */
+export function snapshotDriftStatus(drift: SnapshotDrift | null, data: SnapshotDataFreshness | null = null): SnapshotDriftStatus {
+  const schema = schemaDriftStatus(drift);
+  if (data?.state === "stale" && (schema.inSync || !schema.known)) {
+    const rows = data.changedRows === 1 ? "~1 row" : `~${data.changedRows} rows`;
+    return {
+      inSync: false,
+      known: true,
+      short: "base has newer data",
+      summary: `base has newer data (${rows} written since the snapshot)`,
+      tone: "amber",
+    };
+  }
+  return schema;
+}
+
+function schemaDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
   if (!drift) {
     return { inSync: false, known: false, short: "drift unknown", summary: "drift vs base unknown", tone: "muted" };
   }

@@ -111,20 +111,26 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
       .command("ensure")
       .description("provision this worktree's database (idempotent) and write its connection into the env file")
       .requiredOption("--worktree <path>", "target worktree directory")
+      .option("--fresh", "when it clones, refresh the snapshot from base first (needs the app-bundled pg tools)")
   ).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await commands();
-      await cmds.runEnsure({ json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree }, d, print);
+      await cmds.runEnsure(
+        { fresh: opts.fresh, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree },
+        d,
+        print
+      );
     })()
   );
 
   worktreeArgs(program.command("create"), true)
     .description("drop + re-clone this worktree's database from the snapshot (destructive)")
+    .option("--fresh", "refresh the snapshot from base first (needs the app-bundled pg tools)")
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
         await cmds.runCreate(
-          { branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
+          { branch, fresh: opts.fresh, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
           d,
           print
         );

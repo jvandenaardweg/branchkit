@@ -2,6 +2,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
+import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
@@ -22,6 +23,7 @@ import type {
   MainCheckoutStatus,
   MigrationStatus,
   OrphanNode,
+  SnapshotDataFreshness,
   SnapshotDrift,
   TopologyGraph,
   WorktreeNode,
@@ -196,10 +198,11 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       ? { defaultBranch: baseRef, drift: mainCheckoutDrift(mainOnDisk, defaultBranchMigrations), lastFetchedAt }
       : null;
 
-  const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
+  const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null, dataFreshness: SnapshotDataFreshness | null): BaseLikeNode => ({
     collationMismatch: detectCollationMismatch(db.recordedCollversion, db.actualCollversion),
     connectionString: deps.connectionStringForDb(db.name),
     connections: db.connections,
+    dataFreshness,
     drift: nodeDrift,
     exists: true,
     meta: parseDbMeta(db.comment),
@@ -207,8 +210,10 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     sizeLabel: formatSize(db.sizeBytes),
   });
 
-  const base = baseDb ? makeBaseLike(baseDb, null) : null;
-  const snapshot = snapshotDb ? makeBaseLike(snapshotDb, drift) : null;
+  const base = baseDb ? makeBaseLike(baseDb, null, null) : null;
+  const snapshot = snapshotDb
+    ? makeBaseLike(snapshotDb, drift, snapshotDataFreshness(parseDbMeta(snapshotDb.comment), baseDb?.writes ?? null))
+    : null;
 
   // Deliberately no per-backup migration lookups here: backups accumulate without
   // bound, so anything per-backup would open one connection each on EVERY poll tick.

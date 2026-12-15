@@ -260,7 +260,7 @@ function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onActi
  * verdict: in sync recedes into a calm InlineStatus line, drift stays a loud amber Badge.
  */
 function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
-  const drift = snapshotDriftStatus(node.drift);
+  const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
   if (!drift.known) {
     return null;
   }
@@ -337,7 +337,7 @@ function SnapshotDriftActions({
   onAction: (request: ActionRequest) => void;
   rebuilding: boolean;
 }) {
-  const drift = snapshotDriftStatus(node.drift);
+  const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
   return (
     <div className="flex flex-col gap-2">
       <Button disabled={busy !== null || rebuilding} loading={busy === "refresh"} onClick={() => onAction({ kind: "refresh" })}>
@@ -347,7 +347,10 @@ function SnapshotDriftActions({
             ? `Refresh snapshot (${drift.short})`
             : "Refresh snapshot from base"}
       </Button>
-      <p className="text-faint text-xs">Re-snapshots base into the snapshot DB so new worktrees clone the latest data.</p>
+      <p className="text-faint text-xs">
+        Re-snapshots base into the snapshot DB so new worktrees clone the latest data. Schema changes are picked up automatically before
+        each clone; data written to base is not, until you refresh.
+      </p>
     </div>
   );
 }

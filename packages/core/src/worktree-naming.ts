@@ -167,6 +167,17 @@ export function shadowDbNameFor(dbName: string): string {
   return `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
 }
 
+const SNAPSHOT_STAGING_SUFFIX = "_next";
+
+/**
+ * Where a snapshot refresh builds the new copy before swapping it in, so the snapshot
+ * itself is replaced only once the copy is complete. Callers refuse a staging name
+ * that collides with the project's other database names.
+ */
+export function snapshotStagingDbName(naming: NamingConfig): string {
+  return `${naming.snapshotDbName.slice(0, MAX_IDENTIFIER_LENGTH - SNAPSHOT_STAGING_SUFFIX.length)}${SNAPSHOT_STAGING_SUFFIX}`;
+}
+
 /**
  * Prefix of every checkpoint database. Deliberately OUTSIDE the dev prefix: a
  * dev-prefixed name is listed as a worktree clone, reported as an orphan and swept,

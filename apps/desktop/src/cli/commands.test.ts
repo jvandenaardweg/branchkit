@@ -54,6 +54,28 @@ describe("runEnsure", () => {
     expect(JSON.parse(lines[0])).toMatchObject({ dbName: "app_wt_feature_foo" });
   });
 
+  it("--fresh refreshes the snapshot from base before cloning", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
+
+    await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
+
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+  });
+
+  it("--fresh leaves the snapshot alone when the database already exists (nothing is cloned)", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    const wt = await tmpWorktree();
+
+    await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
+
+    expect(pg.dumps).toEqual([]);
+  });
+
   it("refuses a detached HEAD worktree", async () => {
     const { deps } = fakeDeps({ branch: null });
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);

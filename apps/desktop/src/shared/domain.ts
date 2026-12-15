@@ -112,6 +112,7 @@ import type {
   SqlStatement,
 } from "@branchkit/core/migration-sql";
 import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
+import type { SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 // Naming/migration/provenance/drift types are owned by @branchkit/core so the read
 // side (this contract) can never drift from the write side (setDbComment / the naming
 // helpers / the migration assessment). Imported for local use and re-exported so every
@@ -138,6 +139,7 @@ export type {
   NamingSettings,
   RowDiff,
   RowDiffBucket,
+  SnapshotDataFreshness,
   SnapshotDrift,
   SqlSeverity,
   SqlStatement,
@@ -152,6 +154,8 @@ export interface BaseLikeNode {
   collationMismatch: CollationMismatch | null;
   connectionString: string;
   connections: number;
+  /** Snapshot only: whether base has rows written since the snapshot was taken; null for base. */
+  dataFreshness: SnapshotDataFreshness | null;
   drift: SnapshotDrift | null;
   exists: boolean;
   meta: DbMeta;

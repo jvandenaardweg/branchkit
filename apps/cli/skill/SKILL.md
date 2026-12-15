@@ -32,7 +32,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 ## Reading the result
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
-  object: `new` → `{name, url, envFile, from?}`; `ls` → `{databases: [{name, branch,
+  object: `new` → `{name, url, envFile, from?, snapshot}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`;
   `tree` → `{databases}`, a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
@@ -56,6 +56,11 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 - **The first `new` in a project is slow**: it builds the clone template with
   `pg_dump | pg_restore`, which must be the same major version as the server. Every later
   command is a fast template copy.
+- **"base has ~N rows written since the snapshot"** (stderr, on `new` or `reset`) means
+  the clone template is older than the base's data: the new database lacks those rows.
+  The schema is never stale — that is refreshed automatically. When the task needs the
+  base's latest data, rerun with `--fresh` (`reset --fresh --yes` for an existing
+  database): it refreshes the template first, which takes as long as the first `new`.
 - **`reset` goes back to the base's data, not to your last good state.** To undo your own
   changes, restore a checkpoint.
 - **"points at a remote host"** means the connection string is not this machine. The
