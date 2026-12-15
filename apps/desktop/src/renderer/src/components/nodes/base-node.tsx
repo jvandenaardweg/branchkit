@@ -29,7 +29,7 @@ function baseLikeStatus(data: BaseFlowNode["data"]): { status: string; tone: Sta
     if (collation) {
       return { status: `collation version mismatch (${collation.label})`, tone: collation.tone };
     }
-    const drift = snapshotDriftStatus(data.drift ?? null);
+    const drift = snapshotDriftStatus(data.drift ?? null, data.dataFreshness ?? null);
     return { status: drift.summary, tone: drift.tone };
   }
   if (collation) {
