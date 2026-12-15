@@ -37,6 +37,12 @@ export interface CatalogDb {
   /** Collation version stamped at CREATE DATABASE time (datcollversion); null on PG < 15. */
   recordedCollversion: string | null;
   sizeBytes: number;
+  /**
+   * Cumulative rows written (pg_stat_database inserted + updated + deleted) as a
+   * decimal string; null when the database has no statistics row. Feeds
+   * snapshotDataFreshness (@branchkit/core/snapshot-freshness).
+   */
+  writes?: string | null;
 }
 
 /** Connection-level error codes meaning "Postgres isn't reachable" (vs a query problem). */
@@ -275,13 +281,15 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       name: string;
       recorded_collversion: string | null;
       size_bytes: string;
+      writes: string | null;
     }>(
       `SELECT
          d.datname AS name,
          pg_database_size(d.datname) AS size_bytes,
          shobj_description(d.oid, 'pg_database') AS comment,
          ${collationColumns}
-         (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections
+         (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections,
+         (SELECT (s.tup_inserted + s.tup_updated + s.tup_deleted)::text FROM pg_stat_database s WHERE s.datid = d.oid) AS writes
        FROM pg_database d
        WHERE d.datistemplate = false AND d.datallowconn = true ${filter}
        ORDER BY d.datname;`,
@@ -294,6 +302,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       name: row.name,
       recordedCollversion: row.recorded_collversion ?? null,
       sizeBytes: Number(row.size_bytes),
+      writes: row.writes ?? null,
     }));
   });
 }

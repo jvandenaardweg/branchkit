@@ -21,6 +21,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
+| `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. | no |
@@ -47,6 +48,13 @@ prints the plain `tree`, so scripts and agents see no change.
 
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
+
+The snapshot is a cache of base. Its schema is kept in step automatically: a clone
+refreshes it first when base's migrations differ. Its data is not, because a refresh is
+a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base has rows
+written since the snapshot was taken (read from Postgres' own write statistics, without
+touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
+copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
