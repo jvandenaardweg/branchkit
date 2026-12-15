@@ -16,12 +16,14 @@ import { listCheckpoints, listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
+import { readDbWriteCount } from "./snapshot-freshness";
 import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
   backupDbName,
   backupDbPrefix,
+  CHECKPOINT_DB_PREFIX,
   checkpointDbName,
   isBackupDbName,
   isWorktreeCloneDbName,
@@ -29,6 +31,7 @@ import {
   type NamingConfig,
   shadowDbNameFor,
   slugifyCheckpointName,
+  snapshotStagingDbName,
 } from "./worktree-naming";
 
 // assertNamingSafe now lives in the dependency-free worktree-naming module (so the
@@ -53,9 +56,10 @@ export interface WorktreeOpsContext {
   naming: NamingConfig;
   onEvent: OnEvent;
   /**
-   * Fired the moment an operation is about to mutate the snapshot DB (drop +
-   * recreate). Failures before this point leave the snapshot intact, so callers
-   * tracking snapshot health must not attribute them to the snapshot.
+   * Fired the moment an operation is about to replace the snapshot DB (the new copy
+   * is complete in a staging database and is swapped in next). Failures before this
+   * point leave the snapshot intact, so callers tracking snapshot health must not
+   * attribute them to the snapshot.
    */
   onSnapshotRebuildStart?: () => void;
   tools: PgToolRunner;
@@ -218,16 +222,48 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
  */
 async function rebuildSnapshotStep(ctx: WorktreeOpsContext, clone: "dump" | "template"): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
+  const staging = snapshotStagingTarget(ctx.naming);
   const method = clone === "template" ? "TEMPLATE" : "pg_dump | pg_restore";
   await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (${method})`, async () => {
-    ctx.onSnapshotRebuildStart?.();
+    // Read before the copy: a write landing during it then reads as "base changed",
+    // never as a snapshot that silently lacks it.
+    const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
+    // Build beside the snapshot, then swap: a failed or interrupted copy leaves the
+    // current snapshot in place (a leftover staging DB is dropped by the next copy).
     if (clone === "template") {
-      await cloneViaTemplate(ctx, baseDbName, snapshotDbName);
+      await cloneViaTemplate(ctx, baseDbName, staging);
     } else {
-      await cloneViaDump(ctx, baseDbName, snapshotDbName);
+      await cloneViaDump(ctx, baseDbName, staging);
     }
-    await setDbComment(ctx.connector, snapshotDbName, { snapshotAt: nowIso() });
+    await setDbComment(ctx.connector, staging, { baseWrites: baseWrites ?? undefined, snapshotAt: nowIso() });
+    ctx.onSnapshotRebuildStart?.();
+    // Two statements, not one: ALTER DATABASE … RENAME cannot run in a transaction block.
+    // The comment lives on the database's oid, so it survives the rename.
+    await ctx.connector.withClient("postgres", async (client) => {
+      await client.query(dropDatabaseSql(snapshotDbName));
+      await client.query(`ALTER DATABASE "${staging}" RENAME TO "${snapshotDbName}";`);
+    });
   });
+}
+
+/**
+ * The staging database a snapshot refresh copies into, refused when it would collide
+ * with one of the project's other names (base, a worktree clone, a backup, a checkpoint)
+ * — the copy drops any existing database of that name first.
+ */
+function snapshotStagingTarget(naming: NamingConfig): string {
+  const staging = snapshotStagingDbName(naming);
+  assertSafeIdentifier("snapshot staging database", staging);
+  if (
+    staging === naming.baseDbName ||
+    staging === naming.snapshotDbName ||
+    staging.startsWith(naming.devDbPrefix) ||
+    staging.startsWith(backupDbPrefix(naming)) ||
+    staging.startsWith(CHECKPOINT_DB_PREFIX)
+  ) {
+    throw new RefusalError(`refusing to refresh the snapshot: its staging name "${staging}" collides with this project's database naming`);
+  }
+  return staging;
 }
 
 /** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
