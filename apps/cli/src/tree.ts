@@ -1,0 +1,299 @@
+/**
+ * The `tree` overview: every database of a project, placed under the one it came
+ * from. Pure — {@link buildTree} turns catalog rows and git worktrees into flat rows
+ * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
+ */
+import { styleText } from "node:util";
+
+import { type MigrationStatus, migrationPillLabel, type StatusTone } from "@branchkit/core/promote-presentation";
+import {
+  devDbNameForBranch,
+  findOrphanDbNames,
+  isBackupDbName,
+  isWorktreeCloneDbName,
+  type NamingConfig,
+  parseBackupTimestamp,
+} from "@branchkit/core/worktree-naming";
+import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
+
+export interface TreeDb {
+  /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */
+  at: string | null;
+  branch: string | null;
+  /** A checkpoint's label; null for every other role. */
+  checkpoint: string | null;
+  /** The database the worktree this command runs in works on. */
+  current: boolean;
+  /** Provenance: the database it was copied from, even when that one is gone. */
+  from: string | null;
+  /** Null when there is nothing to compare: no worktree, or no migration tool. */
+  migrations: MigrationStatus | null;
+  name: string;
+  /** A branch database no live worktree claims. */
+  orphan: boolean;
+  /** The database it is drawn under — always one in the tree, or null for base. */
+  parent: string | null;
+  /** The worktree's directory. */
+  path: string | null;
+  pinned: boolean;
+  role: "backup" | "base" | "branch" | "checkpoint" | "snapshot";
+  sizeBytes: number | null;
+}
+
+export interface TreeInput {
+  catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number }>;
+  checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
+  /** The database the invoking worktree works on; null on a detached HEAD. */
+  currentDb: string | null;
+  naming: NamingConfig;
+  worktrees: Array<{ branch: string | null; isMain: boolean; path: string }>;
+}
+
+/**
+ * Point every branch database at a parent that leads to `root`. Provenance alone
+ * cannot: the source may have been dropped, and `rm` + `new --from` can leave two
+ * databases each naming the other as its source. Either way the database hangs under
+ * the root, so nothing on the server is ever missing from the tree.
+ */
+function resolveParents(branches: TreeDb[], root: string): void {
+  const byName = new Map(branches.map((db) => [db.name, db]));
+  for (const db of branches) {
+    db.parent = db.from !== null && db.from !== db.name && byName.has(db.from) ? db.from : root;
+  }
+  for (const db of branches) {
+    const seen = new Set([db.name]);
+    let parent = byName.get(db.parent ?? root);
+    while (parent && !seen.has(parent.name)) {
+      seen.add(parent.name);
+      parent = byName.get(parent.parent ?? root);
+    }
+    if (parent?.name === db.name) {
+      db.parent = root;
+    }
+  }
+}
+
+export function buildTree({ catalog, checkpoints, currentDb, naming, worktrees }: TreeInput): TreeDb[] {
+  const worktreeByDb = new Map<string, { branch: string; path: string }>();
+  for (const { branch, path } of worktrees) {
+    if (branch !== null) {
+      worktreeByDb.set(devDbNameForBranch(branch, naming), { branch, path });
+    }
+  }
+  const liveBranches = worktrees.flatMap((w) => (w.branch === null ? [] : [w.branch]));
+  const orphans = new Set(
+    findOrphanDbNames(
+      catalog.map((db) => db.name),
+      liveBranches,
+      naming
+    )
+  );
+  const row = (name: string, role: TreeDb["role"], fields: Partial<TreeDb>): TreeDb => ({
+    at: null,
+    branch: null,
+    checkpoint: null,
+    current: name === currentDb,
+    from: null,
+    migrations: null,
+    name,
+    orphan: false,
+    parent: null,
+    path: null,
+    pinned: false,
+    role,
+    sizeBytes: null,
+    ...fields,
+  });
+
+  const primary = worktrees.find((w) => w.isMain);
+  const base = row(naming.baseDbName, "base", {
+    branch: primary?.branch ?? null,
+    path: primary?.path ?? null,
+    sizeBytes: catalog.find((db) => db.name === naming.baseDbName)?.sizeBytes ?? null,
+  });
+  const backups = catalog
+    .filter((db) => isBackupDbName(db.name, naming))
+    .map((db) => row(db.name, "backup", { at: parseBackupTimestamp(db.name, naming), parent: base.name, sizeBytes: db.sizeBytes }));
+  const snapshots = catalog
+    .filter((db) => db.name === naming.snapshotDbName)
+    .map((db) => row(db.name, "snapshot", { at: db.meta.snapshotAt ?? null, parent: base.name, sizeBytes: db.sizeBytes }));
+  const root = snapshots[0]?.name ?? base.name;
+
+  const branches = catalog
+    .filter((db) => isWorktreeCloneDbName(db.name, naming) && !db.meta.shadowOf)
+    .map((db) =>
+      row(db.name, "branch", {
+        at: db.meta.clonedAt ?? null,
+        from: db.meta.clonedFrom ?? null,
+        orphan: orphans.has(db.name),
+        pinned: Boolean(db.meta.protectedAt),
+        sizeBytes: db.sizeBytes,
+        ...worktreeByDb.get(db.name),
+      })
+    )
+    .sort((a, b) => Number(a.orphan) - Number(b.orphan) || a.name.localeCompare(b.name));
+  resolveParents(branches, root);
+
+  const branchNames = new Set(branches.map((db) => db.name));
+  const saved = checkpoints
+    .map((c) =>
+      row(c.dbName, "checkpoint", {
+        at: c.savedAt,
+        checkpoint: c.name,
+        from: c.of,
+        parent: branchNames.has(c.of) ? c.of : root,
+        sizeBytes: c.sizeBytes,
+      })
+    )
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+  return [base, ...backups, ...snapshots, ...saved, ...branches];
+}
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+export function formatSize(bytes: number): string {
+  const exponent = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1) : 0;
+  const value = bytes / 1024 ** exponent;
+  return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${UNITS[exponent]}`;
+}
+
+export function formatAge(iso: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (Number.isNaN(minutes)) {
+    return "at an unknown time";
+  }
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+  return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
+}
+
+type Style = Parameters<typeof styleText>[0];
+
+const TONE_STYLE: Record<StatusTone, Style> = { amber: "yellow", green: "green", muted: "dim", red: "red" };
+
+export interface RenderOptions {
+  color: boolean;
+  /** Terminal width to fit into; undefined (piped) never shortens a line. */
+  columns?: number;
+  home: string;
+  naming: NamingConfig;
+  now: number;
+  project: string;
+  /** e.g. `localhost:5432 · PostgreSQL 18`. */
+  server: string;
+}
+
+function glyph(db: TreeDb): { char: string; style: Style } {
+  switch (db.role) {
+    case "base":
+      return { char: "●", style: "blue" };
+    case "backup":
+      return { char: "◇", style: "dim" };
+    case "snapshot":
+      return { char: "◌", style: "dim" };
+    case "checkpoint":
+      return { char: "◆", style: "magenta" };
+    default:
+      return db.orphan ? { char: "○", style: "dim" } : { char: "●", style: "green" };
+  }
+}
+
+function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
+  const path = db.path !== null && (db.path === home || db.path.startsWith(`${home}/`)) ? `~${db.path.slice(home.length)}` : db.path;
+  const age = db.at === null ? null : formatAge(db.at, now);
+  // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).
+  const lost = db.from !== null && db.from !== db.parent && db.from !== naming.snapshotDbName;
+  const parts: Record<TreeDb["role"], Array<string | false | null>> = {
+    backup: ["backup", age],
+    base: ["base", db.branch, path, db.sizeBytes === null && "database not found"],
+    branch: [
+      db.orphan ? "no worktree" : db.branch,
+      db.orphan ? age && `created ${age}` : path,
+      lost && `forked from ${db.from}`,
+      db.pinned && "pinned",
+    ],
+    checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
+    snapshot: ["snapshot", age && `refreshed ${age}`],
+  };
+  return parts[db.role].filter(Boolean).join(" · ");
+}
+
+function status(db: TreeDb): { style: Style; text: string } | null {
+  if (db.orphan) {
+    return { style: "magenta", text: "orphan" };
+  }
+  if (db.migrations === null) {
+    return null;
+  }
+  const label = migrationPillLabel(db.migrations);
+  return { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
+}
+
+/** Cut from the middle: a row starts with its branch and ends with the directory's own name. */
+function shorten(text: string, width: number): string {
+  if (text.length <= width) {
+    return text;
+  }
+  const tail = Math.ceil((width - 1) / 2);
+  return `${text.slice(0, width - 1 - tail)}…${text.slice(-tail)}`;
+}
+
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
+  // validateStream: false — whether to colour is the caller's decision, not stdout's.
+  const paint = (style: Style, text: string): string =>
+    options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+
+  const lines: Array<{ db: TreeDb; prefix: string }> = [];
+  const walk = (db: TreeDb, prefix: string, childPrefix: string): void => {
+    lines.push({ db, prefix });
+    const children = dbs.filter((child) => child.parent === db.name);
+    for (const [index, child] of children.entries()) {
+      const last = index === children.length - 1;
+      walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
+    }
+  };
+  for (const db of dbs.filter((candidate) => candidate.parent === null)) {
+    walk(db, "", "");
+  }
+
+  const rows = lines.map(({ db, prefix }) => ({
+    db,
+    detail: detail(db, options),
+    name: db.checkpoint ?? db.name,
+    prefix,
+    size: db.sizeBytes === null ? "-" : formatSize(db.sizeBytes),
+    status: status(db),
+  }));
+  const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + r.name.length));
+  const sizeWidth = Math.max(...rows.map((r) => r.size.length));
+  const here = "  ← here";
+  const tailWidth = Math.max(...rows.map((r) => (r.status ? r.status.text.length + 2 : 0) + (r.db.current ? here.length : 0)));
+  const room = options.columns === undefined ? Number.POSITIVE_INFINITY : options.columns - nameWidth - sizeWidth - 4 - tailWidth;
+  const detailWidth = Math.min(Math.max(...rows.map((r) => r.detail.length)), Math.max(room, 16));
+
+  const body = rows.map((r) => {
+    const { char, style } = glyph(r.db);
+    const shortened = shorten(r.detail, detailWidth);
+    const namePad = " ".repeat(nameWidth - r.prefix.length - 2 - r.name.length);
+    const tail = `${r.status ? `  ${paint(r.status.style, r.status.text)}` : ""}${r.db.current ? paint("green", here) : ""}`;
+    return [
+      `${paint("dim", r.prefix)}${paint(style, char)} ${r.db.current ? paint("bold", r.name) : r.name}${namePad}`,
+      paint("dim", r.size.padStart(sizeWidth)),
+      `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - shortened.length)}${tail}`,
+    ].join("  ");
+  });
+
+  const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
+  const summary = [
+    options.server,
+    `${plural(dbs.length - checkpoints, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
+    formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
+  ].join("  ·  ");
+  return [`${paint("bold", options.project)}  ${paint("dim", `·  ${summary}`)}`, "", ...body].join("\n");
+}

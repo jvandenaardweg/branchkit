@@ -1,0 +1,139 @@
+/**
+ * The command tree (commander): argv → verb routing, help, and the exit-code
+ * contract the desktop-bundled CLI also uses — 0 success, 1 operation failed,
+ * 2 usage error or guard refusal.
+ */
+import { createInterface } from "node:readline/promises";
+
+import { isRefusalError, RefusalError } from "@branchkit/core/errors";
+import { Command, CommanderError } from "commander";
+
+import type { Globals, Io } from "./commands";
+
+type Commands = typeof import("./commands");
+
+// Injected by scripts/bundle.mjs (esbuild define) in the shipped bundle; dev runs show "dev".
+declare const __BRANCHKIT_VERSION__: string | undefined;
+const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION__ : "dev";
+
+export function defaultIo(): Io {
+  return {
+    color: process.stdout.isTTY && !process.env.NO_COLOR,
+    columns: process.stdout.isTTY ? process.stdout.columns : undefined,
+    async confirm(prompt) {
+      if (!process.stdin.isTTY) {
+        throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+      }
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      try {
+        return /^y(es)?$/i.test((await rl.question(`${prompt} Continue? [y/N] `)).trim());
+      } finally {
+        rl.close();
+      }
+    },
+    err: (line) => process.stderr.write(`${line}\n`),
+    out: (line) => process.stdout.write(`${line}\n`),
+  };
+}
+
+export function buildProgram(io: Io): Command {
+  const program = new Command();
+  // Commands load lazily: `--help` must not pay for the pg driver and core's ops.
+  // Commander calls an action with (...positionals, options, command).
+  const run =
+    <A extends unknown[]>(body: (cmds: Commands, globals: Globals, ...args: A) => Promise<void>) =>
+    async (...args: unknown[]): Promise<void> => {
+      const command = args.at(-1) as Command;
+      await body(await import("./commands"), command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+    };
+
+  program
+    .name("branchkit")
+    .version(VERSION, "-v, --version", "print the version")
+    .description("Database branching for local Postgres: every git worktree gets its own database, cloned from your dev database.")
+    .option("--worktree <path>", "the worktree to act on (default: the current directory)")
+    .option("--url <connection-string>", "base database URL (default: $DATABASE_URL, then DATABASE_URL in the primary checkout's .env)")
+    .option("--allow-remote", "accept a connection string whose host is not this machine", false)
+    .option("--json", "print the result as one JSON object on stdout", false)
+    .option("-y, --yes", "skip the confirmation of destructive commands", false)
+    .exitOverride()
+    .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) });
+
+  program
+    .command("new")
+    .description("create this worktree's database (if missing) and write its URL into .env.local")
+    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
+    .action(run<[{ from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
+
+  program
+    .command("ls")
+    .description("list this project's branch databases")
+    .action(run((cmds, globals) => cmds.runLs(globals, io)));
+
+  program
+    .command("tree")
+    .description("show every database of this project under the one it came from, with its worktree, size and migration state")
+    .action(run((cmds, globals) => cmds.runTree(globals, io)));
+
+  program
+    .command("reset")
+    .description("replace this worktree's database with a fresh clone (destructive)")
+    .action(run((cmds, globals) => cmds.runReset(globals, io)));
+
+  program
+    .command("rm")
+    .description("drop this worktree's database and its checkpoints (destructive)")
+    .action(run((cmds, globals) => cmds.runRm(globals, io)));
+
+  const checkpoint = program.command("checkpoint").description("save points of this worktree's database: save, roll back in place");
+  checkpoint
+    .command("save <name>")
+    .description("save a checkpoint (briefly disconnects the database's clients)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointSave(globals, io, name)));
+  checkpoint
+    .command("restore <name>")
+    .description("roll the database back to a checkpoint, in place (destructive)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRestore(globals, io, name)));
+  checkpoint
+    .command("ls")
+    .description("list this database's checkpoints")
+    .action(run((cmds, globals) => cmds.runCheckpointLs(globals, io)));
+  checkpoint
+    .command("rm <name>")
+    .description("drop a checkpoint (destructive)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRm(globals, io, name)));
+
+  const skill = program
+    .command("skill")
+    .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
+    .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
+  skill
+    .command("install")
+    .description("install the skill for Claude Code, and link it for Codex and OpenCode when they are installed")
+    .action(async (_opts: unknown, command: Command) => {
+      const result = (await import("./skill")).installSkill();
+      const lines = [
+        `installed ${result.path}`,
+        ...result.linked.map((l) => `linked ${l}`),
+        ...result.skipped.map((l) => `skipped ${l} (not a link)`),
+      ];
+      io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
+    });
+
+  return program;
+}
+
+/** Run one invocation; never rejects — every outcome is an exit code. */
+export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
+  try {
+    await buildProgram(io).parseAsync(argv, { from: "user" });
+    return 0;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // Help and --version exit through here too (exitCode 0); usage errors are 2.
+      return error.exitCode === 0 ? 0 : 2;
+    }
+    io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
+    return isRefusalError(error) ? 2 : 1;
+  }
+}
