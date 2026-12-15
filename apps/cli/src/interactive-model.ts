@@ -318,6 +318,12 @@ export function activityLines(activity: Activity, now: number): Array<{ label: s
   ];
 }
 
+/** The checkpoint name prompt's editable default: the local time, e.g. `2026-12-15-1618`. */
+export function defaultCheckpointName(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
 /** What the footer shows under the tree. */
 export type Prompt =
   | { kind: "confirm"; question: string }
@@ -329,13 +335,15 @@ export interface Frame {
   color: boolean;
   /** One line on the actions running in the background; null when none is. */
   busy: string | null;
+  /** The row of the worktree you are in (marked ⌂); -1 when it has none. */
+  here: number;
   /** The column titles above the rows. */
   columns: string;
   /** The selected row's detail panel (detailLines), or a running action's (activityLines). */
   details: Array<{ label: string; value: string }>;
   header: string;
   prompt: Prompt | null;
-  /** Each row already drawn by treeView, to the width less the two-column gutter. */
+  /** Each row already drawn by tableView, to the width less the four-column gutter. */
   rows: string[];
   selected: number;
   /** The first row shown; the caller keeps it, so the view scrolls only when it has to. */
@@ -363,7 +371,8 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   }
   const visible = frame.rows.slice(top, top + room).map((row, index) => {
     const selected = top + index === frame.selected;
-    return `${selected ? paint("cyan", "❯ ") : "  "}${row}`;
+    // Two gutter columns that never share a meaning: the cursor, then where you are.
+    return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
   const more = frame.rows.length > room ? paint("dim", `  (${frame.selected + 1}/${frame.rows.length})`) : "";
   // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`.
@@ -394,7 +403,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     lines: [
       frame.header + more,
       "",
-      `  ${frame.columns}`,
+      `    ${frame.columns}`,
       ...visible,
       rule,
       ...panel,
@@ -413,7 +422,7 @@ function promptLine(prompt: Prompt | null, paint: (style: Parameters<typeof styl
     case "confirm":
       return `${paint("yellow", prompt.question)} ${paint("bold", "[y/N]")}`;
     case "input":
-      return `${prompt.label}: ${prompt.value}${paint("inverse", " ")}  ${paint("dim", "enter save  esc cancel")}`;
+      return `${prompt.label}: ${prompt.value}${paint("inverse", " ")}  ${paint("dim", "enter save  ctrl+u clear  esc cancel")}`;
     case "status":
       return paint(prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim", prompt.text);
     default:
