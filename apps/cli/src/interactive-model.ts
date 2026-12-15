@@ -376,7 +376,7 @@ const MOVE_HELP: Array<[string, string]> = [
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, busy, prompt
+  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, blank, status
   const room = Math.max(1, height - 9 - DETAIL_HEIGHT);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
   if (frame.selected < top) {
@@ -417,8 +417,12 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
       rule,
       ` ${paint("dim", "ACTIONS")}  ${actions === "" ? paint("dim", "none here") : actions}`,
       ` ${paint("dim", "MOVE   ")}  ${move}`,
-      frame.busy === null ? "" : paint("cyan", frame.busy),
-      promptLine(frame.prompt, paint),
+      "",
+      // One fixed spot for every status: a question or input first (it waits on you), then
+      // the running actions' progress, then the last outcome once nothing runs.
+      frame.busy !== null && frame.prompt?.kind !== "confirm" && frame.prompt?.kind !== "input"
+        ? paint("cyan", frame.busy)
+        : promptLine(frame.prompt, paint),
     ],
     top,
   };

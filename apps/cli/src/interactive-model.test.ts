@@ -137,6 +137,15 @@ describe("layoutFrame", () => {
     width: 10,
   });
 
+  it("shows progress and outcomes on one fixed line, yielding it to a question", () => {
+    const at = (patch: Partial<Frame>): string | undefined => layoutFrame({ ...frame(1), ...patch }, 40).lines.at(-1);
+    const busy = "⠋ running: refresh from base  ·  3s";
+
+    expect(at({ busy, prompt: { kind: "status", text: "pinned x", tone: "ok" } })).toBe(busy);
+    expect(at({ busy: null, prompt: { kind: "status", text: "refreshed x", tone: "ok" } })).toBe("refreshed x");
+    expect(at({ busy })).toBe("Drop it? [y/N]");
+  });
+
   it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
     const { lines } = layoutFrame(frame(1), 40);
 
