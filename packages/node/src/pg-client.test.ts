@@ -142,10 +142,26 @@ describe("listDatabases", () => {
 
   it("maps catalog rows to numeric fields", async () => {
     const { connector } = captureConnector([
-      { name: "app_dev", size_bytes: "1024", comment: null, connections: "2", recorded_collversion: "2.36", actual_collversion: "2.41" },
+      {
+        name: "app_dev",
+        size_bytes: "1024",
+        comment: null,
+        connections: "2",
+        recorded_collversion: "2.36",
+        actual_collversion: "2.41",
+        writes: "77",
+      },
     ]);
     await expect(listDatabases(connector, NAMING)).resolves.toEqual([
-      { actualCollversion: "2.41", comment: null, connections: 2, name: "app_dev", recordedCollversion: "2.36", sizeBytes: 1024 },
+      {
+        actualCollversion: "2.41",
+        comment: null,
+        connections: 2,
+        name: "app_dev",
+        recordedCollversion: "2.36",
+        sizeBytes: 1024,
+        writes: "77",
+      },
     ]);
   });
 
