@@ -5,7 +5,10 @@
  */
 import { styleText } from "node:util";
 
-import type { TreeDb } from "./tree";
+import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
+import { migrationPillLabel } from "@branchkit/core/promote-presentation";
+
+import { formatAge, formatSize, type TreeDb } from "./tree";
 
 export type ActionId = "backup" | "checkpoint" | "copy" | "drop" | "env" | "fork" | "new" | "pin" | "refresh" | "reset" | "restore";
 
@@ -13,6 +16,8 @@ export interface Action {
   id: ActionId;
   key: string;
   label: string;
+  /** Set while a running action holds a database this one would touch. */
+  locked?: boolean;
 }
 
 /** Where the invoking worktree stands, which decides whether it can still get a database. */
@@ -25,6 +30,86 @@ export interface Scope {
 /** True when this worktree is a linked worktree whose database does not exist yet. */
 export function canProvisionHere(dbs: TreeDb[], scope: Scope): boolean {
   return !scope.isPrimaryCheckout && scope.currentDb !== null && !dbs.some((db) => db.name === scope.currentDb);
+}
+
+/** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
+export const hasUrl = (db: TreeDb | undefined): db is TreeDb => db?.role === "base" || db?.role === "branch";
+
+/** Whether a worktree's env file carries this database's URL. */
+export interface EnvState {
+  /** The file `e` writes, relative to the worktree. */
+  file: string;
+  state: "elsewhere" | "here" | "unset";
+}
+
+export interface DetailInput {
+  /** The env-file check for a branch row with a worktree; null otherwise. */
+  env: EnvState | null;
+  home: string;
+  now: number;
+  /** The row's connection string, shown in full (local dev databases); ignored for rows without one. */
+  url: string;
+}
+
+/** Rows the detail panel always takes, so the tree above it never jumps as the selection moves. */
+export const DETAIL_HEIGHT = 7;
+
+/** The detail panel for the selected row: a title, then label/value pairs. */
+export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
+  if (db === undefined) {
+    return [];
+  }
+  const tilde = (path: string): string =>
+    path === input.home || path.startsWith(`${input.home}/`) ? `~${path.slice(input.home.length)}` : path;
+  const age = db.at === null ? null : formatAge(db.at, input.now);
+  const size = db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes);
+  const rows: Array<[string, string | false | null]> = [];
+  if (hasUrl(db)) {
+    rows.push(["URL", input.url]);
+  }
+  switch (db.role) {
+    case "base":
+      rows.push(
+        ["Worktree", db.path && `${tilde(db.path)}${db.branch ? `  (${db.branch})` : ""}`],
+        ["Role", "base: your dev database, the source of every clone"],
+        ["Size", size]
+      );
+      break;
+    case "branch": {
+      const checkpoints = dbs.filter((other) => other.role === "checkpoint" && other.from === db.name).map((other) => other.checkpoint);
+      const env =
+        input.env &&
+        {
+          elsewhere: `${input.env.file}  ✗ points at another database (e fixes it)`,
+          here: `${input.env.file}  ✓ points here`,
+          unset: `${input.env.file}  ✗ no DATABASE_URL yet (e writes it)`,
+        }[input.env.state];
+      const migrations = db.migrations && migrationPillLabel(db.migrations);
+      rows.push(
+        ["Worktree", db.orphan ? "none: its worktree is gone (orphan)" : db.path && `${tilde(db.path)}  (${db.branch})`],
+        ["Env file", env],
+        ["From", [db.from, age && `created ${age}`, size, db.pinned && "pinned"].filter(Boolean).join(" · ")],
+        ["Migrations", migrations && `${migrations.glyph} ${migrations.text}`],
+        ["Checkpoints", checkpoints.join(", ") || "none"]
+      );
+      break;
+    }
+    case "snapshot":
+      rows.push(["Role", "idle copy of base that new databases are cloned from"], ["Refreshed", age], ["Size", size]);
+      break;
+    case "backup":
+      rows.push(["Role", "copy of base taken before a promote or restore"], ["Taken", age], ["Size", size]);
+      break;
+    case "checkpoint":
+      rows.push(["Of", db.parent === db.from ? db.from : `${db.from} (dropped)`], ["Saved", age], ["Database", db.name], ["Size", size]);
+      break;
+    default:
+      break;
+  }
+  return [
+    { label: "", value: db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name },
+    ...rows.flatMap(([label, value]) => (value ? [{ label, value }] : [])),
+  ].slice(0, DETAIL_HEIGHT);
 }
 
 /** A checkpoint whose database was dropped hangs elsewhere and has nothing to roll back. */
@@ -74,6 +159,45 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
   return actions.filter((action): action is Action => action !== false);
 }
 
+/**
+ * The databases an action reads or rewrites. Actions run in the background, and one
+ * whose set meets a running action's waits (is locked) — so a restore leaves
+ * navigation, copying and every unrelated database free. Copy and the env file touch
+ * no database and are never locked.
+ */
+export function touchedBy(
+  action: ActionId,
+  db: TreeDb,
+  dbs: TreeDb[],
+  scope: Scope,
+  naming: { baseDbName: string; snapshotDbName: string }
+): string[] {
+  const checkpointsOf = (name: string): string[] =>
+    dbs.filter((other) => other.role === "checkpoint" && other.from === name).map((other) => other.name);
+  const here = scope.currentDb ?? "";
+  switch (action) {
+    case "backup":
+      return [naming.baseDbName];
+    case "refresh":
+      return [naming.baseDbName, naming.snapshotDbName];
+    case "restore":
+      return db.role === "backup" ? [db.name, naming.baseDbName, naming.snapshotDbName] : [db.name, db.from ?? ""];
+    case "reset":
+      return [db.name, naming.snapshotDbName];
+    case "new":
+      return [here, naming.snapshotDbName];
+    case "fork":
+      return [db.name, here];
+    case "drop":
+      return [db.name, ...checkpointsOf(db.name)];
+    case "checkpoint":
+    case "pin":
+      return [db.name];
+    default:
+      return [];
+  }
+}
+
 /** The question a destructive action asks before it runs; null for the ones that need none. */
 export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], baseDbName: string): string | null {
   switch (action) {
@@ -99,6 +223,104 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
   }
 }
 
+/**
+ * A running action, shown in place of the detail panel: its steps as a checklist
+ * (core's step:start/step:done events, the same ones the desktop app's activity log
+ * draws) and the byte progress of a dump/restore — so a refresh or backup that takes
+ * minutes visibly moves.
+ */
+export interface Activity {
+  progress: { bytes: number; text: string; totalBytes: number | null } | null;
+  startedAt: number;
+  steps: Array<{ done: boolean; id: string; label: string }>;
+  title: string;
+  /** The latest warning core reported. */
+  warning: string | null;
+}
+
+export function startActivity(title: string, now: number): Activity {
+  return { progress: null, startedAt: now, steps: [], title, warning: null };
+}
+
+/** Fold one core event into the activity; returns whether anything visible changed. */
+export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean {
+  switch (event.type) {
+    case "step:start":
+      activity.steps.push({ done: false, id: event.step ?? event.data, label: event.data });
+      activity.progress = null;
+      return true;
+    case "step:done": {
+      const step = activity.steps.findLast((candidate) => candidate.id === (event.step ?? event.data) && !candidate.done);
+      if (step) {
+        step.done = true;
+      }
+      activity.progress = null;
+      return true;
+    }
+    case "progress":
+      activity.progress = { bytes: event.bytes ?? 0, text: event.data, totalBytes: event.totalBytes ?? null };
+      return true;
+    default:
+      if (event.data.startsWith("warning:")) {
+        activity.warning = event.data;
+        return true;
+      }
+      return false;
+  }
+}
+
+const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+export const spinnerFrame = (now: number): string => SPINNER[Math.floor(now / 100) % SPINNER.length];
+
+const BAR_WIDTH = 20;
+
+/** `████████░░░░░░░░░░░░`, never full before the copy is done (the total is an estimate). */
+export function progressBar(bytes: number, totalBytes: number): string {
+  const filled = Math.min(BAR_WIDTH - 1, Math.floor((bytes / totalBytes) * BAR_WIDTH));
+  return `${"█".repeat(filled)}${"░".repeat(BAR_WIDTH - filled)}`;
+}
+
+function formatElapsed(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+/** The busy line: the running action's current step and progress, e.g. `⠼ running: refresh … 7% · 3s (+1 more)`. */
+export function busyLine(activities: Activity[], now: number): string | null {
+  const [first] = activities;
+  if (first === undefined) {
+    return null;
+  }
+  const step = first.steps.findLast((candidate) => !candidate.done)?.label ?? first.title;
+  const more = activities.length > 1 ? `  (+${activities.length - 1} more)` : "";
+  return `${spinnerFrame(now)} running: ${step}${first.progress ? `  ${first.progress.text}` : ""}  ·  ${formatElapsed(now - first.startedAt)}${more}`;
+}
+
+/** The activity panel's lines (unpainted except by the caller), at most DETAIL_HEIGHT, the latest steps kept. */
+export function activityLines(activity: Activity, now: number): Array<{ label: string; value: string }> {
+  const spinner = spinnerFrame(now);
+  const steps = activity.steps.map((step, index) => {
+    const last = index === activity.steps.length - 1;
+    let line = `${step.done ? "✓" : spinner} ${step.label}`;
+    if (!step.done && last && activity.progress) {
+      const { bytes, text, totalBytes } = activity.progress;
+      line += `   ${totalBytes ? `${progressBar(bytes, totalBytes)} ` : ""}${text}`;
+    }
+    return { label: "step", value: line };
+  });
+  const tail = [
+    ...(activity.steps.length === 0 ? [{ label: "step", value: `${spinner} starting…` }] : []),
+    ...(activity.warning ? [{ label: "warning", value: activity.warning }] : []),
+  ];
+  const room = DETAIL_HEIGHT - 1 - tail.length;
+  return [
+    { label: "", value: `${activity.title}  ·  ${formatElapsed(now - activity.startedAt)}` },
+    ...steps.slice(Math.max(0, steps.length - room)),
+    ...tail,
+  ];
+}
+
 /** What the footer shows under the tree. */
 export type Prompt =
   | { kind: "confirm"; question: string }
@@ -108,6 +330,10 @@ export type Prompt =
 export interface Frame {
   actions: Action[];
   color: boolean;
+  /** One line on the actions running in the background; null when none is. */
+  busy: string | null;
+  /** The selected row's detail panel (detailLines), or a running action's (activityLines). */
+  details: Array<{ label: string; value: string }>;
   header: string;
   prompt: Prompt | null;
   /** Each row already drawn by treeView, to the width less the two-column gutter. */
@@ -115,6 +341,8 @@ export interface Frame {
   selected: number;
   /** The first row shown; the caller keeps it, so the view scrolls only when it has to. */
   top: number;
+  /** The terminal's width, for the panel's rules. */
+  width: number;
 }
 
 const KEYS_HELP = "↑↓ move  q quit";
@@ -123,8 +351,8 @@ const KEYS_HELP = "↑↓ move  q quit";
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  // header, blank, …rows…, blank, actions, prompt
-  const room = Math.max(1, height - 5);
+  // header, blank, …rows…, rule, …panel…, rule, actions, busy, prompt
+  const room = Math.max(1, height - 7 - DETAIL_HEIGHT);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
   if (frame.selected < top) {
     top = frame.selected;
@@ -136,14 +364,34 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     return `${selected ? paint("cyan", "❯ ") : "  "}${row}`;
   });
   const more = frame.rows.length > room ? paint("dim", `  (${frame.selected + 1}/${frame.rows.length})`) : "";
-  const actions = frame.actions.map((action) => `${paint("bold", action.key)} ${action.label}`).join("  ");
+  const actions = frame.actions
+    .map((action) => (action.locked ? paint("dim", `${action.key} ${action.label}`) : `${paint("bold", action.key)} ${action.label}`))
+    .join("  ");
+  const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
+  const labelled = frame.details.filter((detail) => detail.label !== "step" && detail.label !== "warning");
+  const labelWidth = Math.max(0, ...labelled.map((detail) => detail.label.length));
+  const panel = [
+    ...frame.details.map(({ label, value }) => {
+      if (label === "") {
+        return ` ${paint("bold", value)}`;
+      }
+      if (label === "step") {
+        return ` ${value.startsWith("✓") ? paint("green", "✓") + value.slice(1) : paint("cyan", value.slice(0, 1)) + value.slice(1)}`;
+      }
+      return label === "warning" ? ` ${paint("yellow", value)}` : ` ${paint("dim", label.padEnd(labelWidth))}  ${value}`;
+    }),
+    ...Array.from({ length: Math.max(0, DETAIL_HEIGHT - frame.details.length) }, () => ""),
+  ];
   return {
     lines: [
       frame.header + more,
       "",
       ...visible,
-      "",
+      rule,
+      ...panel,
+      rule,
       `${actions}${actions === "" ? "" : "   "}${paint("dim", KEYS_HELP)}`,
+      frame.busy === null ? "" : paint("cyan", frame.busy),
       promptLine(frame.prompt, paint),
     ],
     top,

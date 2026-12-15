@@ -250,10 +250,15 @@ suite("standalone CLI against a real Postgres", () => {
         copied.push(text);
         return Promise.resolve("tool");
       },
-      drain: () => [],
       enter: () => undefined,
       leave: () => undefined,
-      readKey: () => Promise.resolve(keys.shift() ?? { name: "q" }),
+      // Actions run in the background; a script waits for each to finish before its next key.
+      readKey: async () => {
+        while (frames.at(-1)?.includes("running:")) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return keys.shift() ?? { name: "q" };
+      },
       rows: () => 40,
       write: (text) => frames.push(text),
     };
@@ -271,6 +276,10 @@ suite("standalone CLI against a real Postgres", () => {
     expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
     expect(frames.some((frame) => frame.includes(`saved ckpt_${HOTFIX_DB}_mid`))).toBe(true);
     expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
+    // The detail panel: the full connection string, and the env file going from unset to pointing here.
+    expect(frames[0]).toContain(`URL          ${uriFor(HOTFIX_DB)}`);
+    expect(frames[0]).toContain(".env.local  ✗ no DATABASE_URL yet (e writes it)");
+    expect(frames.at(-1)).toContain(".env.local  ✓ points here");
     const names = await dbNames();
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
