@@ -18,6 +18,8 @@ const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION_
 
 export function defaultIo(): Io {
   return {
+    color: process.stdout.isTTY && !process.env.NO_COLOR,
+    columns: process.stdout.isTTY ? process.stdout.columns : undefined,
     async confirm(prompt) {
       if (!process.stdin.isTTY) {
         throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
@@ -67,6 +69,11 @@ export function buildProgram(io: Io): Command {
     .command("ls")
     .description("list this project's branch databases")
     .action(run((cmds, globals) => cmds.runLs(globals, io)));
+
+  program
+    .command("tree")
+    .description("show every database of this project under the one it came from, with its worktree, size and migration state")
+    .action(run((cmds, globals) => cmds.runTree(globals, io)));
 
   program
     .command("reset")

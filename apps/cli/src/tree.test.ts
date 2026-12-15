@@ -1,0 +1,199 @@
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import type { DbMeta } from "@branchkit/core/worktree-ops";
+import { describe, expect, it } from "vitest";
+
+import { buildTree, formatAge, formatSize, type RenderOptions, renderTree, type TreeDb, type TreeInput } from "./tree";
+
+const naming = defaultNamingForBase("shop_development");
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
+const MB = 1024 * 1024;
+
+const db = (name: string, meta: DbMeta = {}, mb = 400) => ({ meta, name, sizeBytes: mb * MB });
+const worktree = (branch: string | null, path: string, isMain = false) => ({ branch, isMain, path });
+const fork = (name: string, from: string) => db(name, { clonedAt: ago(5), clonedFrom: from });
+
+function input(overrides: Partial<TreeInput> = {}): TreeInput {
+  return {
+    catalog: [db("shop_development"), db("shop_snapshot", { snapshotAt: ago(120) })],
+    checkpoints: [],
+    currentDb: null,
+    naming,
+    worktrees: [worktree("main", "/home/me/shop", true)],
+    ...overrides,
+  };
+}
+
+const options: RenderOptions = {
+  color: false,
+  home: "/home/me",
+  naming,
+  now: NOW,
+  project: "shop",
+  server: "localhost:5432  ·  PostgreSQL 18",
+};
+
+const parents = (dbs: TreeDb[]): Record<string, string | null> => Object.fromEntries(dbs.map((row) => [row.name, row.parent]));
+const lineOf = (text: string, name: string): string => text.split("\n").find((line) => line.includes(name)) ?? "";
+
+describe("buildTree", () => {
+  it("hangs clones under the snapshot and forks under the branch they were forked from", () => {
+    const dbs = buildTree(input({ catalog: [...input().catalog, fork("shop_dev_a", "shop_snapshot"), fork("shop_dev_b", "shop_dev_a")] }));
+
+    expect(parents(dbs)).toEqual({
+      shop_dev_a: "shop_snapshot",
+      shop_dev_b: "shop_dev_a",
+      shop_development: null,
+      shop_snapshot: "shop_development",
+    });
+  });
+
+  it("keeps a fork whose source was dropped, under the snapshot", () => {
+    const dbs = buildTree(input({ catalog: [...input().catalog, fork("shop_dev_b", "shop_dev_gone")] }));
+
+    expect(parents(dbs).shop_dev_b).toBe("shop_snapshot");
+    expect(lineOf(renderTree(dbs, options), "shop_dev_b")).toContain("forked from shop_dev_gone");
+  });
+
+  it("draws every database once when two name each other as their source", () => {
+    // `rm` in a, then `new --from b` there: a ← b ← a.
+    const dbs = buildTree(
+      input({
+        catalog: [
+          ...input().catalog,
+          fork("shop_dev_a", "shop_dev_b"),
+          fork("shop_dev_b", "shop_dev_a"),
+          fork("shop_dev_c", "shop_dev_b"),
+          fork("shop_dev_self", "shop_dev_self"),
+        ],
+      })
+    );
+    const text = renderTree(dbs, options);
+
+    expect(parents(dbs)).toMatchObject({
+      shop_dev_a: "shop_snapshot",
+      shop_dev_b: "shop_dev_a",
+      shop_dev_c: "shop_dev_b",
+      shop_dev_self: "shop_snapshot",
+    });
+    for (const name of ["shop_dev_a ", "shop_dev_b ", "shop_dev_c ", "shop_dev_self "]) {
+      expect(text.split("\n").filter((line) => line.includes(`● ${name}`) || line.includes(`○ ${name}`))).toHaveLength(1);
+    }
+  });
+
+  it("falls back to base as the root when there is no snapshot", () => {
+    const dbs = buildTree(input({ catalog: [db("shop_development"), fork("shop_dev_a", "shop_snapshot")] }));
+
+    expect(parents(dbs)).toEqual({ shop_dev_a: "shop_development", shop_development: null });
+    expect(renderTree(dbs, options)).not.toContain("forked from");
+  });
+
+  it("keeps a checkpoint whose database was dropped elsewhere", () => {
+    const checkpoint = { dbName: "ckpt_shop_dev_gone_x", name: "x", of: "shop_dev_gone", savedAt: ago(1), sizeBytes: MB };
+    const dbs = buildTree(input({ checkpoints: [checkpoint] }));
+
+    expect(parents(dbs).ckpt_shop_dev_gone_x).toBe("shop_snapshot");
+    expect(renderTree(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
+  });
+
+  it("marks a branch database no live worktree claims as an orphan, and hides shadows", () => {
+    const dbs = buildTree(
+      input({
+        catalog: [...input().catalog, db("shop_dev_a"), db("shop_dev_a_shadow", { shadowOf: "shop_dev_a" }), db("shop_dev_old")],
+        worktrees: [worktree("main", "/home/me/shop", true), worktree("a", "/home/me/shop-a"), worktree(null, "/home/me/detached")],
+      })
+    );
+
+    expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.path])).toEqual([
+      ["shop_dev_a", false, "/home/me/shop-a"],
+      ["shop_dev_old", true, null],
+    ]);
+  });
+});
+
+describe("renderTree", () => {
+  const full = (): TreeDb[] => {
+    const dbs = buildTree({
+      catalog: [
+        db("shop_development", {}, 412),
+        db("shop_development_bak_20261213120000", {}, 412),
+        db("shop_snapshot", { snapshotAt: ago(120) }, 412),
+        db("shop_dev_feature_checkout", { clonedAt: ago(3000), clonedFrom: "shop_snapshot" }, 428),
+        db("shop_dev_hotfix", { clonedAt: ago(14), clonedFrom: "shop_dev_feature_checkout", protectedAt: ago(1) }, 428),
+        db("shop_dev_old", { clonedAt: ago(21 * 24 * 60), clonedFrom: "shop_snapshot" }, 398),
+      ],
+      checkpoints: [
+        { dbName: "ckpt_1", name: "seeded", of: "shop_dev_feature_checkout", savedAt: ago(2900), sizeBytes: 420 * MB },
+        { dbName: "ckpt_2", name: "before", of: "shop_dev_feature_checkout", savedAt: ago(14), sizeBytes: null },
+      ],
+      currentDb: "shop_dev_hotfix",
+      naming,
+      worktrees: [
+        worktree("main", "/home/me/shop", true),
+        worktree("feature/checkout", "/home/me/shop-checkout"),
+        worktree("hotfix", "/srv/shop-hotfix"),
+      ],
+    });
+    const migrated = (name: string, applied: string[]): void => {
+      const target = dbs.find((row) => row.name === name);
+      if (target) {
+        target.migrations = {
+          ...assessMigrationStatus({ applied, dbExists: true, mainOnDisk: ["1"], worktreeOnDisk: ["1"] }),
+          guarded: true,
+        };
+      }
+    };
+    migrated("shop_dev_feature_checkout", ["1"]);
+    migrated("shop_dev_hotfix", ["1", "2"]);
+    return dbs;
+  };
+
+  it("draws the whole project", () => {
+    expect(renderTree(full(), options)).toBe(
+      [
+        "shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 2 checkpoints  ·  2.8 GB",
+        "",
+        "● shop_development                        412 MB  base · main · ~/shop",
+        "├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
+        "└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago",
+        "   ├─ ● shop_dev_feature_checkout         428 MB  feature/checkout · ~/shop-checkout  ✓ in sync",
+        "   │  ├─ ◆ before                              -  checkpoint · 14m ago",
+        "   │  ├─ ◆ seeded                         420 MB  checkpoint · 2d ago",
+        "   │  └─ ● shop_dev_hotfix                428 MB  hotfix · /srv/shop-hotfix · pinned  ▲ 1 not on main  ← here",
+        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago       orphan",
+      ].join("\n")
+    );
+  });
+
+  it("colours only when asked", () => {
+    expect(renderTree(full(), options)).not.toContain("\u001B[");
+    expect(renderTree(full(), { ...options, color: true })).toContain("\u001B[");
+  });
+
+  it("shortens the detail column to fit the terminal, never the status or the marker", () => {
+    const text = renderTree(full(), { ...options, columns: 100 });
+
+    expect(Math.max(...text.split("\n").map((line) => line.length))).toBeLessThanOrEqual(100);
+    expect(lineOf(text, "shop_dev_hotfix")).toMatch(/hotfix .*….*pinned {2}▲ 1 not on main {2}← here$/);
+  });
+});
+
+describe("formatting", () => {
+  it.each([
+    [0, "0 B"],
+    [7_800_000, "7.4 MB"],
+    [412 * MB, "412 MB"],
+    [3.7 * 1024 * MB, "3.7 GB"],
+  ])("size %d → %s", (bytes, text) => expect(formatSize(bytes)).toBe(text));
+
+  it.each([
+    [0, "just now"],
+    [59, "59m ago"],
+    [60, "1h ago"],
+    [47 * 60, "47h ago"],
+    [48 * 60, "2d ago"],
+  ])("%d minutes → %s", (minutes, text) => expect(formatAge(ago(minutes), NOW)).toBe(text));
+
+  it("survives a hand-edited timestamp", () => expect(formatAge("nonsense", NOW)).toBe("at an unknown time"));
+});

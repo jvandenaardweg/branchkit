@@ -26,13 +26,16 @@ call.
    the database to the checkpoint, in place. Same name, same URL.
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
-in the new worktree. To see what exists: `branchkit ls --json`.
+in the new worktree. To see what exists: `branchkit ls --json`, or
+`branchkit tree --json` for sizes, worktree paths and each branch's migration state.
 
 ## Reading the result
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
   object: `new` → `{name, url, envFile, from?}`; `ls` → `{databases: [{name, branch,
-  from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`.
+  from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`;
+  `tree` → `{databases}`, a flat list: `from` is the database each was copied from,
+  `parent` the one it is drawn under (they differ once the source has been dropped).
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.

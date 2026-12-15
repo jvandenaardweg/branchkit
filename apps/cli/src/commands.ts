@@ -5,9 +5,13 @@
  *
  * stdout carries the result (one JSON object with --json); progress goes to stderr.
  */
+import { homedir } from "node:os";
+import { basename } from "node:path";
+
 import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   dropCheckpoint,
@@ -16,16 +20,25 @@ import {
   forkWorktreeDb,
   listCheckpoints,
   listWorktreeDbsWithMeta,
+  parseDbMeta,
   restoreCheckpoint,
   saveCheckpoint,
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { getBranchForPath, listWorktrees } from "@branchkit/node/git";
+import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
+import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
+import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
 
 import { buildContext, type CliContext } from "./context";
+import { buildTree, renderTree, type TreeDb } from "./tree";
 
 export interface Io {
+  /** Whether `out` is a terminal that wants colour. */
+  color: boolean;
+  /** The terminal's width; undefined when `out` is not a terminal. */
+  columns?: number;
   /** Ask a yes/no question; refuses (throws) when there is no terminal to ask on. */
   confirm(prompt: string): Promise<boolean>;
   err(line: string): void;
@@ -192,6 +205,78 @@ export async function runLs(globals: Globals, io: Io): Promise<void> {
         ? table([["  NAME", "BRANCH", "FROM", "CHECKPOINTS"], ...rows])
         : "no branch databases yet — run `new` in a worktree";
     print(globals, io, { databases }, human);
+  } finally {
+    await context.dispose();
+  }
+}
+
+/** Fill in each worktree database's migration state, judged exactly as the desktop app judges it. */
+async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
+  const { connector, migrations } = context.ctx;
+  if (!migrations.guardsPromote) {
+    return;
+  }
+  const [mainOnDisk, origin] = await Promise.all([
+    migrations.listOnDiskMigrations(context.mainWorktreeRoot),
+    resolveOriginMigrations(migrations, context.mainWorktreeRoot),
+  ]);
+  await Promise.all(
+    dbs.map(async (db) => {
+      if (db.role !== "branch" || db.path === null) {
+        return;
+      }
+      const [applied, worktreeOnDisk] = await Promise.all([
+        migrations.listAppliedMigrations(connector, db.name, [db.path, context.mainWorktreeRoot]),
+        migrations.listOnDiskMigrations(db.path),
+      ]);
+      // Unreadable history: say nothing rather than guess.
+      if (applied !== null) {
+        const originMigrations = origin.migrations ?? undefined;
+        db.migrations = {
+          ...assessMigrationStatus({ applied, dbExists: true, mainOnDisk, originMigrations, worktreeOnDisk }),
+          guarded: true,
+        };
+      }
+    })
+  );
+}
+
+/** `tree` — every database of this project under the one it came from, and where its worktree is. */
+export async function runTree(globals: Globals, io: Io): Promise<void> {
+  const context = await buildContext(globals, progress(io));
+  try {
+    const { connector } = context.ctx;
+    const [catalog, checkpoints, worktrees, branch, major] = await Promise.all([
+      listDatabases(connector, context.naming),
+      listCheckpoints(connector, context.naming),
+      listWorktrees(context.mainWorktreeRoot),
+      getBranchForPath(context.worktreePath),
+      serverMajorVersion(connector),
+    ]);
+    // The primary checkout works on the base database, whatever branch it has checked out.
+    const branchDb = branch === null ? null : devDbNameForBranch(branch, context.naming);
+    const currentDb = context.isPrimaryCheckout ? context.naming.baseDbName : branchDb;
+    const databases = buildTree({
+      catalog: catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes })),
+      checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
+      currentDb,
+      naming: context.naming,
+      worktrees,
+    });
+    await assessBranches(context, databases);
+
+    const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+    const human = renderTree(databases, {
+      color: io.color,
+      columns: io.columns,
+      home: homedir(),
+      naming: context.naming,
+      now: Date.now(),
+      project: basename(context.mainWorktreeRoot),
+      server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
+    });
+    const missing = currentDb !== null && !databases.some((db) => db.current);
+    print(globals, io, { databases }, missing ? `${human}\n\nThis worktree has no database yet — run \`branchkit new\`.` : human);
   } finally {
     await context.dispose();
   }

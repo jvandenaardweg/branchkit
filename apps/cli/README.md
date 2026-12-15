@@ -10,7 +10,7 @@ branchkit new                    # this worktree's own database + DATABASE_URL i
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
-branchkit ls
+branchkit tree                   # what exists, what came from what, and where it is
 branchkit reset                  # fresh clone of the snapshot
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -23,6 +23,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
+| `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. | no |
 | `ls`, `checkpoint ls` | List branch databases / this database's checkpoints. | no |
 
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
@@ -31,6 +32,22 @@ A **checkpoint** rolls one database back; a **fork** starts a new one from a sib
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
 codes: 0 ok, 1 failed, 2 usage error or guard refusal.
+
+```text
+shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
+
+● shop_development                        412 MB  base · main · ~/code/shop
+├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago
+└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago
+   ├─ ● shop_dev_feature_checkout         428 MB  feature/checkout · ~/code/shop-checkout  ✓ in sync
+   │  ├─ ◆ before_migration               428 MB  checkpoint · 14m ago
+   │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix              ▲ 1 not on main  ← here
+   └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago            orphan
+```
+
+`tree` uses the same migration verdicts as the desktop app. A fork whose source was
+dropped moves up under the snapshot, marked `forked from …`. Colour is for terminals
+only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
 
 Two guards keep a zero-config tool from surprising you (both exit 2):
 
@@ -108,6 +125,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   Which of the two owns the name is undecided.
 - **A repo used without worktrees gets nothing.** The primary checkout always works on
   the base, even when it has a feature branch checked out.
+- **Orphans are shown but cannot be dropped here.** `rm` acts on a worktree's database,
+  and an orphan has no worktree: use the desktop app's sweep, or `dropdb`.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
