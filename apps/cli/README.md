@@ -39,6 +39,15 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | checkpoint | `r` roll its database back to it · `d` drop |
 | any row | `n` create this worktree's database, while it has none |
 
+A panel under the tree shows the selected row in full: a database's connection string
+(password included — these are local dev databases), its worktree, whether that
+worktree's env file points at it, where it came from, its migration state and
+checkpoints. Actions run in the background: the panel turns into the action's step
+checklist with a progress bar for dump/restore copies, while you keep moving around,
+copying and acting on other databases — only the actions that would touch a database the
+running one holds are locked (dimmed) until it finishes. `q` waits for running actions;
+`ctrl+c` quits anyway.
+
 `e` writes the same file `new` does: the worktree's `.env.development.local`,
 `.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
 plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,

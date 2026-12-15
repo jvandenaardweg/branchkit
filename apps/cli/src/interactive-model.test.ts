@@ -1,7 +1,22 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { actionsFor, canProvisionHere, confirmationFor, type Frame, layoutFrame, type Scope } from "./interactive-model";
+import {
+  activityLines,
+  actionsFor,
+  applyEvent,
+  busyLine,
+  canProvisionHere,
+  confirmationFor,
+  DETAIL_HEIGHT,
+  detailLines,
+  type Frame,
+  layoutFrame,
+  progressBar,
+  type Scope,
+  startActivity,
+  touchedBy,
+} from "./interactive-model";
 import { buildTree, type TreeDb } from "./tree";
 
 const naming = defaultNamingForBase("shop_development");
@@ -99,31 +114,159 @@ describe("confirmationFor", () => {
 
 describe("layoutFrame", () => {
   const frame = (selected: number, top = 0): Frame => ({
-    actions: [{ id: "copy", key: "c", label: "copy URL" }],
+    actions: [
+      { id: "copy", key: "c", label: "copy URL" },
+      { id: "drop", key: "d", label: "drop", locked: true },
+    ],
+    busy: null,
     color: false,
+    details: [
+      { label: "", value: "shop_dev_x" },
+      { label: "URL", value: "postgres://me:pw@localhost/shop_dev_x" },
+    ],
     header: "shop",
     prompt: { kind: "confirm", question: "Drop it?" },
     rows: Array.from({ length: 10 }, (_, index) => `row ${index}`),
     selected,
     top,
+    width: 10,
   });
 
-  it("marks the selection and puts the actions and the prompt under the tree", () => {
+  it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
     const { lines } = layoutFrame(frame(1), 40);
 
     expect(lines.slice(0, 4)).toEqual(["shop", "", "  row 0", "❯ row 1"]);
-    expect(lines.at(-2)).toBe("c copy URL   ↑↓ move  q quit");
+    expect(lines.slice(12, 15)).toEqual(["─".repeat(10), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
+    // The panel keeps its height whatever the row shows, so the tree never jumps.
+    expect(lines.at(-4)).toBe("─".repeat(10));
+    expect(lines).toHaveLength(2 + 10 + 2 + DETAIL_HEIGHT + 3);
+    expect(lines.at(-3)).toBe("c copy URL  d drop   ↑↓ move  q quit");
+    expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
 
   it("scrolls only as far as it takes to keep the selection in view", () => {
-    // 9 rows tall: 4 tree rows fit.
-    expect(layoutFrame(frame(2), 9).top).toBe(0);
-    const down = layoutFrame(frame(6), 9);
+    // 4 tree rows fit above the panel.
+    const height = 4 + 7 + DETAIL_HEIGHT;
+    expect(layoutFrame(frame(2), height).top).toBe(0);
+    const down = layoutFrame(frame(6), height);
     expect(down.top).toBe(3);
     expect(down.lines[0]).toBe("shop  (7/10)");
     expect(down.lines.slice(2, 6)).toEqual(["  row 3", "  row 4", "  row 5", "❯ row 6"]);
-    expect(layoutFrame(frame(4, 3), 9).top).toBe(3);
-    expect(layoutFrame(frame(1, 3), 9).top).toBe(1);
+    expect(layoutFrame(frame(4, 3), height).top).toBe(3);
+    expect(layoutFrame(frame(1, 3), height).top).toBe(1);
+  });
+});
+
+describe("detailLines", () => {
+  const input = { env: null, home: "/code", now: Date.parse("2026-12-15T12:00:00Z"), url: "postgres://me:pw@localhost:5432/x" };
+  const text = (db: TreeDb, env: Parameters<typeof detailLines>[2]["env"] = null): string =>
+    detailLines(db, dbs, { ...input, env })
+      .map(({ label, value }) => `${label}|${value}`)
+      .join("\n");
+
+  it("shows a branch database's full connection string, worktree, env file, provenance and checkpoints", () => {
+    expect(text(byName("shop_dev_feature"), { file: ".env.local", state: "here" })).toBe(
+      [
+        "|shop_dev_feature",
+        "URL|postgres://me:pw@localhost:5432/x",
+        "Worktree|~/feature  (feature)",
+        "Env file|.env.local  ✓ points here",
+        "From|shop_snapshot · 1 B",
+        "Checkpoints|before",
+      ].join("\n")
+    );
+  });
+
+  it("says when the env file points elsewhere, and calls out pins and orphans", () => {
+    expect(text(byName("shop_dev_feature"), { file: ".envrc", state: "elsewhere" })).toContain(
+      "Env file|.envrc  ✗ points at another database (e fixes it)"
+    );
+    expect(text(byName("shop_dev_pinned"))).toContain("pinned");
+    expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
+  });
+
+  it("offers no URL for copies nobody should connect to", () => {
+    expect(text(byName("shop_snapshot"))).not.toContain("URL|");
+    expect(text(byName("ckpt_shop_dev_feature_before"))).toContain("Of|shop_dev_feature");
+    expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Of|shop_dev_gone (dropped)");
+  });
+});
+
+describe("activity", () => {
+  const T0 = Date.parse("2026-12-15T12:00:00Z");
+
+  it("draws core's steps as a checklist, with the running copy's progress bar and the elapsed time", () => {
+    const activity = startActivity("refresh from base: shop_snapshot", T0);
+    applyEvent(activity, { data: "check base", step: "check", type: "step:start" });
+    applyEvent(activity, { data: "check base", step: "check", type: "step:done" });
+    applyEvent(activity, {
+      data: "refresh shop_snapshot from shop_development (pg_dump | pg_restore)",
+      step: "refresh-snapshot",
+      type: "step:start",
+    });
+    applyEvent(activity, { bytes: 50, data: "50 MB / ~200 MB (25%)", totalBytes: 200, type: "progress" });
+
+    expect(activityLines(activity, T0 + 72_000)).toEqual([
+      { label: "", value: "refresh from base: shop_snapshot  ·  1m 12s" },
+      { label: "step", value: "✓ check base" },
+      {
+        label: "step",
+        value: `⠋ refresh shop_snapshot from shop_development (pg_dump | pg_restore)   ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)`,
+      },
+    ]);
+  });
+
+  it("shows a copy of unknown size without a bar, and keeps warnings", () => {
+    const activity = startActivity("back up: shop_development", T0);
+    applyEvent(activity, { data: "back up", step: "backup-base", type: "step:start" });
+    applyEvent(activity, { bytes: 10, data: "10 MB copied", totalBytes: null, type: "progress" });
+    expect(applyEvent(activity, { data: "detail", type: "log" })).toBe(false);
+    applyEvent(activity, { data: "warning: collation mismatch", type: "log" });
+
+    expect(activityLines(activity, T0 + 3000).slice(1)).toEqual([
+      { label: "step", value: "⠋ back up   10 MB copied" },
+      { label: "warning", value: "warning: collation mismatch" },
+    ]);
+  });
+
+  it("never fills the bar before the copy is done, since the total is an estimate", () => {
+    expect(progressBar(500, 200)).toBe(`${"█".repeat(19)}░`);
+    expect(progressBar(0, 200)).toBe("░".repeat(20));
+  });
+});
+
+describe("touchedBy", () => {
+  const touched = (id: Parameters<typeof touchedBy>[0], name: string): string[] => touchedBy(id, byName(name), dbs, provisioned, naming);
+
+  it("names the databases an action holds, so only actions on those wait while it runs", () => {
+    expect(touched("restore", "shop_development_bak_20261213120000")).toEqual([
+      "shop_development_bak_20261213120000",
+      "shop_development",
+      "shop_snapshot",
+    ]);
+    expect(touched("restore", "ckpt_shop_dev_feature_before")).toEqual(["ckpt_shop_dev_feature_before", "shop_dev_feature"]);
+    expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
+    expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
+    expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
+  });
+
+  it("never holds anything for copy or the env file", () => {
+    expect(touched("copy", "shop_dev_feature")).toEqual([]);
+    expect(touched("env", "shop_dev_feature")).toEqual([]);
+  });
+});
+
+describe("busyLine", () => {
+  it("names the running step, its progress, the elapsed time and how many more run", () => {
+    const T0 = Date.parse("2026-12-15T12:00:00Z");
+    const restore = startActivity("restore over base: shop_development_bak_1", T0);
+    applyEvent(restore, { data: "back up shop_development", step: "backup", type: "step:start" });
+    applyEvent(restore, { bytes: 1, data: "1 MB / ~4 MB (25%)", totalBytes: 4, type: "progress" });
+
+    expect(busyLine([], T0)).toBeNull();
+    expect(busyLine([restore, startActivity("pin: x", T0)], T0 + 5000)).toBe(
+      "⠋ running: back up shop_development  1 MB / ~4 MB (25%)  ·  5s  (+1 more)"
+    );
   });
 });

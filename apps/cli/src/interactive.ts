@@ -5,10 +5,12 @@
  * the same @branchkit/core operation the plain verbs run; this module only routes
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 
-import { DEFAULT_INJECTION, injectConnection } from "@branchkit/core/env-injection";
+import { DEFAULT_INJECTION, detectInjectionTarget, injectConnection } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import {
   backupBase,
@@ -27,7 +29,22 @@ import {
 import { copyToClipboard } from "./clipboard";
 import { type Globals, type Io, type LoadedTree, loadTree, provisionAt } from "./commands";
 import { buildContext, type CliContext } from "./context";
-import { type Action, actionsFor, canProvisionHere, confirmationFor, layoutFrame, type Prompt } from "./interactive-model";
+import {
+  type Action,
+  type Activity,
+  activityLines,
+  actionsFor,
+  applyEvent,
+  canProvisionHere,
+  confirmationFor,
+  detailLines,
+  type EnvState,
+  layoutFrame,
+  type Prompt,
+  busyLine,
+  startActivity,
+  touchedBy,
+} from "./interactive-model";
 import { type TreeDb, treeView } from "./tree";
 
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
@@ -41,8 +58,6 @@ export interface Terminal {
   color: boolean;
   columns(): number;
   copy(text: string): Promise<"terminal" | "tool">;
-  /** Keys pressed while an action ran — dropped, so a stray key never starts another action. */
-  drain(): Key[];
   /** Take over the screen: alternate buffer, hidden cursor, raw keys. */
   enter(): void;
   /** Give the screen back exactly as it was. */
@@ -74,7 +89,6 @@ export function processTerminal(io: Io): Terminal {
     color: io.color,
     columns: () => stdout.columns || 80,
     copy: (text) => copyToClipboard(text, (sequence) => stdout.write(sequence)),
-    drain: () => queue.splice(0),
     enter() {
       emitKeypressEvents(stdin);
       stdin.setRawMode(true);
@@ -102,6 +116,23 @@ export function processTerminal(io: Io): Terminal {
 }
 
 const tilde = (path: string, home: string): string => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
+
+/** Whether the env file `e` would write (the one `new` writes) carries `url`. */
+export function envState(worktreePath: string, url: string): EnvState {
+  const { targetFile } = detectInjectionTarget(worktreePath);
+  const path = join(worktreePath, targetFile);
+  const key = DEFAULT_INJECTION.key ?? "DATABASE_URL";
+  const line = existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split(/\r?\n/)
+        .map((text) => text.match(new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*?)\\s*$`)))
+        .findLast((match) => match !== null)
+    : undefined;
+  if (!line) {
+    return { file: targetFile, state: "unset" };
+  }
+  return { file: targetFile, state: line[1].replace(/^["']|["']$/g, "") === url ? "here" : "elsewhere" };
+}
 
 const isQuit = (key: Key): boolean => key.name === "q" || key.name === "escape" || (key.ctrl === true && key.name === "c");
 
@@ -174,25 +205,43 @@ async function execute(
   }
 }
 
+/** An action running in the background. */
+interface Job {
+  activity: Activity;
+  /** The row it acts on, whose detail panel shows its progress. */
+  dbName: string;
+  touched: Set<string>;
+}
+
 /** The interactive loop over an open context; returns when the user quits. Exported for tests. */
-export async function interact(context: CliContext, terminal: Terminal, setProgress: (sink: OnEvent) => void): Promise<void> {
+export async function interact(context: CliContext, terminal: Terminal): Promise<void> {
   let tree = await loadTree(context);
   let rows: TreeDb[] = [];
   let selected = 0;
   let selectedName: string | null = tree.currentDb;
   let top = 0;
+  const jobs: Job[] = [];
+  let ticker: ReturnType<typeof setInterval> | undefined;
   const scope = { currentDb: tree.currentDb, isPrimaryCheckout: context.isPrimaryCheckout };
   let prompt: Prompt | null = canProvisionHere(tree.databases, scope)
     ? { kind: "status", text: "This worktree has no database yet — press n to create it, or f on a branch to fork it.", tone: "info" }
     : null;
 
+  /** The selected row's actions, each locked while a running job holds a database it would touch. */
+  const actionsAt = (db: TreeDb | undefined): Action[] =>
+    actionsFor(db, tree.databases, scope).map((action) => {
+      const touched = db ? touchedBy(action.id, db, tree.databases, scope, context.naming) : [];
+      return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
+    });
+
   const draw = (): void => {
+    const now = Date.now();
     const view = treeView(tree.databases, {
       color: terminal.color,
       columns: terminal.columns() - 2,
       home: homedir(),
       naming: context.naming,
-      now: Date.now(),
+      now,
       project: tree.project,
       server: tree.server,
     });
@@ -200,15 +249,31 @@ export async function interact(context: CliContext, terminal: Terminal, setProgr
     const named = rows.findIndex((db) => db.name === selectedName);
     selected = named === -1 ? Math.min(selected, rows.length - 1) : named;
     selectedName = rows[selected]?.name ?? null;
+    const db = rows[selected];
+    const url = db ? context.connectionStringForDb(db.name) : "";
+    const job = jobs.find((candidate) => candidate.dbName === db?.name);
     const layout = layoutFrame(
       {
-        actions: actionsFor(rows[selected], tree.databases, scope),
+        actions: actionsAt(db),
+        busy: busyLine(
+          jobs.map((candidate) => candidate.activity),
+          now
+        ),
         color: terminal.color,
+        details: job
+          ? activityLines(job.activity, now)
+          : detailLines(db, tree.databases, {
+              env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(db.path, url) : null,
+              home: homedir(),
+              now,
+              url,
+            }),
         header: view.header,
         prompt,
         rows: view.rows.map((row) => row.text),
         selected,
         top,
+        width: terminal.columns(),
       },
       terminal.rows()
     );
@@ -243,7 +308,55 @@ export async function interact(context: CliContext, terminal: Terminal, setProgr
     }
   };
 
+  /** A finished job's outcome, unless a question is up: that keeps the footer until it is answered. */
+  const report = (outcome: Prompt): void => {
+    if (prompt?.kind !== "confirm" && prompt?.kind !== "input") {
+      prompt = outcome;
+    }
+  };
+
+  /** Run the action in the background: the loop keeps taking keys while it works. */
+  const start = (action: Action, db: TreeDb, input: string): void => {
+    const job: Job = {
+      activity: startActivity(`${action.label}: ${db.checkpoint ?? db.name}`, Date.now()),
+      dbName: db.name,
+      touched: new Set(touchedBy(action.id, db, tree.databases, scope, context.naming)),
+    };
+    jobs.push(job);
+    // The spinner and the elapsed time move even while a step reports nothing.
+    ticker ??= setInterval(draw, 100);
+    // Its own event sink, so concurrent jobs never mix up each other's steps.
+    const onEvent: OnEvent = (event) => applyEvent(job.activity, event);
+    const own: CliContext = { ...context, ctx: { ...context.ctx, onEvent } };
+    const finish = async (): Promise<void> => {
+      try {
+        const done = await execute(action, db, own, tree, terminal, input);
+        report({ kind: "status", text: done, tone: "ok" });
+        if (action.id !== "copy" && action.id !== "env") {
+          tree = await loadTree(context);
+        }
+        if (action.id === "new" || action.id === "fork") {
+          selectedName = tree.currentDb;
+        }
+      } catch (error) {
+        report({ kind: "status", text: `error: ${error instanceof Error ? error.message : String(error)}`, tone: "error" });
+      } finally {
+        jobs.splice(jobs.indexOf(job), 1);
+        if (jobs.length === 0) {
+          clearInterval(ticker);
+          ticker = undefined;
+        }
+        draw();
+      }
+    };
+    void finish();
+  };
+
   const run = async (action: Action, db: TreeDb): Promise<void> => {
+    if (action.locked) {
+      prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
+      return;
+    }
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
     if (question !== null && !(await ask(question))) {
       prompt = { kind: "status", text: "cancelled", tone: "info" };
@@ -258,29 +371,14 @@ export async function interact(context: CliContext, terminal: Terminal, setProgr
       }
       input = name;
     }
-    prompt = { kind: "status", text: `${action.label}…`, tone: "info" };
-    draw();
-    setProgress((event) => {
-      if (event.type === "step:start" || event.data.startsWith("warning:")) {
-        prompt = { kind: "status", text: event.type === "step:start" ? `→ ${event.data}` : event.data, tone: "info" };
-        draw();
-      }
-    });
-    try {
-      const done = await execute(action, db, context, tree, terminal, input);
-      prompt = { kind: "status", text: done, tone: "ok" };
-      if (action.id !== "copy" && action.id !== "env") {
-        tree = await loadTree(context);
-      }
-      if (action.id === "new" || action.id === "fork") {
-        selectedName = tree.currentDb;
-      }
-    } catch (error) {
-      prompt = { kind: "status", text: `error: ${error instanceof Error ? error.message : String(error)}`, tone: "error" };
-    } finally {
-      setProgress(() => {});
-      terminal.drain();
+    // A job that finished while the question was up may have changed the tree: ask again.
+    const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === action.id);
+    if (rows[selected]?.name !== db.name || !fresh || fresh.locked) {
+      prompt = { kind: "status", text: "the tree changed meanwhile — nothing done", tone: "info" };
+      return;
     }
+    prompt = null;
+    start(action, db, input);
   };
 
   const move = (to: number): void => {
@@ -288,44 +386,51 @@ export async function interact(context: CliContext, terminal: Terminal, setProgr
     selectedName = rows[selected]?.name ?? null;
   };
 
-  for (;;) {
-    draw();
-    const key = await terminal.readKey();
-    if (isQuit(key)) {
-      return;
-    }
-    const page = Math.max(1, terminal.rows() - 6);
-    if (key.name === "up" || key.name === "k") {
-      move(selected - 1);
-    } else if (key.name === "down" || key.name === "j") {
-      move(selected + 1);
-    } else if (key.name === "pageup") {
-      move(selected - page);
-    } else if (key.name === "pagedown") {
-      move(selected + page);
-    } else if (key.name === "home") {
-      move(0);
-    } else if (key.name === "end") {
-      move(rows.length - 1);
-    } else if (key.name !== "resize") {
-      const db = rows[selected];
-      const action = actionsFor(db, tree.databases, scope).find((candidate) => !key.ctrl && candidate.key === key.name);
-      if (action && db) {
-        await run(action, db);
+  try {
+    for (;;) {
+      draw();
+      const key = await terminal.readKey();
+      if (isQuit(key)) {
+        // Leaving mid-copy would stop pg_dump/pg_restore half way: quitting waits, ctrl+c insists.
+        if (jobs.length === 0 || (key.ctrl && key.name === "c")) {
+          return;
+        }
+        prompt = { kind: "status", text: "still running — wait for it to finish, or press ctrl+c to quit anyway", tone: "error" };
+        continue;
+      }
+      const page = Math.max(1, terminal.rows() - 6);
+      if (key.name === "up" || key.name === "k") {
+        move(selected - 1);
+      } else if (key.name === "down" || key.name === "j") {
+        move(selected + 1);
+      } else if (key.name === "pageup") {
+        move(selected - page);
+      } else if (key.name === "pagedown") {
+        move(selected + page);
+      } else if (key.name === "home") {
+        move(0);
+      } else if (key.name === "end") {
+        move(rows.length - 1);
+      } else if (key.name !== "resize") {
+        const db = rows[selected];
+        const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === key.name);
+        if (action && db) {
+          await run(action, db);
+        }
       }
     }
+  } finally {
+    clearInterval(ticker);
   }
 }
 
 /** Bare `branchkit` on a terminal. */
 export async function runInteractive(globals: Globals, io: Io, terminal: Terminal = processTerminal(io)): Promise<void> {
-  let sink: OnEvent = () => {};
-  const context = await buildContext(globals, (event) => sink(event));
+  // Each action reports through its own sink (see interact); nothing before it is worth showing.
+  const context = await buildContext(globals, () => undefined);
   terminal.enter();
   try {
-    await interact(context, terminal, (next) => {
-      sink = next;
-    });
+    await interact(context, terminal);
   } finally {
     terminal.leave();
     await context.dispose();
