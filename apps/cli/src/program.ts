@@ -32,6 +32,7 @@ export function defaultIo(): Io {
       }
     },
     err: (line) => process.stderr.write(`${line}\n`),
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     out: (line) => process.stdout.write(`${line}\n`),
   };
 }
@@ -119,6 +120,22 @@ export function buildProgram(io: Io): Command {
       ];
       io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
     });
+
+  // Bare `branchkit`: the tree to move through and act on — or, off a terminal or with --json, plain `tree`.
+  // Set after the verbs so they do not inherit allowExcessArguments: excess arguments reach this
+  // action only as a mistyped verb, which keeps commander's own message.
+  program.allowExcessArguments(true).action(
+    run(async (cmds, globals) => {
+      if (program.args.length > 0) {
+        program.error(`error: unknown command '${program.args[0]}'`, { code: "commander.unknownCommand", exitCode: 2 });
+      }
+      if (io.interactive && !globals.json) {
+        await (await import("./interactive")).runInteractive(globals, io);
+      } else {
+        await cmds.runTree(globals, io);
+      }
+    })
+  );
 
   return program;
 }

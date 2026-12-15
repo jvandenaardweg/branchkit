@@ -42,6 +42,8 @@ export interface Io {
   /** Ask a yes/no question; refuses (throws) when there is no terminal to ask on. */
   confirm(prompt: string): Promise<boolean>;
   err(line: string): void;
+  /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
+  interactive?: boolean;
   out(line: string): void;
 }
 
@@ -116,15 +118,25 @@ function assertBranchWorktree(target: Target): void {
   }
 }
 
-async function provision(target: Target, destructive: boolean): Promise<{ envFile: string | null; name: string; url: string }> {
-  const outcome = await provisionWorktreeDb(target.ctx, target.dbName, {
-    connectionStringForDb: target.connectionStringForDb,
+/** Clone (or with `destructive`, re-clone) `dbName` and write its URL into the env file of the worktree at `worktreePath`. */
+export async function provisionAt(
+  context: CliContext,
+  dbName: string,
+  worktreePath: string,
+  destructive: boolean
+): Promise<{ envFile: string | null; name: string; url: string }> {
+  const outcome = await provisionWorktreeDb(context.ctx, dbName, {
+    connectionStringForDb: context.connectionStringForDb,
     destructive,
     injection: DEFAULT_INJECTION,
     shadowDb: false,
-    worktreePath: target.worktreePath,
+    worktreePath,
   });
-  return { envFile: outcome.wroteFile ?? null, name: target.dbName, url: outcome.connectionString };
+  return { envFile: outcome.wroteFile ?? null, name: dbName, url: outcome.connectionString };
+}
+
+function provision(target: Target, destructive: boolean): Promise<{ envFile: string | null; name: string; url: string }> {
+  return provisionAt(target, target.dbName, target.worktreePath, destructive);
 }
 
 /**
@@ -241,39 +253,58 @@ async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void>
   );
 }
 
+export interface LoadedTree {
+  /** The database the invoking worktree works on (base in the primary checkout); null on a detached HEAD. */
+  currentDb: string | null;
+  databases: TreeDb[];
+  project: string;
+  /** e.g. `localhost:5432  ·  PostgreSQL 18`. */
+  server: string;
+}
+
+/** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
+export async function loadTree(context: CliContext): Promise<LoadedTree> {
+  const { connector } = context.ctx;
+  const [catalog, checkpoints, worktrees, branch, major] = await Promise.all([
+    listDatabases(connector, context.naming),
+    listCheckpoints(connector, context.naming),
+    listWorktrees(context.mainWorktreeRoot),
+    getBranchForPath(context.worktreePath),
+    serverMajorVersion(connector),
+  ]);
+  // The primary checkout works on the base database, whatever branch it has checked out.
+  const branchDb = branch === null ? null : devDbNameForBranch(branch, context.naming);
+  const currentDb = context.isPrimaryCheckout ? context.naming.baseDbName : branchDb;
+  const databases = buildTree({
+    catalog: catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes })),
+    checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
+    currentDb,
+    naming: context.naming,
+    worktrees,
+  });
+  await assessBranches(context, databases);
+  const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+  return {
+    currentDb,
+    databases,
+    project: basename(context.mainWorktreeRoot),
+    server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
+  };
+}
+
 /** `tree` — every database of this project under the one it came from, and where its worktree is. */
 export async function runTree(globals: Globals, io: Io): Promise<void> {
   const context = await buildContext(globals, progress(io));
   try {
-    const { connector } = context.ctx;
-    const [catalog, checkpoints, worktrees, branch, major] = await Promise.all([
-      listDatabases(connector, context.naming),
-      listCheckpoints(connector, context.naming),
-      listWorktrees(context.mainWorktreeRoot),
-      getBranchForPath(context.worktreePath),
-      serverMajorVersion(connector),
-    ]);
-    // The primary checkout works on the base database, whatever branch it has checked out.
-    const branchDb = branch === null ? null : devDbNameForBranch(branch, context.naming);
-    const currentDb = context.isPrimaryCheckout ? context.naming.baseDbName : branchDb;
-    const databases = buildTree({
-      catalog: catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes })),
-      checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
-      currentDb,
-      naming: context.naming,
-      worktrees,
-    });
-    await assessBranches(context, databases);
-
-    const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+    const { currentDb, databases, project, server } = await loadTree(context);
     const human = renderTree(databases, {
       color: io.color,
       columns: io.columns,
       home: homedir(),
       naming: context.naming,
       now: Date.now(),
-      project: basename(context.mainWorktreeRoot),
-      server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
+      project,
+      server,
     });
     const missing = currentDb !== null && !databases.some((db) => db.current);
     print(globals, io, { databases }, missing ? `${human}\n\nThis worktree has no database yet — run \`branchkit new\`.` : human);

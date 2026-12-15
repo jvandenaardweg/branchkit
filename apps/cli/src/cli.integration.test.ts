@@ -18,6 +18,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "./commands";
+import { type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
 
@@ -223,6 +224,57 @@ suite("standalone CLI against a real Postgres", () => {
       { name: "e2e_app" },
     ]);
   });
+
+  it("bare branchkit off a terminal prints the plain tree", async () => {
+    const result = await cli("--worktree", hotfix);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect((result.json.databases as Array<{ name: string }>).map((db) => db.name)).toContain(HOTFIX_DB);
+  });
+
+  it("interactive: copies, writes the env file, checkpoints and drops, by key, asking first", async () => {
+    const press = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
+    const keys = [
+      ...press("c", "e", "s", "m", "i", "d", "return"),
+      // The checkpoint hangs right under this worktree's row, where the selection stays.
+      ...press("down", "d", "y"),
+      // A declined drop changes nothing.
+      ...press("d", "n", "q"),
+    ];
+    const copied: string[] = [];
+    const frames: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 120,
+      copy: (text) => {
+        copied.push(text);
+        return Promise.resolve("tool");
+      },
+      drain: () => [],
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: () => Promise.resolve(keys.shift() ?? { name: "q" }),
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    rmSync(join(hotfix, ".env.local"), { force: true });
+    clearGitCaches();
+
+    await runInteractive(
+      { json: false, worktree: hotfix, yes: false },
+      { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
+      terminal
+    );
+
+    expect(keys).toEqual([]);
+    expect(copied).toEqual([uriFor(HOTFIX_DB)]);
+    expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
+    expect(frames.some((frame) => frame.includes(`saved ckpt_${HOTFIX_DB}_mid`))).toBe(true);
+    expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
+    const names = await dbNames();
+    expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
+    expect(names).toContain(HOTFIX_DB);
+  }, 60_000);
 
   it("refuses a connection string that points at a branch database instead of base", async () => {
     // What a shell that loaded the worktree's .env.local hands the next invocation.
