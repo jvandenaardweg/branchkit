@@ -6,7 +6,7 @@
  * Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,7 @@ suite("standalone CLI against a real Postgres", () => {
     const out: string[] = [];
     const err: string[] = [];
     const io: Io = {
+      color: false,
       confirm: () => Promise.reject(new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes")),
       err: (line) => err.push(line),
       out: (line) => out.push(line),
@@ -187,6 +188,39 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.json.databases).toEqual([
       expect.objectContaining({ branch: "feature", checkpoints: ["before"], current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
       expect.objectContaining({ branch: "hotfix", checkpoints: [], current: false, from: FEATURE_DB, name: HOTFIX_DB }),
+    ]);
+  });
+
+  it("tree: places every database under its source, with path, size and migration state", async () => {
+    const migration = join("prisma", "migrations", "20260101000000_init");
+    for (const dir of [join(tmp, "repo"), feature, hotfix]) {
+      mkdirSync(join(dir, migration), { recursive: true });
+    }
+    for (const name of [FEATURE_DB, HOTFIX_DB]) {
+      await sql(name, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
+    }
+    await sql(FEATURE_DB, "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
+
+    const result = await cli("tree", "--worktree", hotfix);
+    const primary = await cli("tree", "--worktree", join(tmp, "repo"));
+    for (const dir of [join(tmp, "repo"), feature, hotfix]) {
+      rmSync(join(dir, "prisma"), { recursive: true });
+    }
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    const size = expect.any(Number);
+    expect(result.json.databases).toEqual([
+      expect.objectContaining({ branch: "main", name: "e2e_app", parent: null, path: join(tmp, "repo"), role: "base", sizeBytes: size }),
+      expect.objectContaining({ at: expect.any(String), name: NAMING.snapshotDbName, parent: "e2e_app", role: "snapshot" }),
+      expect.objectContaining({ checkpoint: "before", name: CHECKPOINT_DB, parent: FEATURE_DB, role: "checkpoint", sizeBytes: size }),
+      expect.objectContaining({ current: false, name: FEATURE_DB, parent: NAMING.snapshotDbName, path: feature }),
+      expect.objectContaining({ current: true, name: HOTFIX_DB, parent: FEATURE_DB, path: hotfix }),
+    ]);
+    const states = (result.json.databases as Array<{ migrations: { state: string } | null }>).map((db) => db.migrations?.state);
+    expect(states).toEqual([undefined, undefined, undefined, "in_sync", "pending"]);
+    // The primary checkout works on base, so that is the row marked as here.
+    expect((primary.json.databases as Array<{ current: boolean; name: string }>).filter((db) => db.current)).toMatchObject([
+      { name: "e2e_app" },
     ]);
   });
 
