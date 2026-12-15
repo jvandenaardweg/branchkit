@@ -12,6 +12,7 @@ import {
   DETAIL_LABELS,
   detailLines,
   failureText,
+  toolsIssueText,
   type Frame,
   layoutFrame,
   progressBar,
@@ -303,5 +304,18 @@ describe("failureText", () => {
     });
 
     expect(failureText(new Error("pg_restore exited with code 1"), activity)).toContain("install client tools of its major");
+  });
+});
+
+describe("toolsIssueText", () => {
+  it("names the missing major and the fix", () => {
+    const issue = { install: "brew install postgresql@16", installed: [18, 19], message: "", serverMajor: 16 };
+
+    expect(toolsIssueText(issue)).toBe(
+      "Postgres 16 client tools missing (only 18, 19 installed) — refresh and backup can't run. Press i to install them with Homebrew."
+    );
+    expect(toolsIssueText({ ...issue, install: null, installed: [] })).toBe(
+      "Postgres 16 client tools missing (none installed) — refresh and backup can't run. Install them, or set BRANCHKIT_PG_DIR."
+    );
   });
 });

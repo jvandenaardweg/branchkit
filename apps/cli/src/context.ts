@@ -18,18 +18,20 @@ import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { readDbMeta, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
-import { connectionStringForDb } from "@branchkit/node/pg-client";
+import { connectionStringForDb, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
-import { pgToolsRoot } from "./pg-tools";
+import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 
 export interface CliContext {
   connectionStringForDb(dbName: string): string;
   ctx: WorktreeOpsContext;
   /** Close the pooled maintenance connection. */
   dispose(): Promise<void>;
+  /** Installed pg_dump/pg_restore that can't serve this server (re-checked on each call), or null. */
+  toolsIssue(): ToolsIssue | null;
   /** True in the repo's primary checkout — the one that works on the base database. */
   isPrimaryCheckout: boolean;
   mainWorktreeRoot: string;
@@ -145,6 +147,8 @@ export async function buildContext(
     );
   }
   const naming = defaultNamingForBase(baseDbName);
+  // Probed once the connector exists, below; tools are only resolved after that.
+  let serverMajor: number | null = null;
   const { connector, ctx } = createWorktreeOpsContext({
     connectionString,
     migration: await detectMigration(mainWorktreeRoot),
@@ -153,8 +157,14 @@ export async function buildContext(
     // allowExitOnIdle: a parked maintenance connection must not hold the process open.
     pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
     // A getter: tools are only resolved (and PATH probed) by commands that dump/restore.
+    // Tools that can't serve this server are refused before anything is copied, with the
+    // fix in the message, instead of a bare "pg_restore exited with code 1" at the end.
     tools: {
       get pgRootDir() {
+        const issue = localToolsIssue(serverMajor);
+        if (issue) {
+          throw new RefusalError(issue.message);
+        }
         return pgToolsRoot();
       },
     },
@@ -170,9 +180,11 @@ export async function buildContext(
       `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`
     );
   }
+  serverMajor = await serverMajorVersion(connector);
   return {
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
+    toolsIssue: () => localToolsIssue(serverMajor),
     dispose: () => connector.end(),
     isPrimaryCheckout: await isPrimaryCheckout(worktreePath),
     mainWorktreeRoot,

@@ -21,6 +21,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { pickPgMajor } from "@branchkit/node/pg-major";
+import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
 function onPath(tool: string): string | null {
   try {
@@ -106,4 +108,56 @@ export function pgToolsRoot(env: Record<string, string | undefined> = process.en
     }
   }
   return root;
+}
+
+/** Installed client tools that can't serve the server, and how to fix it. */
+export interface ToolsIssue {
+  /** The shell command that installs matching tools (Homebrew), or null when there is no known one. */
+  install: string | null;
+  installed: number[];
+  message: string;
+  serverMajor: number;
+}
+
+/**
+ * Whether the installed tools majors can dump and restore a server of `serverMajor`:
+ * pg_dump refuses servers newer than itself, and pg_restore 17+ writes
+ * `SET transaction_timeout`, which servers before 17 reject (the restore then exits 1).
+ * Null when they can, or when the server's major is unknown.
+ */
+export function toolsIssue(installed: number[], serverMajor: number | null, hasBrew: boolean): ToolsIssue | null {
+  if (serverMajor === null) {
+    return null;
+  }
+  const picked = pickPgMajor(installed, serverMajor);
+  if (picked !== null && picked >= serverMajor && !(serverMajor < 17 && picked >= 17)) {
+    return null;
+  }
+  const install = hasBrew ? `brew install postgresql@${serverMajor}` : null;
+  const found = installed.length > 0 ? `only ${installed.join(", ")} found` : "none found";
+  const why =
+    picked !== null && picked > serverMajor
+      ? `newer tools can't restore into a Postgres ${serverMajor} server`
+      : "dump and restore need them";
+  return {
+    install,
+    installed,
+    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and ${why}. Install them${install ? ` with \`${install}\`` : ""}, or set BRANCHKIT_PG_DIR`,
+    serverMajor,
+  };
+}
+
+/** The tools issue on this machine for a server of `serverMajor` (see {@link toolsIssue}). */
+export function localToolsIssue(serverMajor: number | null): ToolsIssue | null {
+  if (serverMajor === null || process.env.BRANCHKIT_PG_DIR) {
+    // A hand-picked tools directory is the user's call; the runner still matches majors in it.
+    return null;
+  }
+  let installed: number[] = [];
+  try {
+    installed = availablePgMajorsAt(pgToolsRoot());
+  } catch {
+    // No tools at all: reported as an issue with nothing installed.
+  }
+  return toolsIssue(installed, serverMajor, onPath("brew") !== null);
 }

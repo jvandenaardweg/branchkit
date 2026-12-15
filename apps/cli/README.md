@@ -135,8 +135,9 @@ then run `branchkit skill` and follow it to give this worktree its own database.
 - **Connection** — `--url` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
-- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the ones on `PATH`. Only the first
-  `new` (building the snapshot) needs them.
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else every install it finds (`PATH`,
+  Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
+  matching the server's major. Snapshot builds, refreshes and backups need them.
 
 ## Run it
 
@@ -167,10 +168,10 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
-- **PATH tools must match the server's major.** Verified: Homebrew's v18 pg_dump/pg_restore
-  against a Postgres 16 server fail the first `new` (`pg_restore exited with code 1`).
-  So "no bundled binaries" only holds when the client tools come from the same install as
-  the server; shipping this for real needs per-major tools or a clear up-front refusal.
+- **The server's client tools must be installed.** Newer tools can't restore into an older
+  server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
+  without tools of the server's major the commands that dump refuse up front with the fix.
+  The interactive view warns on start and installs them with Homebrew on `i`.
 - **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, per-project
   settings (custom naming, shadow DB), expiry (`--delete-after`), a published release for
   the installer. The desktop-bundled CLI still owns the first five.

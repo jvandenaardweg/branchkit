@@ -18,7 +18,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "./commands";
-import { type Key, runInteractive, type Terminal } from "./interactive";
+import { buildContext } from "./context";
+import { interact, type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
 
@@ -286,6 +287,45 @@ suite("standalone CLI against a real Postgres", () => {
     const names = await dbNames();
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
+  }, 60_000);
+
+  it("interactive: warns up front when the server's client tools are missing, and installs them on i", async () => {
+    const marker = join(mkdtempSync(join(tmpdir(), "bk-tools-")), "installed");
+    const keys: Key[] = [
+      { name: "i", sequence: "i" },
+      { name: "y", sequence: "y" },
+    ];
+    const frames: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 160,
+      copy: () => Promise.resolve("tool"),
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: async () => {
+        while (frames.at(-1)?.includes("running:")) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return keys.shift() ?? { name: "q" };
+      },
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    clearGitCaches();
+    const context = await buildContext({ worktree: hotfix }, () => undefined);
+    // Stands in for a Homebrew install: the "tools" exist once the command has run.
+    const missing = { install: `touch ${marker}`, installed: [18], message: "tools missing", serverMajor: 16 };
+    try {
+      await interact({ ...context, toolsIssue: () => (existsSync(marker) ? null : missing) }, terminal);
+    } finally {
+      await context.dispose();
+    }
+
+    expect(frames[0]).toContain("Postgres 16 client tools missing (only 18 installed)");
+    expect(frames[0]).toContain("install pg 16 tools");
+    expect(frames.some((frame) => frame.includes(`Install the Postgres 16 client tools now? This runs: touch ${marker}`))).toBe(true);
+    expect(frames.at(-1)).toContain("installed the Postgres client tools");
+    expect(frames.at(-1)).not.toContain("install pg 16 tools");
   }, 60_000);
 
   it("refuses a connection string that points at a branch database instead of base", async () => {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { parsePgMajor, toolDirsByMajor } from "./pg-tools";
+import { parsePgMajor, toolDirsByMajor, toolsIssue } from "./pg-tools";
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
@@ -40,5 +40,21 @@ describe("toolDirsByMajor", () => {
       [16, keg16],
       [18, path18],
     ]);
+  });
+});
+
+describe("toolsIssue", () => {
+  it("accepts tools of the server's major, or newer ones from 17 on", () => {
+    expect(toolsIssue([16, 18], 16, true)).toBeNull();
+    expect(toolsIssue([18, 19], 18, true)).toBeNull();
+    expect(toolsIssue([19], 17, true)).toBeNull();
+    expect(toolsIssue([18], null, true)).toBeNull();
+  });
+
+  it("flags newer-than-16 tools on an older server, and tools older than the server", () => {
+    expect(toolsIssue([18, 19], 16, true)).toMatchObject({ install: "brew install postgresql@16", installed: [18, 19], serverMajor: 16 });
+    expect(toolsIssue([18, 19], 16, true)?.message).toMatch(/only 18, 19 found, and newer tools can't restore into a Postgres 16 server/);
+    expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
+    expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
   });
 });
