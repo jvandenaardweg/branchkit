@@ -303,6 +303,40 @@ suite("standalone CLI against a real Postgres", () => {
     expect(await widgets(HOTFIX_DB)).toBe(3);
   }, 60_000);
 
+  it("reset: warns when base has newer data than the snapshot, and --fresh brings it in", async () => {
+    await sql("e2e_app", "INSERT INTO widget VALUES (4), (5);");
+    // pg_stat_database sees the rows once the inserting backend has flushed its statistics.
+    const snapshotState = async (): Promise<string | undefined> =>
+      ((await cli("tree", "--worktree", hotfix)).json.databases as Array<{ freshness: { state: string } | null; role: string }>).find(
+        (db) => db.role === "snapshot"
+      )?.freshness?.state;
+    let stale = false;
+    for (let i = 0; i < 50 && !stale; i++) {
+      stale = (await snapshotState()) === "stale";
+      if (!stale) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    expect(stale).toBe(true);
+
+    const warned = await cli("reset", "--yes", "--worktree", hotfix);
+    expect(warned.code, warned.err.join("\n")).toBe(0);
+    expect(warned.err.join("\n")).toMatch(/base has ~2 rows written since the snapshot .* --fresh/);
+    expect(await widgets(HOTFIX_DB)).toBe(3);
+
+    const fresh = await cli("reset", "--yes", "--fresh", "--worktree", hotfix);
+    expect(fresh.code, fresh.err.join("\n")).toBe(0);
+    expect(fresh.err.join("\n")).not.toMatch(/warning/);
+    expect(fresh.json.snapshot).toMatchObject({ state: "fresh" });
+    expect(await widgets(HOTFIX_DB)).toBe(5);
+  }, 60_000);
+
+  it("new --fresh refuses an existing database, pointing at reset --fresh", async () => {
+    const result = await cli("new", "--fresh", "--worktree", hotfix);
+    expect(result.code).toBe(2);
+    expect(result.err.join("\n")).toMatch(/reset --fresh/);
+  });
+
   it("rm: drops the database together with its checkpoints", async () => {
     const result = await cli("rm", "--yes", "--worktree", feature);
 

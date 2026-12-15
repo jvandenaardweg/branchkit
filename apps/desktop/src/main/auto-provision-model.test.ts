@@ -49,6 +49,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
     reachable: true,
     snapshot: {
       collationMismatch: null,
+      dataFreshness: null,
       connectionString: "",
       connections: 0,
       drift: null,

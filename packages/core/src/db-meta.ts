@@ -8,6 +8,12 @@ import type { PgConnector } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
 export interface DbMeta {
+  /**
+   * On the snapshot: base's cumulative row-write counter (pg_stat_database
+   * inserted + updated + deleted) read just before the snapshot was copied, so
+   * later writes to base can be detected without reading base itself.
+   */
+  baseWrites?: string;
   /** On a checkpoint database: its label (the slug the user saved it under). */
   checkpointName?: string;
   /** On a checkpoint database: the worktree DB it is a save point of. */
@@ -36,6 +42,7 @@ export interface DbMeta {
 /** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
  * anything else so a foreign comment can't inject unexpected types readers trust. */
 const DB_META_KEYS = [
+  "baseWrites",
   "checkpointName",
   "checkpointOf",
   "clonedAt",

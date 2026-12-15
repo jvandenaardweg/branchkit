@@ -6,6 +6,7 @@
 import { styleText } from "node:util";
 
 import { type MigrationStatus, migrationPillLabel, type StatusTone } from "@branchkit/core/promote-presentation";
+import { type SnapshotDataFreshness, snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -24,6 +25,8 @@ export interface TreeDb {
   checkpoint: string | null;
   /** The database the worktree this command runs in works on. */
   current: boolean;
+  /** The snapshot only: whether base has data written since it was taken. Null for every other role. */
+  freshness: SnapshotDataFreshness | null;
   /** Provenance: the database it was copied from, even when that one is gone. */
   from: string | null;
   /** Null when there is nothing to compare: no worktree, or no migration tool. */
@@ -41,7 +44,8 @@ export interface TreeDb {
 }
 
 export interface TreeInput {
-  catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number }>;
+  /** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
+  catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number; writes?: string | null }>;
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
@@ -93,6 +97,7 @@ export function buildTree({ catalog, checkpoints, currentDb, naming, worktrees }
     branch: null,
     checkpoint: null,
     current: name === currentDb,
+    freshness: null,
     from: null,
     migrations: null,
     name,
@@ -116,7 +121,14 @@ export function buildTree({ catalog, checkpoints, currentDb, naming, worktrees }
     .map((db) => row(db.name, "backup", { at: parseBackupTimestamp(db.name, naming), parent: base.name, sizeBytes: db.sizeBytes }));
   const snapshots = catalog
     .filter((db) => db.name === naming.snapshotDbName)
-    .map((db) => row(db.name, "snapshot", { at: db.meta.snapshotAt ?? null, parent: base.name, sizeBytes: db.sizeBytes }));
+    .map((db) =>
+      row(db.name, "snapshot", {
+        at: db.meta.snapshotAt ?? null,
+        freshness: snapshotDataFreshness(db.meta, catalog.find((c) => c.name === naming.baseDbName)?.writes ?? null),
+        parent: base.name,
+        sizeBytes: db.sizeBytes,
+      })
+    );
   const root = snapshots[0]?.name ?? base.name;
 
   const branches = catalog
@@ -225,6 +237,9 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
 function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.orphan) {
     return { style: "magenta", text: "orphan" };
+  }
+  if (db.freshness?.state === "stale") {
+    return { style: "yellow", text: `▲ base has newer data (~${db.freshness.changedRows} rows)` };
   }
   if (db.migrations === null) {
     return null;

@@ -166,6 +166,18 @@ describe("renderTree", () => {
     );
   });
 
+  it("flags a snapshot that base has written rows past", () => {
+    const at = { baseWrites: "100", snapshotAt: ago(120) };
+    const tree = (baseWrites: string) =>
+      buildTree(input({ catalog: [{ ...db("shop_development"), writes: baseWrites }, db("shop_snapshot", at)] }));
+    const snapshot = (rows: TreeDb[]) => rows.find((row) => row.role === "snapshot");
+
+    expect(snapshot(tree("100"))?.freshness).toMatchObject({ state: "fresh" });
+    expect(lineOf(renderTree(tree("100"), options), "shop_snapshot")).not.toContain("newer data");
+    expect(snapshot(tree("142"))?.freshness).toMatchObject({ changedRows: 42, state: "stale" });
+    expect(lineOf(renderTree(tree("142"), options), "shop_snapshot")).toMatch(/refreshed 2h ago +▲ base has newer data \(~42 rows\)$/);
+  });
+
   it("colours only when asked", () => {
     expect(renderTree(full(), options)).not.toContain("\u001B[");
     expect(renderTree(full(), { ...options, color: true })).toContain("\u001B[");

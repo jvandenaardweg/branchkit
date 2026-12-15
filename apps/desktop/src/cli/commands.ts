@@ -10,6 +10,7 @@ import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
+import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
@@ -19,6 +20,7 @@ import {
   promoteWorktreeDb,
   readDbMeta,
   readDbMetas,
+  refreshSnapshot,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { fetchOutcomeLabel } from "@branchkit/node/git";
@@ -46,6 +48,8 @@ import { errorMessage } from "./output";
 export interface EnsureArgs extends CommandArgs {
   /** Known branch (claude-create just created it); skips the git lookup. */
   branch?: string;
+  /** Refresh the snapshot from base before a clone, so it carries base's latest data. */
+  fresh?: boolean;
   worktree: string;
 }
 
@@ -59,7 +63,7 @@ export async function runEnsure(args: EnsureArgs, deps: CommandDeps = DEFAULT_DE
  * Create / Re-clone action). Pin + reserved-name guards live in core.
  */
 export async function runCreate(
-  args: WorktreeCommandArgs & { yes: boolean },
+  args: WorktreeCommandArgs & { fresh?: boolean; yes: boolean },
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
@@ -84,6 +88,15 @@ export async function provision(
 ): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
   const { cli, dbName } = target ?? (await worktreeTarget(args, deps));
+  // Only a clone reads the snapshot: an existing database is kept as it is.
+  if (destructive || !(await readDbMetas(cli.ctx.connector, [dbName])).has(dbName)) {
+    if (args.fresh) {
+      assertPgToolsAvailable(deps, "--fresh");
+      await refreshSnapshot(cli.ctx);
+    } else {
+      await noteStaleSnapshot(cli, dbName);
+    }
+  }
   const outcome = await provisionWorktreeDb(cli.ctx, dbName, {
     connectionStringForDb: cli.connectionStringForDb,
     destructive,
@@ -103,6 +116,23 @@ export async function provision(
     }
   }
   return outcome;
+}
+
+/**
+ * Advisory: say when base has rows written since the snapshot, which the clone about to
+ * be made will lack. Best-effort — it must never fail provisioning (agent hooks run it).
+ */
+async function noteStaleSnapshot(cli: CliContext, dbName: string): Promise<void> {
+  try {
+    const freshness = await readSnapshotDataFreshness(cli.ctx.connector, cli.entry.naming);
+    if (freshness?.state === "stale") {
+      note(
+        `warning: base has ~${freshness.changedRows} rows written since the snapshot — ${dbName} will not have them (re-run with --fresh, or refresh the snapshot)`
+      );
+    }
+  } catch {
+    // No statistics, no snapshot comment: nothing worth saying.
+  }
 }
 
 /** Drop a worktree's database (and its provenance-confirmed shadow). Pin-guarded in core. */

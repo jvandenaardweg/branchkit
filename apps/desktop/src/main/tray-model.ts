@@ -143,7 +143,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
         ? { label: FAILED_SNAPSHOT_LABEL[graph.snapshotState.kind], tone: "red" }
         : graph.snapshot
           ? (() => {
-              const drift = snapshotDriftStatus(graph.snapshot.drift);
+              const drift = snapshotDriftStatus(graph.snapshot.drift, graph.snapshot.dataFreshness);
               return { label: drift.short, tone: drift.tone };
             })()
           : null;

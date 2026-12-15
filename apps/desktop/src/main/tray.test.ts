@@ -207,6 +207,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
 function snapshotNode(drift: { ahead: number; behind: number } | null) {
   return {
     collationMismatch: null,
+    dataFreshness: null,
     connectionString: "",
     connections: 0,
     drift,

@@ -58,6 +58,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
 function snapshotNode(drift: BaseLikeNode["drift"]): BaseLikeNode {
   return {
     collationMismatch: null,
+    dataFreshness: null,
     connectionString: "",
     connections: 0,
     drift,
@@ -140,6 +141,14 @@ describe("buildTrayModel", () => {
   it("surfaces the snapshot drift short-label + tone from core", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
+  });
+
+  it("says when base has newer data than an in-sync snapshot", () => {
+    const snapshot = {
+      ...snapshotNode({ ahead: 0, behind: 0 }),
+      dataFreshness: { changedRows: 7, snapshotAt: null, state: "stale" as const },
+    };
+    expect(buildTrayModel(graph({ snapshot }), PROJECT, null).snapshot).toEqual({ label: "base has newer data", tone: "amber" });
   });
 
   it("shows a muted 'refreshing…' snapshot while a rebuild runs, even when the DB is mid-drop (snapshot null)", () => {

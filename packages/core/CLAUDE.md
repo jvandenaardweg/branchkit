@@ -24,6 +24,12 @@ promote-safety verdict that differs from what the actual DB operations do.
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`) with LIKE-escaped prefixes.
+- `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
+  the snapshot records base's `pg_stat_database` row-write counter (`baseWrites`) when
+  it is built, and `snapshotDataFreshness` compares it with base's current one (no
+  connection to base). Advisory only — schema drift is repaired before every clone, data
+  is refreshed only on request (`--fresh`, the app's Refresh). A refresh builds into
+  `<snapshot>_next` and swaps it in, so a failed one keeps the old snapshot.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
