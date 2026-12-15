@@ -15,6 +15,11 @@ promote-safety verdict that differs from what the actual DB operations do.
   prefix alone (no provenance check), so it only ever runs behind the delete-project
   confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
+  Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
+  `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
+  worktree DB, used by the standalone CLI only. Checkpoint databases are named
+  `ckpt_<db>_<name>`, deliberately outside the dev prefix so no catalog query lists or
+  sweeps them; ownership is provenance (`checkpointOf`), never the name.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,

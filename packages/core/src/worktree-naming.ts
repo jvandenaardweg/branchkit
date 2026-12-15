@@ -168,6 +168,34 @@ export function shadowDbNameFor(dbName: string): string {
 }
 
 /**
+ * Prefix of every checkpoint database. Deliberately OUTSIDE the dev prefix: a
+ * dev-prefixed name is listed as a worktree clone, reported as an orphan and swept,
+ * so a checkpoint must match none of the catalog patterns (dev prefix, snapshot,
+ * backup prefix). Provenance (`checkpointOf`) — not the name — says whose it is.
+ */
+export const CHECKPOINT_DB_PREFIX = "ckpt_";
+export const MAX_CHECKPOINT_NAME_LENGTH = 24;
+
+/** Normalize a user-typed checkpoint label to an identifier-safe slug ("" when nothing usable is left). */
+export function slugifyCheckpointName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * Database name of checkpoint `slug` (from {@link slugifyCheckpointName}) of the
+ * worktree DB `dbName`. The parent part truncates to keep the whole name within
+ * MAX_IDENTIFIER_LENGTH, so two long parents can derive the same name — the ops
+ * detect that through provenance instead of overwriting (as with slug collisions).
+ */
+export function checkpointDbName(dbName: string, slug: string): string {
+  const parentBudget = MAX_IDENTIFIER_LENGTH - CHECKPOINT_DB_PREFIX.length - 1 - slug.length;
+  return `${CHECKPOINT_DB_PREFIX}${dbName.slice(0, parentBudget)}_${slug}`;
+}
+
+/**
  * Prefix shared by every backup database name (`<base><infix>`), with the base
  * component truncated so that `<prefix><14-digit stamp>` always fits within
  * MAX_IDENTIFIER_LENGTH — otherwise a project with a long base DB name would emit
