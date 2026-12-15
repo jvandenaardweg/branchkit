@@ -5,6 +5,7 @@
  * the same @branchkit/core operation the plain verbs run; this module only routes
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
  */
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -41,11 +42,14 @@ import {
   type EnvState,
   failureText,
   layoutFrame,
+  needsPgTools,
   type Prompt,
   busyLine,
   startActivity,
+  toolsIssueText,
   touchedBy,
 } from "./interactive-model";
+import type { ToolsIssue } from "./pg-tools";
 import { tableView, type TreeDb } from "./tree";
 
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
@@ -206,6 +210,32 @@ async function execute(
   }
 }
 
+/** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */
+function runInstall(command: string, onEvent: OnEvent): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
+    const onData = (chunk: Buffer): void => {
+      const line = chunk
+        .toString("utf8")
+        .split(/\r?\n/)
+        .findLast((text) => text.trim() !== "");
+      if (line) {
+        onEvent({ data: line.trim().slice(0, 80), type: "progress" });
+      }
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`${command} exited with code ${code}`));
+      }
+    });
+  });
+}
+
 /** An action running in the background. */
 interface Job {
   activity: Activity;
@@ -222,16 +252,23 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
   const scope = { currentDb: tree.currentDb, isPrimaryCheckout: context.isPrimaryCheckout };
-  let prompt: Prompt | null = canProvisionHere(tree.databases, scope)
-    ? { kind: "status", text: "This worktree has no database yet — press n to create it, or f on a branch to fork it.", tone: "info" }
-    : null;
+  // Checked up front: tools that can't serve this server would only fail at the end of a long copy.
+  let toolsIssue: ToolsIssue | null = context.toolsIssue();
+  let prompt: Prompt | null = toolsIssue
+    ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
+    : canProvisionHere(tree.databases, scope)
+      ? { kind: "status", text: "This worktree has no database yet — press n to create it, or f on a branch to fork it.", tone: "info" }
+      : null;
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
-  const actionsAt = (db: TreeDb | undefined): Action[] =>
-    actionsFor(db, tree.databases, scope).map((action) => {
+  const actionsAt = (db: TreeDb | undefined): Action[] => [
+    ...actionsFor(db, tree.databases, scope).map((action) => {
       const touched = db ? touchedBy(action.id, db, tree.databases, scope, context.naming) : [];
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
-    });
+    }),
+    // On every row while the server's client tools are missing: it isn't about the selected database.
+    ...(toolsIssue?.install ? [{ id: "install-tools" as const, key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
+  ];
 
   const draw = (): void => {
     const now = Date.now();
@@ -315,12 +352,9 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     }
   };
 
-  /** Run the action in the background: the loop keeps taking keys while it works. */
-  const start = (action: Action, db: TreeDb, input: string): void => {
-    const job: Job = {
-      activity: startActivity(`${action.label}: ${db.checkpoint ?? db.name}`, Date.now()),
-      touched: new Set(touchedBy(action.id, db, tree.databases, scope, context.naming)),
-    };
+  /** Run work in the background: the loop keeps taking keys while it works. */
+  const background = (title: string, touched: string[], work: (own: CliContext) => Promise<string>, after: () => Promise<void>): void => {
+    const job: Job = { activity: startActivity(title, Date.now()), touched: new Set(touched) };
     jobs.push(job);
     // The spinner and the elapsed time move even while a step reports nothing.
     ticker ??= setInterval(draw, 100);
@@ -329,16 +363,18 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     const own: CliContext = { ...context, ctx: { ...context.ctx, onEvent } };
     const finish = async (): Promise<void> => {
       try {
-        const done = await execute(action, db, own, tree, terminal, input);
+        const done = await work(own);
         report({ kind: "status", text: done, tone: "ok" });
-        if (action.id !== "copy" && action.id !== "env") {
-          tree = await loadTree(context);
-        }
-        if (action.id === "new" || action.id === "fork") {
-          selectedName = tree.currentDb;
-        }
+        await after();
       } catch (error) {
-        report({ kind: "status", text: failureText(error, job.activity), tone: "error" });
+        // The tools check refuses before anything is copied: say so with the fix, not the raw refusal.
+        toolsIssue = context.toolsIssue();
+        const refusedForTools = toolsIssue !== null && error instanceof Error && error.message === toolsIssue.message;
+        report({
+          kind: "status",
+          text: refusedForTools && toolsIssue ? toolsIssueText(toolsIssue) : failureText(error, job.activity),
+          tone: "error",
+        });
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
         if (jobs.length === 0) {
@@ -351,9 +387,58 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     void finish();
   };
 
+  const start = (action: Action, db: TreeDb, input: string): void =>
+    background(
+      `${action.label}: ${db.checkpoint ?? db.name}`,
+      touchedBy(action.id, db, tree.databases, scope, context.naming),
+      (own) => execute(action, db, own, tree, terminal, input),
+      async () => {
+        if (action.id !== "copy" && action.id !== "env") {
+          tree = await loadTree(context);
+        }
+        if (action.id === "new" || action.id === "fork") {
+          selectedName = tree.currentDb;
+        }
+      }
+    );
+
+  /** i: install the server's client tools with Homebrew, after a confirm. */
+  const install = async (): Promise<void> => {
+    const command = toolsIssue?.install;
+    if (!command) {
+      return;
+    }
+    if (jobs.some((job) => job.activity.title === command)) {
+      prompt = { kind: "status", text: "already installing", tone: "info" };
+      return;
+    }
+    if (!(await ask(`Install the Postgres ${toolsIssue?.serverMajor} client tools now? This runs: ${command}`))) {
+      prompt = { kind: "status", text: "cancelled", tone: "info" };
+      return;
+    }
+    prompt = null;
+    background(
+      command,
+      [],
+      async (own) => {
+        await runInstall(command, own.ctx.onEvent);
+        toolsIssue = context.toolsIssue();
+        if (toolsIssue) {
+          throw new Error(`${command} finished, but ${toolsIssueText(toolsIssue)}`);
+        }
+        return "installed the Postgres client tools — refresh and backup can run now";
+      },
+      () => Promise.resolve()
+    );
+  };
+
   const run = async (action: Action, db: TreeDb): Promise<void> => {
     if (action.locked) {
       prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
+      return;
+    }
+    if (toolsIssue && needsPgTools(action.id)) {
+      prompt = { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" };
       return;
     }
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
@@ -413,7 +498,9 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
       } else if (key.name !== "resize") {
         const db = rows[selected];
         const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === key.name);
-        if (action && db) {
+        if (action?.id === "install-tools") {
+          await install();
+        } else if (action && db) {
           await run(action, db);
         }
       }

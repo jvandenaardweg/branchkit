@@ -8,9 +8,22 @@ import { styleText } from "node:util";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
+import type { ToolsIssue } from "./pg-tools";
 import { formatAge, formatSize, snapshotSync, type TreeDb } from "./tree";
 
-export type ActionId = "backup" | "checkpoint" | "copy" | "drop" | "env" | "fork" | "new" | "pin" | "refresh" | "reset" | "restore";
+export type ActionId =
+  | "backup"
+  | "checkpoint"
+  | "copy"
+  | "drop"
+  | "env"
+  | "fork"
+  | "install-tools"
+  | "new"
+  | "pin"
+  | "refresh"
+  | "reset"
+  | "restore";
 
 export interface Action {
   id: ActionId;
@@ -300,6 +313,18 @@ export function busyLine(activities: Activity[], now: number): string | null {
 export function defaultCheckpointName(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
+/** Actions that always copy with pg_dump/pg_restore (others only when they must rebuild the snapshot). */
+export function needsPgTools(action: ActionId): boolean {
+  return action === "refresh" || action === "backup";
+}
+
+/** The status line for installed pg tools that can't serve the server, with the install key when there is a fix. */
+export function toolsIssueText(issue: ToolsIssue): string {
+  const found = issue.installed.length > 0 ? `only ${issue.installed.join(", ")} installed` : "none installed";
+  const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
+  return `Postgres ${issue.serverMajor} client tools missing (${found}) — refresh and backup can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
 }
 
 /** A failed action's status line: the error, plus the pg tool's own reason when it gave one. */
