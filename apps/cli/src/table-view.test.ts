@@ -2,7 +2,7 @@ import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { buildTree, type RenderOptions, tableView } from "./tree";
+import { buildTree, type RenderOptions, snapshotSync, tableView, type TreeDb } from "./tree";
 
 const naming = defaultNamingForBase("acme_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -71,5 +71,27 @@ describe("tableView", () => {
     }
     expect(rows[2]).toContain("▲ 1 not on main");
     expect(rows[2]).toContain("…");
+  });
+});
+
+describe("snapshotSync", () => {
+  const snapshot = dbs.find((db) => db.role === "snapshot") as TreeDb;
+  const sync = (fields: Partial<TreeDb>): string | undefined => snapshotSync({ ...snapshot, ...fields })?.text;
+
+  it("says whether the snapshot matches base: schema first, then data written since", () => {
+    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
+      "✓ in sync"
+    );
+    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
+      "▲ base has newer data (~42 rows)"
+    );
+    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 2 } })).toBe(
+      "▲ 2 behind base"
+    );
+  });
+
+  it("counts current data as in sync when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
+    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ in sync");
+    expect(sync({ freshness: null, snapshotDrift: null })).toBeUndefined();
   });
 });

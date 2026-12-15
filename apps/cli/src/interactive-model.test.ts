@@ -2,7 +2,6 @@ import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
 import {
-  activityLines,
   actionsFor,
   applyEvent,
   busyLine,
@@ -12,6 +11,7 @@ import {
   DETAIL_HEIGHT,
   DETAIL_LABELS,
   detailLines,
+  failureText,
   type Frame,
   layoutFrame,
   progressBar,
@@ -214,25 +214,16 @@ describe("detailLines", () => {
 describe("activity", () => {
   const T0 = Date.parse("2026-12-15T12:00:00Z");
 
-  it("draws core's steps as a checklist, with the running copy's progress bar and the elapsed time", () => {
+  it("puts the running step, the copy's progress bar and the elapsed time on the one busy line", () => {
     const activity = startActivity("refresh from base: shop_snapshot", T0);
     applyEvent(activity, { data: "check base", step: "check", type: "step:start" });
     applyEvent(activity, { data: "check base", step: "check", type: "step:done" });
-    applyEvent(activity, {
-      data: "refresh shop_snapshot from shop_development (pg_dump | pg_restore)",
-      step: "refresh-snapshot",
-      type: "step:start",
-    });
+    applyEvent(activity, { data: "refresh shop_snapshot (pg_dump | pg_restore)", step: "refresh-snapshot", type: "step:start" });
     applyEvent(activity, { bytes: 50, data: "50 MB / ~200 MB (25%)", totalBytes: 200, type: "progress" });
 
-    expect(activityLines(activity, T0 + 72_000)).toEqual([
-      { label: "", value: "refresh from base: shop_snapshot  ·  1m 12s" },
-      { label: "step", value: "✓ check base" },
-      {
-        label: "step",
-        value: `⠋ refresh shop_snapshot from shop_development (pg_dump | pg_restore)   ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)`,
-      },
-    ]);
+    expect(busyLine([activity], T0 + 72_000)).toBe(
+      `⠋ running: refresh shop_snapshot (pg_dump | pg_restore)  ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)  ·  1m 12s`
+    );
   });
 
   it("shows a copy of unknown size without a bar, and keeps warnings", () => {
@@ -242,10 +233,7 @@ describe("activity", () => {
     expect(applyEvent(activity, { data: "detail", type: "log" })).toBe(false);
     applyEvent(activity, { data: "warning: collation mismatch", type: "log" });
 
-    expect(activityLines(activity, T0 + 3000).slice(1)).toEqual([
-      { label: "step", value: "⠋ back up   10 MB copied" },
-      { label: "warning", value: "warning: collation mismatch" },
-    ]);
+    expect(busyLine([activity], T0 + 3000)).toBe("⠋ running: back up  10 MB copied  ·  3s  warning: collation mismatch");
   });
 
   it("never fills the bar before the copy is done, since the total is an estimate", () => {
@@ -284,7 +272,7 @@ describe("busyLine", () => {
 
     expect(busyLine([], T0)).toBeNull();
     expect(busyLine([restore, startActivity("pin: x", T0)], T0 + 5000)).toBe(
-      "⠋ running: back up shop_development  1 MB / ~4 MB (25%)  ·  5s  (+1 more)"
+      `⠋ running: back up shop_development  ${"█".repeat(5)}${"░".repeat(15)} 1 MB / ~4 MB (25%)  ·  5s  (+1 more)`
     );
   });
 });
@@ -292,5 +280,28 @@ describe("busyLine", () => {
 describe("defaultCheckpointName", () => {
   it("prefills the local date and time, to the minute", () => {
     expect(defaultCheckpointName(new Date(2026, 11, 5, 9, 7))).toBe("2026-12-05-0907");
+  });
+});
+
+describe("failureText", () => {
+  it("adds the pg tool's own reason to an exit-code error", () => {
+    const activity = startActivity("refresh from base: shop_snapshot", 0);
+    applyEvent(activity, { data: "pg_restore: creating TABLE public.t", type: "log" });
+    applyEvent(activity, { data: "pg_restore: error: unsupported version (1.16) in file header", type: "log" });
+
+    expect(failureText(new Error("pg_restore exited with code 1"), activity)).toBe(
+      "error: pg_restore exited with code 1 — pg_restore: error: unsupported version (1.16) in file header"
+    );
+    expect(failureText(new Error("refusing: pinned"), activity)).toBe("error: refusing: pinned");
+  });
+
+  it("hints at matching tools when newer pg_restore trips an older server", () => {
+    const activity = startActivity("refresh from base: shop_snapshot", 0);
+    applyEvent(activity, {
+      data: 'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"',
+      type: "log",
+    });
+
+    expect(failureText(new Error("pg_restore exited with code 1"), activity)).toContain("install client tools of its major");
   });
 });

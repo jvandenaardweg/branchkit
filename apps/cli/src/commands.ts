@@ -12,7 +12,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   dropCheckpoint,
@@ -294,6 +294,23 @@ async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void>
   );
 }
 
+/** Compare the snapshot's applied migrations with base's, as the desktop app does. */
+async function assessSnapshot(context: CliContext, dbs: TreeDb[]): Promise<void> {
+  const { connector, migrations } = context.ctx;
+  const snapshot = dbs.find((db) => db.role === "snapshot");
+  if (!(snapshot && migrations.guardsPromote)) {
+    return;
+  }
+  const journal = [context.mainWorktreeRoot];
+  const [base, applied] = await Promise.all([
+    migrations.listAppliedMigrations(connector, context.naming.baseDbName, journal),
+    migrations.listAppliedMigrations(connector, snapshot.name, journal),
+  ]);
+  if (base !== null && applied !== null) {
+    snapshot.snapshotDrift = { ahead: missingFrom(base, applied).length, behind: missingFrom(applied, base).length };
+  }
+}
+
 export interface LoadedTree {
   /** The database the invoking worktree works on (base in the primary checkout); null on a detached HEAD. */
   currentDb: string | null;
@@ -323,7 +340,7 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     naming: context.naming,
     worktrees,
   });
-  await assessBranches(context, databases);
+  await Promise.all([assessBranches(context, databases), assessSnapshot(context, databases)]);
   const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
   return {
     currentDb,

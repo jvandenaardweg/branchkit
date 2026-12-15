@@ -5,7 +5,13 @@
  */
 import { styleText } from "node:util";
 
-import { type MigrationStatus, migrationPillLabel, type StatusTone } from "@branchkit/core/promote-presentation";
+import {
+  type MigrationStatus,
+  migrationPillLabel,
+  type SnapshotDrift,
+  snapshotDriftStatus,
+  type StatusTone,
+} from "@branchkit/core/promote-presentation";
 import { type SnapshotDataFreshness, snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import {
   devDbNameForBranch,
@@ -29,6 +35,8 @@ export interface TreeDb {
   freshness: SnapshotDataFreshness | null;
   /** Provenance: the database it was copied from, even when that one is gone. */
   from: string | null;
+  /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
+  snapshotDrift: SnapshotDrift | null;
   /** Null when there is nothing to compare: no worktree, or no migration tool. */
   migrations: MigrationStatus | null;
   name: string;
@@ -98,6 +106,7 @@ export function buildTree({ catalog, checkpoints, currentDb, naming, worktrees }
     checkpoint: null,
     current: name === currentDb,
     freshness: null,
+    snapshotDrift: null,
     from: null,
     migrations: null,
     name,
@@ -234,12 +243,32 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
   return parts[db.role].filter(Boolean).join(" · ");
 }
 
+const TONE_GLYPH: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "·", red: "✕" };
+
+/**
+ * Whether the snapshot matches base: core's verdict (schema drift first, then rows
+ * written to base since the snapshot). Data that is current counts as in sync even
+ * when the schema cannot be compared (no migration tool). Null when nothing is known.
+ */
+export function snapshotSync(db: TreeDb): { summary: string; text: string; tone: StatusTone } | null {
+  const verdict = snapshotDriftStatus(db.snapshotDrift, db.freshness);
+  if (!verdict.known) {
+    return db.freshness?.state === "fresh" ? { summary: "in sync with base", text: "✓ in sync", tone: "green" } : null;
+  }
+  const short =
+    verdict.short === "base has newer data" && db.freshness?.changedRows
+      ? `base has newer data (~${db.freshness.changedRows} rows)`
+      : verdict.short;
+  return { summary: verdict.summary, text: `${TONE_GLYPH[verdict.tone]} ${short}`, tone: verdict.tone };
+}
+
 function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.orphan) {
     return { style: "magenta", text: "orphan" };
   }
-  if (db.freshness?.state === "stale") {
-    return { style: "yellow", text: `▲ base has newer data (~${db.freshness.changedRows} rows)` };
+  if (db.role === "snapshot") {
+    const sync = snapshotSync(db);
+    return sync && { style: TONE_STYLE[sync.tone], text: sync.text };
   }
   if (db.migrations === null) {
     return null;
