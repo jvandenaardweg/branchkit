@@ -295,18 +295,26 @@ function formatElapsed(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
-/** The busy line: the running action's current step and progress, e.g. `⠼ running: refresh … 7% · 3s (+1 more)`. */
-export function busyLine(activities: Activity[], now: number): string | null {
-  const [first] = activities;
-  if (first === undefined) {
-    return null;
-  }
-  const step = first.steps.findLast((candidate) => !candidate.done)?.label ?? first.title;
-  const { progress } = first;
+/** At most this many running actions get a busy line each; the rest are counted on the last. */
+export const MAX_BUSY_LINES = 4;
+
+/** One running action's current step and progress, e.g. `⠼ running: refresh … 7% · 3s`. */
+function busyLine(activity: Activity, now: number): string {
+  const step = activity.steps.findLast((candidate) => !candidate.done)?.label ?? activity.title;
+  const { progress } = activity;
   const copied = progress ? `  ${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}` : "";
-  const more = activities.length > 1 ? `  (+${activities.length - 1} more)` : "";
-  const warning = first.warning ? `  ${first.warning}` : "";
-  return `${spinnerFrame(now)} running: ${step}${copied}  ·  ${formatElapsed(now - first.startedAt)}${more}${warning}`;
+  const warning = activity.warning ? `  ${activity.warning}` : "";
+  return `${spinnerFrame(now)} running: ${step}${copied}  ·  ${formatElapsed(now - activity.startedAt)}${warning}`;
+}
+
+/** The busy lines: one per running action, oldest first, so parallel actions each show their own progress. */
+export function busyLines(activities: Activity[], now: number): string[] {
+  const shown = activities.length > MAX_BUSY_LINES ? activities.slice(0, MAX_BUSY_LINES - 1) : activities;
+  const lines = shown.map((activity) => busyLine(activity, now));
+  if (shown.length < activities.length) {
+    lines.push(`  (+${activities.length - shown.length} more running)`);
+  }
+  return lines;
 }
 
 /** The checkpoint name prompt's editable default: the local time, e.g. `2026-12-15-1618`. */
@@ -348,8 +356,8 @@ export type Prompt =
 export interface Frame {
   actions: Action[];
   color: boolean;
-  /** One line on the actions running in the background; null when none is. */
-  busy: string | null;
+  /** A line per action running in the background (see busyLines); empty when none is. */
+  busy: string[];
   /** The row of the worktree you are in (marked ⌂); -1 when it has none. */
   here: number;
   /** The column titles above the rows. */
@@ -376,8 +384,14 @@ const MOVE_HELP: Array<[string, string]> = [
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, blank, status
-  const room = Math.max(1, height - 9 - DETAIL_HEIGHT);
+  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, blank, …status…
+  // The status spot holds a line per running action, then the prompt or last outcome: it
+  // grows upward while actions run in parallel and shrinks back when they finish.
+  const status = [...frame.busy.map((line) => paint("cyan", line)), ...(frame.prompt ? [promptLine(frame.prompt, paint)] : [])];
+  if (status.length === 0) {
+    status.push("");
+  }
+  const room = Math.max(1, height - 8 - status.length - DETAIL_HEIGHT);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
   if (frame.selected < top) {
     top = frame.selected;
@@ -418,11 +432,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
       ` ${paint("dim", "ACTIONS")}  ${actions === "" ? paint("dim", "none here") : actions}`,
       ` ${paint("dim", "MOVE   ")}  ${move}`,
       "",
-      // One fixed spot for every status: a question or input first (it waits on you), then
-      // the running actions' progress, then the last outcome once nothing runs.
-      frame.busy !== null && frame.prompt?.kind !== "confirm" && frame.prompt?.kind !== "input"
-        ? paint("cyan", frame.busy)
-        : promptLine(frame.prompt, paint),
+      ...status,
     ],
     top,
   };

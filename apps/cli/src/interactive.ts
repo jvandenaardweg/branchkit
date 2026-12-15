@@ -44,7 +44,7 @@ import {
   layoutFrame,
   needsPgTools,
   type Prompt,
-  busyLine,
+  busyLines,
   startActivity,
   toolsIssueText,
   touchedBy,
@@ -290,7 +290,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     const layout = layoutFrame(
       {
         actions: actionsAt(db),
-        busy: busyLine(
+        busy: busyLines(
           jobs.map((candidate) => candidate.activity),
           now
         ),
