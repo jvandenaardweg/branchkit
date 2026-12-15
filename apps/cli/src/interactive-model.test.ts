@@ -9,6 +9,7 @@ import {
   canProvisionHere,
   confirmationFor,
   DETAIL_HEIGHT,
+  DETAIL_LABELS,
   detailLines,
   type Frame,
   layoutFrame,
@@ -120,6 +121,7 @@ describe("layoutFrame", () => {
     ],
     busy: null,
     color: false,
+    columns: "DATABASE",
     details: [
       { label: "", value: "shop_dev_x" },
       { label: "URL", value: "postgres://me:pw@localhost/shop_dev_x" },
@@ -135,24 +137,26 @@ describe("layoutFrame", () => {
   it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
     const { lines } = layoutFrame(frame(1), 40);
 
-    expect(lines.slice(0, 4)).toEqual(["shop", "", "  row 0", "❯ row 1"]);
-    expect(lines.slice(12, 15)).toEqual(["─".repeat(10), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
+    expect(lines.slice(0, 5)).toEqual(["shop", "", "  DATABASE", "  row 0", "❯ row 1"]);
+    expect(lines.slice(13, 16)).toEqual(["─".repeat(10), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
     // The panel keeps its height whatever the row shows, so the tree never jumps.
-    expect(lines.at(-4)).toBe("─".repeat(10));
-    expect(lines).toHaveLength(2 + 10 + 2 + DETAIL_HEIGHT + 3);
-    expect(lines.at(-3)).toBe("c copy URL  d drop   ↑↓ move  q quit");
+    expect(lines.at(-5)).toBe("─".repeat(10));
+    expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 4);
+    // Keys read as keycaps; off a colour terminal, as [k].
+    expect(lines.at(-4)).toBe(" ACTIONS  [c] copy URL  [d] drop");
+    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [q] quit");
     expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
 
   it("scrolls only as far as it takes to keep the selection in view", () => {
     // 4 tree rows fit above the panel.
-    const height = 4 + 7 + DETAIL_HEIGHT;
+    const height = 4 + 9 + DETAIL_HEIGHT;
     expect(layoutFrame(frame(2), height).top).toBe(0);
     const down = layoutFrame(frame(6), height);
     expect(down.top).toBe(3);
     expect(down.lines[0]).toBe("shop  (7/10)");
-    expect(down.lines.slice(2, 6)).toEqual(["  row 3", "  row 4", "  row 5", "❯ row 6"]);
+    expect(down.lines.slice(3, 7)).toEqual(["  row 3", "  row 4", "  row 5", "❯ row 6"]);
     expect(layoutFrame(frame(4, 3), height).top).toBe(3);
     expect(layoutFrame(frame(1, 3), height).top).toBe(1);
   });
@@ -160,36 +164,46 @@ describe("layoutFrame", () => {
 
 describe("detailLines", () => {
   const input = { env: null, home: "/code", now: Date.parse("2026-12-15T12:00:00Z"), url: "postgres://me:pw@localhost:5432/x" };
-  const text = (db: TreeDb, env: Parameters<typeof detailLines>[2]["env"] = null): string =>
-    detailLines(db, dbs, { ...input, env })
-      .map(({ label, value }) => `${label}|${value}`)
-      .join("\n");
+  const text = (db: TreeDb, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
+    detailLines(db, dbs, { ...input, env }).map(({ label, value }) => `${label}|${value}`);
 
-  it("shows a branch database's full connection string, worktree, env file, provenance and checkpoints", () => {
-    expect(text(byName("shop_dev_feature"), { file: ".env.local", state: "here" })).toBe(
-      [
-        "|shop_dev_feature",
-        "URL|postgres://me:pw@localhost:5432/x",
-        "Worktree|~/feature  (feature)",
-        "Env file|.env.local  ✓ points here",
-        "From|shop_snapshot · 1 B",
-        "Checkpoints|before",
-      ].join("\n")
-    );
+  it("shows a branch database's full connection string, worktree, env file, origin and checkpoints", () => {
+    expect(text(byName("shop_dev_feature"), { file: ".env.local", state: "here" })).toEqual([
+      "|shop_dev_feature  ·  branch",
+      "URL|postgres://me:pw@localhost:5432/x",
+      "Worktree|~/feature  (feature)",
+      "Env file|.env.local  ✓ points here",
+      "Origin|cloned from shop_snapshot",
+      "Size|1 B",
+      "Migrations|—",
+      "Checkpoints|before",
+    ]);
   });
 
-  it("says when the env file points elsewhere, and calls out pins and orphans", () => {
+  it("keeps every label in place for every kind of row, with a dash where there is no value", () => {
+    const labels = (db: TreeDb): string[] => detailLines(db, dbs, input).map((line) => line.label);
+    for (const db of dbs) {
+      expect(labels(db)).toEqual(["", ...DETAIL_LABELS]);
+    }
+    expect(text(byName("shop_snapshot"))).toEqual([
+      "|shop_snapshot  ·  snapshot",
+      "URL|—",
+      "Worktree|—",
+      "Env file|—",
+      "Origin|copy of base, cloned by new · refreshed 2h ago",
+      "Size|1 B",
+      "Migrations|—",
+      "Checkpoints|—",
+    ]);
+  });
+
+  it("says when the env file points elsewhere, and calls out pins, orphans and dropped sources", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (e fixes it)"
     );
-    expect(text(byName("shop_dev_pinned"))).toContain("pinned");
+    expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  pinned");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
-  });
-
-  it("offers no URL for copies nobody should connect to", () => {
-    expect(text(byName("shop_snapshot"))).not.toContain("URL|");
-    expect(text(byName("ckpt_shop_dev_feature_before"))).toContain("Of|shop_dev_feature");
-    expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Of|shop_dev_gone (dropped)");
+    expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
   });
 });
 

@@ -259,6 +259,23 @@ function shorten(text: string, width: number): string {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/** Every database in display order, with the branch-drawing prefix that places it under its parent. */
+function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
+  const lines: Array<{ db: TreeDb; prefix: string }> = [];
+  const walk = (db: TreeDb, prefix: string, childPrefix: string): void => {
+    lines.push({ db, prefix });
+    const children = dbs.filter((child) => child.parent === db.name);
+    for (const [index, child] of children.entries()) {
+      const last = index === children.length - 1;
+      walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
+    }
+  };
+  for (const db of dbs.filter((candidate) => candidate.parent === null)) {
+    walk(db, "", "");
+  }
+  return lines;
+}
+
 /** The tree as a header line and one drawn row per database, in display order. */
 export interface TreeView {
   header: string;
@@ -275,18 +292,7 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
   const paint = (style: Style, text: string): string =>
     options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
 
-  const lines: Array<{ db: TreeDb; prefix: string }> = [];
-  const walk = (db: TreeDb, prefix: string, childPrefix: string): void => {
-    lines.push({ db, prefix });
-    const children = dbs.filter((child) => child.parent === db.name);
-    for (const [index, child] of children.entries()) {
-      const last = index === children.length - 1;
-      walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
-    }
-  };
-  for (const db of dbs.filter((candidate) => candidate.parent === null)) {
-    walk(db, "", "");
-  }
+  const lines = treeLines(dbs);
 
   const rows = lines.map(({ db, prefix }) => ({
     db,
@@ -323,4 +329,71 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
     formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
   ].join("  ·  ");
   return { header: `${paint("bold", options.project)}  ${paint("dim", `·  ${summary}`)}`, rows: body };
+}
+
+/** The interactive view's tree: fixed columns under a header row, the worktree path last so it is the one cut short. */
+export interface TableView extends TreeView {
+  /** The column titles, aligned with the rows. */
+  columns: string;
+}
+
+/** `14m ago` → `14m`: the AGE column's compact form. */
+const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
+
+/** Cut from the end, keeping the start of a name (which carries the project and branch). */
+const cut = (text: string, width: number): string => (text.length <= width ? text : `${text.slice(0, Math.max(0, width - 1))}…`);
+
+export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
+  const paint = (style: Style, text: string): string =>
+    options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const tilde = (path: string): string =>
+    path === options.home || path.startsWith(`${options.home}/`) ? `~${path.slice(options.home.length)}` : path;
+  const cells = treeLines(dbs).map(({ db, prefix }) => {
+    const pill = status(db);
+    const marks = [db.pinned && "pinned", db.current && "← here"].filter(Boolean).join("  ");
+    return {
+      age: db.at === null ? "–" : shortAge(db.at, options.now),
+      db,
+      name: db.checkpoint ?? db.name,
+      pill,
+      prefix,
+      size: db.sizeBytes === null ? "–" : formatSize(db.sizeBytes),
+      status: [pill?.text, marks].filter(Boolean).join("  "),
+      worktree: db.path === null ? "–" : tilde(db.path),
+    };
+  });
+  const width = options.columns ?? Number.POSITIVE_INFINITY;
+  const sizeWidth = Math.max(4, ...cells.map((c) => c.size.length));
+  const ageWidth = Math.max(3, ...cells.map((c) => c.age.length));
+  const statusWidth = Math.max(6, ...cells.map((c) => c.status.length));
+  // A name column never takes more than ~45% of the width, so the status always fits.
+  const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + c.name.length));
+  const nameWidth = Math.min(naturalName, Math.max(24, Math.floor(width * 0.45)));
+  const worktreeWidth = Math.max(8, width - nameWidth - sizeWidth - ageWidth - statusWidth - 8);
+
+  const columns = paint(
+    "dim",
+    ["DATABASE".padEnd(nameWidth), "SIZE".padStart(sizeWidth), "AGE".padStart(ageWidth), "STATUS".padEnd(statusWidth), "WORKTREE"].join(
+      "  "
+    )
+  );
+  const rows = cells.map((c) => {
+    const { char, style } = glyph(c.db);
+    const name = cut(c.name, nameWidth - c.prefix.length - 2);
+    const pad = " ".repeat(nameWidth - c.prefix.length - 2 - name.length);
+    const pillText = c.pill?.text ?? "";
+    const statusText = `${c.pill ? paint(c.pill.style, pillText) : ""}${c.status.slice(pillText.length).replace("← here", paint("green", "← here"))}`;
+    const worktree = c.worktree.length > worktreeWidth ? shorten(c.worktree, worktreeWidth) : c.worktree;
+    return {
+      db: c.db,
+      text: [
+        `${paint("dim", c.prefix)}${paint(style, char)} ${c.db.current ? paint("bold", name) : name}${pad}`,
+        paint("dim", c.size.padStart(sizeWidth)),
+        paint("dim", c.age.padStart(ageWidth)),
+        `${statusText}${" ".repeat(statusWidth - c.status.length)}`,
+        paint("dim", worktree),
+      ].join("  "),
+    };
+  });
+  return { columns, header: treeView(dbs, options).header, rows };
 }

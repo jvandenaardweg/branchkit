@@ -1,0 +1,74 @@
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+
+import { buildTree, type RenderOptions, tableView } from "./tree";
+
+const naming = defaultNamingForBase("acme_development");
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const ago = (hours: number): string => new Date(NOW - hours * 3_600_000).toISOString();
+const GB = 1024 ** 3;
+
+const dbs = buildTree({
+  catalog: [
+    { meta: {}, name: "acme_development", sizeBytes: 2.4 * GB },
+    { meta: { snapshotAt: ago(2) }, name: "acme_snapshot", sizeBytes: 2 * GB },
+    { meta: { clonedAt: ago(14 * 24), clonedFrom: "acme_snapshot" }, name: "acme_dev_me_5f6376", sizeBytes: 2.4 * GB },
+    {
+      meta: { clonedAt: ago(21 * 24), clonedFrom: "acme_snapshot" },
+      name: "acme_dev_feat_report_data",
+      sizeBytes: 1.8 * GB,
+    },
+  ],
+  checkpoints: [],
+  currentDb: "acme_development",
+  naming,
+  worktrees: [
+    { branch: "main", isMain: true, path: "/Users/me/Projects/acme" },
+    { branch: "me/5f6376", isMain: false, path: "/Users/me/.grok/build-desktop/worktrees/acme/5f6376" },
+  ],
+});
+const branch = dbs.find((db) => db.name === "acme_dev_me_5f6376");
+if (branch) {
+  branch.migrations = {
+    ...assessMigrationStatus({ applied: ["a", "b"], dbExists: true, mainOnDisk: ["a"], worktreeOnDisk: ["a", "b"] }),
+    guarded: true,
+  };
+}
+
+const options: RenderOptions = {
+  color: false,
+  columns: 100,
+  home: "/Users/me",
+  naming,
+  now: NOW,
+  project: "acme",
+  server: "localhost:5432",
+};
+
+describe("tableView", () => {
+  it("lines every row up under the column titles, with the worktree last", () => {
+    const view = tableView(dbs, options);
+    const columnAt = (title: string): number => view.columns.indexOf(title);
+
+    expect(view.columns.split(/\s{2,}/)).toEqual(["DATABASE", "SIZE", "AGE", "STATUS", "WORKTREE"]);
+    const rows = view.rows.map((row) => row.text);
+    for (const row of rows) {
+      expect(row.slice(columnAt("WORKTREE") - 2, columnAt("WORKTREE"))).toBe("  ");
+    }
+    expect(rows[0]).toContain("← here");
+    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
+    expect(rows[3].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
+    expect(rows[2].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
+  });
+
+  it("cuts the worktree path, never the status, to fit the terminal", () => {
+    const rows = tableView(dbs, options).rows.map((row) => row.text);
+
+    for (const row of rows) {
+      expect(row.length).toBeLessThanOrEqual(100);
+    }
+    expect(rows[2]).toContain("▲ 1 not on main");
+    expect(rows[2]).toContain("…");
+  });
+});

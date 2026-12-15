@@ -51,10 +51,16 @@ export interface DetailInput {
   url: string;
 }
 
-/** Rows the detail panel always takes, so the tree above it never jumps as the selection moves. */
-export const DETAIL_HEIGHT = 7;
+/** The panel's labels: every row shows all of them, in this order, so nothing moves as the selection does. */
+export const DETAIL_LABELS = ["URL", "Worktree", "Env file", "Origin", "Size", "Migrations", "Checkpoints"] as const;
 
-/** The detail panel for the selected row: a title, then label/value pairs. */
+/** Rows the detail panel always takes (a title, then one line per label), so the tree above it never jumps. */
+export const DETAIL_HEIGHT = 1 + DETAIL_LABELS.length;
+
+/** What a field shows when the selected row has nothing for it. */
+export const NO_VALUE = "—";
+
+/** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
 export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   if (db === undefined) {
     return [];
@@ -62,54 +68,45 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
   const tilde = (path: string): string =>
     path === input.home || path.startsWith(`${input.home}/`) ? `~${path.slice(input.home.length)}` : path;
   const age = db.at === null ? null : formatAge(db.at, input.now);
-  const size = db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes);
-  const rows: Array<[string, string | false | null]> = [];
-  if (hasUrl(db)) {
-    rows.push(["URL", input.url]);
-  }
-  switch (db.role) {
-    case "base":
-      rows.push(
-        ["Worktree", db.path && `${tilde(db.path)}${db.branch ? `  (${db.branch})` : ""}`],
-        ["Role", "base: your dev database, the source of every clone"],
-        ["Size", size]
-      );
-      break;
-    case "branch": {
-      const checkpoints = dbs.filter((other) => other.role === "checkpoint" && other.from === db.name).map((other) => other.checkpoint);
-      const env =
-        input.env &&
-        {
-          elsewhere: `${input.env.file}  ✗ points at another database (e fixes it)`,
-          here: `${input.env.file}  ✓ points here`,
-          unset: `${input.env.file}  ✗ no DATABASE_URL yet (e writes it)`,
-        }[input.env.state];
-      const migrations = db.migrations && migrationPillLabel(db.migrations);
-      rows.push(
-        ["Worktree", db.orphan ? "none: its worktree is gone (orphan)" : db.path && `${tilde(db.path)}  (${db.branch})`],
-        ["Env file", env],
-        ["From", [db.from, age && `created ${age}`, size, db.pinned && "pinned"].filter(Boolean).join(" · ")],
-        ["Migrations", migrations && `${migrations.glyph} ${migrations.text}`],
-        ["Checkpoints", checkpoints.join(", ") || "none"]
-      );
-      break;
-    }
-    case "snapshot":
-      rows.push(["Role", "idle copy of base that new databases are cloned from"], ["Refreshed", age], ["Size", size]);
-      break;
-    case "backup":
-      rows.push(["Role", "copy of base taken before a promote or restore"], ["Taken", age], ["Size", size]);
-      break;
-    case "checkpoint":
-      rows.push(["Of", db.parent === db.from ? db.from : `${db.from} (dropped)`], ["Saved", age], ["Database", db.name], ["Size", size]);
-      break;
-    default:
-      break;
-  }
+  const migrations = db.migrations && migrationPillLabel(db.migrations);
+  const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
+    Checkpoints:
+      db.role === "branch" &&
+      (dbs
+        .filter((other) => other.role === "checkpoint" && other.from === db.name)
+        .map((other) => other.checkpoint)
+        .join(", ") ||
+        "none"),
+    "Env file":
+      input.env &&
+      {
+        elsewhere: `${input.env.file}  ✗ points at another database (e fixes it)`,
+        here: `${input.env.file}  ✓ points here`,
+        unset: `${input.env.file}  ✗ no DATABASE_URL yet (e writes it)`,
+      }[input.env.state],
+    Migrations: migrations && `${migrations.glyph} ${migrations.text}`,
+    Origin: {
+      backup: `copy of base${age ? ` · taken ${age}` : ""}`,
+      base: "your dev database: the source of every clone",
+      branch: `${db.from ? `cloned from ${db.from}` : "unknown"}${age ? ` · ${age}` : ""}`,
+      checkpoint: `saved from ${db.parent === db.from ? db.from : `${db.from} (dropped)`}${age ? ` · ${age}` : ""}`,
+      snapshot: [
+        "copy of base, cloned by new",
+        age && `refreshed ${age}`,
+        db.freshness?.state === "stale" && `▲ base has newer data (~${db.freshness.changedRows} rows)`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    }[db.role],
+    Size: db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes),
+    URL: hasUrl(db) && input.url,
+    Worktree: db.orphan ? "none: its worktree is gone (orphan)" : db.path && `${tilde(db.path)}${db.branch ? `  (${db.branch})` : ""}`,
+  };
+  const role = db.orphan ? "orphan branch" : db.role;
   return [
-    { label: "", value: db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name },
-    ...rows.flatMap(([label, value]) => (value ? [{ label, value }] : [])),
-  ].slice(0, DETAIL_HEIGHT);
+    { label: "", value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}  ·  ${role}${db.pinned ? "  ·  pinned" : ""}` },
+    ...DETAIL_LABELS.map((label) => ({ label, value: fields[label] || NO_VALUE })),
+  ];
 }
 
 /** A checkpoint whose database was dropped hangs elsewhere and has nothing to roll back. */
@@ -332,6 +329,8 @@ export interface Frame {
   color: boolean;
   /** One line on the actions running in the background; null when none is. */
   busy: string | null;
+  /** The column titles above the rows. */
+  columns: string;
   /** The selected row's detail panel (detailLines), or a running action's (activityLines). */
   details: Array<{ label: string; value: string }>;
   header: string;
@@ -345,14 +344,17 @@ export interface Frame {
   width: number;
 }
 
-const KEYS_HELP = "↑↓ move  q quit";
+const MOVE_HELP: Array<[string, string]> = [
+  ["↑↓", "select"],
+  ["q", "quit"],
+];
 
 /** Lines of a frame for a terminal `height` rows tall; returns the scroll offset that keeps the selection in view. */
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  // header, blank, …rows…, rule, …panel…, rule, actions, busy, prompt
-  const room = Math.max(1, height - 7 - DETAIL_HEIGHT);
+  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, busy, prompt
+  const room = Math.max(1, height - 9 - DETAIL_HEIGHT);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
   if (frame.selected < top) {
     top = frame.selected;
@@ -364,9 +366,12 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     return `${selected ? paint("cyan", "❯ ") : "  "}${row}`;
   });
   const more = frame.rows.length > room ? paint("dim", `  (${frame.selected + 1}/${frame.rows.length})`) : "";
+  // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`.
+  const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
   const actions = frame.actions
-    .map((action) => (action.locked ? paint("dim", `${action.key} ${action.label}`) : `${paint("bold", action.key)} ${action.label}`))
+    .map((action) => `${keycap(action.key, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`)
     .join("  ");
+  const move = MOVE_HELP.map(([key, label]) => `${keycap(key)} ${label}`).join("  ");
   const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
   const labelled = frame.details.filter((detail) => detail.label !== "step" && detail.label !== "warning");
   const labelWidth = Math.max(0, ...labelled.map((detail) => detail.label.length));
@@ -378,7 +383,10 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
       if (label === "step") {
         return ` ${value.startsWith("✓") ? paint("green", "✓") + value.slice(1) : paint("cyan", value.slice(0, 1)) + value.slice(1)}`;
       }
-      return label === "warning" ? ` ${paint("yellow", value)}` : ` ${paint("dim", label.padEnd(labelWidth))}  ${value}`;
+      if (label === "warning") {
+        return ` ${paint("yellow", value)}`;
+      }
+      return ` ${paint("dim", label.padEnd(labelWidth))}  ${value === NO_VALUE ? paint("dim", value) : value}`;
     }),
     ...Array.from({ length: Math.max(0, DETAIL_HEIGHT - frame.details.length) }, () => ""),
   ];
@@ -386,11 +394,13 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     lines: [
       frame.header + more,
       "",
+      `  ${frame.columns}`,
       ...visible,
       rule,
       ...panel,
       rule,
-      `${actions}${actions === "" ? "" : "   "}${paint("dim", KEYS_HELP)}`,
+      ` ${paint("dim", "ACTIONS")}  ${actions === "" ? paint("dim", "none here") : actions}`,
+      ` ${paint("dim", "MOVE   ")}  ${move}`,
       frame.busy === null ? "" : paint("cyan", frame.busy),
       promptLine(frame.prompt, paint),
     ],
