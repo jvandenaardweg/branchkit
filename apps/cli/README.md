@@ -26,6 +26,25 @@ branchkit rm                     # drop the database and its checkpoints
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. | no |
 | `ls`, `checkpoint ls` | List branch databases / this database's checkpoints. | no |
 
+Run **`branchkit`** with no verb on a terminal to get `tree` as a full-screen view you
+move through (↑/↓ or j/k) and act on. The footer lists the keys the selected row offers:
+
+| Row | Keys |
+|---|---|
+| base | `c` copy its connection string · `b` back up |
+| snapshot | `r` refresh from base |
+| backup | `r` restore over base · `d` drop |
+| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `p` pin/unpin · `d` drop (with its checkpoints) |
+| checkpoint | `r` roll its database back to it · `d` drop |
+| any row | `n` create this worktree's database, while it has none |
+
+`e` writes the same file `new` does: the worktree's `.env.development.local`,
+`.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
+plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
+falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
+destructive key asks `[y/N]` first. Off a terminal, or with `--json`, bare `branchkit`
+prints the plain `tree`, so scripts and agents see no change.
+
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
@@ -125,8 +144,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   Which of the two owns the name is undecided.
 - **A repo used without worktrees gets nothing.** The primary checkout always works on
   the base, even when it has a feature branch checked out.
-- **Orphans are shown but cannot be dropped here.** `rm` acts on a worktree's database,
-  and an orphan has no worktree: use the desktop app's sweep, or `dropdb`.
+- **Orphans can only be dropped from the interactive view.** `rm` acts on a worktree's
+  database, and an orphan has no worktree: select it in bare `branchkit` and press `d`.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.

@@ -244,7 +244,18 @@ function shorten(text: string, width: number): string {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/** The tree as a header line and one drawn row per database, in display order. */
+export interface TreeView {
+  header: string;
+  rows: Array<{ db: TreeDb; text: string }>;
+}
+
 export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
+  const { header, rows } = treeView(dbs, options);
+  return [header, "", ...rows.map((row) => row.text)].join("\n");
+}
+
+export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
   // validateStream: false — whether to colour is the caller's decision, not stdout's.
   const paint = (style: Style, text: string): string =>
     options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
@@ -277,7 +288,7 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
   const room = options.columns === undefined ? Number.POSITIVE_INFINITY : options.columns - nameWidth - sizeWidth - 4 - tailWidth;
   const detailWidth = Math.min(Math.max(...rows.map((r) => r.detail.length)), Math.max(room, 16));
 
-  const body = rows.map((r) => {
+  const drawRow = (r: (typeof rows)[number]): string => {
     const { char, style } = glyph(r.db);
     const shortened = shorten(r.detail, detailWidth);
     const namePad = " ".repeat(nameWidth - r.prefix.length - 2 - r.name.length);
@@ -287,7 +298,8 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
       paint("dim", r.size.padStart(sizeWidth)),
       `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - shortened.length)}${tail}`,
     ].join("  ");
-  });
+  };
+  const body = rows.map((r) => ({ db: r.db, text: drawRow(r) }));
 
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
   const summary = [
@@ -295,5 +307,5 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
     `${plural(dbs.length - checkpoints, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
     formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
   ].join("  ·  ");
-  return [`${paint("bold", options.project)}  ${paint("dim", `·  ${summary}`)}`, "", ...body].join("\n");
+  return { header: `${paint("bold", options.project)}  ${paint("dim", `·  ${summary}`)}`, rows: body };
 }
