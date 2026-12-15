@@ -45,7 +45,7 @@ import {
   startActivity,
   touchedBy,
 } from "./interactive-model";
-import { type TreeDb, treeView } from "./tree";
+import { tableView, type TreeDb } from "./tree";
 
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
 export interface Key {
@@ -236,7 +236,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
 
   const draw = (): void => {
     const now = Date.now();
-    const view = treeView(tree.databases, {
+    const view = tableView(tree.databases, {
       color: terminal.color,
       columns: terminal.columns() - 2,
       home: homedir(),
@@ -268,6 +268,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
               now,
               url,
             }),
+        columns: view.columns,
         header: view.header,
         prompt,
         rows: view.rows.map((row) => row.text),
