@@ -32,7 +32,6 @@ import { buildContext, type CliContext } from "./context";
 import {
   type Action,
   type Activity,
-  activityLines,
   actionsFor,
   applyEvent,
   canProvisionHere,
@@ -40,6 +39,7 @@ import {
   defaultCheckpointName,
   detailLines,
   type EnvState,
+  failureText,
   layoutFrame,
   type Prompt,
   busyLine,
@@ -209,8 +209,6 @@ async function execute(
 /** An action running in the background. */
 interface Job {
   activity: Activity;
-  /** The row it acts on, whose detail panel shows its progress. */
-  dbName: string;
   touched: Set<string>;
 }
 
@@ -252,7 +250,6 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     selectedName = rows[selected]?.name ?? null;
     const db = rows[selected];
     const url = db ? context.connectionStringForDb(db.name) : "";
-    const job = jobs.find((candidate) => candidate.dbName === db?.name);
     const layout = layoutFrame(
       {
         actions: actionsAt(db),
@@ -261,14 +258,12 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
           now
         ),
         color: terminal.color,
-        details: job
-          ? activityLines(job.activity, now)
-          : detailLines(db, tree.databases, {
-              env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(db.path, url) : null,
-              home: homedir(),
-              now,
-              url,
-            }),
+        details: detailLines(db, tree.databases, {
+          env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(db.path, url) : null,
+          home: homedir(),
+          now,
+          url,
+        }),
         columns: view.columns,
         header: view.header,
         prompt,
@@ -324,7 +319,6 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
   const start = (action: Action, db: TreeDb, input: string): void => {
     const job: Job = {
       activity: startActivity(`${action.label}: ${db.checkpoint ?? db.name}`, Date.now()),
-      dbName: db.name,
       touched: new Set(touchedBy(action.id, db, tree.databases, scope, context.naming)),
     };
     jobs.push(job);
@@ -344,7 +338,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
           selectedName = tree.currentDb;
         }
       } catch (error) {
-        report({ kind: "status", text: `error: ${error instanceof Error ? error.message : String(error)}`, tone: "error" });
+        report({ kind: "status", text: failureText(error, job.activity), tone: "error" });
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
         if (jobs.length === 0) {

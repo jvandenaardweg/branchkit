@@ -8,7 +8,7 @@ import { styleText } from "node:util";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
-import { formatAge, formatSize, type TreeDb } from "./tree";
+import { formatAge, formatSize, snapshotSync, type TreeDb } from "./tree";
 
 export type ActionId = "backup" | "checkpoint" | "copy" | "drop" | "env" | "fork" | "new" | "pin" | "refresh" | "reset" | "restore";
 
@@ -90,13 +90,7 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
       base: "your dev database: the source of every clone",
       branch: `${db.from ? `cloned from ${db.from}` : "unknown"}${age ? ` · ${age}` : ""}`,
       checkpoint: `saved from ${db.parent === db.from ? db.from : `${db.from} (dropped)`}${age ? ` · ${age}` : ""}`,
-      snapshot: [
-        "copy of base, cloned by new",
-        age && `refreshed ${age}`,
-        db.freshness?.state === "stale" && `▲ base has newer data (~${db.freshness.changedRows} rows)`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      snapshot: ["copy of base, cloned by new", age && `refreshed ${age}`, snapshotSync(db)?.summary].filter(Boolean).join(" · "),
     }[db.role],
     Size: db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes),
     URL: hasUrl(db) && input.url,
@@ -221,7 +215,7 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
 }
 
 /**
- * A running action, shown in place of the detail panel: its steps as a checklist
+ * A running action, summed up in the busy line under the shortcuts (one fixed place for progress): its steps
  * (core's step:start/step:done events, the same ones the desktop app's activity log
  * draws) and the byte progress of a dump/restore — so a refresh or backup that takes
  * minutes visibly moves.
@@ -231,12 +225,14 @@ export interface Activity {
   startedAt: number;
   steps: Array<{ done: boolean; id: string; label: string }>;
   title: string;
+  /** The latest `pg_dump: error: …`/`pg_restore: error: …` line: why a copy failed, which its exit code alone never says. */
+  toolError: string | null;
   /** The latest warning core reported. */
   warning: string | null;
 }
 
 export function startActivity(title: string, now: number): Activity {
-  return { progress: null, startedAt: now, steps: [], title, warning: null };
+  return { progress: null, startedAt: now, steps: [], title, toolError: null, warning: null };
 }
 
 /** Fold one core event into the activity; returns whether anything visible changed. */
@@ -261,6 +257,9 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
       if (event.data.startsWith("warning:")) {
         activity.warning = event.data;
         return true;
+      }
+      if (/^pg_(dump|restore): error: /.test(event.data)) {
+        activity.toolError = event.data;
       }
       return false;
   }
@@ -290,38 +289,29 @@ export function busyLine(activities: Activity[], now: number): string | null {
     return null;
   }
   const step = first.steps.findLast((candidate) => !candidate.done)?.label ?? first.title;
+  const { progress } = first;
+  const copied = progress ? `  ${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}` : "";
   const more = activities.length > 1 ? `  (+${activities.length - 1} more)` : "";
-  return `${spinnerFrame(now)} running: ${step}${first.progress ? `  ${first.progress.text}` : ""}  ·  ${formatElapsed(now - first.startedAt)}${more}`;
-}
-
-/** The activity panel's lines (unpainted except by the caller), at most DETAIL_HEIGHT, the latest steps kept. */
-export function activityLines(activity: Activity, now: number): Array<{ label: string; value: string }> {
-  const spinner = spinnerFrame(now);
-  const steps = activity.steps.map((step, index) => {
-    const last = index === activity.steps.length - 1;
-    let line = `${step.done ? "✓" : spinner} ${step.label}`;
-    if (!step.done && last && activity.progress) {
-      const { bytes, text, totalBytes } = activity.progress;
-      line += `   ${totalBytes ? `${progressBar(bytes, totalBytes)} ` : ""}${text}`;
-    }
-    return { label: "step", value: line };
-  });
-  const tail = [
-    ...(activity.steps.length === 0 ? [{ label: "step", value: `${spinner} starting…` }] : []),
-    ...(activity.warning ? [{ label: "warning", value: activity.warning }] : []),
-  ];
-  const room = DETAIL_HEIGHT - 1 - tail.length;
-  return [
-    { label: "", value: `${activity.title}  ·  ${formatElapsed(now - activity.startedAt)}` },
-    ...steps.slice(Math.max(0, steps.length - room)),
-    ...tail,
-  ];
+  const warning = first.warning ? `  ${first.warning}` : "";
+  return `${spinnerFrame(now)} running: ${step}${copied}  ·  ${formatElapsed(now - first.startedAt)}${more}${warning}`;
 }
 
 /** The checkpoint name prompt's editable default: the local time, e.g. `2026-12-15-1618`. */
 export function defaultCheckpointName(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
+/** A failed action's status line: the error, plus the pg tool's own reason when it gave one. */
+export function failureText(error: unknown, activity: Activity): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
+  // pg_restore 17+ writes `SET transaction_timeout`, which older servers reject: only
+  // client tools of the server's own major (or one matching it more closely) avoid it.
+  const hint = /transaction_timeout/.test(activity.toolError ?? "")
+    ? " (pg tools newer than the server: install client tools of its major, e.g. Homebrew postgresql@<major>)"
+    : "";
+  return `error: ${message}${reason}${hint}`;
 }
 
 /** What the footer shows under the tree. */
@@ -339,7 +329,7 @@ export interface Frame {
   here: number;
   /** The column titles above the rows. */
   columns: string;
-  /** The selected row's detail panel (detailLines), or a running action's (activityLines). */
+  /** The selected row's detail panel, from detailLines — also while actions run: their progress has the busy line. */
   details: Array<{ label: string; value: string }>;
   header: string;
   prompt: Prompt | null;
@@ -382,21 +372,13 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     .join("  ");
   const move = MOVE_HELP.map(([key, label]) => `${keycap(key)} ${label}`).join("  ");
   const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
-  const labelled = frame.details.filter((detail) => detail.label !== "step" && detail.label !== "warning");
-  const labelWidth = Math.max(0, ...labelled.map((detail) => detail.label.length));
+  const labelWidth = Math.max(0, ...frame.details.map((detail) => detail.label.length));
   const panel = [
-    ...frame.details.map(({ label, value }) => {
-      if (label === "") {
-        return ` ${paint("bold", value)}`;
-      }
-      if (label === "step") {
-        return ` ${value.startsWith("✓") ? paint("green", "✓") + value.slice(1) : paint("cyan", value.slice(0, 1)) + value.slice(1)}`;
-      }
-      if (label === "warning") {
-        return ` ${paint("yellow", value)}`;
-      }
-      return ` ${paint("dim", label.padEnd(labelWidth))}  ${value === NO_VALUE ? paint("dim", value) : value}`;
-    }),
+    ...frame.details.map(({ label, value }) =>
+      label === ""
+        ? ` ${paint("bold", value)}`
+        : ` ${paint("dim", label.padEnd(labelWidth))}  ${value === NO_VALUE ? paint("dim", value) : value}`
+    ),
     ...Array.from({ length: Math.max(0, DETAIL_HEIGHT - frame.details.length) }, () => ""),
   ];
   return {

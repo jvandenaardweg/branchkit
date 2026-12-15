@@ -42,8 +42,9 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 A panel under the tree shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
 worktree's env file points at it, where it came from, its migration state and
-checkpoints. Actions run in the background: the panel turns into the action's step
-checklist with a progress bar for dump/restore copies, while you keep moving around,
+checkpoints. Actions run in the background, their progress in one fixed place — the
+line under the shortcuts: the current step, a progress bar for dump/restore copies and
+the elapsed time — while you keep moving around,
 copying and acting on other databases — only the actions that would touch a database the
 running one holds are locked (dimmed) until it finishes. `q` waits for running actions;
 `ctrl+c` quits anyway.
