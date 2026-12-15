@@ -148,7 +148,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     const cloneSource = showSnapshotNode ? "snapshot" : "base";
 
     if (showSnapshotNode) {
-      const snapshotSubtitleDrift = snapshotDriftStatus(graph.snapshot?.drift ?? null);
+      const snapshotSubtitleDrift = snapshotDriftStatus(graph.snapshot?.drift ?? null, graph.snapshot?.dataFreshness ?? null);
       flowNodes.push({
         id: "snapshot",
         type: "base",
@@ -159,6 +159,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         data: {
           collationMismatch: graph.snapshot?.collationMismatch,
           connections: graph.snapshot?.connections ?? 0,
+          dataFreshness: graph.snapshot?.dataFreshness ?? null,
           drift: graph.snapshot?.drift ?? null,
           name: graph.snapshot?.name ?? snapshotName,
           // Deliberately no promoteHighlight: a promote targets BASE — the snapshot only

@@ -470,6 +470,26 @@ describe("buildTopology", () => {
     expect(graph.worktrees[0].migrations.aheadMergedUpstream).toEqual(["20260630000000_feature"]);
   });
 
+  it("reports base rows written since the snapshot on the snapshot node only", async () => {
+    const snapshotAt = "2026-06-01T00:00:00Z";
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 1, recordedCollversion: null, actualCollversion: null, writes: "150" },
+      {
+        name: "app_snap",
+        sizeBytes: 1,
+        comment: JSON.stringify({ baseWrites: "100", snapshotAt }),
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+        writes: "0",
+      },
+    ];
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
+
+    expect(graph.snapshot?.dataFreshness).toEqual({ changedRows: 50, snapshotAt, state: "stale" });
+    expect(graph.base?.dataFreshness).toBeNull();
+  });
+
   it("flags a collation version mismatch on base and snapshot when recorded and actual differ", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },

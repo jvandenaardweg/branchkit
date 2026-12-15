@@ -14,7 +14,7 @@ describe("runRefresh", () => {
 
     await runRefresh({ json: false }, deps, print);
 
-    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap" }]);
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
     expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
     expect(lines).toEqual(["snapshot ready: app_snap"]);
   });

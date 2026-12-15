@@ -190,6 +190,26 @@ describe("migrationSummaryLine", () => {
 });
 
 describe("snapshotDriftStatus", () => {
+  const stale = { changedRows: 42, snapshotAt: null, state: "stale" as const };
+
+  it("reports base's newer data when the schema is in sync, or unknown (no adapter)", () => {
+    const expected = {
+      inSync: false,
+      known: true,
+      short: "base has newer data",
+      summary: "base has newer data (~42 rows written since the snapshot)",
+      tone: "amber",
+    };
+    expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, stale)).toEqual(expected);
+    expect(snapshotDriftStatus(null, stale)).toEqual(expected);
+  });
+
+  it("lets schema drift outrank newer data, and ignores fresh or unknown data", () => {
+    expect(snapshotDriftStatus({ ahead: 0, behind: 2 }, stale).short).toBe("2 behind base");
+    expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, { changedRows: null, snapshotAt: null, state: "fresh" }).inSync).toBe(true);
+    expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, { changedRows: null, snapshotAt: null, state: "unknown" }).inSync).toBe(true);
+  });
+
   it("is unknown for null drift", () => {
     expect(snapshotDriftStatus(null)).toMatchObject({ known: false, inSync: false, tone: "muted" });
   });
