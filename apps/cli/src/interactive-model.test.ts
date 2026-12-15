@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   actionsFor,
   applyEvent,
-  busyLine,
+  busyLines,
   canProvisionHere,
   confirmationFor,
   defaultCheckpointName,
@@ -121,7 +121,7 @@ describe("layoutFrame", () => {
       { id: "copy", key: "c", label: "copy URL" },
       { id: "drop", key: "d", label: "drop", locked: true },
     ],
-    busy: null,
+    busy: [],
     color: false,
     columns: "DATABASE",
     details: [
@@ -137,13 +137,17 @@ describe("layoutFrame", () => {
     width: 10,
   });
 
-  it("shows progress and outcomes on one fixed line, yielding it to a question", () => {
-    const at = (patch: Partial<Frame>): string | undefined => layoutFrame({ ...frame(1), ...patch }, 40).lines.at(-1);
-    const busy = "⠋ running: refresh from base  ·  3s";
+  it("shows a line per running action in the status spot, then the question or last outcome", () => {
+    const tail = (patch: Partial<Frame>): string[] => layoutFrame({ ...frame(1), ...patch }, 40).lines.slice(-3);
+    const refresh = "⠋ running: refresh from base  ·  1m 02s";
+    const checkpoint = "⠋ running: save checkpoint shop_dev_x  ·  2s";
 
-    expect(at({ busy, prompt: { kind: "status", text: "pinned x", tone: "ok" } })).toBe(busy);
-    expect(at({ busy: null, prompt: { kind: "status", text: "refreshed x", tone: "ok" } })).toBe("refreshed x");
-    expect(at({ busy })).toBe("Drop it? [y/N]");
+    expect(tail({ busy: [refresh, checkpoint], prompt: null })).toEqual(["", refresh, checkpoint]);
+    expect(tail({ busy: [refresh], prompt: { kind: "status", text: "saved ckpt_x", tone: "ok" } })).toEqual(["", refresh, "saved ckpt_x"]);
+    expect(tail({ busy: [], prompt: { kind: "status", text: "refreshed x", tone: "ok" } }).at(-1)).toBe("refreshed x");
+    expect(tail({ busy: [refresh] }).slice(-2)).toEqual([refresh, "Drop it? [y/N]"]);
+    // Every extra status line comes out of the tree's room, so the frame never outgrows the screen.
+    expect(layoutFrame({ ...frame(1), busy: [refresh, checkpoint] }, 22).lines).toHaveLength(22);
   });
 
   it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
@@ -224,16 +228,16 @@ describe("detailLines", () => {
 describe("activity", () => {
   const T0 = Date.parse("2026-12-15T12:00:00Z");
 
-  it("puts the running step, the copy's progress bar and the elapsed time on the one busy line", () => {
+  it("puts the running step, the copy's progress bar and the elapsed time on its busy line", () => {
     const activity = startActivity("refresh from base: shop_snapshot", T0);
     applyEvent(activity, { data: "check base", step: "check", type: "step:start" });
     applyEvent(activity, { data: "check base", step: "check", type: "step:done" });
     applyEvent(activity, { data: "refresh shop_snapshot (pg_dump | pg_restore)", step: "refresh-snapshot", type: "step:start" });
     applyEvent(activity, { bytes: 50, data: "50 MB / ~200 MB (25%)", totalBytes: 200, type: "progress" });
 
-    expect(busyLine([activity], T0 + 72_000)).toBe(
-      `⠋ running: refresh shop_snapshot (pg_dump | pg_restore)  ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)  ·  1m 12s`
-    );
+    expect(busyLines([activity], T0 + 72_000)).toEqual([
+      `⠋ running: refresh shop_snapshot (pg_dump | pg_restore)  ${"█".repeat(5)}${"░".repeat(15)} 50 MB / ~200 MB (25%)  ·  1m 12s`,
+    ]);
   });
 
   it("shows a copy of unknown size without a bar, and keeps warnings", () => {
@@ -243,7 +247,7 @@ describe("activity", () => {
     expect(applyEvent(activity, { data: "detail", type: "log" })).toBe(false);
     applyEvent(activity, { data: "warning: collation mismatch", type: "log" });
 
-    expect(busyLine([activity], T0 + 3000)).toBe("⠋ running: back up  10 MB copied  ·  3s  warning: collation mismatch");
+    expect(busyLines([activity], T0 + 3000)).toEqual(["⠋ running: back up  10 MB copied  ·  3s  warning: collation mismatch"]);
   });
 
   it("never fills the bar before the copy is done, since the total is an estimate", () => {
@@ -273,17 +277,29 @@ describe("touchedBy", () => {
   });
 });
 
-describe("busyLine", () => {
-  it("names the running step, its progress, the elapsed time and how many more run", () => {
+describe("busyLines", () => {
+  it("gives every parallel action its own line, oldest first", () => {
     const T0 = Date.parse("2026-12-15T12:00:00Z");
     const restore = startActivity("restore over base: shop_development_bak_1", T0);
     applyEvent(restore, { data: "back up shop_development", step: "backup", type: "step:start" });
     applyEvent(restore, { bytes: 1, data: "1 MB / ~4 MB (25%)", totalBytes: 4, type: "progress" });
 
-    expect(busyLine([], T0)).toBeNull();
-    expect(busyLine([restore, startActivity("pin: x", T0)], T0 + 5000)).toBe(
-      `⠋ running: back up shop_development  ${"█".repeat(5)}${"░".repeat(15)} 1 MB / ~4 MB (25%)  ·  5s  (+1 more)`
-    );
+    expect(busyLines([], T0)).toEqual([]);
+    expect(busyLines([restore, startActivity("save checkpoint: shop_dev_x", T0 + 3000)], T0 + 5000)).toEqual([
+      `⠋ running: back up shop_development  ${"█".repeat(5)}${"░".repeat(15)} 1 MB / ~4 MB (25%)  ·  5s`,
+      "⠋ running: save checkpoint: shop_dev_x  ·  2s",
+    ]);
+  });
+
+  it("caps the lines, counting the rest on the last", () => {
+    const jobs = Array.from({ length: 6 }, (_, index) => startActivity(`pin: db${index}`, 0));
+
+    expect(busyLines(jobs, 1000)).toEqual([
+      "⠋ running: pin: db0  ·  1s",
+      "⠋ running: pin: db1  ·  1s",
+      "⠋ running: pin: db2  ·  1s",
+      "  (+3 more running)",
+    ]);
   });
 });
 
