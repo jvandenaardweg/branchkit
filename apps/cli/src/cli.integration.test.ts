@@ -235,7 +235,10 @@ suite("standalone CLI against a real Postgres", () => {
   it("interactive: copies, writes the env file, checkpoints and drops, by key, asking first", async () => {
     const press = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
     const keys = [
-      ...press("c", "e", "s", "m", "i", "d", "return"),
+      // The name comes prefilled with a timestamp: ctrl+u clears it.
+      ...press("c", "e", "s"),
+      { ctrl: true, name: "u" },
+      ...press("m", "i", "d", "return"),
       // The checkpoint hangs right under this worktree's row, where the selection stays.
       ...press("down", "d", "y"),
       // A declined drop changes nothing.

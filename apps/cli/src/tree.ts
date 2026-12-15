@@ -350,7 +350,8 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
     path === options.home || path.startsWith(`${options.home}/`) ? `~${path.slice(options.home.length)}` : path;
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
-    const marks = [db.pinned && "pinned", db.current && "← here"].filter(Boolean).join("  ");
+    // Where you are is the interactive view's gutter marker (⌂), not a status.
+    const marks = db.pinned ? "pinned" : "";
     return {
       age: db.at === null ? "–" : shortAge(db.at, options.now),
       db,
@@ -382,7 +383,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
     const name = cut(c.name, nameWidth - c.prefix.length - 2);
     const pad = " ".repeat(nameWidth - c.prefix.length - 2 - name.length);
     const pillText = c.pill?.text ?? "";
-    const statusText = `${c.pill ? paint(c.pill.style, pillText) : ""}${c.status.slice(pillText.length).replace("← here", paint("green", "← here"))}`;
+    const statusText = `${c.pill ? paint(c.pill.style, pillText) : ""}${c.status.slice(pillText.length)}`;
     const worktree = c.worktree.length > worktreeWidth ? shorten(c.worktree, worktreeWidth) : c.worktree;
     return {
       db: c.db,

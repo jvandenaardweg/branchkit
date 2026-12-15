@@ -37,6 +37,7 @@ import {
   applyEvent,
   canProvisionHere,
   confirmationFor,
+  defaultCheckpointName,
   detailLines,
   type EnvState,
   layoutFrame,
@@ -238,7 +239,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     const now = Date.now();
     const view = tableView(tree.databases, {
       color: terminal.color,
-      columns: terminal.columns() - 2,
+      columns: terminal.columns() - 4,
       home: homedir(),
       naming: context.naming,
       now,
@@ -272,6 +273,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
         header: view.header,
         prompt,
         rows: view.rows.map((row) => row.text),
+        here: rows.findIndex((row) => row.current),
         selected,
         top,
         width: terminal.columns(),
@@ -289,8 +291,8 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     return key.name === "y";
   };
 
-  const askText = async (label: string): Promise<string | null> => {
-    let value = "";
+  const askText = async (label: string, initial = ""): Promise<string | null> => {
+    let value = initial;
     for (;;) {
       prompt = { kind: "input", label, value };
       draw();
@@ -301,7 +303,9 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
       if (key.name === "escape" || (key.ctrl && key.name === "c")) {
         return null;
       }
-      if (key.name === "backspace") {
+      if (key.ctrl && key.name === "u") {
+        value = "";
+      } else if (key.name === "backspace") {
         value = value.slice(0, -1);
       } else if (!key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " ") {
         value += key.sequence;
@@ -365,7 +369,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     }
     let input = "";
     if (action.id === "checkpoint") {
-      const name = await askText(`Checkpoint name for ${db.name}`);
+      const name = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
       if (name === null) {
         prompt = { kind: "status", text: "cancelled", tone: "info" };
         return;

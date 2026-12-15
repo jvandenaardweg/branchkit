@@ -8,6 +8,7 @@ import {
   busyLine,
   canProvisionHere,
   confirmationFor,
+  defaultCheckpointName,
   DETAIL_HEIGHT,
   DETAIL_LABELS,
   detailLines,
@@ -127,6 +128,7 @@ describe("layoutFrame", () => {
       { label: "URL", value: "postgres://me:pw@localhost/shop_dev_x" },
     ],
     header: "shop",
+    here: 1,
     prompt: { kind: "confirm", question: "Drop it?" },
     rows: Array.from({ length: 10 }, (_, index) => `row ${index}`),
     selected,
@@ -137,7 +139,9 @@ describe("layoutFrame", () => {
   it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
     const { lines } = layoutFrame(frame(1), 40);
 
-    expect(lines.slice(0, 5)).toEqual(["shop", "", "  DATABASE", "  row 0", "❯ row 1"]);
+    // The cursor and the worktree you are in each have their own gutter column, here on the same row.
+    expect(lines.slice(0, 5)).toEqual(["shop", "", "    DATABASE", "    row 0", "❯ ⌂ row 1"]);
+    expect(layoutFrame(frame(2), 40).lines.slice(4, 6)).toEqual(["  ⌂ row 1", "❯   row 2"]);
     expect(lines.slice(13, 16)).toEqual(["─".repeat(10), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
     // The panel keeps its height whatever the row shows, so the tree never jumps.
     expect(lines.at(-5)).toBe("─".repeat(10));
@@ -156,7 +160,7 @@ describe("layoutFrame", () => {
     const down = layoutFrame(frame(6), height);
     expect(down.top).toBe(3);
     expect(down.lines[0]).toBe("shop  (7/10)");
-    expect(down.lines.slice(3, 7)).toEqual(["  row 3", "  row 4", "  row 5", "❯ row 6"]);
+    expect(down.lines.slice(3, 7)).toEqual(["    row 3", "    row 4", "    row 5", "❯   row 6"]);
     expect(layoutFrame(frame(4, 3), height).top).toBe(3);
     expect(layoutFrame(frame(1, 3), height).top).toBe(1);
   });
@@ -282,5 +286,11 @@ describe("busyLine", () => {
     expect(busyLine([restore, startActivity("pin: x", T0)], T0 + 5000)).toBe(
       "⠋ running: back up shop_development  1 MB / ~4 MB (25%)  ·  5s  (+1 more)"
     );
+  });
+});
+
+describe("defaultCheckpointName", () => {
+  it("prefills the local date and time, to the minute", () => {
+    expect(defaultCheckpointName(new Date(2026, 11, 5, 9, 7))).toBe("2026-12-05-0907");
   });
 });

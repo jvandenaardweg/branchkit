@@ -56,7 +56,8 @@ describe("tableView", () => {
     for (const row of rows) {
       expect(row.slice(columnAt("WORKTREE") - 2, columnAt("WORKTREE"))).toBe("  ");
     }
-    expect(rows[0]).toContain("← here");
+    // Where you are is the interactive gutter's ⌂, not a status.
+    expect(rows[0]).not.toContain("here");
     expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
     expect(rows[3].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
     expect(rows[2].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
