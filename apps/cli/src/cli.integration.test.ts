@@ -339,14 +339,73 @@ suite("standalone CLI against a real Postgres", () => {
     expect((await dbNames()).filter((name) => name.startsWith(`${FEATURE_DB}_`))).toEqual([]);
   });
 
-  it("ls works from a detached HEAD, which simply has no current database", async () => {
+  it("ls from a detached HEAD still finds the worktree's database through its link", async () => {
     execFileSync("git", ["-C", hotfix, "checkout", "-q", "--detach"]);
     const result = await cli("ls", "--worktree", hotfix);
     execFileSync("git", ["-C", hotfix, "checkout", "-q", "hotfix"]);
 
     expect(result.code, result.err.join("\n")).toBe(0);
-    expect((result.json.databases as Array<{ current: boolean }>).some((db) => db.current)).toBe(false);
+    expect((result.json.databases as Array<{ current: boolean; name: string }>).filter((db) => db.current).map((db) => db.name)).toEqual([
+      HOTFIX_DB,
+    ]);
   });
+
+  it("links the database to its worktree, so a branch rename keeps it", async () => {
+    expect(await comment(HOTFIX_DB)).toMatchObject({
+      worktreeBranch: "hotfix",
+      worktreePath: hotfix,
+      worktreeToken: expect.stringMatching(/^wt_/),
+    });
+    execFileSync("git", ["-C", hotfix, "branch", "-m", "hotfix", "hotfix-renamed"]);
+    try {
+      const again = await cli("new", "--worktree", hotfix);
+      expect(again.code, again.err.join("\n")).toBe(0);
+      expect(again.json).toMatchObject({ name: HOTFIX_DB });
+      expect(again.err.join("\n")).toMatch(/renamed from hotfix/);
+      expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}hotfix_renamed`);
+      expect(await comment(HOTFIX_DB)).toMatchObject({ worktreeBranch: "hotfix-renamed" });
+
+      const tree = (await cli("tree", "--worktree", hotfix)).json.databases as Array<{
+        branch: string | null;
+        name: string;
+        orphan: boolean;
+      }>;
+      expect(tree.find((db) => db.name === HOTFIX_DB)).toMatchObject({ branch: "hotfix-renamed", orphan: false });
+    } finally {
+      execFileSync("git", ["-C", hotfix, "branch", "-m", "hotfix-renamed", "hotfix"]);
+    }
+  }, 60_000);
+
+  it("a branch switch is not a rename: the new branch gets its own database, the old one keeps its own", async () => {
+    const SWITCHED_DB = `${NAMING.devDbPrefix}hotfix_2`;
+    await cli("new", "--worktree", hotfix); // re-link under "hotfix" after the rename test renamed it back
+    execFileSync("git", ["-C", hotfix, "switch", "-q", "-c", "hotfix-2"]);
+    try {
+      const switched = await cli("new", "--worktree", hotfix);
+      expect(switched.code, switched.err.join("\n")).toBe(0);
+      expect(switched.json).toMatchObject({ name: SWITCHED_DB });
+      expect(await comment(HOTFIX_DB)).toMatchObject({ worktreeBranch: "hotfix" });
+    } finally {
+      execFileSync("git", ["-C", hotfix, "switch", "-q", "hotfix"]);
+      execFileSync("git", ["-C", hotfix, "branch", "-q", "-D", "hotfix-2"]);
+    }
+    const back = await cli("new", "--worktree", hotfix);
+    expect(back.json).toMatchObject({ name: HOTFIX_DB });
+    await sql("e2e_app", `DROP DATABASE "${SWITCHED_DB}"`);
+  }, 60_000);
+
+  it("new on a detached worktree names the database after its directory, and orphans it once the worktree is gone", async () => {
+    const detached = join(tmp, "grok-1");
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "--detach", detached]);
+    const created = await cli("new", "--worktree", detached);
+    expect(created.code, created.err.join("\n")).toBe(0);
+    expect(created.json).toMatchObject({ name: `${NAMING.devDbPrefix}wt_grok_1` });
+
+    rmSync(detached, { force: true, recursive: true });
+    const tree = (await cli("tree", "--worktree", hotfix)).json.databases as Array<{ name: string; orphan: boolean }>;
+    expect(tree.find((db) => db.name === `${NAMING.devDbPrefix}wt_grok_1`)).toMatchObject({ orphan: true });
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "prune"]);
+  }, 60_000);
 
   it("reset: replaces the database with a fresh clone of the snapshot", async () => {
     const result = await cli("reset", "--yes", "--worktree", hotfix);

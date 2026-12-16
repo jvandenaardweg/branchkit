@@ -12,6 +12,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
@@ -28,11 +29,16 @@ import {
   saveCheckpoint,
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { getBranchForPath, listWorktrees } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
-import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
+import {
+  listLocalBranches,
+  listWorktreesWithTokens,
+  readWorktreeIdentity,
+  resolveWorktreeDb,
+  worktreeLinkAt,
+} from "@branchkit/node/worktree-link";
 
 import { buildContext, type CliContext } from "./context";
 import { buildTree, formatAge, renderTree, type TreeDb } from "./tree";
@@ -78,7 +84,15 @@ function progress(io: Io): OnEvent {
 async function withTarget(globals: Globals, io: Io, fn: (target: Target) => Promise<void>): Promise<void> {
   const context = await buildContext(globals, progress(io));
   try {
-    await fn({ ...context, dbName: await resolveWorktreeDbName(context.worktreePath, context.naming) });
+    const { match } = await resolveWorktreeDb({
+      connector: context.ctx.connector,
+      naming: context.naming,
+      worktreePath: context.worktreePath,
+    });
+    if (match.kind === "linked" && match.renamedFrom !== null) {
+      io.err(`${match.dbName} is this worktree's database (its branch was renamed from ${match.renamedFrom})`);
+    }
+    await fn({ ...context, dbName: match.dbName });
   } finally {
     await context.dispose();
   }
@@ -128,10 +142,13 @@ export async function provisionAt(
   worktreePath: string,
   destructive: boolean
 ): Promise<{ envFile: string | null; name: string; url: string }> {
+  // No worktree (a database whose worktree is gone, reset from the picker): keep whatever link it has.
+  const link = worktreePath === "" ? undefined : ((await worktreeLinkAt(worktreePath)) ?? undefined);
   const outcome = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
     injection: DEFAULT_INJECTION,
+    link,
     shadowDb: false,
     worktreePath,
   });
@@ -164,6 +181,43 @@ async function prepareSnapshot(target: Target, io: Io, fresh: boolean): Promise<
 }
 
 /**
+ * The database of the live worktree that has `branch` checked out — found by its link, so
+ * it survives that worktree's earlier renames — else the name `branch` derives.
+ */
+async function branchDbName(context: CliContext, branch: string): Promise<string> {
+  const [dbs, worktrees, localBranches] = await Promise.all([
+    listWorktreeDbsWithMeta(context.ctx.connector, context.naming),
+    listWorktreesWithTokens(context.mainWorktreeRoot),
+    listLocalBranches(context.mainWorktreeRoot),
+  ]);
+  for (const [dbName, worktree] of assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)) {
+    if (worktree.branch === branch) {
+      return dbName;
+    }
+  }
+  return devDbNameForBranch(branch, context.naming);
+}
+
+/**
+ * The database this invocation's worktree has (or would get), judged as every command
+ * judges it, without writing a token; null in the primary checkout or on a refusal.
+ */
+async function currentWorktreeDb(
+  context: CliContext,
+  dbs: Parameters<typeof matchWorktreeDb>[1],
+  links: LinkContext
+): Promise<string | null> {
+  if (context.isPrimaryCheckout) {
+    return context.naming.baseDbName;
+  }
+  try {
+    return matchWorktreeDb(await readWorktreeIdentity(context.worktreePath), dbs, links, context.naming).dbName;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
  * `--fresh` refreshes the snapshot from base before cloning it.
@@ -171,7 +225,7 @@ async function prepareSnapshot(target: Target, io: Io, fresh: boolean): Promise<
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
   return withTarget(globals, io, async (target) => {
     assertBranchWorktree(target);
-    const from = opts.from === undefined ? undefined : devDbNameForBranch(opts.from, target.naming);
+    const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from);
     if (from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
     }
@@ -225,16 +279,15 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
 export async function runLs(globals: Globals, io: Io): Promise<void> {
   const context = await buildContext(globals, progress(io));
   try {
-    const [dbs, checkpoints, worktrees, branch] = await Promise.all([
+    const [dbs, checkpoints, worktrees, localBranches] = await Promise.all([
       listWorktreeDbsWithMeta(context.ctx.connector, context.naming),
       listCheckpoints(context.ctx.connector, context.naming),
-      listWorktrees(context.mainWorktreeRoot),
-      // Listing needs no branch of its own: a detached HEAD just has no current database.
-      getBranchForPath(context.worktreePath),
+      listWorktreesWithTokens(context.mainWorktreeRoot),
+      listLocalBranches(context.mainWorktreeRoot),
     ]);
-    const currentDb = branch === null ? null : devDbNameForBranch(branch, context.naming);
+    const currentDb = await currentWorktreeDb(context, dbs, linkContextOf(worktrees, localBranches));
     const branchByDb = new Map(
-      worktrees.flatMap((w) => (w.branch ? [[devDbNameForBranch(w.branch, context.naming), w.branch] as const] : []))
+      [...assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)].map(([dbName, w]) => [dbName, w.branch])
     );
     const databases = dbs
       .filter((db) => !db.meta.shadowOf)
@@ -323,20 +376,21 @@ export interface LoadedTree {
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const { connector } = context.ctx;
-  const [catalog, checkpoints, worktrees, branch, major] = await Promise.all([
+  const [catalog, checkpoints, worktrees, major, localBranches] = await Promise.all([
     listDatabases(connector, context.naming),
     listCheckpoints(connector, context.naming),
-    listWorktrees(context.mainWorktreeRoot),
-    getBranchForPath(context.worktreePath),
+    listWorktreesWithTokens(context.mainWorktreeRoot),
     serverMajorVersion(connector),
+    listLocalBranches(context.mainWorktreeRoot),
   ]);
+  const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
   // The primary checkout works on the base database, whatever branch it has checked out.
-  const branchDb = branch === null ? null : devDbNameForBranch(branch, context.naming);
-  const currentDb = context.isPrimaryCheckout ? context.naming.baseDbName : branchDb;
+  const currentDb = await currentWorktreeDb(context, rows, linkContextOf(worktrees, localBranches));
   const databases = buildTree({
-    catalog: catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes })),
+    catalog: rows,
     checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
     currentDb,
+    localBranches,
     naming: context.naming,
     worktrees,
   });

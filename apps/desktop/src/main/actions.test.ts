@@ -61,6 +61,10 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       calls.push(["listWorktreeDbs"]);
       return Promise.resolve(dbNames);
     },
+    listWorktreeDbsWithMeta: () => {
+      calls.push(["listWorktreeDbs"]);
+      return Promise.resolve(dbNames.map((name) => ({ meta: {}, name })));
+    },
     promoteWorktreeDb: (_ctx, args) => {
       calls.push(["promote", args]);
       return Promise.resolve();
@@ -93,6 +97,7 @@ function makeDeps({ ctx, ...overrides }: Partial<Omit<RunActionDeps, "ctx">> & {
     provisioning: PROVISIONING,
     getBranchForPath: () => Promise.resolve("feature/foo"),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    linkState: (path) => Promise.resolve({ context: { liveWorktrees: new Map() }, identity: { branch: null, path, token: null } }),
     listWorktrees: () =>
       Promise.resolve([
         { path: "/repo", branch: "main", isMain: true, head: "aaa" },

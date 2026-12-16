@@ -30,6 +30,13 @@ promote-safety verdict that differs from what the actual DB operations do.
   connection to base). Advisory only — schema drift is repaired before every clone, data
   is refreshed only on request (`--fresh`, the app's Refresh). A refresh builds into
   `<snapshot>_next` and swaps it in, so a failed one keeps the old snapshot.
+- `worktree-link.ts` — which database belongs to which worktree: a random token in the
+  worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
+  `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`
+  keeps the database; a branch *switch* does not (a link is followed only while its
+  recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
+  worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
+  never map a worktree to a database by `devDbNameForBranch` alone.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,

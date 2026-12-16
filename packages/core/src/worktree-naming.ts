@@ -13,6 +13,7 @@
  * project's (or the generic `app_development`) names by omission.
  */
 
+import type { DbMeta } from "./db-meta";
 import { RefusalError } from "./errors";
 
 /** Per-project database naming contract. */
@@ -265,15 +266,15 @@ export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean 
 }
 
 /**
- * Dev-prefixed databases not claimed by any live worktree branch (and not
+ * Dev-prefixed databases not claimed by any live worktree (and not
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
- * claimed when ANY live branch derives its name (so slug collisions keep it
+ * claimed when it is linked to a live worktree (`links`), or when ANY live branch derives its name (so slug collisions keep it
  * alive as long as one of the colliding branches exists). Branches whose slug
  * is empty derive the bare prefix and claim nothing. Each live branch also
  * claims its shadow database name, so an opt-in shadow DB is never reported as
  * an orphan while its worktree lives — but IS orphaned (and swept) with it.
  */
-export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig): string[] {
+export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig, links?: OrphanLinkInfo): string[] {
   const claimed = new Set(
     liveBranches
       .filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0)
@@ -282,7 +283,21 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
         return [dbName, shadowDbNameFor(dbName)];
       })
   );
+  // A database linked to a live worktree is claimed by that link whatever its name —
+  // the worktree's branch may have been renamed since (see worktree-link.ts).
+  for (const [dbName, meta] of links?.metas ?? []) {
+    if (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) {
+      claimed.add(dbName);
+      claimed.add(shadowDbNameFor(dbName));
+    }
+  }
   return dbNames.filter((name) => isWorktreeCloneDbName(name, cfg) && !claimed.has(name)).sort();
+}
+
+/** Link provenance for {@link findOrphanDbNames}: each database's meta and the tokens of live worktrees. */
+export interface OrphanLinkInfo {
+  liveTokens: ReadonlySet<string>;
+  metas: Iterable<readonly [string, DbMeta]>;
 }
 
 /** Branches that slugify to the same dev database name (collision risk). */

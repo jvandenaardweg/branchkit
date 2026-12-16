@@ -13,8 +13,8 @@ import {
   type StatusTone,
 } from "@branchkit/core/promote-presentation";
 import { type SnapshotDataFreshness, snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import { assignWorktreeDbs } from "@branchkit/core/worktree-link";
 import {
-  devDbNameForBranch,
   findOrphanDbNames,
   isBackupDbName,
   isWorktreeCloneDbName,
@@ -57,8 +57,11 @@ export interface TreeInput {
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
+  /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
+  localBranches?: ReadonlySet<string>;
   naming: NamingConfig;
-  worktrees: Array<{ branch: string | null; isMain: boolean; path: string }>;
+  /** `token`: the worktree's link token (see core worktree-link), null when it has none yet. */
+  worktrees: Array<{ branch: string | null; isMain: boolean; path: string; token?: string | null }>;
 }
 
 /**
@@ -85,19 +88,19 @@ function resolveParents(branches: TreeDb[], root: string): void {
   }
 }
 
-export function buildTree({ catalog, checkpoints, currentDb, naming, worktrees }: TreeInput): TreeDb[] {
-  const worktreeByDb = new Map<string, { branch: string; path: string }>();
-  for (const { branch, path } of worktrees) {
-    if (branch !== null) {
-      worktreeByDb.set(devDbNameForBranch(branch, naming), { branch, path });
-    }
-  }
+export function buildTree({ catalog, checkpoints, currentDb, localBranches, naming, worktrees }: TreeInput): TreeDb[] {
+  const listed = worktrees.map((w) => ({ ...w, token: w.token ?? null }));
+  const worktreeByDb = new Map(
+    [...assignWorktreeDbs(listed, catalog, naming, localBranches)].map(([dbName, { branch, path }]) => [dbName, { branch, path }] as const)
+  );
   const liveBranches = worktrees.flatMap((w) => (w.branch === null ? [] : [w.branch]));
+  const liveTokens = new Set(listed.flatMap((w) => (w.token === null ? [] : [w.token])));
   const orphans = new Set(
     findOrphanDbNames(
       catalog.map((db) => db.name),
       liveBranches,
-      naming
+      naming,
+      { liveTokens, metas: catalog.map((db) => [db.name, db.meta] as const) }
     )
   );
   const row = (name: string, role: TreeDb["role"], fields: Partial<TreeDb>): TreeDb => ({

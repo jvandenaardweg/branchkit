@@ -1,15 +1,18 @@
 import { resolve } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import type { DbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
+import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { findOrphanDbNames, isBackupDbName, isWorktreeCloneDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
   dropWorktreeDb,
   listWorktreeDbs,
+  listWorktreeDbsWithMeta,
   promoteWorktreeDb,
   purgeProjectDbs,
   refreshSnapshot,
@@ -21,7 +24,8 @@ import {
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { type FetchOriginResult, fetchOutcomeLabel, type WorktreeInfo } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
-import { resolveWorktreeDbName } from "@branchkit/node/worktree-db-name";
+import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
 
@@ -31,6 +35,7 @@ export interface WorktreeOps {
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
+  listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
   promoteWorktreeDb(
     ctx: WorktreeOpsContext,
     args: {
@@ -56,6 +61,7 @@ const DEFAULT_OPS: WorktreeOps = {
   dropBackupDb,
   dropWorktreeDb,
   listWorktreeDbs,
+  listWorktreeDbsWithMeta,
   promoteWorktreeDb,
   provisionWorktreeDb,
   purgeProjectDbs,
@@ -76,7 +82,10 @@ export interface RunActionDeps {
   getBranchForPath(worktreePath: string): Promise<string | null>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
-  listWorktrees(): Promise<WorktreeInfo[]>;
+  /** The worktree's link identity + live tokens; defaults to the real git-backed reader (which never throws). */
+  linkState?: (worktreePath: string) => Promise<WorktreeLinkState>;
+  /** `token`: the worktree's link token, when the listing read it. */
+  listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   provisioning: ProvisioningSettings;
   /** Origin state for the promote guard; defaults to the real git-backed resolver, injectable for tests. */
   resolveOriginMigrations?: (adapter: MigrationAdapter, mainWorktreePath: string) => Promise<OriginMigrations>;
@@ -89,12 +98,33 @@ export interface RunActionDeps {
  * new worktree claims a database the UI still shows as orphaned.
  */
 async function computeOrphans(deps: RunActionDeps, ops: WorktreeOps): Promise<string[]> {
-  const [dbNames, worktrees] = await Promise.all([ops.listWorktreeDbs(deps.ctx.connector, deps.ctx.naming), deps.listWorktrees()]);
+  const [dbs, worktrees] = await Promise.all([ops.listWorktreeDbsWithMeta(deps.ctx.connector, deps.ctx.naming), deps.listWorktrees()]);
   return findOrphanDbNames(
-    dbNames,
+    dbs.map((db) => db.name),
     worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
-    deps.ctx.naming
+    deps.ctx.naming,
+    { liveTokens: new Set(worktrees.flatMap((wt) => (wt.token ? [wt.token] : []))), metas: dbs.map((db) => [db.name, db.meta] as const) }
   );
+}
+
+/**
+ * The worktree's database — the one linked to it, so a renamed branch keeps its
+ * database, else the name its branch derives — and the link to record on it; the
+ * same resolution the CLIs use. Refuses a detached HEAD.
+ */
+async function resolveActionDb(
+  deps: RunActionDeps,
+  ops: WorktreeOps,
+  worktreePath: string
+): Promise<{ dbName: string; link: WorktreeLink | null }> {
+  const { ctx } = deps;
+  const branch = await resolveWorktreeBranch(worktreePath, deps.getBranchForPath);
+  const [state, dbs] = await Promise.all([
+    (deps.linkState ?? worktreeLinkState)(worktreePath),
+    ops.listWorktreeDbsWithMeta(ctx.connector, ctx.naming),
+  ]);
+  const { dbName, link } = linkedDbFor(state, dbs, branch, ctx.naming);
+  return { dbName, link };
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
@@ -184,11 +214,12 @@ export async function runAction(
     case "create":
     case "ensure": {
       const worktreePath = await requireProjectWorktree(deps, request, `${request.kind} requires a worktree`);
-      const dbName = await resolveWorktreeDbName(worktreePath, ctx.naming, deps.getBranchForPath);
+      const { dbName, link } = await resolveActionDb(deps, ops, worktreePath);
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
         injection: deps.injection,
+        link: link ?? undefined,
         shadowDb: deps.provisioning.shadowDb,
         worktreePath,
       });
@@ -197,7 +228,7 @@ export async function runAction(
     }
     case "drop": {
       const worktreePath = await requireProjectWorktree(deps, request, "drop requires a worktree");
-      const dbName = await resolveWorktreeDbName(worktreePath, ctx.naming, deps.getBranchForPath);
+      const { dbName } = await resolveActionDb(deps, ops, worktreePath);
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -228,7 +259,7 @@ export async function runAction(
       break;
     case "promote": {
       const worktreePath = await requireProjectWorktree(deps, request, "promote requires a worktree");
-      const dbName = await resolveWorktreeDbName(worktreePath, ctx.naming, deps.getBranchForPath);
+      const { dbName } = await resolveActionDb(deps, ops, worktreePath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       // Same origin state the CLI's promote resolves, so the two guards cannot diverge.
       const origin = await (deps.resolveOriginMigrations ?? resolveOriginMigrations)(ctx.migrations, mainWorktreePath);

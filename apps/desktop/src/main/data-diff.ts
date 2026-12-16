@@ -26,8 +26,9 @@ import {
   tableKey,
 } from "@branchkit/core/data-diff";
 import type { PgConnector } from "@branchkit/core/pg-ports";
-import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeInfo } from "@branchkit/node/git";
+import { listedWorktreeDb } from "@branchkit/node/worktree-link";
 
 import type { DataDiffPayload } from "../shared/api";
 import { requireLinkedWorktree } from "./linked-worktree";
@@ -38,7 +39,8 @@ export interface DataDiffDeps {
   connector: PgConnector;
   /** Engine override for tests; defaults to core's fetchRowDiffPage. */
   fetchRows?: typeof fetchRowDiffPage;
-  listWorktrees(): Promise<WorktreeInfo[]>;
+  /** `token`: the worktree's link token, when the listing read it. */
+  listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   naming: NamingConfig;
   projectId: string;
 }
@@ -101,7 +103,7 @@ export function invalidateDataDiffCache(projectId?: string): void {
   }
 }
 
-async function requireWorktree(deps: DataDiffDeps, worktreePath: string): Promise<WorktreeInfo> {
+async function requireWorktree(deps: DataDiffDeps, worktreePath: string): Promise<WorktreeInfo & { token?: string | null }> {
   return requireLinkedWorktree(await deps.listWorktrees(), worktreePath, "data diff");
 }
 
@@ -109,6 +111,9 @@ const EMPTY_TOTALS = { addedRows: 0, baseRowsLost: 0, changedRows: 0, removedRow
 
 export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string, opts: DataDiffRunOptions = {}): Promise<DataDiffPayload> {
   const target = await requireWorktree(deps, worktreePath);
+  // Resolved before the abort check below: everything from there to the in-flight
+  // registration must stay synchronous so concurrent callers share one compute.
+  const linkedDb = await listedWorktreeDb(deps.connector, deps.naming, await deps.listWorktrees(), target);
   // The caller's cancel can land while the guard's git call above is in flight, and an
   // already-aborted signal never fires 'abort' for a listener added later — so check
   // explicitly here. Everything between this check and the listener registration below
@@ -116,8 +121,8 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   if (opts.signal?.aborted) {
     throw new Error(DATA_DIFF_CANCELLED);
   }
-  // Detached HEAD claims no database — nothing to compare (mirrors the schema diff).
-  if (!target.branch) {
+  // No database (not provisioned yet, or its name is another worktree's) — nothing to compare (mirrors the schema diff).
+  if (linkedDb === null) {
     return {
       computedAtMs: Date.now(),
       fromCache: false,
@@ -145,7 +150,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
     const controller = new AbortController();
     const sinks = new Set<(progress: DataDiffProgress) => void>();
     const compute = deps.compute ?? computeDataDiff;
-    const dbName = devDbNameForBranch(target.branch, deps.naming);
+    const dbName = linkedDb;
     const startEpoch = cacheEpoch;
     const promise = compute(deps.connector, deps.naming.baseDbName, dbName, {
       onProgress: (progress) => {
@@ -237,7 +242,10 @@ export async function worktreeDataDiffRows(
   }
   const pks = detail[bucket].slice(offset, offset + limit);
   const fetchRows = deps.fetchRows ?? fetchRowDiffPage;
-  const dbName = devDbNameForBranch(target.branch, deps.naming);
+  const dbName = await listedWorktreeDb(deps.connector, deps.naming, await deps.listWorktrees(), target);
+  if (dbName === null) {
+    throw new Error("this worktree has no database to page rows from");
+  }
   return fetchRows(deps.connector, deps.naming.baseDbName, dbName, {
     bucket,
     pkColumns: detail.pkColumns,

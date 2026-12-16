@@ -33,8 +33,13 @@ runtime dependency; this package is where pg-composing infra lives.
 - `integration-templates.ts` / `integration-config.ts` — agent-hook config templates +
   detect/merge logic (`.claude/settings.json`, `.cursor/worktrees.json`,
   `.codex/hooks.json`); owns `IntegrationTool`.
-- `worktree-db-name.ts` — branch → database-name resolution shared by the app's actions
-  and the CLI (refuses detached HEAD with one shared error).
+- `worktree-db-name.ts` — branch resolution shared by the app's actions and the desktop
+  CLI (refuses detached HEAD with one shared error).
+- `worktree-link.ts` — git/catalog side of core's worktree-link: reads/writes the token
+  file, `liveWorktreeTokens` (from `<common>/worktrees/*`, no git per worktree),
+  `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches, local branches),
+  `worktreeLinkState`, `linkedDbFor`, `resolveWorktreeDb`, `listedWorktreeDb` (read-only,
+  for the app's diffs). A token write that fails (read-only admin dir) degrades to unlinked.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
   (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,

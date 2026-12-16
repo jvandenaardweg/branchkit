@@ -11,7 +11,7 @@ import {
   backupBase,
   dropBackupDb,
   listManagedDbs,
-  listWorktreeDbs,
+  listWorktreeDbsWithMeta,
   readDbMetas,
   refreshSnapshot,
   restoreBackupDb,
@@ -116,9 +116,18 @@ async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promi
   const startDir = resolve(args.repo ?? process.cwd());
   const records = await worktreeRecords(deps, startDir);
   const cli = await contextFor(deps, startDir, records[0]?.path, args);
-  const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
+  const [dbs, { context }] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
   const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
-  return { cli, orphans: findOrphanDbNames(names, branches, cli.entry.naming) };
+  const links = { liveTokens: new Set(context.liveWorktrees.keys()), metas: dbs.map((db) => [db.name, db.meta] as const) };
+  return {
+    cli,
+    orphans: findOrphanDbNames(
+      dbs.map((db) => db.name),
+      branches,
+      cli.entry.naming,
+      links
+    ),
+  };
 }
 
 export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {

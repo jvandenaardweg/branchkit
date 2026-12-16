@@ -35,8 +35,17 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
+  /** On a worktree DB: the branch its worktree had when the link was last written. */
+  worktreeBranch?: string;
+  /** On a worktree DB: its worktree's root directory when the link was last written. */
+  worktreePath?: string;
   /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
   worktreeRemovedAt?: string;
+  /**
+   * On a worktree DB: the token of the worktree it belongs to — the link that survives
+   * branch renames and worktree moves (see worktree-link.ts).
+   */
+  worktreeToken?: string;
 }
 
 /** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
@@ -55,7 +64,10 @@ const DB_META_KEYS = [
   "restoredFrom",
   "shadowOf",
   "snapshotAt",
+  "worktreeBranch",
+  "worktreePath",
   "worktreeRemovedAt",
+  "worktreeToken",
 ] as const satisfies readonly (keyof DbMeta)[];
 
 /** Copy only the known DbMeta keys whose value is a string. Provenance is read back as

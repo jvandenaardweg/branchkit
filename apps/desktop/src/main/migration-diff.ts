@@ -15,6 +15,7 @@ import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
+import { listedWorktreeDb } from "@branchkit/node/worktree-link";
 
 import { requireLinkedWorktree } from "./linked-worktree";
 
@@ -24,7 +25,8 @@ export interface MigrationDiffDeps {
   getMainWorktreeRoot(): Promise<string>;
   /** Origin's default-branch migrations; injected so tests run without git. */
   getOriginMigrations?: (adapter: MigrationAdapter, mainWorktreePath: string) => Promise<{ migrations: string[] | null }>;
-  listWorktrees(): Promise<WorktreeInfo[]>;
+  /** `token`: the worktree's link token, when the listing read it. */
+  listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   naming: NamingConfig;
 }
 
@@ -37,10 +39,11 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   if (!target.branch) {
     return EMPTY_DIFF;
   }
+  // The worktree's database (linked, else derived); none yet → the name it will get.
+  const dbName = (await listedWorktreeDb(deps.connector, deps.naming, worktrees, target)) ?? devDbNameForBranch(target.branch, deps.naming);
 
   const mainWorktree = worktrees.find((wt) => wt.isMain);
   const mainDir = mainWorktree ? mainWorktree.path : await deps.getMainWorktreeRoot().catch(() => null);
-  const dbName = devDbNameForBranch(target.branch, deps.naming);
 
   const [mainOnDisk, worktreeOnDisk, applied, origin] = await Promise.all([
     mainDir ? deps.adapter.listOnDiskMigrations(mainDir) : Promise.resolve<string[]>([]),

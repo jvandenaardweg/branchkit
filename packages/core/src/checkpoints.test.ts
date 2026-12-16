@@ -189,6 +189,15 @@ describe("forkWorktreeDb", () => {
     expect(pg.comments.get(FORK)).toMatchObject({ clonedFrom: DB });
   });
 
+  it("links the fork to its worktree", async () => {
+    const { ctx, pg } = setup();
+    const link = { worktreePath: "/w/hotfix", worktreeToken: "wt_aaaaaaaaaaaa" };
+
+    await forkWorktreeDb(ctx, DB, FORK, link);
+
+    expect(pg.comments.get(FORK)).toMatchObject({ clonedFrom: DB, ...link });
+  });
+
   it("never overwrites an existing database", async () => {
     const { ctx } = setup([DB, FORK]);
     await expect(forkWorktreeDb(ctx, DB, FORK)).rejects.toThrow(/already exists/);
