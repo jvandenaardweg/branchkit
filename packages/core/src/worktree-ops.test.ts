@@ -16,6 +16,7 @@ import {
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  linkWorktreeDb,
   listManagedDbs,
   listWorktreeDbsWithMeta,
   listWorktreeDbs,
@@ -210,6 +211,88 @@ describe("ensureWorktreeDb", () => {
     await ensureWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+  });
+
+  it("records the worktree link on a fresh clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ clonedFrom: "app_snap", ...LINK });
+  });
+
+  it("links an existing database without touching its data", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", worktreeRemovedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", ...LINK });
+    expect(pg.sqlLog.some((s) => s.includes("TEMPLATE"))).toBe(false);
+  });
+});
+
+const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeToken: "wt_aaaaaaaaaaaa" };
+
+describe("createWorktreeDb link", () => {
+  it("keeps the worktree link across a re-clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject(LINK);
+  });
+
+  it("keeps a detached worktree's link (no branch)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.comments.get("app_dev_wt_x")).not.toHaveProperty("worktreeBranch");
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
+  });
+});
+
+describe("linkWorktreeDb", () => {
+  it("skips the write when the link is current", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await linkWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.sqlLog.some((s) => s.startsWith("COMMENT"))).toBe(false);
+  });
+
+  it("drops a stale branch when re-linked detached", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { ...LINK, protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await linkWorktreeDb(ctx, "app_dev_wt_x", { worktreePath: "/w/feat", worktreeToken: LINK.worktreeToken });
+
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({
+      protectedAt: "2026-01-01T00:00:00.000Z",
+      worktreePath: "/w/feat",
+      worktreeToken: LINK.worktreeToken,
+    });
   });
 });
 

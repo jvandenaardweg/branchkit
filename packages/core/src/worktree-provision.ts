@@ -9,6 +9,7 @@
  * a hook-triggered CLI run and an app action can never provision differently.
  */
 import { type InjectionOutcome, type InjectionSettings, injectConnection, shadowKeyFor } from "./env-injection";
+import type { WorktreeLink } from "./worktree-link";
 import { createWorktreeDb, ensureShadowDb, ensureWorktreeDb, type WorktreeOpsContext } from "./worktree-ops";
 
 export interface ProvisionRequest {
@@ -17,6 +18,8 @@ export interface ProvisionRequest {
   /** true = create (drop + re-clone); false = ensure (clone only if missing). */
   destructive: boolean;
   injection: InjectionSettings;
+  /** Ties the database to its worktree (see worktree-link.ts); omitted, the provenance carries no link. */
+  link?: WorktreeLink;
   /** Also provision `<dbName>_shadow` and inject SHADOW_<key>. */
   shadowDb: boolean;
   worktreePath: string;
@@ -29,9 +32,9 @@ export interface ProvisionOutcome extends InjectionOutcome {
 
 export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome> {
   if (req.destructive) {
-    await createWorktreeDb(ctx, dbName);
+    await createWorktreeDb(ctx, dbName, req.link);
   } else {
-    await ensureWorktreeDb(ctx, dbName);
+    await ensureWorktreeDb(ctx, dbName, req.link);
   }
 
   let shadowConnectionString: string | undefined;

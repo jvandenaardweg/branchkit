@@ -13,11 +13,13 @@ import { promisify } from "node:util";
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
+import type { WorktreeLink } from "@branchkit/core/worktree-link";
+import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { fetchOrigin, type FetchOriginResult, getBranchForPath } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
@@ -42,6 +44,11 @@ export interface CommandDeps {
   getBranchForPath(worktreePath: string): Promise<string | null>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
+  /**
+   * The worktree's link identity (writing its token when it has none — the primary
+   * checkout gets none) and the tokens of the repo's live worktrees.
+   */
+  linkState(worktreePath: string): Promise<WorktreeLinkState>;
   /** Whether stdin is a TTY — i.e. a human can answer a prompt. */
   isInteractive(): boolean;
   pathExists(path: string): boolean;
@@ -76,6 +83,7 @@ export const DEFAULT_DEPS: CommandDeps = {
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
   isInteractive: () => Boolean(process.stdin.isTTY),
+  linkState: worktreeLinkState,
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),
@@ -201,10 +209,27 @@ export function contextFor(
 export async function worktreeTarget(
   args: WorktreeCommandArgs,
   deps: CommandDeps
-): Promise<{ branch: string; cli: CliContext; dbName: string; worktree: string }> {
+): Promise<{ branch: string; cli: CliContext; dbName: string; link: WorktreeLink | null; worktree: string }> {
   const worktree = resolve(args.worktree ?? process.cwd());
   const layout = await resolveWorktreeLayout(deps, worktree);
   const cli = await contextFor(deps, worktree, layout.mainRoot, args);
   const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
-  return { branch, cli, dbName: devDbNameForBranch(branch, cli.entry.naming), worktree };
+  return { branch, cli, ...(await resolveTargetDb(deps, cli, worktree, branch, args.branch)), worktree };
+}
+
+/**
+ * The worktree's database — the one linked to it (so a renamed branch keeps its
+ * database), else the name its branch derives — and the link to record on it, exactly
+ * as the standalone CLI resolves it (core's matchWorktreeDb). `override` is `--branch`.
+ */
+export async function resolveTargetDb(
+  deps: CommandDeps,
+  cli: CliContext,
+  worktree: string,
+  branch: string,
+  override?: string
+): Promise<{ dbName: string; link: WorktreeLink | null }> {
+  const [state, dbs] = await Promise.all([deps.linkState(worktree), listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming)]);
+  const { dbName, link } = linkedDbFor(state, dbs, branch, cli.entry.naming, override);
+  return { dbName, link };
 }

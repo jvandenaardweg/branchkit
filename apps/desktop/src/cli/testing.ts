@@ -37,6 +37,8 @@ export interface FakeOptions {
   gitResults?: Record<string, string | Error>;
   /** Whether a human can answer prompts (stdin is a TTY; default: false). */
   interactive?: boolean;
+  /** The target worktree's link token (default: null — no link) and the live worktrees' tokens. */
+  link?: { liveTokens?: string[]; token: string | null };
   paths?: string[];
   /** Origin default-branch migration names (default: null — origin unresolvable). */
   originMigrations?: string[] | null;
@@ -83,6 +85,16 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       return Promise.resolve(result ?? "");
     },
     isInteractive: () => options.interactive ?? false,
+    linkState: (worktreePath) =>
+      Promise.resolve({
+        // Live worktrees report no branch here, so every link is followed.
+        context: { liveWorktrees: new Map((options.link?.liveTokens ?? []).map((token) => [token, null])) },
+        identity: {
+          branch: options.branch === undefined ? "feature/foo" : options.branch,
+          path: worktreePath,
+          token: options.link?.token ?? null,
+        },
+      }),
     pathExists: (path) => (options.paths ?? []).includes(path),
     pgToolsAvailable: () => options.pgTools ?? true,
     readStdin: () => Promise.resolve(options.stdin ?? ""),

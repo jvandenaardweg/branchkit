@@ -76,6 +76,24 @@ describe("runEnsure", () => {
     expect(pg.dumps).toEqual([]);
   });
 
+  it("provisions the database linked to the worktree after its branch was renamed, and records the link", async () => {
+    const token = "wt_aaaaaaaaaaaa";
+    const { deps, pg } = fakeDeps({ branch: "feature/renamed", link: { liveTokens: [token], token } });
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap", worktreeBranch: "feature/foo", worktreeToken: token });
+    const wt = await tmpWorktree();
+
+    await runEnsure({ worktree: wt, json: false }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_feature_renamed")).toBe(false);
+    expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({
+      worktreeBranch: "feature/renamed",
+      worktreePath: wt,
+      worktreeToken: token,
+    });
+  });
+
   it("refuses a detached HEAD worktree", async () => {
     const { deps } = fakeDeps({ branch: null });
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
@@ -119,6 +137,32 @@ describe("runEnsure", () => {
 });
 
 describe("runRemoved", () => {
+  it("goes by the token, not a recorded path, while the worktree directory exists", async () => {
+    const { deps, pg } = fakeDeps({ branch: "feature/foo", link: { liveTokens: ["wt_bbbbbbbbbbbb"], token: null }, paths: ["/wt"] });
+    seedWorktreeDb(pg);
+    pg.dbs.add("app_wt_other");
+    pg.comments.set("app_wt_other", { worktreePath: "/wt", worktreeToken: "wt_bbbbbbbbbbbb" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.comments.get("app_wt_other")?.worktreeRemovedAt).toBeUndefined();
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
+  it("finds the removed worktree's database by its link, whatever the branch is called now", async () => {
+    const { deps, pg } = fakeDeps({
+      branch: "something-else",
+      link: { liveTokens: ["wt_aaaaaaaaaaaa"], token: "wt_aaaaaaaaaaaa" },
+      paths: ["/wt"],
+    });
+    pg.dbs.add("app_wt_jordy_abc");
+    pg.comments.set("app_wt_jordy_abc", { clonedAt: "2026-01-01T00:00:00.000Z", worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.comments.get("app_wt_jordy_abc")?.worktreeRemovedAt).toBeTruthy();
+  });
+
   it("marks (default policy) and keeps the database", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
     seedWorktreeDb(pg);

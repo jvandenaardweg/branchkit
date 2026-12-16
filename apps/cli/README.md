@@ -96,6 +96,16 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
   (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
   servers is always refused.
 
+A worktree finds its database by a **link**, not by its branch name alone: `new` writes
+a random token into the worktree's own git admin directory (`.git/worktrees/<id>/branchkit-id`)
+and the same token into the database's provenance. A branch rename or a `git worktree move`
+keeps the database (`new` says so: "its branch was renamed from …"), while switching the
+worktree to another branch that still exists gives that branch its own database; removing the worktree
+deletes the token, which is how `tree` knows the database is an orphan. Databases made before
+links existed are picked up by their branch-derived name and linked on the next `new`. A
+worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
+named after its directory.
+
 ## Install
 
 ```bash

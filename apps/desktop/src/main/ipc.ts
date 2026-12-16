@@ -16,6 +16,7 @@ import {
 } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { createConnector, testConnection } from "@branchkit/node/pg-client";
+import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
 import {
@@ -166,7 +167,7 @@ export function registerIpc(): void {
         adapter: buildMigrationAdapter(project.migration),
         connector: createConnector(project.baseConnectionString),
         getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
-        listWorktrees: () => listWorktrees(project.repoDir),
+        listWorktrees: () => listWorktreesWithTokens(project.repoDir),
         naming: project.naming,
       },
       worktreePath
@@ -181,7 +182,7 @@ export function registerIpc(): void {
     const project = requireProject(store, projectId);
     return {
       connector: createConnector(project.baseConnectionString),
-      listWorktrees: () => listWorktrees(project.repoDir),
+      listWorktrees: () => listWorktreesWithTokens(project.repoDir),
       naming: project.naming,
       projectId,
     };

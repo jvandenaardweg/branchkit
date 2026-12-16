@@ -1,7 +1,8 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, listWorktrees, readTreeFile } from "@branchkit/node/git";
+import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, readTreeFile } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
+import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
@@ -393,7 +394,8 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     adapter: withCachedApplied(buildMigrationAdapter(project.migration), connectionString),
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
-    listWorktrees: () => listWorktrees(project.repoDir),
+    listWorktrees: () => listWorktreesWithTokens(project.repoDir),
+    listLocalBranches: () => listLocalBranches(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),

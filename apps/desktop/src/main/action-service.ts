@@ -11,8 +11,9 @@
  */
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
-import { type FetchOriginResult, getBranchForPath, getMainWorktreeRoot, listWorktrees, type WorktreeInfo } from "@branchkit/node/git";
+import { type FetchOriginResult, getBranchForPath, getMainWorktreeRoot, type WorktreeInfo } from "@branchkit/node/git";
 import { connectionStringForDb, type DisposableConnector } from "@branchkit/node/pg-client";
+import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext, type WorktreeOpsContextOptions } from "@branchkit/node/worktree-ops-factory";
 
 import { type ActionKind, type ActionRequest, type ActionResult, type ProjectConfig, snapshotRebuildKind } from "../shared/domain";
@@ -59,7 +60,8 @@ export interface ActionServicePorts {
   getMainWorktreeRoot(repoDir: string): Promise<string>;
   getProject(id: string): ProjectConfig | null;
   invalidateDataDiffCache(projectId: string): void;
-  listWorktrees(repoDir: string): Promise<WorktreeInfo[]>;
+  /** The repo's live worktrees, each with its link token. */
+  listWorktrees(repoDir: string): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   notificationFor(kind: ActionKind, code: number): NotificationSpec | null;
   /** Root of the app-bundled pg tools (electron-resolved). */
   pgRootDir(): string;
@@ -241,7 +243,7 @@ const defaultService = createActionService({
   getMainWorktreeRoot,
   getProject: (id) => getConfigStore().get(id),
   invalidateDataDiffCache,
-  listWorktrees,
+  listWorktrees: listWorktreesWithTokens,
   notificationFor,
   pgRootDir,
   refreshTopology: () => topologyService.refreshNow(),

@@ -17,6 +17,7 @@ import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { readDbWriteCount } from "./snapshot-freshness";
+import { hasWorktreeLink, type WorktreeLink } from "./worktree-link";
 import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
@@ -610,39 +611,69 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
   }
 }
 
+/** The worktree link fields of `meta`, or undefined when it carries none. */
+function existingLink({ worktreeBranch, worktreePath, worktreeToken }: DbMeta): WorktreeLink | undefined {
+  if (worktreeToken === undefined || worktreePath === undefined) {
+    return undefined;
+  }
+  return worktreeBranch === undefined ? { worktreePath, worktreeToken } : { worktreeBranch, worktreePath, worktreeToken };
+}
+
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). */
-async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
+async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   assertClaimableWorktreeName(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
   const { snapshotDbName } = ctx.naming;
+  // A re-clone (reset) replaces the database and its comment: keep its worktree link
+  // unless the caller supplies a fresh one, so the worktree still finds it by token.
+  const keptLink = link ?? existingLink(await readDbMeta(ctx.connector, dbName));
   await syncSnapshotBeforeClone(ctx);
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, snapshotDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso() });
+    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...keptLink });
   });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
 
-/** Destructive: always drops and re-clones from snapshot. */
-export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
-  await cloneFromSnapshot(ctx, dbName);
+/** Destructive: always drops and re-clones from snapshot. `link` ties the new database to its worktree. */
+export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
+  await cloneFromSnapshot(ctx, dbName, link);
 }
 
 /**
  * Idempotent provisioning: clone from snapshot only when the DB does not already
  * exist. When it does, the branch's local data is preserved untouched.
  */
-export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
+export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   if (await databaseExists(ctx.connector, dbName)) {
     log(ctx, `${dbName} already exists — skipping clone to preserve branch-local data`);
+    if (link) {
+      await linkWorktreeDb(ctx, dbName, link);
+    }
     return;
   }
-  await cloneFromSnapshot(ctx, dbName);
+  await cloneFromSnapshot(ctx, dbName, link);
+}
+
+/**
+ * Write (or refresh) the link from an existing worktree database to its worktree,
+ * keeping the rest of its provenance. Clears `worktreeRemovedAt`: a live worktree holds
+ * it again. No-op when the link is already current.
+ */
+export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link: WorktreeLink): Promise<void> {
+  assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(ctx.naming, dbName);
+  const meta = await readDbMeta(ctx.connector, dbName);
+  if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined) {
+    return;
+  }
+  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
+  await setDbComment(ctx.connector, dbName, { ...rest, ...link });
 }
 
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
@@ -939,7 +970,7 @@ export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string)
  * instead of the snapshot, so a branch can start from a sibling branch's data.
  * Never overwrites an existing database; provenance records the parent in `clonedFrom`.
  */
-export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: string, dbName: string): Promise<void> {
+export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: string, dbName: string, link?: WorktreeLink): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("source database", sourceDbName);
   assertSafeIdentifier("database name", dbName);
@@ -957,6 +988,6 @@ export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: stri
   }
   await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, sourceDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName });
+    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName, ...link });
   });
 }

@@ -11,6 +11,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
@@ -67,12 +68,12 @@ export async function runCreate(
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
-  const { cli, dbName, worktree } = await worktreeTarget(args, deps);
+  const { cli, dbName, link, worktree } = await worktreeTarget(args, deps);
   const prompt = `This DROPS "${dbName}" and re-clones it from ${cli.entry.naming.snapshotDbName}, destroying its data.`;
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
-  await provision({ ...args, worktree }, deps, print, { destructive: true, target: { cli, dbName } });
+  await provision({ ...args, worktree }, deps, print, { destructive: true, target: { cli, dbName, link } });
 }
 
 /**
@@ -84,10 +85,10 @@ export async function provision(
   args: EnsureArgs,
   deps: CommandDeps,
   print: Print,
-  { destructive = false, target }: { destructive?: boolean; target?: { cli: CliContext; dbName: string } } = {}
+  { destructive = false, target }: { destructive?: boolean; target?: { cli: CliContext; dbName: string; link: WorktreeLink | null } } = {}
 ): Promise<ProvisionOutcome> {
   const worktree = resolve(args.worktree);
-  const { cli, dbName } = target ?? (await worktreeTarget(args, deps));
+  const { cli, dbName, link } = target ?? (await worktreeTarget(args, deps));
   // Only a clone reads the snapshot: an existing database is kept as it is.
   if (destructive || !(await readDbMetas(cli.ctx.connector, [dbName])).has(dbName)) {
     if (args.fresh) {
@@ -101,6 +102,7 @@ export async function provision(
     connectionStringForDb: cli.connectionStringForDb,
     destructive,
     injection: cli.entry.injection,
+    link: link ?? undefined,
     shadowDb: cli.entry.provisioning.shadowDb,
     worktreePath: worktree,
   });
@@ -412,6 +414,11 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   // Canonical form, so a symlinked --worktree still matches git's own record of it.
   const canonical = safeRealpath(worktree);
   const isTarget = (r: WorktreeRecord): boolean => safeRealpath(r.path) === canonical;
+  // A database linked to this worktree is its database whatever the branch is now called.
+  const linked = await linkedRemovedDb(deps, cli, worktree, worktreeExists ? worktree : startDir, worktreeExists);
+  if (linked) {
+    return dropOrMarkRemoved(cli, linked);
+  }
   const branch = worktreeExists ? await resolveWorktreeBranch(worktree, deps.getBranchForPath) : (records.find(isTarget)?.branch ?? null);
   if (!branch) {
     note(`could not resolve the branch for ${worktree} — leaving cleanup to the app's orphan sweep`);
@@ -427,6 +434,41 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     return { action: "kept", dbName, reason: "claimed by a live worktree" };
   }
 
+  return dropOrMarkRemoved(cli, dbName);
+}
+
+/**
+ * The database linked to the removed worktree, if any. While its directory exists the
+ * worktree's own token says (preferring the database of its current branch). Once it is
+ * gone, a recorded path is only trusted when exactly one database carries it and that
+ * database's token belongs to no live worktree — paths go stale after `git worktree move`
+ * and agent tools reuse them.
+ */
+async function linkedRemovedDb(
+  deps: CommandDeps,
+  cli: CliContext,
+  worktree: string,
+  stateDir: string,
+  worktreeExists: boolean
+): Promise<string | null> {
+  const [dbs, state] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(stateDir)]);
+  if (worktreeExists) {
+    const { branch, token } = state.identity;
+    const mine = token === null ? [] : dbs.filter((db) => db.meta.worktreeToken === token);
+    return (mine.find((db) => db.meta.worktreeBranch === branch) ?? mine[0])?.name ?? null;
+  }
+  const canonical = safeRealpath(worktree);
+  const atPath = dbs.filter(
+    ({ meta }) =>
+      meta.worktreePath !== undefined &&
+      (meta.worktreePath === worktree || safeRealpath(meta.worktreePath) === canonical) &&
+      (meta.worktreeToken === undefined || !state.context.liveWorktrees.has(meta.worktreeToken))
+  );
+  return atPath.length === 1 ? atPath[0].name : null;
+}
+
+/** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit) or mark it. */
+async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<RemovedResult> {
   if (cli.entry.provisioning.autoDrop) {
     const meta = await readDbMeta(cli.ctx.connector, dbName);
     if (meta.protectedAt) {

@@ -1,10 +1,9 @@
 import { RefusalError } from "@branchkit/core/errors";
 /**
- * Branch → database-name resolution shared by the app's actions and the CLI, so both
- * reject a detached HEAD (a null branch from git.ts) with the same error and derive
- * the same name.
+ * Branch resolution shared by the app's actions and the desktop CLI, so both reject a
+ * detached HEAD (a null branch from git.ts) with the same error. Which database a
+ * worktree has is decided by ./worktree-link, never by the branch name alone.
  */
-import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { getBranchForPath } from "./git";
 
@@ -22,13 +21,4 @@ export async function resolveWorktreeBranch(
     throw detachedHeadError(worktreePath);
   }
   return branch;
-}
-
-/** The worktree's dev database name, refusing detached HEAD. */
-export async function resolveWorktreeDbName(
-  worktreePath: string,
-  naming: NamingConfig,
-  getBranch: (path: string) => Promise<string | null> = getBranchForPath
-): Promise<string> {
-  return devDbNameForBranch(await resolveWorktreeBranch(worktreePath, getBranch), naming);
 }

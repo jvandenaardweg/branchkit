@@ -7,12 +7,20 @@
 import { basename, dirname, join, resolve } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { mergeClaude, mergeCodex, mergeCursor } from "@branchkit/node/integration-config";
 import { PORTABLE_SHIM } from "@branchkit/node/integration-templates";
 
 import { provision, runEnsure, runRemoved } from "./commands";
-import { type CommandDeps, contextFor, DEFAULT_DEPS, note, type Print, type WorktreeRecord, worktreeRecords } from "./commands-base";
+import {
+  type CommandDeps,
+  contextFor,
+  DEFAULT_DEPS,
+  note,
+  type Print,
+  resolveTargetDb,
+  type WorktreeRecord,
+  worktreeRecords,
+} from "./commands-base";
 import { safeRealpath } from "./config";
 import type { CliContext } from "./context";
 import { HOOK_TOOLS_LABEL, type HookTool, isHookTool } from "./hook-tools";
@@ -188,7 +196,7 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   }
 
   try {
-    await provision({ worktree, json: false }, deps, note, { target: { cli, dbName: devDbNameForBranch(branch, cli.entry.naming) } });
+    await provision({ worktree, json: false }, deps, note, { target: { cli, ...(await resolveTargetDb(deps, cli, worktree, branch)) } });
   } catch (error) {
     note(`warning: database provisioning failed: ${errorMessage(error)}`);
   }

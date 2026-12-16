@@ -82,6 +82,7 @@ vi.mock("@branchkit/node/git", () => ({
   listWorktrees: H.listWorktrees,
   readTreeFile: H.readTreeFile,
 }));
+vi.mock("@branchkit/node/worktree-link", () => ({ listWorktreesWithTokens: H.listWorktrees }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
 vi.mock("@branchkit/node/pg-client", () => ({
