@@ -1,0 +1,63 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { injectionFor, injectionProblem, readSettings, settingsPath, writeSettings } from "./settings";
+
+const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), "bk-settings-")));
+const URL = "postgres://me:secret@localhost:5432/shop_development";
+
+describe("saved settings", () => {
+  it("live in the shared git directory, the same file from every worktree", async () => {
+    const repo = join(tmp(), "repo");
+    const worktree = join(repo, "..", "feature");
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "feature", worktree]);
+
+    expect(await settingsPath(repo)).toBe(join(repo, ".git", "branchkit.json"));
+    expect(await settingsPath(worktree)).toBe(join(repo, ".git", "branchkit.json"));
+    await expect(settingsPath(tmp())).rejects.toThrow(/not inside a git repository/);
+  });
+
+  it("round-trip, readable by the user alone", () => {
+    const path = join(tmp(), "branchkit.json");
+    expect(readSettings(path)).toBeNull();
+    const settings = { injection: injectionFor("apps/web/.env.local", "POSTGRES_URL"), pgBinDir: "/opt/pg/bin", url: URL };
+    writeFileSync(path, "{}", { mode: 0o644 });
+    writeSettings(path, settings);
+
+    expect(readSettings(path)).toEqual(settings);
+    expect(statSync(path).mode % 0o1000).toBe(0o600);
+    expect(readFileSync(path, "utf8")).toContain("POSTGRES_URL");
+  });
+
+  it.each([
+    ["broken JSON", "{", /not JSON/],
+    ["null", "null", /no connection string/],
+    ["no connection string", JSON.stringify({ injection: injectionFor(null, "DATABASE_URL") }), /no connection string/],
+    ["a file outside the worktree", JSON.stringify({ injection: injectionFor("../.env", "DATABASE_URL"), url: URL }), /relative path/],
+    ["a shell command", JSON.stringify({ injection: { command: "touch pwned", mode: "command" }, url: URL }), /unsupported/],
+  ])("refuses %s, pointing at init", (_case, content, reason) => {
+    const path = join(tmp(), "branchkit.json");
+    writeFileSync(path, content);
+    expect(() => readSettings(path)).toThrow(reason);
+    expect(() => readSettings(path)).toThrow(/branchkit init/);
+  });
+});
+
+describe("injection settings", () => {
+  it("exports the variable in an .envrc, and detects the file when none is named", () => {
+    expect(injectionFor(".envrc", "DATABASE_URL")).toMatchObject({ autoDetect: false, format: "shell", targetFile: ".envrc" });
+    expect(injectionFor(null, "PG_URL")).toMatchObject({ autoDetect: true, key: "PG_URL" });
+  });
+
+  it("rejects paths outside the worktree and impossible variable names", () => {
+    expect(injectionProblem(".env.local", "DATABASE_URL")).toBeNull();
+    expect(injectionProblem("/etc/env", "DATABASE_URL")).toMatch(/relative path/);
+    expect(injectionProblem(null, "MY-URL")).toMatch(/not a valid variable name/);
+  });
+});

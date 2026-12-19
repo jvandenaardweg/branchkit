@@ -18,7 +18,8 @@ call.
 ## Working in a worktree
 
 1. **Provision** — `branchkit new --json`. Idempotent: it creates the database only when
-   missing and always rewrites `DATABASE_URL` in the worktree's `.env.local`. Done when it
+   missing and always rewrites `DATABASE_URL` in the worktree's `.env.local` (or the variable
+   and file the repo's saved setup names; `envFile` in the JSON is the file written). Done when it
    exits 0 and the JSON carries `name` and `url`.
 2. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
    `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0.
@@ -49,6 +50,11 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   instant of the copy. A running dev server reconnects on its next query; if the command
   fails with "is being accessed by other users", a client reconnected mid-copy — run it
   again.
+- **"no connection string found"** — the repo has no setup and no `DATABASE_URL`. Ask the
+  user for the base database's URL, then `branchkit init --url <url> --json` saves it for
+  every worktree (`--env-file` and `--env-key` when the app reads something other than
+  `DATABASE_URL` from `.env.local`). The saved setup wins over `$DATABASE_URL`; `--url`
+  wins over both.
 - **"is a Branchkit branch database, not your base"** means `DATABASE_URL` in the
   environment points at a branch database (a shell that loaded `.env.local`). Run with
   `--url <base database URL>`, or with `DATABASE_URL` unset so the primary checkout's

@@ -9,7 +9,6 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb } from "@branchkit/core/worktree-link";
@@ -70,7 +69,7 @@ interface Target extends CliContext {
 }
 
 /** Progress on stderr: one line per step, plus warnings — core's detail log lines stay quiet. */
-function progress(io: Io): OnEvent {
+export function progress(io: Io): OnEvent {
   return (event) => {
     if (event.type === "step:start") {
       io.err(`→ ${event.data}`);
@@ -147,7 +146,7 @@ export async function provisionAt(
   const outcome = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
-    injection: DEFAULT_INJECTION,
+    injection: context.injection,
     link,
     shadowDb: false,
     worktreePath,
@@ -244,7 +243,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
       globals,
       io,
       { ...result, from, snapshot },
-      `${result.name} ready${result.envFile ? ` — DATABASE_URL written to ${result.envFile}` : ""}`
+      `${result.name} ready${result.envFile ? ` — ${target.injection.key} written to ${result.envFile}` : ""}`
     );
   });
 }
