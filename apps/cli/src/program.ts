@@ -9,6 +9,7 @@ import { isRefusalError, RefusalError } from "@branchkit/core/errors";
 import { Command, CommanderError } from "commander";
 
 import type { Globals, Io } from "./commands";
+import type { InitOptions } from "./init";
 
 type Commands = typeof import("./commands");
 
@@ -53,12 +54,27 @@ export function buildProgram(io: Io): Command {
     .version(VERSION, "-v, --version", "print the version")
     .description("Database branching for local Postgres: every git worktree gets its own database, cloned from your dev database.")
     .option("--worktree <path>", "the worktree to act on (default: the current directory)")
-    .option("--url <connection-string>", "base database URL (default: $DATABASE_URL, then DATABASE_URL in the primary checkout's .env)")
+    .option(
+      "--url <connection-string>",
+      "base database URL (default: what `init` saved, then $DATABASE_URL, then DATABASE_URL in the primary checkout's .env)"
+    )
     .option("--allow-remote", "accept a connection string whose host is not this machine", false)
     .option("--json", "print the result as one JSON object on stdout", false)
     .option("-y, --yes", "skip the confirmation of destructive commands", false)
     .exitOverride()
     .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) });
+
+  program
+    .command("init")
+    .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
+    .option("--env-file <path>", "the env file to write in each worktree, e.g. .env.local (default: detected per worktree)")
+    .option("--env-key <name>", "the variable to set in it (default: DATABASE_URL)")
+    .option("--no-snapshot", "don't build the first snapshot now; the first `new` does")
+    .action(
+      run<[InitOptions]>(async (_cmds, globals, opts) => {
+        await (await import("./init")).runInit(globals, io, opts);
+      })
+    );
 
   program
     .command("new")
@@ -132,7 +148,11 @@ export function buildProgram(io: Io): Command {
         program.error(`error: unknown command '${program.args[0]}'`, { code: "commander.unknownCommand", exitCode: 2 });
       }
       if (io.interactive && !globals.json) {
-        await (await import("./interactive")).runInteractive(globals, io);
+        // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
+        const init = await import("./init");
+        if (!(await init.needsInit(globals)) || (await init.runInit(globals, io, { firstRun: true })) !== "interrupted") {
+          await (await import("./interactive")).runInteractive(globals, io);
+        }
       } else {
         await cmds.runTree(globals, io);
       }

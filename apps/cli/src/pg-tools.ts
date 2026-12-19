@@ -75,7 +75,7 @@ export function toolDirsByMajor(candidates: string[], majorOf: (pgDump: string) 
   return byMajor;
 }
 
-function majorOfTool(pgDump: string): number | null {
+export function majorOfTool(pgDump: string): number | null {
   try {
     return parsePgMajor(execFileSync(pgDump, ["--version"], { encoding: "utf8" }));
   } catch {
@@ -83,12 +83,16 @@ function majorOfTool(pgDump: string): number | null {
   }
 }
 
-export function pgToolsRoot(env: Record<string, string | undefined> = process.env): string {
+/** `extraDir`: a tools directory saved by `branchkit init`, preferred over the ones found. */
+export function pgToolsRoot(extraDir?: string, env: Record<string, string | undefined> = process.env): string {
   if (env.BRANCHKIT_PG_DIR) {
     return env.BRANCHKIT_PG_DIR;
   }
   const pathDump = onPath("pg_dump");
-  const byMajor = toolDirsByMajor([...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
+  const byMajor = toolDirsByMajor(
+    [...(extraDir ? [extraDir] : []), ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()],
+    majorOfTool
+  );
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }
@@ -148,14 +152,14 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
 }
 
 /** The tools issue on this machine for a server of `serverMajor` (see {@link toolsIssue}). */
-export function localToolsIssue(serverMajor: number | null): ToolsIssue | null {
+export function localToolsIssue(serverMajor: number | null, extraDir?: string): ToolsIssue | null {
   if (serverMajor === null || process.env.BRANCHKIT_PG_DIR) {
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
   let installed: number[] = [];
   try {
-    installed = availablePgMajorsAt(pgToolsRoot());
+    installed = availablePgMajorsAt(pgToolsRoot(extraDir));
   } catch {
     // No tools at all: reported as an issue with nothing installed.
   }

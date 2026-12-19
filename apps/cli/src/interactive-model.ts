@@ -52,6 +52,8 @@ export const hasUrl = (db: TreeDb | undefined): db is TreeDb => db?.role === "ba
 export interface EnvState {
   /** The file `e` writes, relative to the worktree. */
   file: string;
+  /** The variable it looks for, e.g. DATABASE_URL. */
+  key: string;
   state: "elsewhere" | "here" | "unset";
 }
 
@@ -95,7 +97,7 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
       {
         elsewhere: `${input.env.file}  ✗ points at another database (e fixes it)`,
         here: `${input.env.file}  ✓ points here`,
-        unset: `${input.env.file}  ✗ no DATABASE_URL yet (e writes it)`,
+        unset: `${input.env.file}  ✗ no ${input.env.key} yet (e writes it)`,
       }[input.env.state],
     Migrations: migrations && `${migrations.glyph} ${migrations.text}`,
     Origin: {

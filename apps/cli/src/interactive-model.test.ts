@@ -186,7 +186,7 @@ describe("detailLines", () => {
     detailLines(db, dbs, { ...input, env }).map(({ label, value }) => `${label}|${value}`);
 
   it("shows a branch database's full connection string, worktree, env file, origin and checkpoints", () => {
-    expect(text(byName("shop_dev_feature"), { file: ".env.local", state: "here" })).toEqual([
+    expect(text(byName("shop_dev_feature"), { file: ".env.local", key: "DATABASE_URL", state: "here" })).toEqual([
       "|shop_dev_feature  ·  branch",
       "URL|postgres://me:pw@localhost:5432/x",
       "Worktree|~/feature  (feature)",
@@ -216,7 +216,7 @@ describe("detailLines", () => {
   });
 
   it("says when the env file points elsewhere, and calls out pins, orphans and dropped sources", () => {
-    expect(text(byName("shop_dev_feature"), { file: ".envrc", state: "elsewhere" })).toContain(
+    expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (e fixes it)"
     );
     expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  pinned");

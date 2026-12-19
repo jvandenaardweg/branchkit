@@ -1,10 +1,11 @@
 # @branchkit/cli — Branchkit as a standalone CLI (exploration)
 
-Database branching for local Postgres with **no desktop app**: no account, no config
-file, no bundled binaries. It lives beside `apps/desktop` and shares only
+Database branching for local Postgres with **no desktop app**: no account, no required
+config, no bundled binaries. It lives beside `apps/desktop` and shares only
 `@branchkit/core` and `@branchkit/node` with it, so both derive the same database names.
 
 ```bash
+branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
 branchkit new                    # this worktree's own database + DATABASE_URL in .env.local
 branchkit checkpoint save before-migration
@@ -17,6 +18,7 @@ branchkit rm                     # drop the database and its checkpoints
 
 | Verb | What it does | Destructive |
 |---|---|---|
+| `init` | Guided setup: base database, env file, variable, first snapshot. | no |
 | `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into `.env.local`. | no |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
@@ -26,6 +28,27 @@ branchkit rm                     # drop the database and its checkpoints
 | `rm` | Drop this database and its checkpoints. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. | no |
 | `ls`, `checkpoint ls` | List branch databases / this database's checkpoints. | no |
+
+## Setup
+
+`branchkit init` looks for the base database, migrations, env file and pg tools, shows
+what it found in one summary, and saves it on Enter. `e` changes something first: the
+base from a list of the server's databases (or a URL), the env file, the variable name.
+A connection that fails says why and can't be saved; neither can an env file git tracks,
+since the URL carries a password. When the server's `pg_dump`/`pg_restore` are missing it
+offers to install them with Homebrew or to use a folder you name. Then it builds the first
+snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
+that has none saved; `q` skips it and opens the tree with what was detected.
+
+The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
+worktree, never committed. Run `init` again to change it, or delete the file to go back to
+detection. Every other verb works without it.
+
+Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
+`--env-file`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
+saving when something can't be used.
+
+## Interactive view
 
 Run **`branchkit`** with no verb on a terminal to get `tree` as a full-screen view you
 move through (↑/↓ or j/k) and act on. The footer lists the keys the selected row offers:
@@ -49,7 +72,7 @@ copying and acting on other databases — only the actions that would touch a da
 running one holds are locked (dimmed) until it finishes. `q` waits for running actions;
 `ctrl+c` quits anyway.
 
-`e` writes the same file `new` does: the worktree's `.env.development.local`,
+`e` writes the same file `new` does: the one saved by `init`, else the worktree's `.env.development.local`,
 `.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
 plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
@@ -139,13 +162,13 @@ Install the branchkit CLI with
 then run `branchkit skill` and follow it to give this worktree its own database.
 ```
 
-## How it resolves everything with zero config
+## How it resolves everything
 
 - **Repo** — git, from the worktree.
-- **Connection** — `--url` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`.
+- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
-- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else every install it finds (`PATH`,
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
   matching the server's major. Snapshot builds, refreshes and backups need them.
 
@@ -182,6 +205,6 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
   without tools of the server's major the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
-- **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, per-project
-  settings (custom naming, shadow DB), expiry (`--delete-after`), a published release for
+- **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, custom
+  naming, shadow DB, expiry (`--delete-after`), a published release for
   the installer. The desktop-bundled CLI still owns the first five.

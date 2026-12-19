@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "./commands";
 import { buildContext } from "./context";
+import { runInit } from "./init";
 import { interact, type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
@@ -458,4 +459,160 @@ suite("standalone CLI against a real Postgres", () => {
     expect(names).not.toContain(CHECKPOINT_DB);
     expect(names).toContain("e2e_app");
   }, 60_000);
+
+  /** Answer the guided setup with `keys`; the frames it drew and what it printed come back. */
+  async function guided(
+    keys: Key[],
+    globals: { worktree: string; url?: string }
+  ): Promise<{ frames: string[]; out: string[]; saved: boolean }> {
+    const frames: string[] = [];
+    const out: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 140,
+      copy: () => Promise.resolve("tool"),
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: () => Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" }),
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    clearGitCaches();
+    const io: Io = {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: () => undefined,
+      interactive: true,
+      out: (line) => out.push(line),
+    };
+    const outcome = await runInit({ json: false, yes: false, ...globals }, io, {}, terminal);
+    return { frames, out, saved: outcome === "saved" };
+  }
+  const key = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
+  const type = (text: string): Key[] => [...text].map((sequence) => ({ name: sequence, sequence }));
+  const clear: Key = { ctrl: true, name: "u" };
+  const settingsFile = (): string => join(tmp, "repo", ".git", "branchkit.json");
+
+  it("init: cancelling saves nothing", async () => {
+    const { frames, saved } = await guided(key("q"), { worktree: feature });
+
+    expect(saved).toBe(false);
+    expect(frames.join("")).toContain("Use this setup?");
+    expect(existsSync(settingsFile())).toBe(false);
+  });
+
+  it("init: one Enter accepts what was detected, saves it and builds the snapshot", async () => {
+    await sql("postgres", `DROP DATABASE IF EXISTS "${NAMING.snapshotDbName}"`);
+    const { frames, out, saved } = await guided(key("return"), { worktree: feature });
+
+    expect(saved).toBe(true);
+    expect(frames.join("")).toContain("from .env");
+    expect(out.join("\n")).toContain(`Built the first snapshot, ${NAMING.snapshotDbName}`);
+    expect(await dbNames()).toContain(NAMING.snapshotDbName);
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });
+  }, 60_000);
+
+  it("init: the saved base beats a $DATABASE_URL that a worktree's env file leaked into the shell", async () => {
+    await cli("new", "--worktree", feature);
+    vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
+    const result = await cli("new", "--worktree", feature);
+    vi.stubEnv("DATABASE_URL", "");
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toMatchObject({ name: FEATURE_DB });
+  }, 60_000);
+
+  it("init: skips a leaked branch URL in $DATABASE_URL when detecting the base", async () => {
+    rmSync(settingsFile());
+    vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
+    const result = await cli("init", "--no-snapshot", "--worktree", feature);
+    vi.stubEnv("DATABASE_URL", "");
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toMatchObject({ base: "e2e_app", snapshotBuilt: false });
+  });
+
+  it("init: changes the base from the server's list, the env file and the variable, which every command then uses", async () => {
+    await sql("postgres", 'CREATE DATABASE "e2e_other"');
+    await sql("e2e_other", "CREATE TABLE thing (id int)");
+    const { frames, saved } = await guided(
+      [
+        ...key("e", "return", "down", "return"), // Base database: the one after e2e_app
+        // Back in the menu, on Done: up to Env file, then Another file.
+        ...key("up", "up", "return", "down", "down", "down", "down", "return"),
+        clear,
+        ...type(".env.test.local"),
+        ...key("return"),
+        ...key("up", "return"),
+        clear,
+        ...type("PG_URL"),
+        ...key("return", "return", "return"),
+      ],
+      { worktree: feature }
+    );
+
+    const list = frames.find((frame) => frame.includes("Which database do your branches start from?")) ?? "";
+    expect(list).toMatch(/❯ e2e_app +[\d.]+ MB, 1 tables?/);
+    expect(list).toContain("e2e_other");
+    // Copies Branchkit made are not bases.
+    expect(list).not.toContain(NAMING.snapshotDbName);
+    expect(list).not.toContain(FEATURE_DB);
+    expect(saved).toBe(true);
+
+    const created = await cli("new", "--worktree", feature);
+    const db = "e2e_other_dev_feature";
+    expect(created.code, created.err.join("\n")).toBe(0);
+    expect(created.json).toMatchObject({ envFile: join(feature, ".env.test.local"), name: db });
+    expect(readFileSync(join(feature, ".env.test.local"), "utf8")).toBe(`PG_URL=${uriFor(db)}\n`);
+
+    await cli("rm", "--yes", "--worktree", feature);
+    await sql("postgres", 'DROP DATABASE "e2e_other_snapshot"');
+    await sql("postgres", 'DROP DATABASE "e2e_other"');
+    rmSync(join(feature, ".env.test.local"));
+  }, 90_000);
+
+  it("init: shows why a connection fails and only saves once it works", async () => {
+    rmSync(settingsFile(), { force: true });
+    const wrong = new URL(uriFor("e2e_app"));
+    wrong.port = "1";
+    const { frames, saved } = await guided(
+      [
+        ...key("return", "e", "return"),
+        clear,
+        ...type(uriFor("nope")),
+        ...key("return"),
+        clear,
+        ...type(uriFor("e2e_app")),
+        ...key("return", "return", "return"),
+      ],
+      {
+        url: wrong.toString(),
+        worktree: feature,
+      }
+    );
+
+    const drawn = frames.join("");
+    expect(drawn).toMatch(/Could not connect to Postgres at localhost:1/);
+    expect(drawn).toContain('There is no database "nope" on this server.');
+    expect(saved).toBe(true);
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_app") });
+  }, 60_000);
+
+  it("init off a terminal: takes flags, and refuses what it can't use without saving", async () => {
+    rmSync(settingsFile(), { force: true });
+    execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env.local"]);
+    const tracked = await cli("init", "--env-file", ".env.local", "--worktree", feature);
+    execFileSync("git", ["-C", feature, "reset", "-q"]);
+    const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
+    const remote = await cli("init", "--url", "postgres://db.example.com/app", "--worktree", feature);
+
+    expect([tracked.code, missing.code, remote.code]).toEqual([2, 2, 2]);
+    expect(tracked.err.join("\n")).toMatch(/tracked by git/);
+    expect(missing.err.join("\n")).toMatch(/no database "nope"/);
+    expect(remote.err.join("\n")).toMatch(/remote host/);
+    expect(existsSync(settingsFile())).toBe(false);
+
+    const ok = await cli("init", "--env-file", ".env.local", "--env-key", "PG_URL", "--url", uriFor("e2e_app"), "--worktree", feature);
+    expect(ok.code, ok.err.join("\n")).toBe(0);
+    expect(ok.json).toMatchObject({ base: "e2e_app", envFile: ".env.local", envKey: "PG_URL", settings: settingsFile() });
+    rmSync(settingsFile());
+  });
 });

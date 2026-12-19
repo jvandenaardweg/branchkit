@@ -1,0 +1,193 @@
+/**
+ * `branchkit init`'s pure half: what each screen of the setup says. No I/O — the key
+ * loop, the probing and the saving live in ./init.
+ */
+import { stripVTControlCharacters, styleText } from "node:util";
+
+import type { ConnectionCandidate } from "./context";
+import type { ToolsIssue } from "./pg-tools";
+import { formatSize } from "./tree";
+
+export type Paint = (style: Parameters<typeof styleText>[0], text: string) => string;
+
+export const painter =
+  (color: boolean): Paint =>
+  (style, text) =>
+    color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+
+const keycap = (paint: Paint, color: boolean, key: string, label: string): string =>
+  `${color ? paint("inverse", ` ${key} `) : `[${key}]`} ${label}`;
+
+const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
+  dotenv: "from .env",
+  env: "from $DATABASE_URL",
+  flag: "from --url",
+  picked: "chosen here",
+  saved: "from your saved setup",
+};
+
+export interface Summary {
+  /** Null when no connection string was found anywhere. */
+  base: {
+    name: string;
+    /** Why it can't be used, or null when it was reached and checked. */
+    problem: string | null;
+    server: string;
+    serverMajor: number | null;
+    sizeBytes: number | null;
+    source: keyof typeof SOURCE_LABELS;
+  } | null;
+  envFile: string;
+  /** True when each worktree's own env file is detected; `envFile` is then what this checkout gives. */
+  envFileAuto: boolean;
+  envFileNote: string | null;
+  envFileProblem: string | null;
+  envKey: string;
+  /** What `q` is called: "cancel", or "skip" when bare `branchkit` started the setup. */
+  leave: string;
+  /** e.g. `shop_dev_<branch>`; null without a usable base. */
+  branchPattern: string | null;
+  /** The detected migrations folder, or null when there is none. */
+  migrations: { path: string; tool: string } | null;
+  project: string;
+  toolsIssue: ToolsIssue | null;
+}
+
+/** The label/value rows of the summary, plus what Enter does with it. */
+export function summaryLines(summary: Summary, color: boolean, width: number): string[] {
+  const paint = painter(color);
+  const { base } = summary;
+  const rows: Array<[label: string, value: string, note: string]> = [];
+  const problem = (text: string): Array<[string, string, string]> =>
+    wrap(text, width - 20).map((line) => ["", paint("red", line), ""] as [string, string, string]);
+  if (base === null) {
+    rows.push(["Base database", paint("red", "not found"), ""]);
+  } else {
+    const size = base.sizeBytes === null ? "" : `, ${formatSize(base.sizeBytes)}`;
+    rows.push(["Base database", paint("bold", base.name), `${base.server}${size}, ${SOURCE_LABELS[base.source]}`]);
+    if (base.problem !== null) {
+      rows.push(...problem(`✗ ${base.problem}`));
+    } else if (base.serverMajor !== null) {
+      const tools = summary.toolsIssue
+        ? paint("yellow", `! needs pg_dump ${summary.toolsIssue.serverMajor}, fixed in the next step`)
+        : `${paint("green", "✓")} matching pg_dump found`;
+      rows.push(["Server", `PostgreSQL ${base.serverMajor}`, tools]);
+    }
+  }
+  rows.push(["Migrations", summary.migrations?.tool ?? "none found", summary.migrations?.path ?? ""]);
+  rows.push([
+    "Env file",
+    summary.envFile,
+    [summary.envFileAuto ? "detected in each worktree" : "in each worktree", summary.envFileNote].filter(Boolean).join(", "),
+  ]);
+  if (summary.envFileProblem !== null) {
+    rows.push(...problem(`✗ ${summary.envFileProblem}`));
+  }
+  rows.push(["Variable", summary.envKey, ""]);
+  const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => visibleLength(row[1])), 0);
+  const keys = (...pairs: Array<[string, string]>): string => pairs.map(([key, label]) => keycap(paint, color, key, label)).join("   ");
+  const usable = base !== null && base.problem === null;
+  const question = usable
+    ? summary.envFileProblem === null
+      ? `${paint("green", "?")} Use this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`
+      : `${paint("yellow", "!")} The env file needs another choice.  ${keys(["Enter", "choose"], ["e", "change something"], ["q", summary.leave])}`
+    : base === null
+      ? `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`
+      : `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
+  return [
+    "",
+    `${paint("bold", summary.project)}  ${paint("dim", "this is what I found")}`,
+    "",
+    ...rows.map(([label, value, note]) =>
+      `  ${label.padEnd(16)}${value}${note === "" ? "" : `${" ".repeat(Math.max(0, valueWidth - visibleLength(value)))}   ${paint("dim", note)}`}`.trimEnd()
+    ),
+    "",
+    ...(summary.branchPattern ? [`  New branches will be named  ${paint("magenta", summary.branchPattern)}`, ""] : []),
+    question,
+  ];
+}
+
+export interface Choice<T> {
+  label: string;
+  note?: string;
+  value: T;
+}
+
+/** At most this many choices are drawn at once; the rest scroll. */
+const CHOICES_SHOWN = 10;
+
+export function choiceLines<T>(title: string, notes: string[], choices: Array<Choice<T>>, selected: number, color: boolean): string[] {
+  const paint = painter(color);
+  const top = Math.max(0, Math.min(selected - Math.floor(CHOICES_SHOWN / 2), choices.length - CHOICES_SHOWN));
+  const width = Math.max(...choices.filter((choice) => choice.note).map((choice) => choice.label.length), 0);
+  return [
+    "",
+    paint("bold", title),
+    ...notes.map((note) => paint("dim", note)),
+    "",
+    ...choices.slice(top, top + CHOICES_SHOWN).map((choice, index) => {
+      const here = top + index === selected;
+      const label = choice.note ? choice.label.padEnd(width) : choice.label;
+      return `${here ? paint("cyan", "❯") : " "} ${here ? paint("bold", label) : label}${choice.note ? `  ${paint("dim", choice.note)}` : ""}`;
+    }),
+    ...(choices.length > CHOICES_SHOWN ? [paint("dim", `  (${selected + 1}/${choices.length})`)] : []),
+    "",
+    [
+      ["↑↓", "choose"],
+      ["Enter", "use it"],
+      ["Esc", "back"],
+    ]
+      .map(([key, label]) => keycap(paint, color, key, label))
+      .join("   "),
+  ];
+}
+
+export function inputLines(title: string, value: string, problem: string | null, color: boolean, width: number): string[] {
+  const paint = painter(color);
+  // The end of a long value is where the cursor is, so that is the part to keep in view.
+  const room = Math.max(1, width - 4);
+  const shown = value.length > room ? `…${value.slice(value.length - room + 1)}` : value;
+  return [
+    "",
+    `${paint("green", "?")} ${paint("bold", title)}`,
+    `  ${shown}${paint("inverse", " ")}`,
+    ...(problem === null ? [] : wrap(`✗ ${problem}`, width - 2).map((line) => `  ${paint("red", line)}`)),
+    "",
+    [
+      ["Enter", "use it"],
+      ["ctrl+u", "clear"],
+      ["Esc", "back"],
+    ]
+      .map(([key, label]) => keycap(paint, color, key, label))
+      .join("   "),
+  ];
+}
+
+const visibleLength = (text: string): number => stripVTControlCharacters(text).length;
+
+/** Break `text` at spaces into lines of at most `width` (a longer word gets its own line). */
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(/\s+/)) {
+    const line = lines.at(-1);
+    if (line !== undefined && line.length + 1 + word.length <= width) {
+      lines[lines.length - 1] = `${line} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  return lines;
+}
+
+/** Cut a drawn line to `width` visible characters, keeping its colour codes: a wrapped line would break the redraw. */
+export function clip(line: string, width: number): string {
+  let room = width;
+  // eslint-disable-next-line no-control-regex
+  return line.replace(/(\u001B\[[0-9;]*m)|[\s\S]/gu, (match, code: string | undefined) => {
+    if (code !== undefined) {
+      return match;
+    }
+    room -= 1;
+    return room >= 0 ? match : "";
+  });
+}

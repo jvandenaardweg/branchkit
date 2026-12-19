@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 
-import { DEFAULT_INJECTION, detectInjectionTarget, injectConnection } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import {
   backupBase,
@@ -72,7 +72,8 @@ export interface Terminal {
   write(text: string): void;
 }
 
-export function processTerminal(io: Io): Terminal {
+/** `inline`: draw below the prompt and leave it in the scrollback, instead of taking over the screen. */
+export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   const { stdin, stdout } = process;
   const queue: Key[] = [];
   const waiters: Array<(key: Key) => void> = [];
@@ -88,7 +89,7 @@ export function processTerminal(io: Io): Terminal {
   const onResize = (): void => push({ name: "resize" });
   // A crash must not leave the shell in raw mode on the alternate screen.
   const restore = (): void => {
-    stdout.write("\u001B[?25h\u001B[?1049l");
+    stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
   return {
     color: io.color,
@@ -101,7 +102,7 @@ export function processTerminal(io: Io): Terminal {
       stdout.on("resize", onResize);
       process.once("exit", restore);
       stdin.resume();
-      stdout.write("\u001B[?1049h\u001B[?25l");
+      stdout.write(inline ? "\u001B[?25l" : "\u001B[?1049h\u001B[?25l");
     },
     leave() {
       stdin.off("keypress", onKeypress);
@@ -123,10 +124,11 @@ export function processTerminal(io: Io): Terminal {
 const tilde = (path: string, home: string): string => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
 
 /** Whether the env file `e` would write (the one `new` writes) carries `url`. */
-export function envState(worktreePath: string, url: string): EnvState {
-  const { targetFile } = detectInjectionTarget(worktreePath);
+export function envState(injection: InjectionSettings, worktreePath: string, url: string): EnvState {
+  const detected = detectInjectionTarget(worktreePath).targetFile;
+  const targetFile = injection.autoDetect ? detected : (injection.targetFile ?? detected);
   const path = join(worktreePath, targetFile);
-  const key = DEFAULT_INJECTION.key ?? "DATABASE_URL";
+  const key = injection.key ?? "DATABASE_URL";
   const line = existsSync(path)
     ? readFileSync(path, "utf8")
         .split(/\r?\n/)
@@ -134,12 +136,26 @@ export function envState(worktreePath: string, url: string): EnvState {
         .findLast((match) => match !== null)
     : undefined;
   if (!line) {
-    return { file: targetFile, state: "unset" };
+    return { file: targetFile, key, state: "unset" };
   }
-  return { file: targetFile, state: line[1].replace(/^["']|["']$/g, "") === url ? "here" : "elsewhere" };
+  return { file: targetFile, key, state: line[1].replace(/^["']|["']$/g, "") === url ? "here" : "elsewhere" };
 }
 
 const isQuit = (key: Key): boolean => key.name === "q" || key.name === "escape" || (key.ctrl === true && key.name === "c");
+
+export const isEnter = (key: Key): boolean => key.name === "return" || key.name === "enter";
+export const isCancel = (key: Key): boolean => key.name === "escape" || (key.ctrl === true && key.name === "c");
+
+/** A text prompt's value after one keypress: typing, backspace, ctrl+u. */
+export function editInput(value: string, key: Key): string {
+  if (key.ctrl && key.name === "u") {
+    return "";
+  }
+  if (key.name === "backspace") {
+    return value.slice(0, -1);
+  }
+  return !key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " " ? value + key.sequence : value;
+}
 
 /** Run one action against the selected database; returns the line to show when it succeeds. */
 async function execute(
@@ -152,15 +168,15 @@ async function execute(
 ): Promise<string> {
   const { ctx } = context;
   const home = homedir();
-  const envNote = (file: string | null): string => (file ? ` — DATABASE_URL written to ${tilde(file, home)}` : "");
+  const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
   switch (action.id) {
     case "copy": {
       const how = await terminal.copy(context.connectionStringForDb(db.name));
       return `copied the connection string of ${db.name}${how === "terminal" ? " (through the terminal)" : ""}`;
     }
     case "env": {
-      const outcome = await injectConnection(DEFAULT_INJECTION, db.path ?? "", context.connectionStringForDb(db.name));
-      return outcome.wroteFile ? `wrote DATABASE_URL to ${tilde(outcome.wroteFile, home)}` : "nothing written";
+      const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(db.name));
+      return outcome.wroteFile ? `wrote ${context.injection.key} to ${tilde(outcome.wroteFile, home)}` : "nothing written";
     }
     case "new":
     case "fork": {
@@ -211,7 +227,7 @@ async function execute(
 }
 
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */
-function runInstall(command: string, onEvent: OnEvent): Promise<void> {
+export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
     const onData = (chunk: Buffer): void => {
@@ -296,7 +312,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(db.path, url) : null,
+          env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(context.injection, db.path, url) : null,
           home: homedir(),
           now,
           url,
@@ -329,19 +345,13 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
       prompt = { kind: "input", label, value };
       draw();
       const key = await terminal.readKey();
-      if (key.name === "return" || key.name === "enter") {
+      if (isEnter(key)) {
         return value.trim() === "" ? null : value.trim();
       }
-      if (key.name === "escape" || (key.ctrl && key.name === "c")) {
+      if (isCancel(key)) {
         return null;
       }
-      if (key.ctrl && key.name === "u") {
-        value = "";
-      } else if (key.name === "backspace") {
-        value = value.slice(0, -1);
-      } else if (!key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " ") {
-        value += key.sequence;
-      }
+      value = editInput(value, key);
     }
   };
 
