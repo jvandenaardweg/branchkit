@@ -41,6 +41,7 @@ import {
   detailLines,
   type EnvState,
   failureText,
+  foldActions,
   layoutFrame,
   needsPgTools,
   type Prompt,
@@ -291,7 +292,8 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     const now = Date.now();
     const view = tableView(tree.databases, {
       color: terminal.color,
-      columns: terminal.columns() - 4,
+      // The gutter takes four columns, and the last one stays free (see layoutFrame).
+      columns: terminal.columns() - 5,
       home: homedir(),
       naming: context.naming,
       now,
@@ -306,6 +308,8 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     const url = db ? context.connectionStringForDb(db.name) : "";
     const layout = layoutFrame(
       {
+        // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
+        actionRows: Math.max(1, ...rows.map((row) => foldActions(actionsAt(row), terminal.columns()).length)),
         actions: actionsAt(db),
         busy: busyLines(
           jobs.map((candidate) => candidate.activity),
@@ -319,7 +323,7 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
           url,
         }),
         columns: view.columns,
-        header: view.header,
+        header: view.facts,
         prompt,
         rows: view.rows.map((row) => row.text),
         here: rows.findIndex((row) => row.current),

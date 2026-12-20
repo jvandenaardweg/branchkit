@@ -12,6 +12,7 @@ import {
   DETAIL_LABELS,
   detailLines,
   failureText,
+  foldActions,
   toolsIssueText,
   type Frame,
   layoutFrame,
@@ -128,13 +129,13 @@ describe("layoutFrame", () => {
       { label: "", value: "shop_dev_x" },
       { label: "URL", value: "postgres://me:pw@localhost/shop_dev_x" },
     ],
-    header: "shop",
+    header: ["shop"],
     here: 1,
     prompt: { kind: "confirm", question: "Drop it?" },
     rows: Array.from({ length: 10 }, (_, index) => `row ${index}`),
     selected,
     top,
-    width: 10,
+    width: 60,
   });
 
   it("shows a line per running action in the status spot, then the question or last outcome", () => {
@@ -156,9 +157,9 @@ describe("layoutFrame", () => {
     // The cursor and the worktree you are in each have their own gutter column, here on the same row.
     expect(lines.slice(0, 5)).toEqual(["shop", "", "    DATABASE", "    row 0", "❯ ⌂ row 1"]);
     expect(layoutFrame(frame(2), 40).lines.slice(4, 6)).toEqual(["  ⌂ row 1", "❯   row 2"]);
-    expect(lines.slice(13, 16)).toEqual(["─".repeat(10), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
+    expect(lines.slice(13, 16)).toEqual(["─".repeat(59), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
     // The panel keeps its height whatever the row shows, so the tree never jumps.
-    expect(lines.at(-5)).toBe("─".repeat(10));
+    expect(lines.at(-5)).toBe("─".repeat(59));
     expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 4);
     // Keys read as keycaps; off a colour terminal, as [k].
     expect(lines.at(-4)).toBe(" ACTIONS  [c] copy URL  [d] drop");
@@ -177,6 +178,104 @@ describe("layoutFrame", () => {
     expect(down.lines.slice(3, 7)).toEqual(["    row 3", "    row 4", "    row 5", "❯   row 6"]);
     expect(layoutFrame(frame(4, 3), height).top).toBe(3);
     expect(layoutFrame(frame(1, 3), height).top).toBe(1);
+  });
+});
+
+describe("layoutFrame on a narrow terminal", () => {
+  const actions = ["copy URL", "write to env file", "save checkpoint", "reset", "pin", "drop"].map((label) => ({
+    id: "copy" as const,
+    key: label[0],
+    label,
+  }));
+  const frame: Frame = {
+    actions,
+    busy: [],
+    color: false,
+    columns: "DATABASE",
+    details: [
+      { label: "", value: "shop_dev_feature_checkout  ·  branch" },
+      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_checkout" },
+      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-checkout  (feature/checkout)" },
+    ],
+    header: ["shop", "localhost:5432", "PostgreSQL 18", "6 databases, 3 checkpoints", "84.1 MB"],
+    here: 0,
+    prompt: { kind: "confirm", question: "Replace shop_dev_feature_checkout with a fresh clone of the snapshot? Its data is lost." },
+    rows: Array.from({ length: 12 }, (_, index) => `row ${index}`),
+    selected: 5,
+    top: 0,
+    width: 40,
+  };
+
+  it("never draws a line wider than the terminal, nor more lines than it has", () => {
+    for (const width of [30, 40, 80, 96]) {
+      const { lines } = layoutFrame({ ...frame, width }, 24);
+      expect(lines.length).toBeLessThanOrEqual(24);
+      // The last column stays free: a line-clearing code can wipe it.
+      expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(width);
+    }
+  });
+
+  it("folds the shortcuts and the question instead of cutting them", () => {
+    const { lines } = layoutFrame(frame, 30);
+    const text = lines.join("\n");
+
+    expect(text).toContain(
+      " ACTIONS  [c] copy URL\n          [w] write to env file\n          [s] save checkpoint\n          [r] reset  [p] pin  [d] drop"
+    );
+    expect(lines.at(-1)).toBe("is lost. [y/N]");
+    // The row position survives a header that is cut.
+    expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
+    // A long value keeps its start and its end.
+    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_checkout\n/);
+  });
+
+  it("sets the header closer, then drops whole facts that do not fit, and keeps the position", () => {
+    const head = (width: number) => layoutFrame({ ...frame, width }, 24).lines[0];
+
+    expect(head(93)).toBe("shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 3 checkpoints  ·  84.1 MB  (6/12)");
+    // No "3 checkpoint" that reads as a typo: a fact stays whole or goes.
+    expect(head(80)).toBe("shop · localhost:5432 · PostgreSQL 18 · 6 databases, 3 checkpoints  (6/12)");
+    expect(head(60)).toBe("shop · localhost:5432 · PostgreSQL 18  (6/12)");
+    expect(layoutFrame({ ...frame, header: ["a-very-long-project-name"], width: 20 }, 24).lines[0]).toBe("a-very-lon…  (6/12)");
+  });
+
+  it("folds a running action's line, so its progress and time stay in view", () => {
+    const busy = ["⠋ running: refresh shop_snapshot from shop_development (pg_dump | pg_restore)  ████░░░░ 12 MB of 40 MB  ·  1m 02s"];
+    const { lines } = layoutFrame({ ...frame, busy, prompt: null, width: 80 }, 30);
+
+    expect(lines.slice(-2)).toEqual([
+      "⠋ running: refresh shop_snapshot from shop_development (pg_dump | pg_restore)",
+      "████░░░░ 12 MB of 40 MB · 1m 02s",
+    ]);
+  });
+
+  it("keeps as many shortcut lines as the fullest row needs, so the panel stays put", () => {
+    const one = [actions[0]];
+    const reserved = layoutFrame({ ...frame, actionRows: foldActions(actions, 40).length, actions: one }, 30).lines;
+
+    expect(foldActions(actions, 40).map((row) => row.length)).toEqual([1, 1, 1, 3]);
+    expect(reserved).toHaveLength(layoutFrame(frame, 30).lines.length);
+    expect(reserved.indexOf(" ACTIONS  [c] copy URL")).toBe(layoutFrame(frame, 30).lines.indexOf(" ACTIONS  [c] copy URL"));
+    // Without the reserved lines the tree takes them, and everything under it moves down.
+    expect(layoutFrame({ ...frame, actions: one }, 30).lines.indexOf(" ACTIONS  [c] copy URL")).toBeGreaterThan(
+      reserved.indexOf(" ACTIONS  [c] copy URL")
+    );
+  });
+
+  it("gives the detail panel's room to the tree when there are too few rows for both", () => {
+    const tall = layoutFrame(frame, 30).lines;
+    const short = layoutFrame(frame, 18).lines;
+
+    expect(tall.join("\n")).toContain("Worktree");
+    expect(short.join("\n")).not.toContain("Worktree");
+    expect(short.join("\n")).toContain(" shop_dev_feature_checkout  ·  branch");
+    expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps the end of a long typed value in view, with its help on the next line", () => {
+    const { lines } = layoutFrame({ ...frame, prompt: { kind: "input", label: "Checkpoint name", value: `${"a".repeat(30)}-end` } }, 30);
+
+    expect(lines.slice(-2)).toEqual([`Checkpoint name: …${"a".repeat(16)}-end `, "enter save  ctrl+u clear  esc cancel"]);
   });
 });
 

@@ -54,6 +54,13 @@ export interface Io {
   color: boolean;
   /** The terminal's width; undefined when `out` is not a terminal. */
   columns?: number;
+  /** Ask to pick one of `choices`, the cursor starting on `initial`; null when the user backed out. Only on a terminal. */
+  choose?<T>(
+    title: string,
+    notes: string[],
+    choices: Array<{ label: string; note?: string; value: T }>,
+    initial?: number
+  ): Promise<T | null>;
   /** Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on. */
   confirm(prompt: string, question?: string): Promise<boolean>;
   err(line: string): void;
@@ -180,12 +187,35 @@ async function sharedChoiceFile(worktreePath: string): Promise<string> {
   return join(dirname((await readWorktreeIdentity(worktreePath)).tokenFile), "branchkit-use-base");
 }
 
+/** Whether this worktree's own database exists. */
+async function hasOwnDb(target: Target): Promise<boolean> {
+  return (await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName);
+}
+
+/** What a command that needs this worktree's own database says when there is none. */
+const noOwnDb = (what: string): RefusalError =>
+  new RefusalError(`this worktree has no database of its own to ${what} — \`branchkit new\` creates one`);
+
+/**
+ * In the primary checkout there is nothing a checkpoint verb can act on: it works on the base, which has
+ * no checkpoints. Null when the desktop app gave its branch a database, or left checkpoints of one behind.
+ */
+async function baseHasNoCheckpoints(target: Target): Promise<string | null> {
+  const none =
+    target.isPrimaryCheckout &&
+    !(await hasOwnDb(target)) &&
+    (await listCheckpoints(target.ctx.connector, target.naming, target.dbName)).length === 0;
+  return none
+    ? `the primary checkout works on the base database ${target.naming.baseDbName}, which has no checkpoints — they belong to a worktree's own database`
+    : null;
+}
+
 /**
  * Which database this worktree uses: its own when there is one, the base when that was
  * chosen, else null. Null is a question for the user, never a reason to create one.
  */
 async function chosenDb(target: Target): Promise<string | null> {
-  if ((await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName)) {
+  if (await hasOwnDb(target)) {
     return target.dbName;
   }
   return existsSync(await sharedChoiceFile(target.worktreePath)) ? target.naming.baseDbName : null;
@@ -199,9 +229,10 @@ async function chooseBase(target: Target, io: Io): Promise<RedirectResult> {
   return result;
 }
 
-const undecided = (target: Target): RefusalError =>
+/** Off a terminal the reader is an agent, which has to put the question to its user. */
+const undecided = (target: Target, io: Io): RefusalError =>
   new RefusalError(
-    `this worktree has no database of its own. Ask the user which one to use: \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`
+    `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`
   );
 
 /** What was provisioned, and which settings now lead to it. */
@@ -335,7 +366,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     let snapshot: SnapshotDataFreshness | null = null;
     if (from !== undefined) {
       await forkWorktreeDb(target.ctx, from, target.dbName);
-    } else if ((await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName)) {
+    } else if (await hasOwnDb(target)) {
       if (opts.fresh) {
         throw new RefusalError(`${target.dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`);
       }
@@ -392,8 +423,8 @@ async function branchEnv(target: Target, cwd: string, io: Io): Promise<Record<st
 
 /**
  * `run -- <command>` — start a command with every variable that leads to this project's
- * database leading to the one this worktree uses. While that is undecided it asks, and
- * refuses when there is no terminal to ask on. In the primary checkout it starts the
+ * database leading to the one this worktree uses. While that is undecided it asks (own,
+ * shared, or not now: the base this once), and refuses when there is no terminal to ask on. In the primary checkout it starts the
  * command as it is, so a shared script can always use it.
  * Resolves to the command's own exit code.
  */
@@ -407,17 +438,32 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
   await withTarget(globals, io, async (target) => {
     let dbName = await chosenDb(target);
     if (dbName === null) {
-      if (!io.interactive) {
-        throw undecided(target);
+      if (!(io.interactive && io.choose)) {
+        throw undecided(target, io);
       }
       const { baseDbName } = target.naming;
-      if (await io.confirm(`This worktree has no database of its own; no keeps it on the shared ${baseDbName}.`, "Create one?")) {
+      // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
+      const answer = await io.choose<"base" | "later" | "own">(
+        "Which database should this worktree use?",
+        ["It has none of its own yet."],
+        [
+          { label: "Its own database", note: "a copy for this worktree only", value: "own" },
+          { label: `The shared ${baseDbName}`, note: "from now on", value: "base" },
+          { label: "Not now", note: "shared this once, ask again next time", value: "later" },
+        ],
+        2
+      );
+      if (answer === null) {
+        throw new RefusalError("no database chosen — nothing was run");
+      }
+      dbName = baseDbName;
+      if (answer === "own") {
         await prepareSnapshot(target, io, false);
         await ensureWorktreeDb(target.ctx, target.dbName, (await worktreeLinkAt(target.worktreePath)) ?? undefined);
         dbName = target.dbName;
-      } else {
+      } else if (answer === "base") {
         await chooseBase(target, io);
-        dbName = baseDbName;
+        io.err("remembered for this worktree — `branchkit new` gives it its own database later");
       }
     }
     env = await branchEnv({ ...target, dbName }, process.cwd(), io);
@@ -438,7 +484,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   await withTarget(globals, io, async (target) => {
     const dbName = await chosenDb(target);
     if (dbName === null) {
-      throw undecided(target);
+      throw undecided(target, io);
     }
     const env = await branchEnv({ ...target, dbName }, process.cwd(), io);
     const lines = Object.entries(env).map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
@@ -470,7 +516,7 @@ export async function runCheck(globals: Globals, io: Io, opts: { wait?: number }
       const target = { ...context, dbName: match.dbName };
       const chosen = await chosenDb(target);
       if (chosen === null) {
-        throw undecided(target);
+        throw undecided(target, io);
       }
       expected = chosen;
     }
@@ -531,6 +577,10 @@ export async function runCheck(globals: Globals, io: Io, opts: { wait?: number }
 export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {}): Promise<void> {
   return withTarget(globals, io, async (target) => {
     assertBranchWorktree(target);
+    // Without one there is nothing to replace, and creating it is `new`'s job: the user is asked first.
+    if (!(await hasOwnDb(target))) {
+      throw noOwnDb("reset");
+    }
     if (!(await confirmed(globals, io, `This REPLACES database "${target.dbName}" with a fresh clone — its current data is lost.`))) {
       return;
     }
@@ -543,13 +593,27 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
 /** `rm` — destructive: drop this worktree's database and its checkpoints. */
 export function runRm(globals: Globals, io: Io): Promise<void> {
   return withTarget(globals, io, async (target) => {
+    // Checkpoints can outlive their database (the desktop app drops only the database): those are still dropped.
+    const exists = await hasOwnDb(target);
+    if (!exists && (await listCheckpoints(target.ctx.connector, target.naming, target.dbName)).length === 0) {
+      const why = target.isPrimaryCheckout
+        ? `the primary checkout works on the base database ${target.naming.baseDbName}, which is never dropped`
+        : "this worktree has no database of its own";
+      print(globals, io, { checkpoints: [], dropped: null }, `nothing to drop — ${why}`);
+      return;
+    }
     if (!(await confirmed(globals, io, `This DROPS database "${target.dbName}" and its checkpoints.`))) {
       return;
     }
     // The database first: its pin guard must refuse before any checkpoint is lost.
     await dropWorktreeDb(target.ctx, target.dbName);
     const checkpoints = await dropCheckpointsOf(target.ctx, target.dbName);
-    print(globals, io, { checkpoints, dropped: target.dbName }, `dropped ${target.dbName}`);
+    print(
+      globals,
+      io,
+      { checkpoints, dropped: exists ? target.dbName : null },
+      exists ? `dropped ${target.dbName}` : `dropped the checkpoints of ${target.dbName}, which was already gone`
+    );
   });
 }
 
@@ -711,6 +775,13 @@ export async function runTree(globals: Globals, io: Io): Promise<void> {
 /** `checkpoint save <name>` — save point of this worktree's database (briefly disconnects its clients). */
 export function runCheckpointSave(globals: Globals, io: Io, name: string): Promise<void> {
   return withTarget(globals, io, async (target) => {
+    const onBase = await baseHasNoCheckpoints(target);
+    if (onBase !== null) {
+      throw new RefusalError(onBase);
+    }
+    if (!(await hasOwnDb(target))) {
+      throw noOwnDb("checkpoint");
+    }
     const database = await saveCheckpoint(target.ctx, target.dbName, name);
     const checkpoint = slugifyCheckpointName(name);
     print(globals, io, { checkpoint, database, of: target.dbName }, `saved checkpoint "${checkpoint}" of ${target.dbName}`);
@@ -720,6 +791,10 @@ export function runCheckpointSave(globals: Globals, io: Io, name: string): Promi
 /** `checkpoint restore <name>` — destructive: roll this worktree's database back, in place. */
 export function runCheckpointRestore(globals: Globals, io: Io, name: string): Promise<void> {
   return withTarget(globals, io, async (target) => {
+    const onBase = await baseHasNoCheckpoints(target);
+    if (onBase !== null) {
+      throw new RefusalError(onBase);
+    }
     const checkpoint = slugifyCheckpointName(name);
     const prompt = `This ROLLS BACK database "${target.dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
     if (!(await confirmed(globals, io, prompt))) {
@@ -737,7 +812,7 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
     const human =
       checkpoints.length > 0
         ? table([["NAME", "SAVED", "DATABASE"], ...checkpoints.map((c) => [c.name, c.savedAt ?? "-", c.dbName])])
-        : `no checkpoints of ${target.dbName}`;
+        : ((await baseHasNoCheckpoints(target)) ?? `no checkpoints of ${target.dbName}`);
     print(globals, io, { checkpoints, of: target.dbName }, human);
   });
 }
@@ -745,6 +820,10 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
 /** `checkpoint rm <name>` — destructive: drop one checkpoint. */
 export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise<void> {
   return withTarget(globals, io, async (target) => {
+    const onBase = await baseHasNoCheckpoints(target);
+    if (onBase !== null) {
+      throw new RefusalError(onBase);
+    }
     const checkpoint = slugifyCheckpointName(name);
     if (!(await confirmed(globals, io, `This DROPS checkpoint "${checkpoint}" of "${target.dbName}".`))) {
       return;

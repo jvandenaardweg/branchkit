@@ -49,7 +49,7 @@ worktree, never committed. Run `init` again to change it, or delete the file to 
 detection. Every other verb works without it.
 
 Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
-`--env-file`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
+`--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
 saving when something can't be used.
 
 ## Interactive view
@@ -87,8 +87,10 @@ prints the plain `tree`, so scripts and agents see no change.
 
 A worktree gets its own database when you say so. Often you only find out halfway that a
 branch needs one, so nothing creates it in advance, and `branchkit new` works at any moment.
-Until you choose, `run` asks on a terminal. Off one, `run`, `env` and `check` exit 2 and say
-which question to put to the user, which is what an agent sees. `branchkit use-base` is the
+Until you choose, `run` asks on a terminal: its own database, the shared base from now on, or
+"Not now", where the cursor starts: the base this once, and the same question next time.
+Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
+which is what an agent sees. `branchkit use-base` is the
 other answer: the worktree stays on the shared base, its settings lead there, and nothing
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.

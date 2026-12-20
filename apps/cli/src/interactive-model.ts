@@ -8,8 +8,9 @@ import { styleText } from "node:util";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
+import { clip, wrap } from "./init-view";
 import type { ToolsIssue } from "./pg-tools";
-import { formatAge, formatSize, snapshotSync, type TreeDb } from "./tree";
+import { formatAge, formatSize, headerLine, shorten, snapshotSync, type TreeDb } from "./tree";
 
 export type ActionId =
   | "backup"
@@ -356,6 +357,8 @@ export type Prompt =
   | { kind: "status"; text: string; tone: "error" | "info" | "ok" };
 
 export interface Frame {
+  /** Lines the shortcuts always take: the most any row needs at this width, so the panel never moves with the selection. */
+  actionRows?: number;
   actions: Action[];
   color: boolean;
   /** A line per action running in the background (see busyLines); empty when none is. */
@@ -366,7 +369,8 @@ export interface Frame {
   columns: string;
   /** The selected row's detail panel, from detailLines — also while actions run: their progress has the busy line. */
   details: Array<{ label: string; value: string }>;
-  header: string;
+  /** The header's facts, unstyled: the project first. */
+  header: string[];
   prompt: Prompt | null;
   /** Each row already drawn by tableView, to the width less the four-column gutter. */
   rows: string[];
@@ -382,18 +386,81 @@ const MOVE_HELP: Array<[string, string]> = [
   ["q", "quit"],
 ];
 
-/** Lines of a frame for a terminal `height` rows tall; returns the scroll offset that keeps the selection in view. */
+/** Under this many tree rows, the detail panel gives its room back and keeps only its title. */
+const MIN_TREE_ROWS = 3;
+
+const ACTIONS_LABEL = " ACTIONS  ";
+
+/** The widest a drawn line may be: one short of the terminal, whose last column a line-clearing code can wipe. */
+const lineWidth = (width: number): number => Math.max(1, width - 1);
+
+/** A row's shortcuts in the lines they take on a terminal `width` wide; always at least one line. */
+export function foldActions(actions: Action[], width: number): Action[][] {
+  const rows: Action[][] = [[]];
+  let used = ACTIONS_LABEL.length;
+  for (const action of actions) {
+    // `[k] label`, and two spaces before it when it is not the first on its line.
+    const length = action.key.length + 3 + action.label.length;
+    let row = rows[rows.length - 1];
+    if (row.length > 0 && used + 2 + length > lineWidth(width)) {
+      row = [];
+      rows.push(row);
+      used = ACTIONS_LABEL.length;
+    }
+    used += (row.length > 0 ? 2 : 0) + length;
+    row.push(action);
+  }
+  return rows;
+}
+
+/** The header within `width`: first set closer, then whole facts go from the end, so nothing reads as a typo. */
+function fitHeader(facts: string[], width: number, paint: Parameters<typeof headerLine>[1]): string {
+  if (facts.join("  ·  ").length <= width) {
+    return headerLine(facts, paint);
+  }
+  let count = facts.length;
+  while (count > 1 && facts.slice(0, count).join(" · ").length > width) {
+    count -= 1;
+  }
+  return count > 1 || (facts[0] ?? "").length <= width
+    ? headerLine(facts.slice(0, count), paint, " · ")
+    : paint("bold", `${(facts[0] ?? "").slice(0, Math.max(0, width - 1))}…`);
+}
+
+/**
+ * Lines of a frame for a terminal `height` rows tall; returns the scroll offset that keeps the selection in view.
+ * No line is wider than the terminal: a wrapped one would push the header off the top. The shortcuts, the
+ * progress and the prompt fold onto further lines instead (all of each has to stay readable), the rest is cut.
+ */
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  // header, blank, columns, …rows…, rule, …panel…, rule, actions, move, blank, …status…
+  const width = lineWidth(frame.width);
+  const fold = (text: string): string[] => (text.length <= width ? [text] : wrap(text, width));
+  // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide.
+  const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
+  const actionRows = foldActions(frame.actions, frame.width);
+  const actions = Array.from({ length: Math.max(actionRows.length, frame.actionRows ?? 0) }, (_, index) => {
+    const row = (actionRows[index] ?? []).map(
+      (action) => `${keycap(action.key, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
+    );
+    const label = index === 0 ? ` ${paint("dim", "ACTIONS")}  ` : " ".repeat(ACTIONS_LABEL.length);
+    return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
+  });
+  // header, blank, columns, …rows…, rule, …panel…, rule, …actions…, move, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.
-  const status = [...frame.busy.map((line) => paint("cyan", line)), ...(frame.prompt ? [promptLine(frame.prompt, paint)] : [])];
+  const status = [
+    ...frame.busy.flatMap((line) => fold(line).map((part) => paint("cyan", part))),
+    ...(frame.prompt ? promptLines(frame.prompt, paint, width) : []),
+  ];
   if (status.length === 0) {
     status.push("");
   }
-  const room = Math.max(1, height - 8 - status.length - DETAIL_HEIGHT);
+  const fixed = 7 + actions.length + status.length;
+  // On a short terminal the tree comes first: the panel keeps only its title.
+  const panelHeight = height - fixed - DETAIL_HEIGHT < MIN_TREE_ROWS ? 1 : DETAIL_HEIGHT;
+  const room = Math.max(1, height - fixed - panelHeight);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
   if (frame.selected < top) {
     top = frame.selected;
@@ -405,50 +472,58 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     // Two gutter columns that never share a meaning: the cursor, then where you are.
     return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
-  const more = frame.rows.length > room ? paint("dim", `  (${frame.selected + 1}/${frame.rows.length})`) : "";
-  // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`.
-  const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
-  const actions = frame.actions
-    .map((action) => `${keycap(action.key, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`)
-    .join("  ");
+  const position = frame.rows.length > room ? `  (${frame.selected + 1}/${frame.rows.length})` : "";
   const move = MOVE_HELP.map(([key, label]) => `${keycap(key)} ${label}`).join("  ");
   const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
   const labelWidth = Math.max(0, ...frame.details.map((detail) => detail.label.length));
+  // A long URL or path loses its middle: its start and its end are what tell it apart.
+  const valueWidth = Math.max(8, width - labelWidth - 3);
   const panel = [
-    ...frame.details.map(({ label, value }) =>
-      label === ""
+    ...frame.details.map(({ label, value }) => {
+      const shown = shorten(value, valueWidth);
+      return label === ""
         ? ` ${paint("bold", value)}`
-        : ` ${paint("dim", label.padEnd(labelWidth))}  ${value === NO_VALUE ? paint("dim", value) : value}`
-    ),
+        : ` ${paint("dim", label.padEnd(labelWidth))}  ${shown === NO_VALUE ? paint("dim", shown) : shown}`;
+    }),
     ...Array.from({ length: Math.max(0, DETAIL_HEIGHT - frame.details.length) }, () => ""),
+  ].slice(0, panelHeight);
+  const lines = [
+    // The position is cut last: it is the only sign that rows are out of view.
+    fitHeader(frame.header, width - position.length, paint) + paint("dim", position),
+    "",
+    `    ${frame.columns}`,
+    ...visible,
+    rule,
+    ...panel,
+    rule,
+    ...actions,
+    ` ${paint("dim", "MOVE   ")}  ${move}`,
+    "",
+    ...status,
   ];
-  return {
-    lines: [
-      frame.header + more,
-      "",
-      `    ${frame.columns}`,
-      ...visible,
-      rule,
-      ...panel,
-      rule,
-      ` ${paint("dim", "ACTIONS")}  ${actions === "" ? paint("dim", "none here") : actions}`,
-      ` ${paint("dim", "MOVE   ")}  ${move}`,
-      "",
-      ...status,
-    ],
-    top,
-  };
+  return { lines: lines.map((line) => clip(line, width)), top };
 }
 
-function promptLine(prompt: Prompt | null, paint: (style: Parameters<typeof styleText>[0], text: string) => string): string {
-  switch (prompt?.kind) {
-    case "confirm":
-      return `${paint("yellow", prompt.question)} ${paint("bold", "[y/N]")}`;
-    case "input":
-      return `${prompt.label}: ${prompt.value}${paint("inverse", " ")}  ${paint("dim", "enter save  ctrl+u clear  esc cancel")}`;
-    case "status":
-      return paint(prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim", prompt.text);
-    default:
-      return "";
+const INPUT_HELP = "enter save  ctrl+u clear  esc cancel";
+
+/** The prompt, folded to the terminal's width: a question keeps its `[y/N]`, an input the end of what was typed. */
+function promptLines(prompt: Prompt, paint: (style: Parameters<typeof styleText>[0], text: string) => string, width: number): string[] {
+  switch (prompt.kind) {
+    case "confirm": {
+      const lines = wrap(`${prompt.question} [y/N]`, width);
+      const last = (lines.pop() as string).slice(0, -"[y/N]".length);
+      return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
+    }
+    case "input": {
+      const room = Math.max(1, width - prompt.label.length - 3);
+      const value = prompt.value.length > room ? `…${prompt.value.slice(prompt.value.length - room + 1)}` : prompt.value;
+      const typed = `${prompt.label}: ${value}${paint("inverse", " ")}`;
+      const fits = prompt.label.length + 2 + value.length + 3 + INPUT_HELP.length <= width;
+      return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
+    }
+    default: {
+      const style = prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim";
+      return (prompt.text.length <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(style, line));
+    }
   }
 }
