@@ -146,8 +146,26 @@ suite("standalone CLI against a real Postgres", () => {
     const result = await cli("new", "--worktree", feature);
 
     expect(result.code, result.err.join("\n")).toBe(0);
-    expect(result.json).toMatchObject({ envFile: join(feature, ".env.local"), name: FEATURE_DB });
+    expect(result.json).toMatchObject({ created: true, envFile: join(feature, ".env.local"), name: FEATURE_DB });
     expect(readFileSync(join(feature, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(FEATURE_DB)}`);
+    expect(await widgets(FEATURE_DB)).toBe(3);
+  }, 60_000);
+
+  it("new: run again, says the database was already there and creates nothing", async () => {
+    const out: string[] = [];
+    clearGitCaches();
+    const code = await runCli(["new", "--worktree", feature], {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: () => undefined,
+      out: (line) => out.push(line),
+    });
+
+    expect(code).toBe(0);
+    expect(out.join("\n")).toMatch(
+      new RegExp(`^${FEATURE_DB} is already there \\(created (just now|\\d+m ago)\\)\n  DATABASE_URL in .+\\.env\\.local points to it$`)
+    );
+    expect((await cli("new", "--worktree", feature)).json).toMatchObject({ created: false, name: FEATURE_DB });
     expect(await widgets(FEATURE_DB)).toBe(3);
   }, 60_000);
 
@@ -554,6 +572,82 @@ suite("standalone CLI against a real Postgres", () => {
     expect(frames[4]).not.toContain("reloaded");
   }, 60_000);
 
+  it("worktrees without a database: listed under the base, and given the base or their own from the view", async () => {
+    const repo = join(tmp, "repo");
+    const [a, b] = [join(tmp, "spike-a"), join(tmp, "spike-b")];
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "spike-a", a]);
+    execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "spike-b", b]);
+    const ownDb = `${NAMING.devDbPrefix}spike_b`;
+    const uses = async (verb: string): Promise<unknown[]> =>
+      ((await cli(verb, "--worktree", a)).json.worktrees as Array<{ path: string }>).filter((use) => [a, b].includes(use.path));
+
+    const before = await cli("tree", "--worktree", a);
+    expect(await uses("tree")).toEqual([
+      { branch: "spike-a", database: null, path: a, usesBase: false },
+      { branch: "spike-b", database: null, path: b, usesBase: false },
+    ]);
+    // `databases` stays databases only.
+    expect((before.json.databases as Array<{ role: string }>).map((db) => db.role)).not.toContain("worktree");
+
+    const keys: Key[] = ["u", "down", "n"].map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
+    const frames: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 140,
+      copy: () => Promise.resolve("tool"),
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: async () => {
+        while (frames.at(-1)?.includes("running:")) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return keys.shift() ?? { name: "q" };
+      },
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    clearGitCaches();
+    try {
+      // Right after the setup, in the primary checkout: the saved mark, and the first worktree still to choose.
+      const first: string[] = [];
+      await runInteractive(
+        { json: false, worktree: repo, yes: false },
+        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
+        { ...terminal, readKey: () => Promise.resolve({ name: "q" }), write: (text) => first.push(text) },
+        "✓ setup saved in .git/branchkit.json"
+      );
+      expect(first[0]).toMatch(/❯ +├─ ○ spike-a +– +– +not chosen yet/);
+      expect(first[0]).toMatch(/ ⌂ ● e2e_app /);
+      expect(first[0]).toContain("✓ setup saved in .git/branchkit.json");
+
+      clearGitCaches();
+      await runInteractive(
+        { json: false, worktree: a, yes: false },
+        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
+        terminal
+      );
+
+      // It opens on this worktree's own row, with its two choices.
+      expect(frames[0]).toMatch(/❯ ⌂ ├─ ○ spike-a +– +– +not chosen yet/);
+      expect(frames[0]).toContain("[n] give it its own database  [u] use the shared base");
+      expect(frames.some((frame) => frame.includes("spike-a now uses the shared e2e_app"))).toBe(true);
+      expect(frames.some((frame) => frame.includes(`${ownDb} ready`))).toBe(true);
+      // The other worktree's row became its database, and the selection followed it there.
+      expect(frames.at(-1)).toMatch(new RegExp(`❯ +[├└]─ ● ${ownDb} `));
+      expect(frames.at(-1)).toMatch(/⌂ ├─ ○ spike-a +– +– +uses base/);
+      expect(await uses("ls")).toEqual([
+        { branch: "spike-a", database: null, path: a, usesBase: true },
+        { branch: "spike-b", database: ownDb, path: b, usesBase: false },
+      ]);
+      expect(readFileSync(join(b, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(ownDb)}`);
+    } finally {
+      await sql("postgres", `DROP DATABASE IF EXISTS "${ownDb}"`);
+      execFileSync("git", ["-C", repo, "worktree", "remove", "--force", a]);
+      execFileSync("git", ["-C", repo, "worktree", "remove", "--force", b]);
+      execFileSync("git", ["-C", repo, "branch", "-q", "-D", "spike-a", "spike-b"]);
+    }
+  }, 90_000);
+
   it("interactive: warns up front when the server's client tools are missing, and installs them on i", async () => {
     const marker = join(mkdtempSync(join(tmpdir(), "bk-tools-")), "installed");
     const keys: Key[] = [
@@ -842,13 +936,14 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("e2e_other", "CREATE TABLE thing (id int)");
     const { frames, saved } = await guided(
       [
-        ...key("e", "return", "down", "return"), // Base database: the one after e2e_app
+        // Base database: the one after e2e_app, then yes to what the switch leaves behind.
+        ...key("e", "return", "down", "return", "return"),
         // Back in the menu, on Done: up to Env file, then Another file.
-        ...key("up", "up", "return", "down", "down", "down", "down", "return"),
+        ...key("up", "up", "up", "up", "return", "down", "down", "down", "down", "return"),
         clear,
         ...type(".env.test.local"),
         ...key("return"),
-        ...key("up", "return"),
+        ...key("up", "up", "up", "return"),
         clear,
         ...type("PG_URL"),
         ...key("return", "return", "return"),
@@ -862,6 +957,13 @@ suite("standalone CLI against a real Postgres", () => {
     // Copies Branchkit made are not bases.
     expect(list).not.toContain(NAMING.snapshotDbName);
     expect(list).not.toContain(FEATURE_DB);
+    expect(frames.find((frame) => frame.includes("Keep this setup?"))).toContain("current setup, saved in ");
+    const left = frames.find((frame) => frame.includes("This leaves the databases of e2e_app behind")) ?? "";
+    expect(left).toMatch(new RegExp(`${NAMING.snapshotDbName} and \\d+ branch databases? \\([\\d.]+ MB\\)`));
+    expect(left).toContain("They stay on the server, but Branchkit no longer lists them.");
+    const menu = frames.findLast((frame) => frame.includes("What do you want to change?")) ?? "";
+    expect(menu).toMatch(/pg tools +version \d+/);
+    expect(menu).toMatch(/Remote hosts +refused/);
     expect(saved).toBe(true);
 
     const created = await cli("new", "--worktree", feature);
@@ -870,11 +972,47 @@ suite("standalone CLI against a real Postgres", () => {
     expect(created.json).toMatchObject({ envFile: join(feature, ".env.test.local"), name: db });
     expect(readFileSync(join(feature, ".env.test.local"), "utf8")).toBe(`PG_URL=${uriFor(db)}\n`);
 
+    // Cancelling the switch back keeps the base; a plain `init --url` says what it leaves in one line.
+    const kept = await guided(key("e", "return", "up", "return", "down", "return", "escape", "escape", "q"), { worktree: feature });
+    expect(kept.frames.join("")).toContain("This leaves the databases of e2e_other behind");
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
+    // A base that --url names is a switch too: Enter on the summary says what it leaves before it saves.
+    const flagged = await guided(key("return", "down", "return", "q"), { url: uriFor("e2e_app"), worktree: feature });
+    expect(flagged.frames.join("")).toContain("This leaves the databases of e2e_other behind");
+    expect(flagged.frames.join("")).not.toContain("current setup, saved in");
+    expect(flagged.saved).toBe(false);
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
+    const out: string[] = [];
+    clearGitCaches();
+    await runCli(["init", "--no-snapshot", "--url", uriFor("e2e_app"), "--worktree", feature], {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: () => undefined,
+      out: (line) => out.push(line),
+    });
+    expect(out.join("\n")).toMatch(
+      /Left behind, of e2e_other: e2e_other_snapshot and 1 branch database \([\d.]+ MB\)\. They stay on the server/
+    );
+    await cli("init", "--no-snapshot", "--url", uriFor("e2e_other"), "--worktree", feature);
+
     await cli("rm", "--yes", "--worktree", feature);
     await sql("postgres", 'DROP DATABASE "e2e_other_snapshot"');
     await sql("postgres", 'DROP DATABASE "e2e_other"');
     rmSync(join(feature, ".env.test.local"));
   }, 90_000);
+
+  it("init: remote hosts are allowed only on a yes in the change menu, and refused again on a no", async () => {
+    await cli("init", "--no-snapshot", "--url", uriFor("e2e_app"), "--worktree", feature);
+    const allowed = await guided(key("e", "down", "down", "down", "down", "return", "down", "return", "return", "return"), {
+      worktree: feature,
+    });
+    expect(allowed.frames.join("")).toContain("Allow it only for a server whose data you can lose.");
+    expect(allowed.frames.findLast((frame) => frame.includes("What do you want to change?"))).toMatch(/Remote hosts +allowed/);
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ allowRemote: true });
+
+    await guided(key("e", "down", "down", "down", "down", "return", "up", "return", "return", "return"), { worktree: feature });
+    expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).not.toHaveProperty("allowRemote");
+  }, 60_000);
 
   it("init: shows why a connection fails and only saves once it works", async () => {
     rmSync(settingsFile(), { force: true });

@@ -83,16 +83,24 @@ export function majorOfTool(pgDump: string): number | null {
   }
 }
 
+/** The directory of each installed major's tools: `extraDir` first, then PATH, then the usual versioned installs. */
+function installedToolDirs(extraDir?: string): Map<number, string> {
+  const pathDump = onPath("pg_dump");
+  return toolDirsByMajor([...(extraDir ? [extraDir] : []), ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
+}
+
+/** The majors of the client tools the commands would find, without preparing them for use. */
+export function installedToolMajors(extraDir?: string, env: Record<string, string | undefined> = process.env): number[] {
+  const majors = env.BRANCHKIT_PG_DIR ? availablePgMajorsAt(env.BRANCHKIT_PG_DIR) : [...installedToolDirs(extraDir).keys()];
+  return majors.toSorted((a, b) => a - b);
+}
+
 /** `extraDir`: a tools directory saved by `branchkit init`, preferred over the ones found. */
 export function pgToolsRoot(extraDir?: string, env: Record<string, string | undefined> = process.env): string {
   if (env.BRANCHKIT_PG_DIR) {
     return env.BRANCHKIT_PG_DIR;
   }
-  const pathDump = onPath("pg_dump");
-  const byMajor = toolDirsByMajor(
-    [...(extraDir ? [extraDir] : []), ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()],
-    majorOfTool
-  );
+  const byMajor = installedToolDirs(extraDir);
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }

@@ -18,7 +18,7 @@ export const painter =
 const keycap = (paint: Paint, color: boolean, key: string, label: string): string =>
   `${color ? paint("inverse", ` ${key} `) : `[${key}]`} ${label}`;
 
-const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
+export const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
   dotenv: "from your env file",
   env: "from $DATABASE_URL",
   flag: "from --url",
@@ -45,8 +45,14 @@ export interface Summary {
   envFileNote: string | null;
   envFileProblem: string | null;
   envKey: string;
+  /** Set while the summary shows the saved setup as it is: the settings file. */
+  currentIn?: string;
+  /** True when no setup is saved for this repo yet: the summary then starts by saying what Branchkit does. */
+  firstTime: boolean;
   /** What `q` is called: "cancel", or "skip" when bare `branchkit` started the setup. */
   leave: string;
+  /** Once accepted and saved: the settings file, shown in place of the question. */
+  savedIn?: string;
   /** e.g. `shop_dev_<branch>`; null without a usable base. */
   branchPattern: string | null;
   /** The detected migrations folder, or null when there is none. */
@@ -95,21 +101,51 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
   const usable = base !== null && base.problem === null;
   const question = usable
     ? summary.envFileProblem === null
-      ? `${paint("green", "?")} Use this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`
+      ? `${paint("green", "?")} ${summary.currentIn === undefined ? "Use" : "Keep"} this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`
       : `${paint("yellow", "!")} The env file needs another choice.  ${keys(["Enter", "choose"], ["e", "change something"], ["q", summary.leave])}`
     : base === null
       ? `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`
       : `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
+  const intro = [
+    "Branchkit gives each git worktree its own copy of your dev database.",
+    "A worktree gets its copy when you run `branchkit new` in it. This setup only prepares a snapshot to copy from.",
+  ].flatMap((text, index) => wrap(text, Math.max(20, width - 3)).map((line) => `  ${index === 0 ? line : paint("dim", line)}`));
+  const heading = summary.firstTime
+    ? "first-time setup"
+    : summary.currentIn === undefined
+      ? "this is what I found"
+      : `current setup, saved in ${summary.currentIn}`;
   return [
     "",
-    `${paint("bold", summary.project)}  ${paint("dim", "this is what I found")}`,
+    `${paint("bold", summary.project)}  ${paint("dim", heading)}`,
     "",
-    ...rows.map(([label, value, note]) =>
-      `  ${label.padEnd(16)}${value}${note === "" ? "" : `${" ".repeat(Math.max(0, valueWidth - visibleLength(value)))}   ${paint("dim", note)}`}`.trimEnd()
-    ),
+    ...(summary.firstTime ? [...intro, ""] : []),
+    ...rows
+      .flatMap((row): Array<[string, string, string]> => {
+        // A note too long for the terminal continues on a line of its own, under the notes: when that makes it fit.
+        const cut = row[2].lastIndexOf(", ");
+        const [head, rest] = [row[2].slice(0, cut), row[2].slice(cut + 2)];
+        const room = width - 21 - Math.max(valueWidth, visibleLength(row[1]));
+        // A painted note is left whole: cutting it would cut its colour codes apart.
+        const whole = row[2].length <= room || cut === -1 || visibleLength(row[2]) !== row[2].length;
+        return whole || Math.max(head.length, rest.length) > room
+          ? [row]
+          : [
+              [row[0], row[1], head],
+              ["", "", rest],
+            ];
+      })
+      .map(([label, value, note]) =>
+        `  ${label.padEnd(16)}${value}${note === "" ? "" : `${" ".repeat(Math.max(0, valueWidth - visibleLength(value)))}   ${paint("dim", note)}`}`.trimEnd()
+      ),
     "",
-    ...(summary.branchPattern ? [`  New branches will be named  ${paint("magenta", summary.branchPattern)}`, ""] : []),
-    question,
+    ...(summary.branchPattern ? [`  Branch databases will be named  ${paint("magenta", summary.branchPattern)}`, ""] : []),
+    ...(summary.savedIn === undefined
+      ? [question]
+      : [
+          `${paint("green", "✓")} ${paint("dim", `${summary.currentIn === undefined ? "Use" : "Keep"} this setup?`)}  yes`,
+          `${paint("green", "✓")} Saved to ${summary.savedIn}`,
+        ]),
   ];
 }
 
@@ -216,4 +252,28 @@ export function clip(line: string, width: number): string {
     room -= 1;
     return room >= 0 ? match : "";
   });
+}
+
+interface LeftBehind {
+  backups: number;
+  branches: number;
+  bytes: number;
+  checkpoints: number;
+  snapshot: string | null;
+}
+
+/** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
+export function leftBehindText(left: LeftBehind): string | null {
+  const count = (n: number, noun: string): string[] => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
+  const parts = [
+    ...(left.snapshot ? [left.snapshot] : []),
+    ...count(left.branches, "branch database"),
+    ...count(left.checkpoints, "checkpoint"),
+    ...count(left.backups, "backup"),
+  ];
+  if (parts.length === 0) {
+    return null;
+  }
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `${list} (${formatSize(left.bytes)})`;
 }

@@ -23,6 +23,22 @@ import {
 } from "@branchkit/core/worktree-naming";
 import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
 
+/** A linked worktree, and the database it works on. */
+export interface WorktreeUse {
+  branch: string | null;
+  /** Its own database; null when it has none. */
+  database: string | null;
+  path: string;
+  /** True once it chose the shared base (`use-base`); false while it has its own database, or nothing was chosen. */
+  usesBase: boolean;
+}
+
+/** The name of a worktree's row: one no database can have, so nothing sends it to Postgres by mistake. */
+export const worktreeRowName = (path: string): string => `worktree:${path}`;
+
+/** What a row is called on screen: a checkpoint's label, a worktree's branch, else the database's name. */
+export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? (db.branch ?? "(detached)") : db.name);
+
 export interface TreeDb {
   /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */
   at: string | null;
@@ -47,8 +63,11 @@ export interface TreeDb {
   /** The worktree's directory. */
   path: string | null;
   pinned: boolean;
-  role: "backup" | "base" | "branch" | "checkpoint" | "snapshot";
+  /** `worktree`: no database, but a linked worktree without one of its own, drawn under the base it works on. */
+  role: "backup" | "base" | "branch" | "checkpoint" | "snapshot" | "worktree";
   sizeBytes: number | null;
+  /** A worktree row only: whether it chose the shared base, or nothing yet. Null for a database. */
+  usesBase: boolean | null;
 }
 
 export interface TreeInput {
@@ -57,11 +76,30 @@ export interface TreeInput {
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
+  /** The invoking worktree's root, to mark its row when it has no database; undefined in the primary checkout. */
+  herePath?: string;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
   localBranches?: ReadonlySet<string>;
   naming: NamingConfig;
+  /** Paths of the worktrees that chose the shared base. */
+  sharing?: ReadonlySet<string>;
   /** `token`: the worktree's link token (see core worktree-link), null when it has none yet. */
   worktrees: Array<{ branch: string | null; isMain: boolean; path: string; token?: string | null }>;
+}
+
+/** Every linked worktree with the database `assigned` gives it; `sharing`: the ones that chose the base. */
+export function worktreeUses(
+  worktrees: ReadonlyArray<{ branch: string | null; isMain: boolean; path: string }>,
+  assigned: ReadonlyMap<string, { path: string }>,
+  sharing: ReadonlySet<string> = new Set()
+): WorktreeUse[] {
+  const dbByPath = new Map([...assigned].map(([dbName, worktree]) => [worktree.path, dbName] as const));
+  return worktrees
+    .filter((worktree) => !worktree.isMain)
+    .map(({ branch, path }) => {
+      const database = dbByPath.get(path) ?? null;
+      return { branch, database, path, usesBase: database === null && sharing.has(path) };
+    });
 }
 
 /**
@@ -88,7 +126,7 @@ function resolveParents(branches: TreeDb[], root: string): void {
   }
 }
 
-export function buildTree({ catalog, checkpoints, currentDb, localBranches, naming, worktrees }: TreeInput): TreeDb[] {
+export function buildTree({ catalog, checkpoints, currentDb, herePath, localBranches, naming, sharing, worktrees }: TreeInput): TreeDb[] {
   const listed = worktrees.map((w) => ({ ...w, token: w.token ?? null }));
   const worktreeByDb = new Map(
     [...assignWorktreeDbs(listed, catalog, naming, localBranches)].map(([dbName, { branch, path }]) => [dbName, { branch, path }] as const)
@@ -119,6 +157,7 @@ export function buildTree({ catalog, checkpoints, currentDb, localBranches, nami
     pinned: false,
     role,
     sizeBytes: null,
+    usesBase: null,
     ...fields,
   });
 
@@ -170,8 +209,24 @@ export function buildTree({ catalog, checkpoints, currentDb, localBranches, nami
       })
     )
     .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
-  return [base, ...backups, ...snapshots, ...saved, ...branches];
+  const shown = new Set(branches.map((db) => db.path));
+  const without = worktreeUses(worktrees, worktreeByDb, sharing)
+    .filter((use) => !shown.has(use.path))
+    .map((use) =>
+      row(worktreeRowName(use.path), "worktree", {
+        branch: use.branch,
+        current: use.path === herePath,
+        parent: base.name,
+        path: use.path,
+        usesBase: use.usesBase,
+      })
+    );
+  return [base, ...without, ...backups, ...snapshots, ...saved, ...branches];
 }
+
+/** A path under the home directory, as a person writes it. */
+export const tilde = (path: string, home: string): string =>
+  path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
@@ -221,6 +276,8 @@ function glyph(db: TreeDb): { char: string; style: Style } {
       return { char: "◌", style: "dim" };
     case "checkpoint":
       return { char: "◆", style: "magenta" };
+    case "worktree":
+      return { char: "○", style: db.usesBase ? "yellow" : "dim" };
     default:
       return db.orphan ? { char: "○", style: "dim" } : { char: "●", style: "green" };
   }
@@ -242,6 +299,7 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
     ],
     checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
     snapshot: ["snapshot", age && `refreshed ${age}`],
+    worktree: [db.usesBase ? "uses base" : "not chosen yet", path],
   };
   return parts[db.role].filter(Boolean).join(" · ");
 }
@@ -266,6 +324,9 @@ export function snapshotSync(db: TreeDb): { summary: string; text: string; tone:
 }
 
 function status(db: TreeDb): { style: Style; text: string } | null {
+  if (db.role === "worktree") {
+    return db.usesBase ? { style: "yellow", text: "uses base" } : { style: "dim", text: "not chosen yet" };
+  }
   if (db.orphan) {
     return { style: "magenta", text: "orphan" };
   }
@@ -331,10 +392,11 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
   const rows = lines.map(({ db, prefix }) => ({
     db,
     detail: detail(db, options),
-    name: db.checkpoint ?? db.name,
+    name: rowLabel(db),
     prefix,
     size: db.sizeBytes === null ? "-" : formatSize(db.sizeBytes),
-    status: status(db),
+    // A worktree's row says what it uses in its detail, where a database says its role.
+    status: db.role === "worktree" ? null : status(db),
   }));
   const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + r.name.length));
   const sizeWidth = Math.max(...rows.map((r) => r.size.length));
@@ -357,11 +419,12 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
   const body = rows.map((r) => ({ db: r.db, text: drawRow(r) }));
 
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
+  const worktrees = dbs.filter((db) => db.role === "worktree").length;
   const facts = [
     options.project,
     // The server line can carry the Postgres version as a fact of its own.
     ...options.server.split("  ·  "),
-    `${plural(dbs.length - checkpoints, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
+    `${plural(dbs.length - checkpoints - worktrees, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
     formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
   ];
   return { facts, header: headerLine(facts, paint), rows: body };
@@ -388,8 +451,6 @@ const cut = (text: string, width: number): string => (text.length <= width ? tex
 export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const paint = (style: Style, text: string): string =>
     options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-  const tilde = (path: string): string =>
-    path === options.home || path.startsWith(`${options.home}/`) ? `~${path.slice(options.home.length)}` : path;
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
     // Where you are is the interactive view's gutter marker (⌂), not a status.
@@ -397,12 +458,12 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
     return {
       age: db.at === null ? "–" : shortAge(db.at, options.now),
       db,
-      name: db.checkpoint ?? db.name,
+      name: rowLabel(db),
       pill,
       prefix,
       size: db.sizeBytes === null ? "–" : formatSize(db.sizeBytes),
       status: [pill?.text, marks].filter(Boolean).join("  "),
-      worktree: db.path === null ? "–" : tilde(db.path),
+      worktree: db.path === null ? "–" : tilde(db.path, options.home),
     };
   });
   const width = options.columns ?? Number.POSITIVE_INFINITY;

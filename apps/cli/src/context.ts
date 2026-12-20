@@ -185,6 +185,11 @@ async function leaksBranch(candidates: ConnectionCandidate[], allowRemote: boole
   return isDerivedDb(await readDbMeta(createConnector(first.url), assertBaseUrl(first.url, allowRemote)));
 }
 
+/** The connection string every command uses: the first on offer, unless that one is a leaked branch URL. */
+export async function pickConnection(candidates: ConnectionCandidate[], allowRemote: boolean): Promise<ConnectionCandidate | undefined> {
+  return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
+}
+
 export async function buildContext(
   opts: { allowRemote?: boolean; url?: string; worktree?: string },
   onEvent: OnEvent
@@ -196,7 +201,7 @@ export async function buildContext(
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
-  const candidate = (await leaksBranch(candidates, Boolean(opts.allowRemote))) ? candidates[1] : candidates.at(0);
+  const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
   if (!candidate) {
     throw new RefusalError(
       `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`

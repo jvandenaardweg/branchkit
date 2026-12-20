@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { choiceLines, clip, fieldText, inputLines, type Paint, type Summary, summaryLines, wrap } from "./init-view";
+import { choiceLines, clip, fieldText, inputLines, leftBehindText, type Paint, type Summary, summaryLines, wrap } from "./init-view";
 
 const base: NonNullable<Summary["base"]> = {
   name: "shop_development",
@@ -21,6 +21,7 @@ const summary: Summary = {
   envFileNote: "ignored by git",
   envFileProblem: null,
   envKey: "DATABASE_URL",
+  firstTime: false,
   leave: "cancel",
   migrations: { path: "prisma/migrations", tool: "Prisma" },
   project: "shop",
@@ -41,7 +42,7 @@ describe("the summary", () => {
         "  Env file        .env.local         detected in each worktree, ignored by git",
         "  Variable        DATABASE_URL",
         "",
-        "  New branches will be named  shop_dev_<branch>",
+        "  Branch databases will be named  shop_dev_<branch>",
         "",
         "? Use this setup?  [Enter] yes   [e] change something   [q] cancel",
       ].join("\n")
@@ -99,5 +100,62 @@ describe("drawing", () => {
 
   it("wraps at spaces", () => {
     expect(wrap("one two three", 7)).toEqual(["one two", "three"]);
+  });
+});
+
+describe("a first run, a saved setup and an accepted one", () => {
+  it("opens a first run by saying what Branchkit does and that nothing is created yet", () => {
+    const lines = text({ firstTime: true }).split("\n");
+
+    expect(lines.slice(1, 6)).toEqual([
+      "shop  first-time setup",
+      "",
+      "  Branchkit gives each git worktree its own copy of your dev database.",
+      "  A worktree gets its copy when you run `branchkit new` in it. This setup only prepares a snapshot",
+      "  to copy from.",
+    ]);
+  });
+
+  it("shows a saved setup as the current one, and asks whether to keep it", () => {
+    const shown = text({ currentIn: "~/code/shop/.git/branchkit.json" });
+
+    expect(shown).toContain("shop  current setup, saved in ~/code/shop/.git/branchkit.json");
+    expect(shown).toContain("? Keep this setup?");
+    expect(text({ currentIn: ".git/branchkit.json", savedIn: ".git/branchkit.json" })).toContain("✓ Keep this setup?  yes");
+    expect(shown).not.toContain("Branchkit gives each git worktree");
+  });
+
+  it("keeps the answer and where it was saved on screen once accepted", () => {
+    expect(text({ savedIn: "~/code/shop/.git/branchkit.json" }).split("\n").slice(-2)).toEqual([
+      "✓ Use this setup?  yes",
+      "✓ Saved to ~/code/shop/.git/branchkit.json",
+    ]);
+  });
+});
+
+describe("leftBehindText", () => {
+  const nothing = { backups: 0, branches: 0, bytes: 0, checkpoints: 0, snapshot: null };
+
+  it("counts what a base switch leaves on the server, with its size", () => {
+    expect(leftBehindText({ backups: 0, branches: 2, bytes: 4.4 * 1024 ** 3, checkpoints: 1, snapshot: "shop_snapshot" })).toBe(
+      "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"
+    );
+    expect(leftBehindText({ ...nothing, backups: 2, bytes: 1024 })).toBe("2 backups (1.0 KB)");
+  });
+
+  it("is null when nothing is left", () => {
+    expect(leftBehindText(nothing)).toBeNull();
+  });
+});
+
+describe("the summary on a narrow terminal", () => {
+  it("continues a note that does not fit on a line of its own, instead of cutting it", () => {
+    const lines = summaryLines(summary, false, 70);
+
+    expect(lines.slice(3, 5)).toEqual([
+      "  Base database   shop_development   localhost:5432, 1.0 KB",
+      "                                     from your env file",
+    ]);
+    expect(Math.max(...lines.slice(0, -1).map((line) => line.length))).toBeLessThanOrEqual(70);
   });
 });

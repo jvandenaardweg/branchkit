@@ -30,14 +30,18 @@ branchkit rm                     # drop the database and its checkpoints
 | `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. | no |
-| `ls`, `checkpoint ls` | List branch databases / this database's checkpoints. | no |
+| `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
+| `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
 ## Setup
 
 `branchkit init` looks for the base database, migrations, env file and pg tools, shows
-what it found in one summary, and saves it on Enter. `e` changes something first: the
-base from a list of the server's databases (or a URL), the env file, the variable name.
+what it found in one summary, and saves it on Enter. A first run starts by saying what
+Branchkit does; a repo that is set up shows its current setup. `e` changes something first: the
+base from a list of the server's databases (or a URL), the env file, the variable name, the
+folder of the pg tools, and whether a remote host is allowed. Switching to another base says
+which databases of the old one stay behind on the server, unlisted.
 A URL that names no database lists the ones on that server. Branchkit's own copies are
 never a base, and `postgres` only when your app keeps its tables there.
 A connection that fails says why and can't be saved; neither can an env file git tracks,
@@ -45,11 +49,14 @@ since the URL carries a password. For an env file git would pick up, it offers t
 line to `.git/info/exclude`. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
 snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
-that has none saved; `q` skips it and opens the tree with what was detected.
+that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
+tree opens on the first worktree that still has to choose, where `n` gives it its database: that
+is the whole first run. While there is no branch database yet, the tree says how to get one.
 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
-worktree, never committed. Run `init` again to change it, or delete the file to go back to
-detection. Every other verb works without it.
+worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
+`init` again to change it, or delete the file to go back to detection. Every other verb works
+without it.
 
 Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
 `--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
@@ -67,7 +74,8 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | backup | `r` restore over base · `d` drop |
 | branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `p` pin/unpin · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
-| any row | `n` create this worktree's database, while it has none |
+| worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
+| any other row | `n` create this worktree's database, while it has none |
 
 A panel under the tree shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
@@ -172,7 +180,7 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
 - **The primary checkout has no branch database.** It works on the base, so `new` and
   `reset` refuse there — branch databases belong to worktrees.
 - **Local Postgres only.** A connection string whose host is not this machine is
-  refused; `--allow-remote` accepts one (a container's service name, a dev VM). The
+  refused; `--allow-remote`, or a yes in `init`'s change menu, accepts one (a container's service name, a dev VM). The
   host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
   (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
   servers is always refused.

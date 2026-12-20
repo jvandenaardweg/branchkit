@@ -1,9 +1,19 @@
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
-import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { defaultNamingForBase, assertSafeIdentifier } from "@branchkit/core/worktree-naming";
 import type { DbMeta } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
 
-import { buildTree, formatAge, formatSize, type RenderOptions, renderTree, type TreeDb, type TreeInput } from "./tree";
+import {
+  buildTree,
+  formatAge,
+  formatSize,
+  type RenderOptions,
+  renderTree,
+  tableView,
+  type TreeDb,
+  type TreeInput,
+  worktreeUses,
+} from "./tree";
 
 const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -108,6 +118,74 @@ describe("buildTree", () => {
     expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.path])).toEqual([
       ["shop_dev_a", false, "/home/me/shop-a"],
       ["shop_dev_old", true, null],
+    ]);
+  });
+});
+
+describe("worktrees without a database of their own", () => {
+  const tree = (): TreeDb[] =>
+    buildTree(
+      input({
+        catalog: [...input().catalog, fork("shop_dev_checkout", "shop_snapshot")],
+        currentDb: "shop_dev_fix_typo",
+        herePath: "/home/me/shop-typo",
+        sharing: new Set(["/home/me/shop-typo"]),
+        worktrees: [
+          worktree("main", "/home/me/shop", true),
+          worktree("checkout", "/home/me/shop-pay"),
+          worktree("fix/typo", "/home/me/shop-typo"),
+          worktree("spike/search", "/home/me/shop-spike"),
+          worktree(null, "/home/me/shop-bisect"),
+        ],
+      })
+    );
+
+  it("get a row each under the base, saying whether they chose it", () => {
+    const rows = tree().filter((row) => row.role === "worktree");
+
+    expect(rows.map((row) => [row.branch, row.parent, row.usesBase, row.current])).toEqual([
+      ["fix/typo", "shop_development", true, true],
+      ["spike/search", "shop_development", false, false],
+      [null, "shop_development", false, false],
+    ]);
+    // No database can have such a name: core refuses it before any SQL is built from it.
+    for (const row of rows) {
+      expect(() => assertSafeIdentifier("database", row.name)).toThrow(/invalid database/);
+    }
+  });
+
+  it("are drawn before the snapshot, and are not counted as databases", () => {
+    expect(renderTree(tree(), options)).toBe(
+      [
+        "shop  ·  localhost:5432  ·  PostgreSQL 18  ·  3 databases  ·  1.2 GB",
+        "",
+        "● shop_development         400 MB  base · main · ~/shop",
+        "├─ ○ fix/typo                   -  uses base · ~/shop-typo         ← here",
+        "├─ ○ spike/search               -  not chosen yet · ~/shop-spike",
+        "├─ ○ (detached)                 -  not chosen yet · ~/shop-bisect",
+        "└─ ◌ shop_snapshot         400 MB  snapshot · refreshed 2h ago",
+        "   └─ ● shop_dev_checkout  400 MB  checkout · ~/shop-pay",
+      ].join("\n")
+    );
+  });
+
+  it("say what they use in the view's status column", () => {
+    const { rows } = tableView(tree(), { ...options, columns: 100 });
+
+    expect(rows.find((row) => row.db.branch === "fix/typo")?.text).toMatch(/├─ ○ fix\/typo +– +– +uses base +~\/shop-typo$/);
+    expect(rows.find((row) => row.db.branch === "spike/search")?.text).toMatch(/○ spike\/search +– +– +not chosen yet +~\/shop-spike$/);
+  });
+
+  it("are listed with every other linked worktree, each with its database", () => {
+    const { worktrees } = input({
+      worktrees: [worktree("main", "/shop", true), worktree("a", "/a"), worktree("b", "/b"), worktree("c", "/c")],
+    });
+
+    expect(worktreeUses(worktrees, new Map([["shop_dev_a", { path: "/a" }]]), new Set(["/a", "/b"]))).toEqual([
+      // Its own database wins over a choice for the base that was left behind.
+      { branch: "a", database: "shop_dev_a", path: "/a", usesBase: false },
+      { branch: "b", database: null, path: "/b", usesBase: true },
+      { branch: "c", database: null, path: "/c", usesBase: false },
     ]);
   });
 });

@@ -4,7 +4,7 @@
  * never be committed. Optional — without it everything is resolved as in ./context.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
@@ -22,6 +22,15 @@ export interface CliSettings {
 }
 
 const SETTINGS_FILENAME = "branchkit.json";
+
+/**
+ * The settings file as a person is shown it: `.git/branchkit.json` in the main checkout, where that
+ * path leads to it. A linked worktree's `.git` is a file, so there it is the whole path.
+ */
+export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrimary: boolean): string {
+  const inside = relative(mainWorktreeRoot, path);
+  return !inPrimary || inside.startsWith("..") || isAbsolute(inside) ? path : inside;
+}
 
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);

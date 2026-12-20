@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { DbMeta } from "@branchkit/core/db-meta";
 import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
@@ -17,6 +17,7 @@ import {
   worktreeLinkAt,
   worktreeLinkState,
   listWorktreesWithTokens,
+  liveWorktreeAdminDirs,
   liveWorktreeTokens,
   newWorktreeToken,
   readWorktreeIdentity,
@@ -76,6 +77,7 @@ describe("worktree tokens", () => {
     const first = await ensureWorktreeToken(await readWorktreeIdentity(wt));
     expect(first.token).not.toBeNull();
     expect(await liveWorktreeTokens(repo)).toEqual(new Map([[wt, first.token]]));
+    expect(await liveWorktreeAdminDirs(repo)).toEqual(new Map([[wt, dirname(first.tokenFile)]]));
 
     git(wt, "branch", "-m", "jordy/abc", "jordy/eng-42");
     const moved = join(dir, "moved");
