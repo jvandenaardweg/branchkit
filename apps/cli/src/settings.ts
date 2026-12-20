@@ -26,7 +26,9 @@ const SETTINGS_FILENAME = "branchkit.json";
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
   if (commonDir === null) {
-    throw new RefusalError(`${repoDir} is not inside a git repository`);
+    throw new RefusalError(
+      `${repoDir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
+    );
   }
   return join(commonDir, SETTINGS_FILENAME);
 }

@@ -101,14 +101,12 @@ export function isLocalTargets(targets: ConnectionTargets): boolean {
 
 /** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
 export async function isPrimaryCheckout(worktreePath: string): Promise<boolean> {
-  const { stdout } = await promisify(execFile)("git", [
-    "-C",
-    worktreePath,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-dir",
-    "--git-common-dir",
-  ]);
+  const git = promisify(execFile)("git", ["-C", worktreePath, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+  const { stdout } = await git.catch(async (error: unknown) => {
+    // `run` and `env` ask this before anything else: a path that is in no repo is refused in words, not with git's.
+    await settingsPath(worktreePath);
+    throw error;
+  });
   const [gitDir, commonDir] = stdout.trim().split("\n");
   return gitDir === commonDir;
 }
@@ -192,9 +190,11 @@ export async function buildContext(
   onEvent: OnEvent
 ): Promise<CliContext> {
   const worktreePath = resolve(opts.worktree ?? process.cwd());
+  // First: it is what refuses, in words, a path that is in no repo.
+  const settingsFile = await settingsPath(worktreePath);
   const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
   // With --url the saved setup still says which env file to write, just not where to connect.
-  const saved = readSettings(await settingsPath(worktreePath));
+  const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
   const candidate = (await leaksBranch(candidates, Boolean(opts.allowRemote))) ? candidates[1] : candidates.at(0);
   if (!candidate) {

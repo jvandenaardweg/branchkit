@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { choiceLines, clip, inputLines, type Summary, summaryLines, wrap } from "./init-view";
+import { choiceLines, clip, fieldText, inputLines, type Paint, type Summary, summaryLines, wrap } from "./init-view";
 
 const base: NonNullable<Summary["base"]> = {
   name: "shop_development",
@@ -74,6 +74,21 @@ describe("drawing", () => {
     const line = inputLines("URL", `postgres://${"x".repeat(100)}/shop`, null, false, 40)[2];
     expect(line).toMatch(/^ {2}…x+\/shop $/);
     expect(line.length).toBeLessThanOrEqual(40);
+  });
+
+  it("follows the cursor through a long value, marking both ends that go on", () => {
+    const value = "postgres://me@localhost:5432/shop_development";
+    const mark: Paint = (style, cell) => (style === "inverse" ? `[${cell}]` : cell);
+
+    expect(fieldText("", 0, 20, mark)).toBe("[ ]");
+    expect(fieldText("a", 0, 20, mark)).toBe("[a] ");
+    expect(fieldText("shop", 4, 20, mark)).toBe("shop[ ]");
+    expect(fieldText("shop", 1, 20, mark)).toBe("s[h]op ");
+    expect(fieldText(value, value.length, 12, mark)).toBe("…evelopment[ ]");
+    expect(fieldText(value, 0, 12, mark)).toBe("[p]ostgres://…");
+    // Moving left from the end: the window follows, one cell kept after the cursor.
+    expect(fieldText(value, 20, 12, mark)).toBe("…me@localh[o]…");
+    expect(inputLines("URL", value, null, false, 20, 0)[2]).toBe("  postgres://me@lo…");
   });
 
   it("clips to the visible width without losing colour codes", () => {

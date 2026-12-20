@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Command } from "commander";
 import { describe, expect, it } from "vitest";
 
-import { buildProgram } from "./program";
+import { buildProgram, nearestVerb, runCli } from "./program";
 
 const io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined };
 
@@ -15,6 +15,77 @@ const longFlags = (command: Command): string[] => [
   ...command.options.flatMap((option) => (option.long ? [option.long] : [])),
   ...command.commands.flatMap(longFlags),
 ];
+
+/** Run the CLI off a terminal, collecting what it printed. */
+async function cli(...argv: string[]): Promise<{ code: number; err: string; out: string }> {
+  const err: string[] = [];
+  const out: string[] = [];
+  const code = await runCli(argv, { ...io, err: (line) => err.push(line), out: (line) => out.push(line) });
+  return { code, err: err.join("\n"), out: out.join("\n") };
+}
+
+describe("help", () => {
+  it("answers `help` like --help: the verbs by what they are for, then examples", async () => {
+    const help = await cli("help");
+
+    expect(help.code).toBe(0);
+    expect(help.out).toBe((await cli("--help")).out);
+    expect(help.out.match(/^[A-Z][a-z]+:$/gm)).toEqual(["Options:", "Setup:", "Everyday:", "Inspect:", "Destructive:", "Examples:"]);
+    expect(help.out).toMatch(/Destructive:\n {2}reset[^]*\n {2}rm /);
+    expect(help.out).toContain("branchkit run -- npm run dev   start your app");
+  });
+
+  it("answers `help <verb>` like `<verb> --help`", async () => {
+    const help = await cli("help", "new");
+
+    expect(help.out).toContain("Usage: branchkit new [options]");
+    expect(help.out).toBe((await cli("new", "--help")).out);
+    expect(help.out).not.toContain("Examples:");
+  });
+
+  it("suggests the verb a typo was meant to be, and exits 2", async () => {
+    expect(await cli("tre")).toEqual({
+      code: 2,
+      err: "error: unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)",
+      out: "",
+    });
+    expect((await cli("status")).err).toBe("error: unknown command 'status' (`branchkit help` lists the commands)");
+    expect(await cli("help", "chekpoint")).toEqual({
+      code: 2,
+      err: "error: unknown command 'chekpoint' — did you mean `checkpoint`? (`branchkit help` lists the commands)",
+      out: "",
+    });
+  });
+
+  it("only suggests a verb that is close", () => {
+    const verbs = ["init", "new", "use-base", "run", "env", "check", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
+
+    expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
+    expect(nearestVerb("usebase", verbs)).toBe("use-base");
+    expect(nearestVerb("rest", verbs)).toBe("reset");
+    expect(nearestVerb("status", verbs)).toBeNull();
+    expect(nearestVerb("db", verbs)).toBeNull();
+    expect(nearestVerb("x", [])).toBeNull();
+  });
+});
+
+describe("outside a git repository", () => {
+  it("every verb that needs the repo refuses in words, before it connects to anything", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
+    try {
+      for (const argv of [["ls"], ["tree"], ["new"], ["env"], ["init"], ["checkpoint", "ls"], ["run", "--", "true"]]) {
+        const result = await cli("--worktree", dir, ...argv);
+        expect({ argv, code: result.code }).toEqual({ argv, code: 2 });
+        expect(result.err).toBe(
+          `error: ${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
+        );
+      }
+      expect((await cli("--worktree", dir, "skill")).code).toBe(0);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+});
 
 describe("buildProgram", () => {
   // node reads some flags for itself even after the script name: `--env-file <missing>` ends it

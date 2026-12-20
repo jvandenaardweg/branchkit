@@ -173,8 +173,9 @@ function table(rows: string[][]): string {
  */
 function assertBranchWorktree(target: Target): void {
   if (target.isPrimaryCheckout) {
+    // Two lines: why not, then what to do instead.
     throw new RefusalError(
-      `${target.worktreePath} is the primary checkout, which uses the base database — branch databases belong to worktrees (git worktree add <path> -b <branch>, then run this there or pass --worktree <path>)`
+      `${target.worktreePath} is the primary checkout, which works on the base database ${target.naming.baseDbName}\nBranch databases belong to worktrees: \`git worktree add <path> -b <branch>\`, then run this there or pass --worktree <path>`
     );
   }
 }
@@ -315,21 +316,35 @@ async function prepareSnapshot(target: Target, io: Io, fresh: boolean): Promise<
 }
 
 /**
- * The database of the live worktree that has `branch` checked out — found by its link, so
- * it survives that worktree's earlier renames — else the name `branch` derives.
+ * The database `--from <branch>` forks: that of the live worktree that has `branch` checked out — found by
+ * its link, so it survives that worktree's earlier renames — else the one `branch` derives. Refuses a branch
+ * without a database, saying which branches have one.
  */
-async function branchDbName(context: CliContext, branch: string): Promise<string> {
+async function branchDbName(context: CliContext, branch: string, own: string): Promise<string> {
   const [dbs, worktrees, localBranches] = await Promise.all([
     listWorktreeDbsWithMeta(context.ctx.connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     listLocalBranches(context.mainWorktreeRoot),
   ]);
-  for (const [dbName, worktree] of assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)) {
-    if (worktree.branch === branch) {
-      return dbName;
-    }
+  const assigned = [...assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)];
+  const derived = devDbNameForBranch(branch, context.naming);
+  const dbName = assigned.find(([, worktree]) => worktree.branch === branch)?.[0] ?? derived;
+  if (dbs.some((db) => db.name === dbName)) {
+    return dbName;
   }
-  return devDbNameForBranch(branch, context.naming);
+  const { baseDbName } = context.naming;
+  if (worktrees.some((worktree) => worktree.branch === branch && worktree.isMain)) {
+    throw new RefusalError(
+      `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`
+    );
+  }
+  // Not the worktree's own: a database is not forked into itself.
+  const branches = assigned.flatMap(([name, worktree]) => (worktree.branch === null || name === own ? [] : [worktree.branch]));
+  throw new RefusalError(
+    `branch "${branch}" has no database to fork (${dbName} does not exist)\n${
+      branches.length > 0 ? `Branches that have one: ${branches.join(", ")}` : "No branch has one yet"
+    }. Plain \`branchkit new\` clones the base, ${baseDbName}`
+  );
 }
 
 /**
@@ -359,7 +374,7 @@ async function currentWorktreeDb(
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
   return withTarget(globals, io, async (target) => {
     assertBranchWorktree(target);
-    const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from);
+    const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, target.dbName);
     if (from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
     }
@@ -811,7 +826,7 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
     const checkpoints = await listCheckpoints(target.ctx.connector, target.naming, target.dbName);
     const human =
       checkpoints.length > 0
-        ? table([["NAME", "SAVED", "DATABASE"], ...checkpoints.map((c) => [c.name, c.savedAt ?? "-", c.dbName])])
+        ? table([["NAME", "SAVED"], ...checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"])])
         : ((await baseHasNoCheckpoints(target)) ?? `no checkpoints of ${target.dbName}`);
     print(globals, io, { checkpoints, of: target.dbName }, human);
   });

@@ -8,7 +8,8 @@ import { styleText } from "node:util";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
-import { clip, wrap } from "./init-view";
+import { clip, fieldText, wrap } from "./init-view";
+import type { Key } from "./interactive";
 import type { ToolsIssue } from "./pg-tools";
 import { formatAge, formatSize, headerLine, shorten, snapshotSync, type TreeDb } from "./tree";
 
@@ -350,10 +351,41 @@ export function failureText(error: unknown, activity: Activity): string {
   return `error: ${message}${reason}${hint}`;
 }
 
+/** What a text prompt holds: its value, and where in it the next character goes. */
+export interface Field {
+  cursor: number;
+  value: string;
+}
+
+/** A text prompt after one keypress: typing and deleting at the cursor, moving it, ctrl+u to clear. */
+export function editField({ cursor, value }: Field, key: Key): Field {
+  if (key.ctrl && key.name === "u") {
+    return { cursor: 0, value: "" };
+  }
+  if (key.name === "left" || key.name === "right") {
+    return { cursor: Math.max(0, Math.min(value.length, cursor + (key.name === "left" ? -1 : 1))), value };
+  }
+  if (key.name === "home" || (key.ctrl && key.name === "a")) {
+    return { cursor: 0, value };
+  }
+  if (key.name === "end" || (key.ctrl && key.name === "e")) {
+    return { cursor: value.length, value };
+  }
+  if (key.name === "backspace") {
+    return cursor === 0 ? { cursor, value } : { cursor: cursor - 1, value: value.slice(0, cursor - 1) + value.slice(cursor) };
+  }
+  if (key.name === "delete") {
+    return { cursor, value: value.slice(0, cursor) + value.slice(cursor + 1) };
+  }
+  return !key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " "
+    ? { cursor: cursor + 1, value: value.slice(0, cursor) + key.sequence + value.slice(cursor) }
+    : { cursor, value };
+}
+
 /** What the footer shows under the tree. */
 export type Prompt =
   | { kind: "confirm"; question: string }
-  | { kind: "input"; label: string; value: string }
+  | { cursor?: number; kind: "input"; label: string; value: string }
   | { kind: "status"; text: string; tone: "error" | "info" | "ok" };
 
 export interface Frame {
@@ -381,10 +413,42 @@ export interface Frame {
   width: number;
 }
 
-const MOVE_HELP: Array<[string, string]> = [
-  ["↑↓", "select"],
-  ["q", "quit"],
+const MOVE_HELP = [
+  { key: "↑↓", label: "select" },
+  { key: "ctrl+r", label: "reload" },
+  { key: "?", label: "help" },
+  { key: "q", label: "quit" },
 ];
+
+/** The view's help, in place of the tree until a key is pressed. */
+export function helpLines(color: boolean, width: number): string[] {
+  const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
+    color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const keys: Array<[string, string]> = [
+    ["↑↓  j k", "select a row"],
+    ["PgUp PgDn", "move a page"],
+    ["Home End", "the first and the last row"],
+    ["ctrl+r", "reload: read the databases again"],
+    ["?", "this help"],
+    ["q", "quit (ctrl+c also while an action runs)"],
+  ];
+  const notes = [
+    "The letters next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
+    "While you type a name: Enter saves it, Esc cancels, ctrl+u clears it.",
+    "⌂ marks the worktree you are in.",
+  ];
+  const room = Math.max(20, lineWidth(width) - 2);
+  return [
+    ` ${paint("bold", "Keys")}`,
+    "",
+    ...keys.flatMap(([key, label]) =>
+      wrap(label, Math.max(8, room - 11)).map((line, index) => ` ${paint("cyan", (index === 0 ? key : "").padEnd(11))}${line}`)
+    ),
+    ...notes.flatMap((note) => ["", ...wrap(note, room).map((line) => ` ${line}`)]),
+    "",
+    ` ${paint("dim", "Press any key to go back.")}`,
+  ].map((line) => clip(line, lineWidth(width)));
+}
 
 /** Under this many tree rows, the detail panel gives its room back and keeps only its title. */
 const MIN_TREE_ROWS = 3;
@@ -395,8 +459,8 @@ const ACTIONS_LABEL = " ACTIONS  ";
 const lineWidth = (width: number): number => Math.max(1, width - 1);
 
 /** A row's shortcuts in the lines they take on a terminal `width` wide; always at least one line. */
-export function foldActions(actions: Action[], width: number): Action[][] {
-  const rows: Action[][] = [[]];
+export function foldActions<T extends { key: string; label: string }>(actions: T[], width: number): T[][] {
+  const rows: T[][] = [[]];
   let used = ACTIONS_LABEL.length;
   for (const action of actions) {
     // `[k] label`, and two spaces before it when it is not the first on its line.
@@ -447,6 +511,14 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     const label = index === 0 ? ` ${paint("dim", "ACTIONS")}  ` : " ".repeat(ACTIONS_LABEL.length);
     return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
   });
+  // The view's own keys keep to one line: on a narrow terminal the ones the help page also lists go, never `q quit`.
+  let moves = MOVE_HELP;
+  for (const dropped of ["ctrl+r", "↑↓"]) {
+    if (foldActions(moves, frame.width).length > 1) {
+      moves = moves.filter((entry) => entry.key !== dropped);
+    }
+  }
+  const move = moves.map(({ key, label }) => `${keycap(key)} ${label}`).join("  ");
   // header, blank, columns, …rows…, rule, …panel…, rule, …actions…, move, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.
@@ -473,7 +545,6 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
   const position = frame.rows.length > room ? `  (${frame.selected + 1}/${frame.rows.length})` : "";
-  const move = MOVE_HELP.map(([key, label]) => `${keycap(key)} ${label}`).join("  ");
   const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
   const labelWidth = Math.max(0, ...frame.details.map((detail) => detail.label.length));
   // A long URL or path loses its middle: its start and its end are what tell it apart.
@@ -516,9 +587,8 @@ function promptLines(prompt: Prompt, paint: (style: Parameters<typeof styleText>
     }
     case "input": {
       const room = Math.max(1, width - prompt.label.length - 3);
-      const value = prompt.value.length > room ? `…${prompt.value.slice(prompt.value.length - room + 1)}` : prompt.value;
-      const typed = `${prompt.label}: ${value}${paint("inverse", " ")}`;
-      const fits = prompt.label.length + 2 + value.length + 3 + INPUT_HELP.length <= width;
+      const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
+      const fits = prompt.label.length + 2 + Math.min(prompt.value.length, room) + 3 + INPUT_HELP.length <= width;
       return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
     }
     default: {

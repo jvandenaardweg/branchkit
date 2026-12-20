@@ -148,15 +148,35 @@ export function choiceLines<T>(title: string, notes: string[], choices: Array<Ch
   ];
 }
 
-export function inputLines(title: string, value: string, problem: string | null, color: boolean, width: number): string[] {
+/**
+ * A text field's value in `room` cells, the one under the cursor inverted (the last cell is the cursor's
+ * when it is at the end). A longer value shows the part around the cursor, with … where it goes on.
+ */
+export function fieldText(value: string, cursor: number, room: number, paint: Paint): string {
+  const cells = `${value} `;
+  const size = Math.max(3, room);
+  const start = cells.length <= size ? 0 : Math.max(0, Math.min(cursor - (size - 2), cells.length - size));
+  const end = Math.min(cells.length, start + size);
+  // The cursor is never on a cell that an ellipsis replaces: the window keeps one cell on either side of it.
+  const window = cells.slice(start, end);
+  const shown = `${start > 0 ? "…" : window.slice(0, 1)}${window.slice(1, -1)}${end < cells.length ? "…" : window.slice(1).slice(-1)}`;
+  const at = cursor - start;
+  return `${shown.slice(0, at)}${paint("inverse", shown[at])}${shown.slice(at + 1)}`;
+}
+
+export function inputLines(
+  title: string,
+  value: string,
+  problem: string | null,
+  color: boolean,
+  width: number,
+  cursor = value.length
+): string[] {
   const paint = painter(color);
-  // The end of a long value is where the cursor is, so that is the part to keep in view.
-  const room = Math.max(1, width - 4);
-  const shown = value.length > room ? `…${value.slice(value.length - room + 1)}` : value;
   return [
     "",
     `${paint("green", "?")} ${paint("bold", title)}`,
-    `  ${shown}${paint("inverse", " ")}`,
+    `  ${fieldText(value, cursor, Math.max(1, width - 4) + 1, paint)}`,
     ...(problem === null ? [] : wrap(`✗ ${problem}`, width - 2).map((line) => `  ${paint("red", line)}`)),
     "",
     [

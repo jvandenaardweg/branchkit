@@ -13,6 +13,7 @@ import { emitKeypressEvents } from "node:readline";
 
 import { detectInjectionTarget, injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
+import { slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -39,9 +40,12 @@ import {
   confirmationFor,
   defaultCheckpointName,
   detailLines,
+  editField,
   type EnvState,
+  type Field,
   failureText,
   foldActions,
+  helpLines,
   layoutFrame,
   needsPgTools,
   type Prompt,
@@ -142,21 +146,11 @@ export function envState(injection: InjectionSettings, worktreePath: string, url
   return { file: targetFile, key, state: line[1].replace(/^["']|["']$/g, "") === url ? "here" : "elsewhere" };
 }
 
-const isQuit = (key: Key): boolean => key.name === "q" || key.name === "escape" || (key.ctrl === true && key.name === "c");
+// Not Esc: it backs out of a question, and one press too many must not close the view.
+const isQuit = (key: Key): boolean => key.name === "q" || (key.ctrl === true && key.name === "c");
 
 export const isEnter = (key: Key): boolean => key.name === "return" || key.name === "enter";
 export const isCancel = (key: Key): boolean => key.name === "escape" || (key.ctrl === true && key.name === "c");
-
-/** A text prompt's value after one keypress: typing, backspace, ctrl+u. */
-export function editInput(value: string, key: Key): string {
-  if (key.ctrl && key.name === "u") {
-    return "";
-  }
-  if (key.name === "backspace") {
-    return value.slice(0, -1);
-  }
-  return !key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " " ? value + key.sequence : value;
-}
 
 /** Run one action against the selected database; returns the line to show when it succeeds. */
 async function execute(
@@ -190,8 +184,8 @@ async function execute(
       return `${result.name} ready${envNote(result.envFile)}`;
     }
     case "checkpoint": {
-      const saved = await saveCheckpoint(ctx, db.name, input);
-      return `saved ${saved}`;
+      await saveCheckpoint(ctx, db.name, input);
+      return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
       const result = await provisionAt(context, db.name, db.path ?? "", true);
@@ -288,7 +282,15 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     ...(toolsIssue?.install ? [{ id: "install-tools" as const, key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
   ];
 
+  let helpOpen = false;
+
   const draw = (): void => {
+    // A running action redraws on its own: the help stays up until a key closes it.
+    if (helpOpen) {
+      const lines = helpLines(terminal.color, terminal.columns()).slice(0, terminal.rows());
+      terminal.write(`\u001B[H${lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
+      return;
+    }
     const now = Date.now();
     const view = tableView(tree.databases, {
       color: terminal.color,
@@ -345,18 +347,18 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
   };
 
   const askText = async (label: string, initial = ""): Promise<string | null> => {
-    let value = initial;
+    let field: Field = { cursor: initial.length, value: initial };
     for (;;) {
-      prompt = { kind: "input", label, value };
+      prompt = { kind: "input", label, ...field };
       draw();
       const key = await terminal.readKey();
       if (isEnter(key)) {
-        return value.trim() === "" ? null : value.trim();
+        return field.value.trim() === "" ? null : field.value.trim();
       }
       if (isCancel(key)) {
         return null;
       }
-      value = editInput(value, key);
+      field = editField(field, key);
     }
   };
 
@@ -498,7 +500,23 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
         continue;
       }
       const page = Math.max(1, terminal.rows() - 6);
-      if (key.name === "up" || key.name === "k") {
+      if (key.sequence === "?") {
+        helpOpen = true;
+        do {
+          draw();
+        } while ((await terminal.readKey()).name === "resize");
+        helpOpen = false;
+      } else if (key.ctrl && key.name === "r") {
+        // What other terminals, the desktop app or psql changed since this view last looked.
+        try {
+          tree = await loadTree(context);
+          prompt = { kind: "status", text: "reloaded", tone: "info" };
+        } catch (error) {
+          prompt = { kind: "status", text: `reload failed: ${error instanceof Error ? error.message : String(error)}`, tone: "error" };
+        }
+      } else if (key.name === "escape") {
+        prompt = null;
+      } else if (key.name === "up" || key.name === "k") {
         move(selected - 1);
       } else if (key.name === "down" || key.name === "j") {
         move(selected + 1);

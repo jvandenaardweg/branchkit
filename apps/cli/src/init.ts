@@ -6,8 +6,9 @@
  * --yes) it takes the same values from flags and detection, and refuses what it can't use.
  */
 import { execFile } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { detectInjectionTarget, envFileProblem } from "@branchkit/core/env-injection";
@@ -23,8 +24,8 @@ import { type Globals, type Io, progress } from "./commands";
 import { assertBaseUrl, buildContext, type ConnectionCandidate, connectionCandidates, detectMigration, isDerivedDb } from "./context";
 import { familyOf, findEnvRefs } from "./env-refs";
 import { type Choice, choiceLines, clip, inputLines, type Summary, summaryLines } from "./init-view";
-import { editInput, isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
-import { applyEvent, busyLines, failureText, startActivity } from "./interactive-model";
+import { isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
+import { applyEvent, busyLines, editField, failureText, type Field, startActivity } from "./interactive-model";
 import { localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
@@ -91,6 +92,26 @@ async function countTables(url: string, dbName: string): Promise<number | null> 
   }
 }
 
+type CountedDb = ServerDb & { tables: number | null };
+
+/** What the picker lists, with table counts: the base choices, and `postgres` when an app keeps its tables there. */
+async function listBases({ server, url }: FoundServer): Promise<CountedDb[]> {
+  const choices = baseChoices(server.databases);
+  const candidates = server.databases.filter((db) => db.name === "postgres" || choices.includes(db));
+  const counted = await Promise.all(candidates.map(async (db) => ({ ...db, tables: await countTables(url, db.name) })));
+  return counted.filter((db) => db.name !== "postgres" || (db.tables ?? 0) > 0);
+}
+
+/** A postgres:// URL that names no database, pointed at the server's own so its databases can be listed; null for any other string. */
+function serverOnlyUrl(url: string): string | null {
+  try {
+    const probe = connectionStringForDb(url, "postgres");
+    return dbNameFromConnectionString(url) === null && dbNameFromConnectionString(probe) !== null ? probe : null;
+  } catch {
+    return null;
+  }
+}
+
 interface Base {
   /** True when the string points at one of Branchkit's own copies: another source may still have the real base. */
   derived: boolean;
@@ -113,6 +134,13 @@ async function checkBase(url: string, source: Base["source"], allowRemote: boole
     } else if (isDerivedDb(db.meta)) {
       base.derived = true;
       base.problem = `"${base.name}" is a Branchkit branch database, not your base.`;
+    } else if (base.name === "postgres") {
+      // The server's own database, unless an app keeps its tables there (Supabase's local setup does).
+      if ((await countTables(url, base.name)) === 0) {
+        base.problem = "\"postgres\" has no tables: it is the server's own database, not your app's.";
+      }
+    } else if (!baseChoices(base.server.databases).includes(db)) {
+      base.problem = `"${base.name}" is a snapshot or backup that Branchkit made, not your base.`;
     }
   } catch (error) {
     base.problem = error instanceof Error && error.message ? error.message : String(error);
@@ -160,13 +188,16 @@ async function gitSucceeds(cwd: string, ...args: string[]): Promise<boolean> {
 }
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
-async function checkEnvFile(worktreePath: string, file: string): Promise<{ note: string | null; problem: string | null }> {
+async function checkEnvFile(
+  worktreePath: string,
+  file: string
+): Promise<{ ignored: boolean; note: string | null; problem: string | null }> {
   const problem = envFileProblem(worktreePath, file);
   if (problem !== null) {
-    return { note: null, problem: `${problem}. Choose another file that git ignores.` };
+    return { ignored: false, note: null, problem: `${problem}. Choose another file that git ignores.` };
   }
   const ignored = await gitSucceeds(worktreePath, "check-ignore", "-q", "--", file);
-  return { note: ignored ? "ignored by git" : "not in .gitignore yet", problem: null };
+  return { ignored, note: ignored ? "ignored by git" : "not in .gitignore yet", problem: null };
 }
 
 /** Draws below the shell prompt, each frame over the last one. */
@@ -219,22 +250,23 @@ class Screen {
 
   /** Ask for text until `check` accepts it (returns null) or the user backs out. */
   async input(title: string, initial: string, check: (value: string) => Promise<string | null> | string | null): Promise<string | null> {
-    let value = initial;
+    let field: Field = { cursor: initial.length, value: initial };
     let problem: string | null = null;
     for (;;) {
-      this.draw(inputLines(title, value, problem, this.color, this.width));
+      const { cursor, value } = field;
+      this.draw(inputLines(title, value, problem, this.color, this.width, cursor));
       const key = await this.terminal.readKey();
       if (isCancel(key)) {
         return null;
       }
       if (isEnter(key)) {
-        this.draw(inputLines(title, value, null, this.color, this.width).slice(0, 3));
+        this.draw(inputLines(title, value, null, this.color, this.width, cursor).slice(0, 3));
         problem = value.trim() === "" ? "Type a value, or press Esc to go back." : await check(value.trim());
         if (problem === null) {
           return value.trim();
         }
       } else {
-        value = editInput(value, key);
+        field = editField(field, key);
       }
     }
   }
@@ -433,44 +465,96 @@ function serverLabel(url: string): string {
 async function chooseBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
   // A URL that can't connect is one to correct, not a reason to offer some other server.
-  const found = base === null ? await findLocalServer() : base.server && { server: base.server, url: base.url };
-  const databases = found ? baseChoices(found.server.databases) : [];
-  let typed = base?.url ?? "postgres://localhost:5432/";
-  if (found && databases.length > 0) {
-    const tables = await Promise.all(databases.map((db) => countTables(found.url, db.name)));
-    const choices: Array<Choice<string | null>> = databases.map((db, index) => {
-      const count = tables[index];
-      const facts = [
-        db.sizeBytes === null ? null : formatSize(db.sizeBytes),
-        count === null ? null : `${count} ${count === 1 ? "table" : "tables"}`,
-      ];
-      return { label: db.name, note: facts.filter(Boolean).join(", ") || undefined, value: db.name };
-    });
-    const picked = await screen.choose<string | null | undefined>(
-      "Which database do your branches start from?",
-      [`${found.server.major === null ? "Postgres" : `PostgreSQL ${found.server.major}`} on ${serverLabel(found.url)}`],
-      [...choices, { label: "Another server, enter a URL", value: undefined }],
-      databases.findIndex((db) => db.name === base?.name)
-    );
-    if (picked === null) {
+  let found: FoundServer | null = base === null ? await findLocalServer() : base.server && { server: base.server, url: base.url };
+  let typed = base?.url ?? (found ? connectionStringForDb(found.url, "") : "postgres://localhost:5432/");
+  // Whether the list is of a server the user typed: a database there is their pick, even one named like the base.
+  let typedServer = false;
+  for (;;) {
+    const server = found;
+    const databases = server ? await listBases(server) : [];
+    if (server && databases.length > 0) {
+      const choices: Array<Choice<string | null>> = databases.map((db) => {
+        const facts = [
+          db.sizeBytes === null ? null : formatSize(db.sizeBytes),
+          db.tables === null ? null : `${db.tables} ${db.tables === 1 ? "table" : "tables"}`,
+        ];
+        return { label: db.name, note: facts.filter(Boolean).join(", ") || undefined, value: db.name };
+      });
+      const picked = await screen.choose<string | null | undefined>(
+        "Which database do your branches start from?",
+        [`${server.server.major === null ? "Postgres" : `PostgreSQL ${server.server.major}`} on ${serverLabel(server.url)}`],
+        [...choices, { label: "Another server, enter a URL", value: undefined }],
+        databases.findIndex((db) => db.name === base?.name)
+      );
+      if (picked === null) {
+        return false;
+      }
+      if (picked !== undefined) {
+        const source = picked === base?.name && !typedServer ? base.source : "picked";
+        setup.draft.base = await setup.check(connectionStringForDb(server.url, picked), source);
+        return true;
+      }
+    }
+    const answer = await askBaseUrl(setup, screen, typed);
+    if (answer === null) {
       return false;
     }
-    if (picked !== undefined) {
-      setup.draft.base = await setup.check(connectionStringForDb(found.url, picked), picked === base?.name ? base.source : "picked");
+    if (answer.base) {
+      setup.draft.base = answer.base;
       return true;
     }
-    typed = base?.url ?? connectionStringForDb(found.url, "");
+    found = answer.server;
+    typed = answer.typed;
+    typedServer = true;
   }
-  let checked: Base | null = null;
-  const url = await screen.input("Base database URL", typed, async (value) => {
-    checked = await setup.check(value, "picked");
-    return checked.problem;
+}
+
+interface FoundServer {
+  server: Server;
+  url: string;
+}
+
+/**
+ * Ask for the base's URL. One that names no database, or only the server's own empty one, answers with
+ * the server instead, to pick a database from. Null when the user backed out.
+ */
+async function askBaseUrl(
+  setup: Setup,
+  screen: Screen,
+  initial: string
+): Promise<{ base: Base; server?: undefined } | { base?: undefined; server: FoundServer; typed: string } | null> {
+  let base: Base | null = null;
+  let server: FoundServer | null = null;
+  const typed = await screen.input("Base database URL", initial, async (value) => {
+    base = null;
+    server = null;
+    const probe = serverOnlyUrl(value);
+    let listed: FoundServer;
+    if (probe === null) {
+      const checked = await setup.check(value, "picked");
+      if (checked.problem === null || checked.name !== "postgres" || checked.server === null) {
+        base = checked;
+        return checked.problem;
+      }
+      listed = { server: checked.server, url: value };
+    } else {
+      try {
+        assertBaseUrl(probe, setup.allowsRemote("picked"));
+        listed = { server: await readServer(probe), url: probe };
+      } catch (error) {
+        return error instanceof Error && error.message ? error.message : String(error);
+      }
+    }
+    if ((await listBases(listed)).length === 0) {
+      return "No database on this server can be a base yet. Create your app's database first, then name it in the URL.";
+    }
+    server = listed;
+    return null;
   });
-  if (url === null || checked === null) {
-    return false;
+  if (typed === null) {
+    return null;
   }
-  setup.draft.base = checked;
-  return true;
+  return server === null ? base && { base } : { server, typed };
 }
 
 async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
@@ -638,6 +722,38 @@ async function offerSkill(screen: Screen): Promise<string | null> {
 }
 
 /**
+ * Offer to keep an env file that git would pick up out of it: the file gets a connection string. The rule goes
+ * into the repo's own exclude file, which its worktrees share and no commit carries. Returns that file.
+ */
+async function offerIgnore(setup: Setup, screen: Screen): Promise<string | null> {
+  const file = setup.envFileShown();
+  const { ignored, problem } = await checkEnvFile(setup.worktreePath, file);
+  if (ignored || problem !== null) {
+    return null;
+  }
+  const add = await screen.choose(
+    `Keep ${file} out of git?`,
+    ["It will hold your database URL, and git does not ignore it yet."],
+    [
+      { label: "Yes, ignore it in this repo", note: "one line in .git/info/exclude, nothing to commit", value: true },
+      { label: "No, leave it", note: "add it to .gitignore yourself", value: false },
+    ]
+  );
+  if (!add) {
+    return null;
+  }
+  const git = async (...args: string[]): Promise<string> =>
+    (await promisify(execFile)("git", ["-C", setup.worktreePath, "rev-parse", ...args])).stdout.trim();
+  const path = await git("--path-format=absolute", "--git-path", "info/exclude");
+  // The file is relative to where the setup runs, a rule to the top of the checkout.
+  const rule = `/${posix.normalize(`${await git("--show-prefix")}${file}`)}`;
+  mkdirSync(dirname(path), { recursive: true });
+  const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
+  appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
+  return path;
+}
+
+/**
  * The guided setup; nothing is saved unless the outcome is `saved`.
  */
 async function guidedInit(
@@ -645,8 +761,9 @@ async function guidedInit(
   opts: InitOptions,
   io: Io,
   terminal: Terminal
-): Promise<{ built: boolean; outcome: InitOutcome; skill: string | null }> {
+): Promise<{ built: boolean; ignoredIn: string | null; outcome: InitOutcome; skill: string | null }> {
   const screen = new Screen(terminal);
+  let ignoredIn: string | null;
   let skill: string | null;
   let toolsReady: boolean;
   terminal.enter();
@@ -655,10 +772,11 @@ async function guidedInit(
     if (outcome !== "saved") {
       screen.keep();
       io.err("nothing saved — run `branchkit init` to set this repo up");
-      return { built: false, outcome, skill: null };
+      return { built: false, ignoredIn: null, outcome, skill: null };
     }
     setup.save();
     screen.keep();
+    ignoredIn = await offerIgnore(setup, screen);
     skill = await offerSkill(screen);
     toolsReady = await fixTools(setup, terminal, screen);
     screen.draw([""]);
@@ -669,7 +787,7 @@ async function guidedInit(
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
-  return { built, outcome: "saved", skill };
+  return { built, ignoredIn, outcome: "saved", skill };
 }
 
 function snapshotFailed(error: unknown): never {
@@ -683,13 +801,14 @@ function snapshotFailed(error: unknown): never {
 export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, injected?: Terminal): Promise<InitOutcome> {
   const setup = await Setup.open(globals, opts);
   let built = false;
+  let ignoredIn: string | null = null;
   let skill: string | null = null;
   if (io.interactive && !globals.json && !globals.yes) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
     if (done.outcome !== "saved") {
       return done.outcome;
     }
-    ({ built, skill } = done);
+    ({ built, ignoredIn, skill } = done);
   } else {
     if (setup.draft.base === null) {
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database");
@@ -719,7 +838,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   io.out(
     globals.json
       ? JSON.stringify(result)
-      : `Saved for this repo in ${setup.path}${built ? `\nBuilt the first snapshot, ${setup.snapshotName()}` : ""}${skill ? `\nInstalled the agent skill, ${skill}` : ""}\nNext: run \`branchkit new\` in a worktree that needs its own database`
+      : `Saved for this repo in ${setup.path}${built ? `\nBuilt the first snapshot, ${setup.snapshotName()}` : ""}${skill ? `\nInstalled the agent skill, ${skill}` : ""}${ignoredIn ? `\nGit now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}` : ""}\nNext: run \`branchkit new\` in a worktree that needs its own database`
   );
   return "saved";
 }
