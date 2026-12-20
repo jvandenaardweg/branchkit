@@ -20,7 +20,7 @@ import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { type DbMeta, readDbMeta, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
-import { connectionStringForDb, serverMajorVersion } from "@branchkit/node/pg-client";
+import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
@@ -50,7 +50,7 @@ function readEnvLine(filePath: string, key: string): string | null {
     return null;
   }
   for (const line of readFileSync(filePath, "utf8").split("\n")) {
-    const match = line.match(new RegExp(`^\\s*${key}\\s*=\\s*(.+)\\s*$`));
+    const match = line.match(new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.+)\\s*$`));
     if (match) {
       return match[1].replace(/^["']|["']$/g, "");
     }
@@ -100,7 +100,7 @@ export function isLocalTargets(targets: ConnectionTargets): boolean {
 }
 
 /** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
-async function isPrimaryCheckout(worktreePath: string): Promise<boolean> {
+export async function isPrimaryCheckout(worktreePath: string): Promise<boolean> {
   const { stdout } = await promisify(execFile)("git", [
     "-C",
     worktreePath,
@@ -128,6 +128,9 @@ export interface ConnectionCandidate {
   url: string;
 }
 
+/** The primary checkout's env files that can name the base, in order. */
+const BASE_ENV_FILES = [".env", ".env.local", ".env.development.local", ".env.development", ".envrc"];
+
 /** Every connection string on offer, in precedence order. */
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
@@ -138,7 +141,10 @@ export function connectionCandidates(
     { source: "flag", url: opts.url },
     { source: "saved", url: saved?.url },
     { source: "env", url: process.env.DATABASE_URL },
-    { source: "dotenv", url: readEnvLine(join(mainWorktreeRoot, ".env"), opts.envKey ?? "DATABASE_URL") },
+    ...BASE_ENV_FILES.map((file) => ({
+      source: "dotenv" as const,
+      url: readEnvLine(join(mainWorktreeRoot, file), opts.envKey ?? "DATABASE_URL"),
+    })),
   ];
   return all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
 }
@@ -168,6 +174,19 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 /** A database carrying clone provenance: a branch, checkpoint or shadow database, never a base. */
 export const isDerivedDb = (meta: DbMeta): boolean => Boolean(meta.clonedFrom || meta.checkpointOf || meta.shadowOf);
 
+/**
+ * True when the first candidate is a $DATABASE_URL that names a branch database and
+ * another source is left to find the base: a shell that loaded a worktree's env file
+ * (direnv), or a command started by `run`, hands its own branch back this way.
+ */
+async function leaksBranch(candidates: ConnectionCandidate[], allowRemote: boolean): Promise<boolean> {
+  const [first, next] = candidates;
+  if (first?.source !== "env" || next === undefined) {
+    return false;
+  }
+  return isDerivedDb(await readDbMeta(createConnector(first.url), assertBaseUrl(first.url, allowRemote)));
+}
+
 export async function buildContext(
   opts: { allowRemote?: boolean; url?: string; worktree?: string },
   onEvent: OnEvent
@@ -176,7 +195,8 @@ export async function buildContext(
   const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(await settingsPath(worktreePath));
-  const candidate = connectionCandidates(opts, mainWorktreeRoot, saved).at(0);
+  const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
+  const candidate = (await leaksBranch(candidates, Boolean(opts.allowRemote))) ? candidates[1] : candidates.at(0);
   if (!candidate) {
     throw new RefusalError(
       `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`

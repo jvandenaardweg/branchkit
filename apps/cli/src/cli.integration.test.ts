@@ -5,7 +5,8 @@
  *
  * Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,9 @@ function systemPgMajor(): number | null {
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
+const TSX = import.meta.resolve("tsx");
+const OTHER_CLIENTS =
+  "SELECT datname FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND datname LIKE 'e2e%'";
 const NAMING = defaultNamingForBase("e2e_app");
 const FEATURE_DB = `${NAMING.devDbPrefix}feature`;
 const HOTFIX_DB = `${NAMING.devDbPrefix}hotfix`;
@@ -174,6 +178,123 @@ suite("standalone CLI against a real Postgres", () => {
     expect(await widgets(FEATURE_DB)).toBe(4);
     expect(await comment(FEATURE_DB)).toMatchObject({ clonedFrom: NAMING.snapshotDbName, restoredFrom: CHECKPOINT_DB });
   }, 60_000);
+
+  /** The CLI as a process of its own, for what only shows there: a command's environment, output and exit code. */
+  function spawnCli(cwd: string, args: string[], env: Record<string, string> = {}): { code: number; err: string; out: string } {
+    const result = spawnSync(process.execPath, ["--import", TSX, join(import.meta.dirname, "index.ts"), ...args], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+    return { code: result.status ?? -1, err: result.stderr, out: result.stdout };
+  }
+  const PRINT_ENV = "console.log(JSON.stringify([process.env.DATABASE_URL, process.env.DIRECT_URL, process.env.PGDATABASE]))";
+
+  describe("settings beyond DATABASE_URL", () => {
+    const repoFile = (...path: string[]): string => join(tmp, "repo", ...path);
+
+    beforeAll(() => {
+      mkdirSync(repoFile("packages", "db"), { recursive: true });
+      mkdirSync(join(feature, "packages", "db"), { recursive: true });
+      // A direct URL with parameters of its own, the same server by another name, a test database, a package.
+      const direct = uriFor("e2e_app").replace("localhost", "127.0.0.1");
+      writeFileSync(
+        repoFile(".env"),
+        `DATABASE_URL=${uriFor("e2e_app")}\nDIRECT_URL="${direct}?schema=public" # migrations\nTEST_URL=${uriFor("e2e_test")}\n`
+      );
+      writeFileSync(repoFile("packages", "db", ".env"), `PGDATABASE=e2e_app\n`);
+      // What copying the ignored files into a worktree gives.
+      writeFileSync(join(feature, ".env"), readFileSync(repoFile(".env")));
+    });
+
+    afterAll(() => {
+      writeFileSync(repoFile(".env"), `DATABASE_URL=${uriFor("e2e_app")}\n`);
+      rmSync(repoFile("packages"), { force: true, recursive: true });
+      rmSync(join(feature, "packages"), { force: true, recursive: true });
+      rmSync(join(feature, ".env"));
+    });
+
+    it("new: redirects every setting that leads to the base, and only those", async () => {
+      const result = await cli("new", "--worktree", feature);
+
+      expect(result.code, result.err.join("\n")).toBe(0);
+      const env = readFileSync(join(feature, ".env"), "utf8");
+      const direct = uriFor(FEATURE_DB).replace("localhost", "127.0.0.1");
+      expect(env).toBe(
+        `DATABASE_URL=${uriFor(FEATURE_DB)}\nDIRECT_URL="${direct}?schema=public" # migrations\nTEST_URL=${uriFor("e2e_test")}\n`
+      );
+      // Only the primary checkout has this one, as git ignores it.
+      expect(readFileSync(join(feature, "packages", "db", ".env.local"), "utf8")).toBe(`PGDATABASE=${FEATURE_DB}\n`);
+      expect(readFileSync(repoFile("packages", "db", ".env"), "utf8")).toBe("PGDATABASE=e2e_app\n");
+      expect(result.json.left).toEqual([]);
+    }, 60_000);
+
+    it("run: gives the command every variable, overrides a leaked one, and passes its exit code on", () => {
+      const inBranch = spawnCli(feature, ["run", "--", process.execPath, "-e", PRINT_ENV], { DATABASE_URL: uriFor("e2e_app") });
+      expect(inBranch.code, inBranch.err).toBe(0);
+      const [database, direct, name] = JSON.parse(inBranch.out) as string[];
+      expect([database, name]).toEqual([uriFor(FEATURE_DB), FEATURE_DB]);
+      expect(direct).toContain(`/${FEATURE_DB}?schema=public`);
+
+      expect(spawnCli(feature, ["run", "--", process.execPath, "-e", "process.exit(7)"]).code).toBe(7);
+      const missing = spawnCli(feature, ["run", "--", "no-such-command"]);
+      expect([missing.code, missing.err]).toEqual([1, expect.stringContaining("command not found: no-such-command")]);
+      expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 2, err: expect.stringContaining("put -- before") });
+    }, 60_000);
+
+    it("run and env leave the primary checkout on the base", () => {
+      const repo = join(tmp, "repo");
+      const run = spawnCli(repo, ["run", "--", process.execPath, "-e", PRINT_ENV], { DATABASE_URL: "postgres://elsewhere/db" });
+      expect([run.code, JSON.parse(run.out)[0]]).toEqual([0, "postgres://elsewhere/db"]);
+      expect(spawnCli(repo, ["env"])).toMatchObject({ code: 0, out: "\n" });
+    }, 60_000);
+
+    it("env: prints what a shell can evaluate, and creates nothing", async () => {
+      const out = spawnSync("sh", ["-c", `${spawnCli(feature, ["env"]).out}\necho "$DATABASE_URL"`], { encoding: "utf8" }).stdout;
+      expect(out.trim()).toBe(uriFor(FEATURE_DB));
+
+      const before = await dbNames();
+      expect(spawnCli(hotfix, ["env"])).toMatchObject({ code: 2, err: expect.stringContaining("has no database yet") });
+      expect(await dbNames()).toEqual(before);
+    }, 60_000);
+
+    it("check: tells an app on its branch from one on the base, and from none", async () => {
+      const app = `const { Client } = require("pg"); const c = new Client({ connectionString: process.env.DATABASE_URL }); c.on("error", () => {}); c.connect().then(() => console.log("up"));`;
+      const started: ChildProcess[] = [];
+      const start = async (database: string): Promise<void> => {
+        const child = spawn(process.execPath, ["-e", app], {
+          cwd: feature,
+          env: { ...process.env, DATABASE_URL: uriFor(database), NODE_PATH: join(import.meta.dirname, "..", "node_modules") },
+          stdio: ["ignore", "pipe", "inherit"],
+        });
+        started.push(child);
+        await once(child.stdout as NodeJS.ReadableStream, "data");
+      };
+      const stop = async (): Promise<void> => {
+        for (const child of started.splice(0)) {
+          child.kill();
+          await once(child, "close");
+        }
+        await vi.waitFor(async () => expect(await sql("postgres", OTHER_CLIENTS)).toEqual([]), { timeout: 5000 });
+      };
+      const check = async (): Promise<Record<string, unknown> & { code: number }> => {
+        const result = await cli("check", "--worktree", feature);
+        return { ...(JSON.parse(result.out.at(-1) ?? "{}") as Record<string, unknown>), code: result.code };
+      };
+      try {
+        expect(await check()).toMatchObject({ code: 1, state: "none" });
+
+        await start("e2e_app");
+        expect(await check()).toMatchObject({ code: 1, expected: FEATURE_DB, state: "wrong", wrong: ["e2e_app"] });
+
+        await stop();
+        await start(FEATURE_DB);
+        expect(await check()).toMatchObject({ clients: [{ connections: 1 }], code: 0, state: "ok" });
+      } finally {
+        await stop();
+      }
+    }, 60_000);
+  });
 
   it("new --from: forks another branch's database, data included", async () => {
     const result = await cli("new", "--from", "feature", "--worktree", hotfix);
@@ -329,11 +450,18 @@ suite("standalone CLI against a real Postgres", () => {
     expect(frames.at(-1)).not.toContain("install pg 16 tools");
   }, 60_000);
 
-  it("refuses a connection string that points at a branch database instead of base", async () => {
+  it("a branch database in $DATABASE_URL is passed over for the primary checkout's env file", async () => {
     // What a shell that loaded the worktree's .env.local hands the next invocation.
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
     const result = await cli("new", "--worktree", feature);
     vi.stubEnv("DATABASE_URL", "");
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json).toMatchObject({ name: FEATURE_DB });
+  });
+
+  it("refuses a connection string that points at a branch database instead of base", async () => {
+    const result = await cli("new", "--worktree", feature, "--url", uriFor(FEATURE_DB));
 
     expect(result.code).toBe(2);
     expect(result.err.join("\n")).toMatch(/is a Branchkit branch database, not your base/);
@@ -506,7 +634,7 @@ suite("standalone CLI against a real Postgres", () => {
     const { frames, out, saved } = await guided(key("return"), { worktree: feature });
 
     expect(saved).toBe(true);
-    expect(frames.join("")).toContain("from .env");
+    expect(frames.join("")).toContain("from your env file");
     expect(out.join("\n")).toContain(`Built the first snapshot, ${NAMING.snapshotDbName}`);
     expect(await dbNames()).toContain(NAMING.snapshotDbName);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });

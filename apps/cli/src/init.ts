@@ -10,7 +10,7 @@ import { userInfo } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { detectInjectionTarget } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, envFileProblem } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
@@ -21,6 +21,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
 import { type Globals, type Io, progress } from "./commands";
 import { assertBaseUrl, buildContext, type ConnectionCandidate, connectionCandidates, detectMigration, isDerivedDb } from "./context";
+import { familyOf, findEnvRefs } from "./env-refs";
 import { type Choice, choiceLines, clip, inputLines, type Summary, summaryLines } from "./init-view";
 import { editInput, isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
 import { applyEvent, busyLines, failureText, startActivity } from "./interactive-model";
@@ -158,8 +159,9 @@ async function gitSucceeds(cwd: string, ...args: string[]): Promise<boolean> {
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
 async function checkEnvFile(worktreePath: string, file: string): Promise<{ note: string | null; problem: string | null }> {
-  if (await gitSucceeds(worktreePath, "ls-files", "--error-unmatch", "--", file)) {
-    return { note: null, problem: `${file} is tracked by git, so the database password would be committed. Choose a file git ignores.` };
+  const problem = envFileProblem(worktreePath, file);
+  if (problem !== null) {
+    return { note: null, problem: `${problem}. Choose another file that git ignores.` };
   }
   const ignored = await gitSucceeds(worktreePath, "check-ignore", "-q", "--", file);
   return { note: ignored ? "ignored by git" : "not in .gitignore yet", problem: null };
@@ -335,6 +337,18 @@ class Setup {
     return Boolean(this.draft.base?.server?.databases.some((db) => db.name === this.snapshotName()));
   }
 
+  /** The primary checkout's other settings that lead to the base, which `new` redirects as well. */
+  alsoRedirected(): Summary["alsoRedirected"] {
+    const { base, envKey } = this.draft;
+    if (base === null || base.problem !== null) {
+      return null;
+    }
+    const refs = findEnvRefs(this.mainWorktreeRoot, familyOf(base.url, defaultNamingForBase(base.name))).filter(
+      (ref) => ref.key !== envKey
+    );
+    return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
+  }
+
   async summary(): Promise<Omit<Summary, "leave">> {
     const { base, envFile, envKey } = this.draft;
     const migration = await detectMigration(this.mainWorktreeRoot);
@@ -351,6 +365,7 @@ class Setup {
         source: base.source,
       },
       branchPattern: base && base.problem === null ? `${defaultNamingForBase(base.name).devDbPrefix}<branch>` : null,
+      alsoRedirected: this.alsoRedirected(),
       envFile: file,
       envFileAuto: envFile === null,
       envFileNote: checked.note,
@@ -448,7 +463,7 @@ async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
   const notes = await Promise.all(
     files.map(async (file) => {
       const { note, problem } = await checkEnvFile(setup.worktreePath, file);
-      return problem === null ? note : "tracked by git, can't be used";
+      return problem === null ? note : "tracked by git or a link, can't be used";
     })
   );
   const picked = await screen.choose<string | null | undefined>(

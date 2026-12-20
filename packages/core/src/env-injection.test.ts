@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -298,5 +298,62 @@ describe("injectConnection", () => {
     const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", targetFile: "" }, dir, "postgres://x/db");
     expect(outcome).toEqual({ connectionString: "postgres://x/db" });
     expect(await readdir(dir)).toEqual([]);
+  });
+});
+
+describe("files a connection string must not be written to", () => {
+  async function repo(): Promise<string> {
+    const dir = await tmp();
+    await execFileAsync("git", ["init", "-q", dir]);
+    return dir;
+  }
+  const auto = { autoDetect: true, key: "DATABASE_URL", mode: "file" } as const;
+  const fixed = { autoDetect: false, key: "DATABASE_URL", mode: "file", targetFile: ".env" } as const;
+
+  it("passes over a tracked .envrc and writes .env.local instead", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".envrc"), "layout node\n");
+    await execFileAsync("git", ["-C", dir, "add", ".envrc"]);
+
+    const outcome = await injectConnection(auto, dir, "postgres://u:pw@localhost/x");
+
+    expect(outcome.wroteFile).toBe(join(dir, ".env.local"));
+    expect(await readFile(join(dir, ".envrc"), "utf8")).toBe("layout node\n");
+  });
+
+  it("still writes an untracked .envrc", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".envrc"), "layout node\n");
+    expect(detectInjectionTarget(dir)).toEqual({ format: "shell", targetFile: ".envrc" });
+  });
+
+  it("refuses when the fallback itself is tracked", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".env.local"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", ".env.local"]);
+
+    await expect(injectConnection(auto, dir, "postgres://x/db")).rejects.toThrow("tracked by git");
+    expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("A=1\n");
+  });
+
+  it("never writes through a link to another checkout's file, existing or not", async () => {
+    const [main, dir] = [await repo(), await repo()];
+    await writeFile(join(main, ".env"), "DATABASE_URL=base\n");
+    await symlink(join(main, ".env"), join(dir, ".env"));
+    await symlink(join(main, "missing"), join(dir, ".env.local"));
+
+    await expect(injectConnection(fixed, dir, "postgres://x/db")).rejects.toThrow("outside this worktree");
+    await expect(injectConnection(auto, dir, "postgres://x/db")).rejects.toThrow("outside this worktree");
+    expect(await readFile(join(main, ".env"), "utf8")).toBe("DATABASE_URL=base\n");
+  });
+
+  it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {
+    const [main, dir] = [await repo(), await repo()];
+    await symlink(main, join(dir, "shared"));
+    await mkdir(join(dir, "app"));
+
+    await expect(injectConnection({ ...fixed, targetFile: "shared/.env" }, dir, "postgres://x/db")).rejects.toThrow("outside");
+    const outcome = await injectConnection({ ...fixed, targetFile: "app/.env" }, dir, "postgres://x/db");
+    expect(outcome.wroteFile).toBe(join(dir, "app", ".env"));
   });
 });

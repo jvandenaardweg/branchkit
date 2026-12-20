@@ -7,9 +7,9 @@
  * the CLI both inject, and they must write the exact same thing. Node-only (uses
  * fs) — unlike worktree-naming this must not be imported from the renderer.
  */
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
@@ -88,14 +88,54 @@ const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionForm
 /** The file+format `autoDetect` falls back to when the worktree has no known env file. */
 export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
 
+/** True when git tracks `targetFile`; false outside a repo, or without git. */
+function isGitTracked(worktreePath: string, targetFile: string): boolean {
+  try {
+    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when writing `targetFile` would change a file outside the worktree: projects link
+ * a worktree's env file to the primary checkout's, and writing through that link would
+ * point the base checkout at a branch database.
+ */
+function leavesWorktree(worktreePath: string, targetFile: string): boolean {
+  const base = realpathSync(worktreePath);
+  const filePath = resolve(base, targetFile);
+  try {
+    // A dangling link is not followed by existsSync, yet a write creates what it points at.
+    const real = existsSync(filePath) || !lstatSync(filePath).isSymbolicLink() ? realpathSync(filePath) : null;
+    return real === null || !real.startsWith(base + sep);
+  } catch {
+    // The file does not exist yet; its directory may still be a link.
+    const dir = dirname(filePath);
+    return existsSync(dir) && relative(base, realpathSync(dir)).startsWith("..");
+  }
+}
+
+/** Why a connection string (password included) must not be written into `targetFile`, or null when it may. */
+export function envFileProblem(worktreePath: string, targetFile: string): string | null {
+  if (leavesWorktree(worktreePath, targetFile)) {
+    return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
+  }
+  return isGitTracked(worktreePath, targetFile) ? `${targetFile} is tracked by git, so the database password would be committed` : null;
+}
+
 /**
  * Resolve which env file to write (and in which format) for a worktree by scanning
  * for a known env file in precedence order, falling back to creating `.env.local`.
+ * A file that must not be written ({@link envFileProblem}) is passed over.
  * fs-reading, so main/CLI only — never the renderer.
  */
 export function detectInjectionTarget(worktreePath: string): { targetFile: string; format: InjectionFormat } {
   const base = resolve(worktreePath);
-  const found = DETECTION_ORDER.find((candidate) => existsSync(resolve(base, candidate.targetFile)));
+  const found = DETECTION_ORDER.find(
+    ({ targetFile }) => existsSync(resolve(base, targetFile)) && envFileProblem(base, targetFile) === null
+  );
   return found ?? DETECTION_FALLBACK;
 }
 
@@ -146,6 +186,12 @@ export async function injectConnection(
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
       throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`);
+    }
+    // Detection already passes these over, so only its fallback can still be one. A file
+    // chosen explicitly may be tracked (the project's own call), but never lead elsewhere.
+    const problem = injection.autoDetect || leavesWorktree(base, targetFile) ? envFileProblem(base, targetFile) : null;
+    if (problem !== null) {
+      throw new RefusalError(`refusing to write the connection string: ${problem}`);
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {
