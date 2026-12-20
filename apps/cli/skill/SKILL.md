@@ -82,7 +82,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   again.
 - **"no connection string found"** — the repo has no setup and no `DATABASE_URL`. Ask the
   user for the base database's URL, then `branchkit init --url <url> --json` saves it for
-  every worktree (`--env-file` and `--env-key` when the app reads something other than
+  every worktree (`--env-path` and `--env-key` when the app reads something other than
   `DATABASE_URL` from `.env.local`). The saved setup wins over `$DATABASE_URL`; `--url`
   wins over both.
 - **"is a Branchkit branch database, not your base"** means `DATABASE_URL` in the

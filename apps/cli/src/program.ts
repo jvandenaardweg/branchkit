@@ -30,6 +30,9 @@ class CommandExitError extends Error {
 
 export function defaultIo(): Io {
   return {
+    async choose(title, notes, choices, initial) {
+      return (await import("./init")).chooseInline(this, title, notes, choices, initial);
+    },
     color: process.stdout.isTTY && !process.env.NO_COLOR,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
     async confirm(prompt, question = "Continue?") {
@@ -78,7 +81,8 @@ export function buildProgram(io: Io): Command {
   program
     .command("init")
     .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
-    .option("--env-file <path>", "the env file to write in each worktree, e.g. .env.local (default: detected per worktree)")
+    // Not --env-file: node takes that flag for itself, even after the script name.
+    .option("--env-path <path>", "the env file to write in each worktree, e.g. .env.local (default: detected per worktree)")
     .option("--env-key <name>", "the variable to set in it (default: DATABASE_URL)")
     .option("--no-snapshot", "don't build the first snapshot now; the first `new` does")
     .action(

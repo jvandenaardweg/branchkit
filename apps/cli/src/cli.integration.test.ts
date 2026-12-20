@@ -299,24 +299,31 @@ suite("standalone CLI against a real Postgres", () => {
       execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "choice"]);
     }, 60_000);
 
-    it("run on a terminal: asks, and no means the shared database from then on", async () => {
+    it("run on a terminal: asks until an answer is given, and remembers only that", async () => {
       const asked = join(tmp, "asked");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "asked", asked]);
-      const prompts: string[] = [];
+      const answers = [null, "later", "base"];
+      const prompts: Array<{ initial: string; title: string }> = [];
+      const errors: string[] = [];
       const io: Io = {
-        color: false,
-        confirm: (prompt, question) => {
-          prompts.push(`${prompt} ${question}`);
-          return Promise.resolve(false);
+        choose: (title, _notes, choices, initial = 0) => {
+          prompts.push({ initial: String(choices[initial].value), title });
+          return Promise.resolve((answers.shift() ?? null) as never);
         },
-        err: () => undefined,
+        color: false,
+        confirm: () => Promise.reject(new Error("not asked this way")),
+        err: (line) => errors.push(line),
         interactive: true,
         out: () => undefined,
       };
       const run = (): Promise<number> => runCli(["--worktree", asked, "run", "--", process.execPath, "-e", ""], io);
 
-      expect([await run(), await run()]).toEqual([0, 0]);
-      expect(prompts).toEqual([expect.stringContaining("Create one?")]);
+      // Backing out runs nothing. "Not now" runs on the base and settles nothing, so the next run asks
+      // again. "Shared" is remembered: the last run asks nothing.
+      expect([await run(), await run(), await run(), await run()]).toEqual([2, 0, 0, 0]);
+      expect(prompts).toEqual(Array.from({ length: 3 }, () => ({ initial: "later", title: "Which database should this worktree use?" })));
+      expect(errors.filter((line) => line.includes("remembered for this worktree"))).toHaveLength(1);
+      expect(errors.join("\n")).toContain("no database chosen");
       expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}asked`);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", asked]);
       execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "asked"]);
@@ -652,6 +659,28 @@ suite("standalone CLI against a real Postgres", () => {
     expect(names).toContain("e2e_app");
   }, 60_000);
 
+  it("rm, reset and checkpoint save: say so when there is no database, and create none", async () => {
+    const again = await cli("rm", "--yes", "--worktree", feature);
+    expect(again).toMatchObject({ code: 0, json: { checkpoints: [], dropped: null } });
+
+    const reset = await cli("reset", "--yes", "--worktree", feature);
+    expect(reset.code).toBe(2);
+    expect(reset.err.join("\n")).toMatch(/no database of its own to reset — `branchkit new`/);
+    const save = await cli("checkpoint", "save", "x", "--worktree", feature);
+    expect(save.code).toBe(2);
+    expect(save.err.join("\n")).toMatch(/no database of its own to checkpoint/);
+    expect(await dbNames()).not.toContain(FEATURE_DB);
+
+    const primary = join(tmp, "repo");
+    expect(await cli("rm", "--yes", "--worktree", primary)).toMatchObject({ code: 0, json: { dropped: null } });
+    for (const verb of ["save", "restore", "rm"]) {
+      const refused = await cli("checkpoint", verb, "x", "--yes", "--worktree", primary);
+      expect(refused.code).toBe(2);
+      expect(refused.err.join("\n")).toMatch(/primary checkout works on the base database e2e_app, which has no checkpoints/);
+    }
+    expect(await cli("checkpoint", "ls", "--worktree", primary)).toMatchObject({ code: 0, json: { checkpoints: [] } });
+  }, 60_000);
+
   /** Answer the guided setup with `keys`; the frames it drew and what it printed come back. */
   async function guided(
     keys: Key[],
@@ -805,7 +834,7 @@ suite("standalone CLI against a real Postgres", () => {
   it("init off a terminal: takes flags, and refuses what it can't use without saving", async () => {
     rmSync(settingsFile(), { force: true });
     execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env.local"]);
-    const tracked = await cli("init", "--env-file", ".env.local", "--worktree", feature);
+    const tracked = await cli("init", "--env-path", ".env.local", "--worktree", feature);
     execFileSync("git", ["-C", feature, "reset", "-q"]);
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
     const remote = await cli("init", "--url", "postgres://db.example.com/app", "--worktree", feature);
@@ -816,7 +845,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(remote.err.join("\n")).toMatch(/remote host/);
     expect(existsSync(settingsFile())).toBe(false);
 
-    const ok = await cli("init", "--env-file", ".env.local", "--env-key", "PG_URL", "--url", uriFor("e2e_app"), "--worktree", feature);
+    const ok = await cli("init", "--env-path", ".env.local", "--env-key", "PG_URL", "--url", uriFor("e2e_app"), "--worktree", feature);
     expect(ok.code, ok.err.join("\n")).toBe(0);
     expect(ok.json).toMatchObject({ base: "e2e_app", envFile: ".env.local", envKey: "PG_URL", settings: settingsFile() });
     rmSync(settingsFile());

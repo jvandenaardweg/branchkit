@@ -34,7 +34,8 @@ import { formatSize } from "./tree";
 export type InitOutcome = "interrupted" | "saved" | "skipped";
 
 export interface InitOptions {
-  envFile?: string;
+  /** commander's `--env-path`: the env file to write in each worktree. */
+  envPath?: string;
   envKey?: string;
   /** Started by bare `branchkit`, which goes on without a setup when this one is skipped. */
   firstRun?: boolean;
@@ -239,6 +240,20 @@ class Screen {
   }
 }
 
+/** Ask one question below the shell prompt, with the setup's chooser; null when the user backed out. */
+export async function chooseInline<T>(io: Io, title: string, notes: string[], choices: Array<Choice<T>>, initial = 0): Promise<T | null> {
+  const terminal = processTerminal(io, { inline: true });
+  const screen = new Screen(terminal);
+  terminal.enter();
+  try {
+    const picked = await screen.choose(title, notes, choices, initial);
+    screen.keep();
+    return picked;
+  } finally {
+    terminal.leave();
+  }
+}
+
 /** Run `work` with its steps and progress on one redrawn line. Keys are not read meanwhile, so ctrl+c interrupts it. */
 async function withProgress(terminal: Terminal, title: string, work: (onEvent: OnEvent) => Promise<void>): Promise<void> {
   const activity = startActivity(title, Date.now());
@@ -300,7 +315,7 @@ class Setup {
     const savedFile = saved && !saved.injection.autoDetect ? (saved.injection.targetFile ?? null) : null;
     const setup = new Setup(globals, mainWorktreeRoot, path, {
       base: null,
-      envFile: opts.envFile ?? savedFile,
+      envFile: opts.envPath ?? savedFile,
       envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
       pgBinDir: saved?.pgBinDir,
     });

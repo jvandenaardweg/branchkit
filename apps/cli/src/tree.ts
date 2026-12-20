@@ -281,7 +281,7 @@ function status(db: TreeDb): { style: Style; text: string } | null {
 }
 
 /** Cut from the middle: a row starts with its branch and ends with the directory's own name. */
-function shorten(text: string, width: number): string {
+export function shorten(text: string, width: number): string {
   if (text.length <= width) {
     return text;
   }
@@ -310,6 +310,8 @@ function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
 
 /** The tree as a header line and one drawn row per database, in display order. */
 export interface TreeView {
+  /** What `header` says, one fact each and unstyled, for a caller that has to fit it to a width. */
+  facts: string[];
   header: string;
   rows: Array<{ db: TreeDb; text: string }>;
 }
@@ -355,12 +357,20 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
   const body = rows.map((r) => ({ db: r.db, text: drawRow(r) }));
 
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
-  const summary = [
-    options.server,
+  const facts = [
+    options.project,
+    // The server line can carry the Postgres version as a fact of its own.
+    ...options.server.split("  ·  "),
     `${plural(dbs.length - checkpoints, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
     formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
-  ].join("  ·  ");
-  return { header: `${paint("bold", options.project)}  ${paint("dim", `·  ${summary}`)}`, rows: body };
+  ];
+  return { facts, header: headerLine(facts, paint), rows: body };
+}
+
+/** The header's facts as one line: the project in bold, the rest dim. */
+export function headerLine(facts: string[], paint: (style: "bold" | "dim", text: string) => string, separator = "  ·  "): string {
+  const [project = "", ...rest] = facts;
+  return `${paint("bold", project)}${paint("dim", rest.map((fact) => `${separator}${fact}`).join(""))}`;
 }
 
 /** The interactive view's tree: fixed columns under a header row, the worktree path last so it is the one cut short. */
@@ -428,5 +438,6 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
       ].join("  "),
     };
   });
-  return { columns, header: treeView(dbs, options).header, rows };
+  const { facts, header } = treeView(dbs, options);
+  return { columns, facts, header, rows };
 }
