@@ -23,6 +23,8 @@ import {
 } from "@branchkit/core/worktree-naming";
 import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
 
+import { takeEnd, takeStart, textWidth } from "./text-width";
+
 /** A linked worktree, and the database it works on. */
 export interface WorktreeUse {
   branch: string | null;
@@ -343,11 +345,11 @@ function status(db: TreeDb): { style: Style; text: string } | null {
 
 /** Cut from the middle: a row starts with its branch and ends with the directory's own name. */
 export function shorten(text: string, width: number): string {
-  if (text.length <= width) {
+  if (textWidth(text) <= width) {
     return text;
   }
   const tail = Math.ceil((width - 1) / 2);
-  return `${text.slice(0, width - 1 - tail)}…${text.slice(-tail)}`;
+  return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -398,22 +400,22 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
     // A worktree's row says what it uses in its detail, where a database says its role.
     status: db.role === "worktree" ? null : status(db),
   }));
-  const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + r.name.length));
+  const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + textWidth(r.name)));
   const sizeWidth = Math.max(...rows.map((r) => r.size.length));
   const here = "  ← here";
   const tailWidth = Math.max(...rows.map((r) => (r.status ? r.status.text.length + 2 : 0) + (r.db.current ? here.length : 0)));
   const room = options.columns === undefined ? Number.POSITIVE_INFINITY : options.columns - nameWidth - sizeWidth - 4 - tailWidth;
-  const detailWidth = Math.min(Math.max(...rows.map((r) => r.detail.length)), Math.max(room, 16));
+  const detailWidth = Math.min(Math.max(...rows.map((r) => textWidth(r.detail))), Math.max(room, 16));
 
   const drawRow = (r: (typeof rows)[number]): string => {
     const { char, style } = glyph(r.db);
     const shortened = shorten(r.detail, detailWidth);
-    const namePad = " ".repeat(nameWidth - r.prefix.length - 2 - r.name.length);
+    const namePad = " ".repeat(nameWidth - r.prefix.length - 2 - textWidth(r.name));
     const tail = `${r.status ? `  ${paint(r.status.style, r.status.text)}` : ""}${r.db.current ? paint("green", here) : ""}`;
     return [
       `${paint("dim", r.prefix)}${paint(style, char)} ${r.db.current ? paint("bold", r.name) : r.name}${namePad}`,
       paint("dim", r.size.padStart(sizeWidth)),
-      `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - shortened.length)}${tail}`,
+      `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - textWidth(shortened))}${tail}`,
     ].join("  ");
   };
   const body = rows.map((r) => ({ db: r.db, text: drawRow(r) }));
@@ -446,7 +448,7 @@ export interface TableView extends TreeView {
 const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
 
 /** Cut from the end, keeping the start of a name (which carries the project and branch). */
-const cut = (text: string, width: number): string => (text.length <= width ? text : `${text.slice(0, Math.max(0, width - 1))}…`);
+const cut = (text: string, width: number): string => (textWidth(text) <= width ? text : `${takeStart(text, width - 1)}…`);
 
 export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const paint = (style: Style, text: string): string =>
@@ -471,7 +473,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const ageWidth = Math.max(3, ...cells.map((c) => c.age.length));
   const statusWidth = Math.max(6, ...cells.map((c) => c.status.length));
   // A name column never takes more than ~45% of the width, so the status always fits.
-  const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + c.name.length));
+  const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + textWidth(c.name)));
   const nameWidth = Math.min(naturalName, Math.max(24, Math.floor(width * 0.45)));
   const worktreeWidth = Math.max(8, width - nameWidth - sizeWidth - ageWidth - statusWidth - 8);
 
@@ -484,10 +486,10 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const rows = cells.map((c) => {
     const { char, style } = glyph(c.db);
     const name = cut(c.name, nameWidth - c.prefix.length - 2);
-    const pad = " ".repeat(nameWidth - c.prefix.length - 2 - name.length);
+    const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
     const pillText = c.pill?.text ?? "";
     const statusText = `${c.pill ? paint(c.pill.style, pillText) : ""}${c.status.slice(pillText.length)}`;
-    const worktree = c.worktree.length > worktreeWidth ? shorten(c.worktree, worktreeWidth) : c.worktree;
+    const worktree = shorten(c.worktree, worktreeWidth);
     return {
       db: c.db,
       text: [

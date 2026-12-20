@@ -47,6 +47,7 @@ import {
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { buildContext, type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout } from "./context";
 import { envFor, familyOf, findEnvRefs, type RedirectResult, redirectEnvFiles } from "./env-refs";
+import { padEnd, textWidth } from "./text-width";
 import { buildTree, formatAge, renderTree, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
@@ -150,11 +151,11 @@ function print(globals: Globals, io: Io, result: Record<string, unknown>, human:
 }
 
 function table(rows: string[][]): string {
-  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => textWidth(row[column]))));
   return rows
     .map((row) =>
       row
-        .map((cell, column) => cell.padEnd(widths[column]))
+        .map((cell, column) => padEnd(cell, widths[column]))
         .join("  ")
         .trimEnd()
     )
