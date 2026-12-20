@@ -11,6 +11,7 @@ import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 import { clip, fieldText, wrap } from "./init-view";
 import type { Key } from "./interactive";
 import type { ToolsIssue } from "./pg-tools";
+import { takeStart, textWidth } from "./text-width";
 import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, type TreeDb } from "./tree";
 
 export type ActionId =
@@ -520,16 +521,16 @@ export function foldActions<T extends { key: string; label: string }>(actions: T
 
 /** The header within `width`: first set closer, then whole facts go from the end, so nothing reads as a typo. */
 function fitHeader(facts: string[], width: number, paint: Parameters<typeof headerLine>[1]): string {
-  if (facts.join("  ·  ").length <= width) {
+  if (textWidth(facts.join("  ·  ")) <= width) {
     return headerLine(facts, paint);
   }
   let count = facts.length;
-  while (count > 1 && facts.slice(0, count).join(" · ").length > width) {
+  while (count > 1 && textWidth(facts.slice(0, count).join(" · ")) > width) {
     count -= 1;
   }
-  return count > 1 || (facts[0] ?? "").length <= width
+  return count > 1 || textWidth(facts[0] ?? "") <= width
     ? headerLine(facts.slice(0, count), paint, " · ")
-    : paint("bold", `${(facts[0] ?? "").slice(0, Math.max(0, width - 1))}…`);
+    : paint("bold", `${takeStart(facts[0] ?? "", width - 1)}…`);
 }
 
 /**
@@ -541,7 +542,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
     frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
   const width = lineWidth(frame.width);
-  const fold = (text: string): string[] => (text.length <= width ? [text] : wrap(text, width));
+  const fold = (text: string): string[] => (textWidth(text) <= width ? [text] : wrap(text, width));
   // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide.
   const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
   const actionRows = foldActions(frame.actions, frame.width);
@@ -586,7 +587,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
   // Under the row gutter, like the names above it.
-  const hint = (frame.empty ?? []).flatMap((line) => (line.length <= width - 4 ? [line] : wrap(line, Math.max(8, width - 4))));
+  const hint = (frame.empty ?? []).flatMap((line) => (textWidth(line) <= width - 4 ? [line] : wrap(line, Math.max(8, width - 4))));
   // Never at the cost of a row, nor of the panel: only into room the tree leaves free.
   const hintFits = hint.length > 0 && panelHeight === DETAIL_HEIGHT && frame.rows.length + 1 + hint.length <= room;
   const empty = hintFits ? ["", ...hint.map((line) => `    ${paint("dim", line)}`)] : [];
@@ -633,14 +634,14 @@ function promptLines(prompt: Prompt, paint: (style: Parameters<typeof styleText>
       return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
     }
     case "input": {
-      const room = Math.max(1, width - prompt.label.length - 3);
+      const room = Math.max(1, width - textWidth(prompt.label) - 3);
       const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
-      const fits = prompt.label.length + 2 + Math.min(prompt.value.length, room) + 3 + INPUT_HELP.length <= width;
+      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + INPUT_HELP.length <= width;
       return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
     }
     default: {
       const style = prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim";
-      return (prompt.text.length <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(style, line));
+      return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(style, line));
     }
   }
 }

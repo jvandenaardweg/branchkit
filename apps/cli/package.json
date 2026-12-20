@@ -19,6 +19,7 @@
     "@branchkit/core": "workspace:*",
     "@branchkit/node": "workspace:*",
     "commander": "^15.0.0",
+    "fast-string-width": "^3.0.2",
     "pg": "^8.22.0",
     "pg-connection-string": "^2.14.0"
   },

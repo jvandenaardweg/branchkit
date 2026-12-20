@@ -6,7 +6,6 @@
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { stripVTControlCharacters } from "node:util";
 
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
@@ -29,6 +28,7 @@ import {
 import { painter, SOURCE_LABELS } from "./init-view";
 import { installedToolMajors } from "./pg-tools";
 import { type CliSettings, readSettings, settingsPath, shownSettingsPath } from "./settings";
+import { textWidth } from "./text-width";
 
 interface Value<T> {
   /** Where the value comes from, as a word a script can match. */
@@ -180,8 +180,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
       ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
       : []),
   ];
-  const visible = (text: string): number => stripVTControlCharacters(text).length;
-  const width = Math.max(...rows.map((row) => visible(row[1])));
+  const width = Math.max(...rows.map((row) => textWidth(row[1])));
   const setup = config.problem
     ? paint("red", "the saved setup can't be read")
     : config.saved
@@ -191,7 +190,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     `${paint("bold", config.project)}  ${paint("dim", setup)}`,
     "",
     ...rows.map(([label, value, note]) =>
-      `  ${label.padEnd(18)}${value}${note === "" ? "" : `${" ".repeat(width - visible(value))}  ${paint("dim", note)}`}`.trimEnd()
+      `  ${label.padEnd(18)}${value}${note === "" ? "" : `${" ".repeat(width - textWidth(value))}  ${paint("dim", note)}`}`.trimEnd()
     ),
     "",
     ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${reason}`)] : [])),

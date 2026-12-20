@@ -6,6 +6,7 @@ import { stripVTControlCharacters, styleText } from "node:util";
 
 import type { ConnectionCandidate } from "./context";
 import type { ToolsIssue } from "./pg-tools";
+import { graphemes, padEnd, takeStart, textWidth } from "./text-width";
 import { formatSize } from "./tree";
 
 export type Paint = (style: Parameters<typeof styleText>[0], text: string) => string;
@@ -96,7 +97,7 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
     const { files, keys } = summary.alsoRedirected;
     rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);
   }
-  const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => visibleLength(row[1])), 0);
+  const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => textWidth(row[1])), 0);
   const keys = (...pairs: Array<[string, string]>): string => pairs.map(([key, label]) => keycap(paint, color, key, label)).join("   ");
   const usable = base !== null && base.problem === null;
   const question = usable
@@ -125,10 +126,10 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
         // A note too long for the terminal continues on a line of its own, under the notes: when that makes it fit.
         const cut = row[2].lastIndexOf(", ");
         const [head, rest] = [row[2].slice(0, cut), row[2].slice(cut + 2)];
-        const room = width - 21 - Math.max(valueWidth, visibleLength(row[1]));
+        const room = width - 21 - Math.max(valueWidth, textWidth(row[1]));
         // A painted note is left whole: cutting it would cut its colour codes apart.
-        const whole = row[2].length <= room || cut === -1 || visibleLength(row[2]) !== row[2].length;
-        return whole || Math.max(head.length, rest.length) > room
+        const whole = textWidth(row[2]) <= room || cut === -1 || stripVTControlCharacters(row[2]) !== row[2];
+        return whole || Math.max(textWidth(head), textWidth(rest)) > room
           ? [row]
           : [
               [row[0], row[1], head],
@@ -136,7 +137,7 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
             ];
       })
       .map(([label, value, note]) =>
-        `  ${label.padEnd(16)}${value}${note === "" ? "" : `${" ".repeat(Math.max(0, valueWidth - visibleLength(value)))}   ${paint("dim", note)}`}`.trimEnd()
+        `  ${label.padEnd(16)}${value}${note === "" ? "" : `${" ".repeat(Math.max(0, valueWidth - textWidth(value)))}   ${paint("dim", note)}`}`.trimEnd()
       ),
     "",
     ...(summary.branchPattern ? [`  Branch databases will be named  ${paint("magenta", summary.branchPattern)}`, ""] : []),
@@ -161,7 +162,7 @@ const CHOICES_SHOWN = 10;
 export function choiceLines<T>(title: string, notes: string[], choices: Array<Choice<T>>, selected: number, color: boolean): string[] {
   const paint = painter(color);
   const top = Math.max(0, Math.min(selected - Math.floor(CHOICES_SHOWN / 2), choices.length - CHOICES_SHOWN));
-  const width = Math.max(...choices.filter((choice) => choice.note).map((choice) => choice.label.length), 0);
+  const width = Math.max(...choices.filter((choice) => choice.note).map((choice) => textWidth(choice.label)), 0);
   return [
     "",
     paint("bold", title),
@@ -169,7 +170,7 @@ export function choiceLines<T>(title: string, notes: string[], choices: Array<Ch
     "",
     ...choices.slice(top, top + CHOICES_SHOWN).map((choice, index) => {
       const here = top + index === selected;
-      const label = choice.note ? choice.label.padEnd(width) : choice.label;
+      const label = choice.note ? padEnd(choice.label, width) : choice.label;
       return `${here ? paint("cyan", "❯") : " "} ${here ? paint("bold", label) : label}${choice.note ? `  ${paint("dim", choice.note)}` : ""}`;
     }),
     ...(choices.length > CHOICES_SHOWN ? [paint("dim", `  (${selected + 1}/${choices.length})`)] : []),
@@ -185,19 +186,39 @@ export function choiceLines<T>(title: string, notes: string[], choices: Array<Ch
 }
 
 /**
- * A text field's value in `room` cells, the one under the cursor inverted (the last cell is the cursor's
+ * A text field's value in `room` columns, the one under the cursor inverted (the last cell is the cursor's
  * when it is at the end). A longer value shows the part around the cursor, with … where it goes on.
  */
 export function fieldText(value: string, cursor: number, room: number, paint: Paint): string {
-  const cells = `${value} `;
+  const cells = graphemes(`${value} `);
   const size = Math.max(3, room);
-  const start = cells.length <= size ? 0 : Math.max(0, Math.min(cursor - (size - 2), cells.length - size));
-  const end = Math.min(cells.length, start + size);
+  let offset = 0;
+  const at = cells.findIndex((cell) => {
+    offset += cell.length;
+    return offset > cursor;
+  });
+  const widthOf = (from: number, to: number): number => textWidth(cells.slice(from, to).join(""));
   // The cursor is never on a cell that an ellipsis replaces: the window keeps one cell on either side of it.
-  const window = cells.slice(start, end);
-  const shown = `${start > 0 ? "…" : window.slice(0, 1)}${window.slice(1, -1)}${end < cells.length ? "…" : window.slice(1).slice(-1)}`;
-  const at = cursor - start;
-  return `${shown.slice(0, at)}${paint("inverse", shown[at])}${shown.slice(at + 1)}`;
+  let start = 0;
+  let end = cells.length;
+  if (widthOf(start, end) > size) {
+    while (start < at && widthOf(start, at + 2) > size) {
+      start += 1;
+    }
+    end = Math.min(cells.length, at + 2);
+    while (end < cells.length && widthOf(start, end + 1) <= size) {
+      end += 1;
+    }
+  }
+  return cells
+    .slice(start, end)
+    .map((cell, index, window) => {
+      if (start + index === at) {
+        return paint("inverse", cell);
+      }
+      return (index === 0 && start > 0) || (index === window.length - 1 && end < cells.length) ? "…" : cell;
+    })
+    .join("");
 }
 
 export function inputLines(
@@ -225,14 +246,12 @@ export function inputLines(
   ];
 }
 
-const visibleLength = (text: string): number => stripVTControlCharacters(text).length;
-
 /** Break `text` at spaces into lines of at most `width` (a longer word gets its own line). */
 export function wrap(text: string, width: number): string[] {
   const lines: string[] = [];
   for (const word of text.split(/\s+/)) {
     const line = lines.at(-1);
-    if (line !== undefined && line.length + 1 + word.length <= width) {
+    if (line !== undefined && textWidth(line) + 1 + textWidth(word) <= width) {
       lines[lines.length - 1] = `${line} ${word}`;
     } else {
       lines.push(word);
@@ -241,17 +260,23 @@ export function wrap(text: string, width: number): string[] {
   return lines;
 }
 
-/** Cut a drawn line to `width` visible characters, keeping its colour codes: a wrapped line would break the redraw. */
+/** Cut a drawn line to `width` columns, keeping its colour codes: a wrapped line would break the redraw. */
 export function clip(line: string, width: number): string {
   let room = width;
+  // The colour codes are the odd parts.
   // eslint-disable-next-line no-control-regex
-  return line.replace(/(\u001B\[[0-9;]*m)|[\s\S]/gu, (match, code: string | undefined) => {
-    if (code !== undefined) {
-      return match;
-    }
-    room -= 1;
-    return room >= 0 ? match : "";
-  });
+  const parts = line.split(/(\u001B\[[0-9;]*m)/);
+  return parts
+    .map((part, index) => {
+      if (index % 2 === 1) {
+        return part;
+      }
+      const shown = takeStart(part, room);
+      // Once something is cut, nothing after it may fill the column a wide character left free.
+      room = shown === part ? room - textWidth(part) : 0;
+      return shown;
+    })
+    .join("");
 }
 
 interface LeftBehind {
