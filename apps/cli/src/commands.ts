@@ -6,9 +6,9 @@
  * stdout carries the result (one JSON object with --json); progress goes to stderr.
  */
 import { execFile, spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { constants, homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -54,8 +54,8 @@ export interface Io {
   color: boolean;
   /** The terminal's width; undefined when `out` is not a terminal. */
   columns?: number;
-  /** Ask a yes/no question; refuses (throws) when there is no terminal to ask on. */
-  confirm(prompt: string): Promise<boolean>;
+  /** Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on. */
+  confirm(prompt: string, question?: string): Promise<boolean>;
   err(line: string): void;
   /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
   interactive?: boolean;
@@ -172,6 +172,38 @@ function assertBranchWorktree(target: Target): void {
   }
 }
 
+/**
+ * Where a worktree remembers that it uses the shared base database on purpose. It sits in
+ * the worktree's own git admin directory, like its link, so it goes when the worktree does.
+ */
+async function sharedChoiceFile(worktreePath: string): Promise<string> {
+  return join(dirname((await readWorktreeIdentity(worktreePath)).tokenFile), "branchkit-use-base");
+}
+
+/**
+ * Which database this worktree uses: its own when there is one, the base when that was
+ * chosen, else null. Null is a question for the user, never a reason to create one.
+ */
+async function chosenDb(target: Target): Promise<string | null> {
+  if ((await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName)) {
+    return target.dbName;
+  }
+  return existsSync(await sharedChoiceFile(target.worktreePath)) ? target.naming.baseDbName : null;
+}
+
+/** Remember that this worktree uses the base, and point its settings there. */
+async function chooseBase(target: Target, io: Io): Promise<RedirectResult> {
+  writeFileSync(await sharedChoiceFile(target.worktreePath), "");
+  const result = await redirectWorktree(target, target.naming.baseDbName, target.worktreePath);
+  reportRedirect(result, target.naming.baseDbName, io);
+  return result;
+}
+
+const undecided = (target: Target): RefusalError =>
+  new RefusalError(
+    `this worktree has no database of its own. Ask the user which one to use: \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`
+  );
+
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
   envFile: string | null;
@@ -203,14 +235,16 @@ export async function provisionAt(context: CliContext, dbName: string, worktreeP
     worktreePath,
   });
   const redirect = worktreePath === "" ? { changed: [], left: [] } : await redirectWorktree(context, dbName, worktreePath);
+  if (worktreePath !== "") {
+    rmSync(await sharedChoiceFile(worktreePath), { force: true });
+  }
   return { envFile: outcome.wroteFile ?? null, name: dbName, url: outcome.connectionString, ...redirect };
 }
 
-/** Provision this invocation's worktree, saying which other settings were changed and which could not be. */
-async function provision(target: Target, io: Io, destructive: boolean): Promise<Provisioned> {
-  const result = await provisionAt(target, target.dbName, target.worktreePath, destructive);
+/** Say which settings were changed and which could not be. */
+function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
   for (const { file, keys } of result.changed) {
-    io.err(`${file}: ${keys.join(", ")} → ${target.dbName}`);
+    io.err(`${file}: ${keys.join(", ")} → ${dbName}`);
   }
   for (const { file, key, overriddenIn, reason } of result.left) {
     io.err(
@@ -219,6 +253,12 @@ async function provision(target: Target, io: Io, destructive: boolean): Promise<
         : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``
     );
   }
+}
+
+/** Provision this invocation's worktree, saying which other settings were changed and which could not be. */
+async function provision(target: Target, io: Io, destructive: boolean): Promise<Provisioned> {
+  const result = await provisionAt(target, target.dbName, target.worktreePath, destructive);
+  reportRedirect(result, target.dbName, io);
   return result;
 }
 
@@ -312,6 +352,24 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
   });
 }
 
+/** `use-base` — keep this worktree on the shared base database, and remember that so nothing asks again. */
+export function runUseBase(globals: Globals, io: Io): Promise<void> {
+  return withTarget(globals, io, async (target) => {
+    assertBranchWorktree(target);
+    if ((await chosenDb(target)) === target.dbName) {
+      throw new RefusalError(`this worktree has its own database, ${target.dbName} — \`branchkit rm\` drops it first`);
+    }
+    const result = await chooseBase(target, io);
+    const { baseDbName } = target.naming;
+    print(
+      globals,
+      io,
+      { name: baseDbName, ...result },
+      `this worktree uses the shared ${baseDbName} — \`branchkit new\` gives it its own database`
+    );
+  });
+}
+
 /** The variables that lead a command started in `cwd` to `target`'s database. */
 async function branchEnv(target: Target, cwd: string, io: Io): Promise<Record<string, string>> {
   const url = target.connectionStringForDb(target.dbName);
@@ -334,8 +392,9 @@ async function branchEnv(target: Target, cwd: string, io: Io): Promise<Record<st
 
 /**
  * `run -- <command>` — start a command with every variable that leads to this project's
- * database leading to this worktree's, creating that database when it is missing. In the
- * primary checkout it starts the command as it is, so a shared script can always use it.
+ * database leading to the one this worktree uses. While that is undecided it asks, and
+ * refuses when there is no terminal to ask on. In the primary checkout it starts the
+ * command as it is, so a shared script can always use it.
  * Resolves to the command's own exit code.
  */
 export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
@@ -346,13 +405,24 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
   let tag = "";
   // The connection is closed before the command starts: it may run for hours.
   await withTarget(globals, io, async (target) => {
-    if (!(await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName)) {
-      await prepareSnapshot(target, io, false);
-      await ensureWorktreeDb(target.ctx, target.dbName, (await worktreeLinkAt(target.worktreePath)) ?? undefined);
+    let dbName = await chosenDb(target);
+    if (dbName === null) {
+      if (!io.interactive) {
+        throw undecided(target);
+      }
+      const { baseDbName } = target.naming;
+      if (await io.confirm(`This worktree has no database of its own; no keeps it on the shared ${baseDbName}.`, "Create one?")) {
+        await prepareSnapshot(target, io, false);
+        await ensureWorktreeDb(target.ctx, target.dbName, (await worktreeLinkAt(target.worktreePath)) ?? undefined);
+        dbName = target.dbName;
+      } else {
+        await chooseBase(target, io);
+        dbName = baseDbName;
+      }
     }
-    env = await branchEnv(target, process.cwd(), io);
-    tag = runTag(target.dbName);
-    io.err(`${command[0]} runs on ${target.dbName} (${Object.keys(env).join(", ")})`);
+    env = await branchEnv({ ...target, dbName }, process.cwd(), io);
+    tag = runTag(dbName);
+    io.err(`${command[0]} runs on ${dbName} (${Object.keys(env).join(", ")})`);
   });
   // Unless the user named it: lets `check` recognize its connections on a server in a container.
   const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
@@ -366,12 +436,13 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
     return;
   }
   await withTarget(globals, io, async (target) => {
-    if (!(await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName)) {
-      throw new RefusalError("this worktree has no database yet — run `branchkit new`");
+    const dbName = await chosenDb(target);
+    if (dbName === null) {
+      throw undecided(target);
     }
-    const env = await branchEnv(target, process.cwd(), io);
+    const env = await branchEnv({ ...target, dbName }, process.cwd(), io);
     const lines = Object.entries(env).map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
-    print(globals, io, { database: target.dbName, env }, lines.join("\n"));
+    print(globals, io, { database: dbName, env }, lines.join("\n"));
   });
 }
 
@@ -381,7 +452,7 @@ const plural = (count: number, noun: string): string => `${count} ${noun}${count
 
 /**
  * `check` — ask the server which database the processes of this worktree really have
- * open. Fails unless they are on this worktree's own database; `wait` (seconds) gives
+ * open. Fails unless they are on the one this worktree uses; `wait` (seconds) gives
  * the app time to start.
  */
 export async function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<void> {
@@ -393,9 +464,16 @@ export async function runCheck(globals: Globals, io: Io, opts: { wait?: number }
       checkoutRoot(context.worktreePath),
       listWorktreesWithTokens(context.mainWorktreeRoot),
     ]);
-    const expected = context.isPrimaryCheckout
-      ? naming.baseDbName
-      : (await resolveWorktreeDb({ connector, naming, worktreePath: context.worktreePath })).match.dbName;
+    let expected = naming.baseDbName;
+    if (!context.isPrimaryCheckout) {
+      const { match } = await resolveWorktreeDb({ connector, naming, worktreePath: context.worktreePath });
+      const target = { ...context, dbName: match.dbName };
+      const chosen = await chosenDb(target);
+      if (chosen === null) {
+        throw undecided(target);
+      }
+      expected = chosen;
+    }
     const baseUrl = context.connectionStringForDb(naming.baseDbName);
     const { port } = pgConnectionParams(baseUrl);
     const targets = connectionTargets(baseUrl);
@@ -430,7 +508,7 @@ export async function runCheck(globals: Globals, io: Io, opts: { wait?: number }
       none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
       ok: `${expected} is what this worktree really uses`,
       unknown: `this worktree is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
-      wrong: `this worktree uses ${verdict.wrong.join(", ")}, not its own ${expected} — run \`branchkit new\` and restart the app, or start it with \`branchkit run -- <command>\``,
+      wrong: `this worktree uses ${verdict.wrong.join(", ")}, not ${expected} — run \`branchkit ${expected === naming.baseDbName ? "use-base" : "new"}\` and restart the app, or start it with \`branchkit run -- <command>\``,
     }[verdict.state];
     const lines = [
       `${verdict.state === "ok" ? "✓" : "✗"} ${answer}`,
@@ -619,7 +697,12 @@ export async function runTree(globals: Globals, io: Io): Promise<void> {
       server,
     });
     const missing = currentDb !== null && !databases.some((db) => db.current);
-    print(globals, io, { databases }, missing ? `${human}\n\nThis worktree has no database yet — run \`branchkit new\`.` : human);
+    print(
+      globals,
+      io,
+      { databases },
+      missing ? `${human}\n\nThis worktree has no database of its own — \`branchkit new\` creates one.` : human
+    );
   } finally {
     await context.dispose();
   }

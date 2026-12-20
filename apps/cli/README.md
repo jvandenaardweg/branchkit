@@ -7,7 +7,7 @@ config, no bundled binaries. It lives beside `apps/desktop` and shares only
 ```bash
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
-branchkit new                    # this worktree's own database + DATABASE_URL in .env.local
+branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
@@ -20,7 +20,8 @@ branchkit rm                     # drop the database and its checkpoints
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
 | `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into `.env.local`. | no |
-| `run -- <command>` | Run a command with every variable that leads to the base leading to this worktree's database; creates it if missing. | no |
+| `use-base` | Keep this worktree on the shared base, and remember that. | no |
+| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
@@ -81,6 +82,16 @@ plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`x
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
 destructive key asks `[y/N]` first. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `tree`, so scripts and agents see no change.
+
+## Optional, and your choice
+
+A worktree gets its own database when you say so. Often you only find out halfway that a
+branch needs one, so nothing creates it in advance, and `branchkit new` works at any moment.
+Until you choose, `run` asks on a terminal. Off one, `run`, `env` and `check` exit 2 and say
+which question to put to the user, which is what an agent sees. `branchkit use-base` is the
+other answer: the worktree stays on the shared base, its settings lead there, and nothing
+asks again. That choice lives in the worktree's git admin directory, so it goes with the
+worktree, and `new` replaces it. After `rm` the question is open again.
 
 ## Fitting your setup
 
@@ -188,9 +199,11 @@ never replaces a `branchkit` it did not install — see Known limits.
 
 ## Agent skill
 
-`branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: provision,
+`branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
+"a branched database, or the shared one?" once the work turns out to touch the database,
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
-means. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
+means. An agent decides by itself when to load a skill, so it can miss the question; `run`
+refusing is the second chance. `init` offers to install it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
 that directory into Codex's and OpenCode's skill directories when those tools are
 installed. The skill is baked into the bundle, so it always matches the installed CLI.
 
@@ -199,7 +212,7 @@ Or hand the whole setup to your agent:
 ```text
 Install the branchkit CLI with
 `curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
-then run `branchkit skill` and follow it to give this worktree its own database.
+then run `branchkit skill` and follow it whenever work touches the database.
 ```
 
 ## How it resolves everything

@@ -1,32 +1,56 @@
 ---
 name: branchkit
-description: Per-worktree databases on a local dev Postgres with the `branchkit` CLI. Use when a git worktree needs its own database or DATABASE_URL, before running a migration or destructive query in a worktree (checkpoint, then roll back), to start a branch from another branch's data (fork), or to list, reset or drop branch databases.
+description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
 ---
 
 # branchkit
 
-Every git worktree gets its own database on the local dev Postgres, cloned from the
-project's base dev database. The worktree's branch names the database, so run every
-command **inside the worktree** (or pass `--worktree <path>`). `branchkit <command>
---help` lists the flags.
+A git worktree can have its own database on the local dev Postgres, cloned from the
+project's shared base database. Without one it works on the base, together with every
+other checkout. Run every command **inside the worktree** (or pass `--worktree <path>`).
+`branchkit <command> --help` lists the flags.
 
-The **primary checkout** is the exception: it works on the base database itself, so it
-has no branch database and no checkpoints. Risky work there needs a worktree first
-(`git worktree add <path> -b <branch>`) — propose it to the user; creating one is their
-call.
+## Ask first
+
+Whether work gets a branched database is the **user's choice**, every time. Most tasks
+never need one, so ask at the moment this one turns out to: before the first edit to a
+schema, model or migration file, and before the first command that writes to the database.
+
+1. **Look** — `branchkit env --json`. Exit 0 with a `database`: the choice is made, so use
+   that one and go on without asking. Exit 2 with "no database of its own": undecided, ask.
+   `"database": null`: this is the primary checkout, see below.
+2. **Ask** — one question through your multiple-choice question tool (`AskUserQuestion` in
+   Claude Code, `AskQuestion` in Cursor / Grok Build, `question` in OpenCode,
+   `request_user_input` in Codex), or as plain text when this session has none. Then wait
+   for the answer: "This needs <the change>. Which database should it use?"
+   - **Branched database**: a copy for this worktree only; the shared one stays as it is.
+   - **Shared `<base>`**: the change reaches every checkout that uses it.
+
+   When nobody can answer (a subagent, a headless run), stop before the change and report
+   the question. A user who already said which one in this conversation has answered.
+3. **Record the answer** — branched: `branchkit new --json`. Shared: `branchkit use-base
+   --json`. Done when it exits 0; later sessions in this worktree then find the choice made.
+
+The **primary checkout** always works on the base, on any branch, and has no checkpoints.
+Ask there in the same way, with these options: a new worktree with its own database, or
+the shared `<base>`. For a worktree: `git worktree add <path> -b <branch>`, then
+`branchkit new` inside it. For the shared one there is nothing to record.
+
+A user can also ask for either at any time: `branchkit new` gives a worktree on the base
+its own database later on.
 
 ## Working in a worktree
 
-1. **Provision** — `branchkit new --json`. Idempotent: it creates the database only when
-   missing and always rewrites `DATABASE_URL` in the worktree's `.env.local` (or the variable
-   and file the repo's saved setup names; `envFile` in the JSON is the file written). Done when it
-   exits 0 and the JSON carries `name` and `url`.
+1. **Know what `new` did** — it creates the database only when missing and always rewrites
+   `DATABASE_URL` in the worktree's `.env.local` (or the variable and file the repo's saved
+   setup names; `envFile` in the JSON is the file written).
 2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
    migrate dev`). It works whichever env file the app reads; without it, an app that reads
    only `.env` can still be on the base. Once the app runs, `branchkit check --json` proves
    it: done when `state` is `ok`. On `wrong`, stop the app before it writes to the base.
 3. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
-   `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0.
+   `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0. Only a branched
+   database has checkpoints, not the shared base.
 4. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
    the database to the checkpoint, in place. Same name, same URL.
 

@@ -27,6 +27,7 @@ import { editInput, isCancel, isEnter, processTerminal, runInstall, type Termina
 import { applyEvent, busyLines, failureText, startActivity } from "./interactive-model";
 import { localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, writeSettings } from "./settings";
+import { installSkill, skillInstalled } from "./skill";
 import { formatSize } from "./tree";
 
 /** `skipped`: left with q, nothing saved. `interrupted`: ctrl+c. */
@@ -605,11 +606,33 @@ function toolsFolderProblem(dir: string, serverMajor: number): string | null {
   return issue === null ? null : `Those are version ${majorOfTool(join(found, "pg_dump"))}, and the server is ${serverMajor}.`;
 }
 
+/** Offer the agent skill, unless this version of it is installed. Returns the installed file. */
+async function offerSkill(screen: Screen): Promise<string | null> {
+  if (skillInstalled()) {
+    return null;
+  }
+  const install = await screen.choose(
+    "Do you use an AI coding agent?",
+    ["The Branchkit skill tells it to ask you before its work touches the database:", "a branched database, or the shared one?"],
+    [
+      { label: "Install the skill", note: "for Claude Code, and Codex and OpenCode if you have them", value: true },
+      { label: "Skip", note: "`branchkit skill install` does it later", value: false },
+    ]
+  );
+  return install ? installSkill().path : null;
+}
+
 /**
  * The guided setup; nothing is saved unless the outcome is `saved`.
  */
-async function guidedInit(setup: Setup, opts: InitOptions, io: Io, terminal: Terminal): Promise<{ built: boolean; outcome: InitOutcome }> {
+async function guidedInit(
+  setup: Setup,
+  opts: InitOptions,
+  io: Io,
+  terminal: Terminal
+): Promise<{ built: boolean; outcome: InitOutcome; skill: string | null }> {
   const screen = new Screen(terminal);
+  let skill: string | null;
   let toolsReady: boolean;
   terminal.enter();
   try {
@@ -617,10 +640,11 @@ async function guidedInit(setup: Setup, opts: InitOptions, io: Io, terminal: Ter
     if (outcome !== "saved") {
       screen.keep();
       io.err("nothing saved — run `branchkit init` to set this repo up");
-      return { built: false, outcome };
+      return { built: false, outcome, skill: null };
     }
     setup.save();
     screen.keep();
+    skill = await offerSkill(screen);
     toolsReady = await fixTools(setup, terminal, screen);
     screen.draw([""]);
   } finally {
@@ -630,7 +654,7 @@ async function guidedInit(setup: Setup, opts: InitOptions, io: Io, terminal: Ter
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
-  return { built, outcome: "saved" };
+  return { built, outcome: "saved", skill };
 }
 
 function snapshotFailed(error: unknown): never {
@@ -644,12 +668,13 @@ function snapshotFailed(error: unknown): never {
 export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, injected?: Terminal): Promise<InitOutcome> {
   const setup = await Setup.open(globals, opts);
   let built = false;
+  let skill: string | null = null;
   if (io.interactive && !globals.json && !globals.yes) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
     if (done.outcome !== "saved") {
       return done.outcome;
     }
-    ({ built } = done);
+    ({ built, skill } = done);
   } else {
     if (setup.draft.base === null) {
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database");
@@ -679,7 +704,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   io.out(
     globals.json
       ? JSON.stringify(result)
-      : `Saved for this repo in ${setup.path}${built ? `\nBuilt the first snapshot, ${setup.snapshotName()}` : ""}\nNext: run \`branchkit new\` in a worktree`
+      : `Saved for this repo in ${setup.path}${built ? `\nBuilt the first snapshot, ${setup.snapshotName()}` : ""}${skill ? `\nInstalled the agent skill, ${skill}` : ""}\nNext: run \`branchkit new\` in a worktree that needs its own database`
   );
   return "saved";
 }
