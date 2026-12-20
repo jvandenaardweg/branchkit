@@ -12,7 +12,7 @@ import { basename, dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { listCheckpoints, listManagedDbs } from "@branchkit/core/db-catalog";
-import { detectInjectionTarget, envFileProblem } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
@@ -21,7 +21,7 @@ import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
-import { type Globals, type Io, progress } from "./commands";
+import { type Globals, type Io, loadTree, progress, redirectWorktree } from "./commands";
 import {
   assertBaseUrl,
   buildContext,
@@ -31,8 +31,18 @@ import {
   isDerivedDb,
   isPrimaryCheckout,
 } from "./context";
-import { familyOf, findEnvRefs } from "./env-refs";
-import { type Choice, choiceLines, clip, inputLines, leftBehindText, type Summary, summaryLines } from "./init-view";
+import { envSpot, familyOf, findEnvRefs, isLeftover, removeLeftover } from "./env-refs";
+import {
+  type Choice,
+  choiceLines,
+  clip,
+  inputLines,
+  leftBehindText,
+  type MovedLine,
+  movedText,
+  type Summary,
+  summaryLines,
+} from "./init-view";
 import { isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
 import { applyEvent, busyLines, editField, failureText, type Field, startActivity } from "./interactive-model";
 import { installedToolMajors, localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
@@ -326,6 +336,15 @@ interface Draft {
   pgBinDir?: string;
 }
 
+/** A worktree that still has its connection string where the setup wrote it before a switch of env file or variable. */
+interface OldLine extends MovedLine {
+  /** The database the worktree works on. */
+  database: string;
+  path: string;
+}
+
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 class Setup {
   readonly draft: Draft;
   readonly mainWorktreeRoot: string;
@@ -346,6 +365,8 @@ class Setup {
   /** What the change menu answered about remote hosts; null while it was not asked. */
   private allowRemoteChosen: boolean | null = null;
   private allowRemoteSaved = false;
+  /** Where connection strings went before this run; null when nothing was saved. */
+  private savedInjection: InjectionSettings | null = null;
   private readonly globals: Globals;
 
   constructor(globals: Globals, mainWorktreeRoot: string, path: string, draft: Draft) {
@@ -375,6 +396,7 @@ class Setup {
     });
     setup.allowRemoteSaved = Boolean(saved?.allowRemote);
     setup.hasSaved = saved !== null;
+    setup.savedInjection = saved?.injection ?? null;
     setup.savedUrl = saved?.url ?? null;
     // What the file holds, not what --env-path or --env-key ask for: a flag makes the summary differ from it.
     setup.loaded = JSON.stringify([savedFile, saved?.injection.key ?? "DATABASE_URL", saved?.pgBinDir]);
@@ -512,6 +534,62 @@ class Setup {
       pgBinDir,
       url: base.url,
     });
+  }
+
+  /**
+   * After a save that moved the env file or the variable: the worktrees whose connection string is still
+   * where it was written before, and can go. Best effort, like leftBy: without an answer nothing is offered.
+   */
+  async oldEnvLines(): Promise<OldLine[]> {
+    const before = this.savedInjection;
+    const now = injectionFor(this.draft.envFile, this.draft.envKey);
+    if (before === null || (before.autoDetect === now.autoDetect && before.targetFile === now.targetFile && before.key === now.key)) {
+      return [];
+    }
+    try {
+      const context = await buildContext({ worktree: this.globals.worktree }, () => undefined);
+      try {
+        const { baseDbName } = context.naming;
+        const family = familyOf(context.connectionStringForDb(baseDbName), context.naming);
+        const { mainWorktreeRoot } = context;
+        return (await loadTree(context)).worktrees.flatMap(({ database, path, usesBase }) => {
+          const worksOn = database ?? (usesBase ? baseDbName : null);
+          const line = { from: envSpot(path, before), to: envSpot(path, now) };
+          // A worktree that has not chosen was never written to: a line there is its user's.
+          return worksOn !== null && isLeftover({ ...line, family, mainWorktreeRoot, root: path })
+            ? [{ ...line, database: worksOn, path }]
+            : [];
+        });
+      } finally {
+        await context.dispose();
+      }
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Write each worktree's connection string where the setup now puts it, then take the old line out.
+   * A worktree whose new line can't be written keeps the old one. Returns how many moved.
+   */
+  async moveEnvLines(lines: OldLine[]): Promise<number> {
+    const context = await buildContext({ worktree: this.globals.worktree }, () => undefined);
+    try {
+      const family = familyOf(context.connectionStringForDb(context.naming.baseDbName), context.naming);
+      let moved = 0;
+      for (const { database, from, path, to } of lines) {
+        try {
+          await injectConnection(context.injection, path, context.connectionStringForDb(database));
+          await redirectWorktree(context, database, path);
+          moved += removeLeftover(path, from, to, family) ? 1 : 0;
+        } catch {
+          // Refused, e.g. the new file is tracked by git: the old line stays, and is counted as not moved.
+        }
+      }
+      return moved;
+    } finally {
+      await context.dispose();
+    }
   }
 
   async buildSnapshot(onEvent: OnEvent): Promise<void> {
@@ -923,6 +1001,38 @@ async function offerIgnore(setup: Setup, screen: Screen): Promise<string | null>
 }
 
 /**
+ * After a switch of env file or variable: offer to move each worktree's connection string along, so the old
+ * line does not stay behind. Asked every time; no is the answer that changes nothing.
+ */
+async function offerMove(setup: Setup, screen: Screen): Promise<Moved | null> {
+  const lines = await setup.oldEnvLines();
+  if (lines.length === 0) {
+    return null;
+  }
+  const { from, to } = movedText(lines);
+  const go = await screen.choose(
+    `Remove the old ${from.replace(" in ", " line from ")}?`,
+    [
+      `${plural(lines.length, "worktree")} still ${lines.length === 1 ? "has" : "have"} it, from before this change.`,
+      `${lines.length === 1 ? "It gets" : "Each gets"} ${to} first, so its app stays on its database.`,
+    ],
+    [
+      { label: "Yes, move it", note: "write the new line, then remove the old one, and a file it leaves empty", value: true },
+      { label: "No, leave it", note: "nothing in the worktrees changes", value: false },
+    ]
+  );
+  const moved = go ? await setup.moveEnvLines(lines) : 0;
+  return { kept: go ? lines.length - moved : 0, moved, to };
+}
+
+/** What the offer to move the old lines came to: how many moved, and how many a yes could not move. */
+interface Moved {
+  kept: number;
+  moved: number;
+  to: string;
+}
+
+/**
  * The guided setup; nothing is saved unless the outcome is `saved`.
  */
 async function guidedInit(
@@ -930,9 +1040,10 @@ async function guidedInit(
   opts: InitOptions,
   io: Io,
   terminal: Terminal
-): Promise<{ built: boolean; ignoredIn: string | null; outcome: InitOutcome; skill: string | null }> {
+): Promise<{ built: boolean; ignoredIn: string | null; moved: Moved | null; outcome: InitOutcome; skill: string | null }> {
   const screen = new Screen(terminal);
   let ignoredIn: string | null;
+  let moved: Moved | null;
   let skill: string | null;
   let toolsReady: boolean;
   terminal.enter();
@@ -941,7 +1052,7 @@ async function guidedInit(
     if (outcome !== "saved") {
       screen.keep();
       io.err(setup.hasSaved ? "nothing changed" : "nothing saved — run `branchkit init` to set this repo up");
-      return { built: false, ignoredIn: null, outcome, skill: null };
+      return { built: false, ignoredIn: null, moved: null, outcome, skill: null };
     }
     // The summary stays on screen with its answer, and where that went, in place of the question.
     const accepted = {
@@ -955,6 +1066,7 @@ async function guidedInit(
     screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();
     ignoredIn = await offerIgnore(setup, screen);
+    moved = await offerMove(setup, screen);
     skill = await offerSkill(screen);
     toolsReady = await fixTools(setup, terminal, screen);
     screen.draw([""]);
@@ -965,7 +1077,7 @@ async function guidedInit(
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
-  return { built, ignoredIn, outcome: "saved", skill };
+  return { built, ignoredIn, moved, outcome: "saved", skill };
 }
 
 function snapshotFailed(error: unknown): never {
@@ -982,13 +1094,14 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   let ignoredIn: string | null = null;
   let skill: string | null = null;
   let left: string | null = null;
+  let moved: Moved | null = null;
   const guided = Boolean(io.interactive && !globals.json && !globals.yes);
   if (guided) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
     if (done.outcome !== "saved") {
       return done.outcome;
     }
-    ({ built, ignoredIn, skill } = done);
+    ({ built, ignoredIn, moved, skill } = done);
   } else {
     if (setup.draft.base === null) {
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database");
@@ -999,6 +1112,14 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     }
     left = await setup.leftBy(setup.draft.base);
     setup.save();
+    // Nobody to ask: the worktrees' files stay as they are, and this says so. A later run has no switch to offer the move for.
+    const old = await setup.oldEnvLines();
+    if (old.length > 0) {
+      const { from, to } = movedText(old);
+      io.err(
+        `note: ${plural(old.length, "worktree")} still ${old.length === 1 ? "has its" : "have their"} database URL as ${from} — \`branchkit new\` there writes ${to}, and the old line is yours to remove`
+      );
+    }
     if (opts.snapshot !== false && !setup.hasSnapshot()) {
       const issue = setup.toolsIssue();
       if (issue) {
@@ -1027,6 +1148,8 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
       : []),
     ...(skill ? [`Installed the agent skill, ${skill}`] : []),
     ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
+    ...(moved && moved.moved > 0 ? [`Moved the database URL of ${plural(moved.moved, "worktree")} to ${moved.to}`] : []),
+    ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
     "Next: run `branchkit new` in a worktree that needs its own database",
   ];
   io.out(globals.json ? JSON.stringify(result) : lines.join("\n"));

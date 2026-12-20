@@ -263,6 +263,19 @@ interface LeftBehind {
 }
 
 /** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
+/** A worktree's connection string before and after a switch of env file or variable. */
+export interface MovedLine {
+  from: { file: string; key: string };
+  to: { file: string; key: string };
+}
+
+/** How the old and the new place are named for a set of worktrees: with the file while they all share it. */
+export function movedText(lines: MovedLine[]): { from: string; to: string } {
+  const name = (spots: Array<{ file: string; key: string }>): string =>
+    `${spots[0].key} in ${new Set(spots.map((spot) => spot.file)).size === 1 ? spots[0].file : "their env file"}`;
+  return { from: name(lines.map((line) => line.from)), to: name(lines.map((line) => line.to)) };
+}
+
 export function leftBehindText(left: LeftBehind): string | null {
   const count = (n: number, noun: string): string[] => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
   const parts = [

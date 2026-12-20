@@ -9,7 +9,7 @@ import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_pr
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
@@ -850,7 +850,8 @@ suite("standalone CLI against a real Postgres", () => {
   /** Answer the guided setup with `keys`; the frames it drew and what it printed come back. */
   async function guided(
     keys: Key[],
-    globals: { worktree: string; url?: string }
+    globals: { worktree: string; url?: string },
+    opts: { envPath?: string } = {}
   ): Promise<{ frames: string[]; out: string[]; saved: boolean }> {
     const frames: string[] = [];
     const out: string[] = [];
@@ -872,7 +873,7 @@ suite("standalone CLI against a real Postgres", () => {
       interactive: true,
       out: (line) => out.push(line),
     };
-    const outcome = await runInit({ json: false, yes: false, ...globals }, io, {}, terminal);
+    const outcome = await runInit({ json: false, yes: false, ...globals }, io, opts, terminal);
     return { frames, out, saved: outcome === "saved" };
   }
   const key = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
@@ -1147,4 +1148,44 @@ suite("standalone CLI against a real Postgres", () => {
     expect(ok.json).toMatchObject({ base: "e2e_app", envFile: ".env.local", envKey: "PG_URL", settings: settingsFile() });
     rmSync(settingsFile());
   });
+
+  it("init: a switch of env file offers to move each worktree's line, and off a terminal only says so", async () => {
+    rmSync(settingsFile(), { force: true });
+    expect((await cli("init", "--url", uriFor("e2e_app"), "--worktree", feature)).code).toBe(0);
+    const made = await cli("new", "--worktree", feature);
+    expect(made.code, made.err.join("\n")).toBe(0);
+    const before = readFileSync(settingsFile(), "utf8");
+    const oldFile = String(made.json.envFile);
+    const newFile = join(feature, ".env.moved.local");
+    const oldText = readFileSync(oldFile, "utf8");
+    const primaryEnv = readFileSync(join(tmp, "repo", ".env"), "utf8");
+    const line = `DATABASE_URL=${String(made.json.url)}`;
+    const question = `Remove the old DATABASE_URL line from ${relative(feature, oldFile)}?`;
+    expect(oldText).toContain(line);
+
+    const scripted = await cli("init", "--env-path", ".env.moved.local", "--worktree", feature);
+    expect(scripted.code, scripted.err.join("\n")).toBe(0);
+    expect(scripted.err.join("\n")).toMatch(
+      /still ha(?:s its|ve their) database URL as DATABASE_URL in .* `branchkit new` there writes DATABASE_URL in \.env\.moved\.local/
+    );
+    expect([readFileSync(oldFile, "utf8"), existsSync(newFile)]).toEqual([oldText, false]);
+
+    writeFileSync(settingsFile(), before);
+    const declined = await guided(key("return", "down", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
+    expect(declined.frames.join("")).toContain(question);
+    expect(declined.out.join("\n")).not.toContain("Moved the database URL");
+    expect([readFileSync(oldFile, "utf8"), existsSync(newFile)]).toEqual([oldText, false]);
+
+    writeFileSync(settingsFile(), before);
+    const accepted = await guided(key("return", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
+    expect(accepted.out.join("\n")).toMatch(/Moved the database URL of \d+ worktrees? to DATABASE_URL in \.env\.moved\.local/);
+    expect(readFileSync(newFile, "utf8")).toContain(line);
+    expect(existsSync(oldFile) ? readFileSync(oldFile, "utf8") : "").not.toContain("DATABASE_URL=");
+    expect(readFileSync(join(tmp, "repo", ".env"), "utf8")).toBe(primaryEnv);
+
+    // Nothing is left to move, so a run that changes nothing asks nothing.
+    expect((await guided(key("return"), { worktree: feature })).frames.join("")).not.toContain("Remove the old");
+    rmSync(newFile);
+    rmSync(settingsFile());
+  }, 60_000);
 });

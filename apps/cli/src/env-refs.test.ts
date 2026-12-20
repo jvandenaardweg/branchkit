@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -7,7 +7,7 @@ import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { databaseOf, envFiles, envFor, familyOf, redirected, redirectEnvFiles } from "./env-refs";
+import { databaseOf, envFiles, envFor, familyOf, isLeftover, redirected, redirectEnvFiles, removeLeftover } from "./env-refs";
 
 const BASE = "postgres://me:pw@localhost:5432/shop";
 const BRANCH = "shop_dev_feature";
@@ -152,5 +152,61 @@ describe("the variables for a command", () => {
   it("says which test database it overrides", () => {
     const root = checkout({ ".env.test": "DATABASE_URL=postgres://localhost:5432/shop_test\n" });
     expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
+  });
+});
+
+describe("the line a switch of env file or variable leaves", () => {
+  const URL = `postgres://me:pw@localhost:5432/${BRANCH}`;
+  const old = { file: ".env.local", key: "DATABASE_URL" };
+  const otherFile = { file: ".env.development.local", key: "DATABASE_URL" };
+  const otherKey = { file: ".env.local", key: "DB_URL" };
+  const left = (root: string, to: typeof old, main = root, from = old): boolean =>
+    isLeftover({ family, from, mainWorktreeRoot: main, root, to });
+
+  it("is left over after a switch of file, also while the primary checkout sets the variable", () => {
+    const main = checkout({ ".env": `DATABASE_URL=${BASE}\n` });
+    const worktree = checkout({ ".env.local": `DATABASE_URL=${URL}\n` });
+
+    expect(left(worktree, otherFile, main)).toBe(true);
+    expect(left(worktree, old, main)).toBe(false);
+  });
+
+  it("after a switch of variable, is an override while another file still sets the old one", () => {
+    const worktree = checkout({ ".env.local": `DATABASE_URL=${URL}\n` });
+
+    expect(left(worktree, otherKey, checkout({ ".env": `DB_URL=${BASE}\n` }))).toBe(true);
+    expect(left(worktree, otherKey, checkout({ ".env": `DATABASE_URL=${BASE}\n` }))).toBe(false);
+    expect(left(checkout({ ".env": `DATABASE_URL=${BASE}\n`, ".env.local": `DATABASE_URL=${URL}\n` }, ".env"), otherKey)).toBe(false);
+  });
+
+  it("is the user's own when it leads elsewhere, and never in a file git tracks", () => {
+    expect(left(checkout({ ".env.local": "DATABASE_URL=postgres://localhost:5432/shop_test\n" }), otherFile)).toBe(false);
+    expect(left(checkout({ ".env.local": `OTHER=${URL}\n` }), otherFile)).toBe(false);
+    expect(left(checkout({ ".env.local": `DATABASE_URL=${URL}\n` }, ".env.local"), otherFile)).toBe(false);
+  });
+
+  it("goes only once the new place leads there, and takes nothing else along", () => {
+    const text = `# mine\r\nA=1\r\nexport DATABASE_URL="${URL}"\r\nB=2\r\n`;
+    const root = checkout({ ".env.local": text });
+
+    expect(removeLeftover(root, old, otherFile, family)).toBe(false);
+    expect(read(root, ".env.local")).toBe(text);
+
+    writeFileSync(join(root, ".env.development.local"), `DATABASE_URL=${URL}\n`);
+    expect(removeLeftover(root, old, otherFile, family)).toBe(true);
+    expect(read(root, ".env.local")).toBe("# mine\r\nA=1\r\nB=2\r\n");
+    expect(read(root, ".env.development.local")).toBe(`DATABASE_URL=${URL}\n`);
+    expect(removeLeftover(root, old, otherFile, family)).toBe(false);
+  });
+
+  it("leaves a line of the same name that leads elsewhere, and removes a file it emptied", () => {
+    const elsewhere = "DATABASE_URL=postgres://db.example.com/shop\n";
+    const kept = checkout({ ".env.development.local": `DATABASE_URL=${URL}\n`, ".env.local": elsewhere });
+    const emptied = checkout({ ".env.local": `DATABASE_URL=${URL}\n`, ".env.development.local": `DATABASE_URL=${URL}\n` });
+
+    expect(removeLeftover(kept, old, otherFile, family)).toBe(false);
+    expect(read(kept, ".env.local")).toBe(elsewhere);
+    expect(removeLeftover(emptied, old, otherFile, family)).toBe(true);
+    expect(existsSync(join(emptied, ".env.local"))).toBe(false);
   });
 });
