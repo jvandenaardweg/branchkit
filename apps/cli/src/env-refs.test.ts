@@ -101,6 +101,17 @@ describe("redirecting a worktree's env files", () => {
     expect(redirect(root)).toEqual({ changed: [], left });
   });
 
+  it("keeps an override of the user's that names another database, and fills in an empty one", () => {
+    const own = "URL=postgres://localhost:5432/shop_test\n";
+    const root = checkout({ ".env": `URL=${BASE}\nDIRECT=${BASE}\n`, ".env.local": `${own}DIRECT=\n` }, ".env");
+
+    expect(redirect(root)).toEqual({
+      changed: [{ file: ".env.local", keys: ["DIRECT"] }],
+      left: [expect.objectContaining({ key: "DIRECT", overriddenIn: ".env.local" })],
+    });
+    expect(read(root, ".env.local")).toBe(`${own}DIRECT=${BASE.replace(/shop$/, BRANCH)}\n`);
+  });
+
   it("never writes through a link to the primary checkout's file", () => {
     const main = checkout({ ".env": `URL=${BASE}\n` });
     const root = checkout({});

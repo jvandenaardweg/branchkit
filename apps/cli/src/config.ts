@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
-import { dbNameFromConnectionString, defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
@@ -18,10 +18,12 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import type { Globals, Io } from "./commands";
 import {
   assertBaseUrl,
+  checkoutRoot,
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
   isPrimaryCheckout,
+  namingFor,
   pickConnection,
 } from "./context";
 import { painter, SOURCE_LABELS } from "./init-view";
@@ -68,8 +70,9 @@ const serverMajor = (url: string): Promise<number | null> =>
   Promise.race([serverMajorVersion(createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS })), sleep(SERVER_WAIT_MS, null, { ref: false })]);
 
 export async function readConfig(globals: Globals): Promise<Config> {
-  const worktreePath = resolve(globals.worktree ?? process.cwd());
-  const file = await settingsPath(worktreePath);
+  const dir = resolve(globals.worktree ?? process.cwd());
+  const file = await settingsPath(dir);
+  const worktreePath = await checkoutRoot(dir);
   const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
   let saved: CliSettings | null = null;
   let problem: string | null = null;
@@ -105,13 +108,14 @@ export async function readConfig(globals: Globals): Promise<Config> {
   } catch (error) {
     refused = error instanceof Error ? error.message : String(error);
   }
+  const naming = base === null ? null : namingFor(base);
   return {
     allowRemote: {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
       value: Boolean(globals.allowRemote || allowSaved),
     },
     baseDatabase: candidate && base ? { source: candidate.source, value: base } : null,
-    branchDatabases: base ? `${defaultNamingForBase(base).devDbPrefix}<branch>` : null,
+    branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
     envFile: injection.autoDetect
       ? { source: "detected", value: detectInjectionTarget(worktreePath).targetFile }

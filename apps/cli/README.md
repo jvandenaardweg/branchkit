@@ -148,7 +148,7 @@ only when this worktree's apps are on this worktree's database; `--wait 30` give
 time to start.
 
 ```text
-✗ this worktree uses shop_development, not its own shop_dev_feature — run `branchkit new` and restart the app, …
+✗ this worktree uses shop_development, not shop_dev_feature — run `branchkit new` and restart the app, …
   node (pid 49807)  1 connection  shop_development
 ```
 

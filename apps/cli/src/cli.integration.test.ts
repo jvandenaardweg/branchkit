@@ -95,6 +95,8 @@ suite("standalone CLI against a real Postgres", () => {
   beforeAll(async () => {
     container = await new PostgreSqlContainer(`postgres:${major}`).start();
     await sql("postgres", 'CREATE DATABASE "e2e_app"');
+    // Another project's, with a name Branchkit can't work with: it must not get in the way of anything.
+    await sql("postgres", 'CREATE DATABASE "other-app"');
     await sql("e2e_app", "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1), (2), (3);");
 
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-cli-")));
@@ -149,6 +151,17 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.json).toMatchObject({ created: true, envFile: join(feature, ".env.local"), name: FEATURE_DB });
     expect(readFileSync(join(feature, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(FEATURE_DB)}`);
     expect(await widgets(FEATURE_DB)).toBe(3);
+  }, 60_000);
+
+  it("new: run in a folder inside the worktree, writes the worktree's env file and no other", async () => {
+    const inside = join(feature, "apps", "web");
+    mkdirSync(inside, { recursive: true });
+    const result = await cli("new", "--worktree", inside);
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json.envFile).toBe(join(feature, ".env.local"));
+    expect(existsSync(join(inside, ".env.local"))).toBe(false);
+    rmSync(join(feature, "apps"), { recursive: true });
   }, 60_000);
 
   it("new: run again, says the database was already there and creates nothing", async () => {
@@ -273,6 +286,14 @@ suite("standalone CLI against a real Postgres", () => {
     }, 60_000);
 
     it("env: prints what a shell can evaluate, and creates nothing", async () => {
+      // A name no shell can set is for --json only.
+      writeFileSync(
+        join(feature, ".env.development"),
+        `spring.datasource.url=jdbc:${uriFor("e2e_app").replace("postgres:", "postgresql:")}\n`
+      );
+      expect(spawnCli(feature, ["env"]).out).not.toContain("spring.datasource.url");
+      expect((await cli("env", "--worktree", feature)).json.env).toHaveProperty(["spring.datasource.url"]);
+      rmSync(join(feature, ".env.development"));
       const out = spawnSync("sh", ["-c", `${spawnCli(feature, ["env"]).out}\necho "$DATABASE_URL"`], { encoding: "utf8" }).stdout;
       expect(out.trim()).toBe(uriFor(FEATURE_DB));
 
@@ -479,7 +500,8 @@ suite("standalone CLI against a real Postgres", () => {
       { ctrl: true, name: "u" },
       ...press("m", "i", "d", "return"),
       // The checkpoint hangs right under this worktree's row, where the selection stays.
-      ...press("down", "d", "y"),
+      // Resizing the terminal while it asks is no answer.
+      ...press("down", "d", "resize", "y"),
       // A declined drop changes nothing.
       ...press("d", "n", "q"),
     ];
@@ -1043,8 +1065,8 @@ suite("standalone CLI against a real Postgres", () => {
   }, 60_000);
 
   it("init: a URL that names no database, or the server's own, lists what is on that server", async () => {
-    // Past e2e_app and the container's own `test` database, to "Another server, enter a URL".
-    const another = key("down", "down", "return");
+    // Past e2e_app, other-app and the container's own `test` database, to "Another server, enter a URL".
+    const another = key("down", "down", "down", "return");
     const { frames, saved } = await guided(
       [
         ...key("e", "return"),
@@ -1084,6 +1106,32 @@ suite("standalone CLI against a real Postgres", () => {
     expect(withTables.frames.join("")).toMatch(/\n {2}postgres +[\d.]+ MB, 1 table/);
   }, 60_000);
 
+  it("init: a database with a name no branch can be derived from is refused in words when picked", async () => {
+    rmSync(settingsFile(), { force: true });
+    const { frames, saved } = await guided(key("e", "return", "down", "return", "return", "q", "q"), { worktree: feature });
+
+    expect(frames.join("")).toMatch(/\n {2}other-app /);
+    expect(frames.join("")).toContain('invalid baseDbName: "other-app"');
+    expect(saved).toBe(false);
+    expect(existsSync(settingsFile())).toBe(false);
+  }, 60_000);
+
+  it("new: writes the env file the setup names in a folder, also when run from that folder", async () => {
+    const inside = join(feature, "apps", "web");
+    mkdirSync(inside, { recursive: true });
+    writeFileSync(join(inside, ".gitignore"), "*\n");
+    rmSync(settingsFile(), { force: true });
+    const init = await cli("init", "--url", uriFor("e2e_app"), "--env-path", "apps/web/.env.local", "--worktree", feature);
+    expect(init.code, init.err.join("\n")).toBe(0);
+
+    const result = await cli("new", "--worktree", inside);
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.json.envFile).toBe(join(inside, ".env.local"));
+    expect(readFileSync(join(inside, ".env.local"), "utf8")).toContain("DATABASE_URL=");
+    rmSync(join(feature, "apps"), { recursive: true });
+    rmSync(settingsFile());
+  }, 60_000);
+
   it("init: offers to keep an env file that git would pick up out of git, in the repo's own exclude file", async () => {
     rmSync(settingsFile(), { force: true });
     const exclude = join(tmp, "repo", ".git", "info", "exclude");
@@ -1103,18 +1151,13 @@ suite("standalone CLI against a real Postgres", () => {
     expect(declined.frames.join("")).toContain(question);
     expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : null).toBe(before);
 
-    // Run from a folder inside the worktree: the file is relative to it, the rule to the top of the checkout.
+    // Run from a folder inside the worktree: the file is still the worktree's.
     const inside = join(feature, "apps", "web");
     mkdirSync(inside, { recursive: true });
     const nested = await guided(key("return", "return"), { worktree: inside });
-    expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/apps/web/config/db.env\n`);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/config/db.env\n`);
     expect(nested.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
-    expect((await guided(key("return"), { worktree: inside })).frames.join("")).not.toContain(question);
     rmSync(join(feature, "apps"), { recursive: true });
-
-    const accepted = await guided(key("return", "return"), { worktree: feature });
-    expect(accepted.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
-    expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/apps/web/config/db.env\n/config/db.env\n`);
     expect(execFileSync("git", ["-C", feature, "check-ignore", "config/db.env"], { encoding: "utf8" }).trim()).toBe("config/db.env");
 
     const again = await guided(key("return"), { worktree: feature });
@@ -1136,8 +1179,12 @@ suite("standalone CLI against a real Postgres", () => {
     execFileSync("git", ["-C", feature, "reset", "-q"]);
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
     const remote = await cli("init", "--url", "postgres://db.example.com/app", "--worktree", feature);
+    const unsafe = await cli("init", "--url", uriFor("other-app"), "--worktree", feature);
+    const config = await cli("config", "--url", uriFor("other-app"), "--worktree", feature);
 
-    expect([tracked.code, missing.code, remote.code]).toEqual([2, 2, 2]);
+    expect([tracked.code, missing.code, remote.code, unsafe.code]).toEqual([2, 2, 2, 2]);
+    expect(unsafe.err.join("\n")).toMatch(/other-app/);
+    expect(config).toMatchObject({ code: 0, json: { branchDatabases: null, refused: expect.stringContaining("other-app") } });
     expect(tracked.err.join("\n")).toMatch(/tracked by git/);
     expect(missing.err.join("\n")).toMatch(/no database "nope"/);
     expect(remote.err.join("\n")).toMatch(/remote host/);

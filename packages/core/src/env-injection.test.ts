@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -74,6 +74,21 @@ describe("setEnvKey", () => {
     const file = join(dir, ".envrc");
     setEnvKey(file, "DATABASE_URL", "postgres://x/db", "shell");
     expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("quotes a value in shell format that the shell would act on, so sourcing the file gives it back", async () => {
+    const file = join(await tmp(), ".envrc");
+    for (const url of ["postgres://u:p$x@localhost/db?sslmode=disable&schema=public", "postgres://u:it's@localhost/db"]) {
+      setEnvKey(file, "DATABASE_URL", url, "shell");
+      expect(execFileSync("sh", ["-c", '. "$0"; printf %s "$DATABASE_URL"', file], { encoding: "utf8" })).toBe(url);
+    }
+  });
+
+  it("updates the last of several lines that set the key: the one loaders use", async () => {
+    const file = join(await tmp(), ".env");
+    await writeFile(file, "DATABASE_URL=a\nFOO=1\nDATABASE_URL=b\n");
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await readFile(file, "utf8")).toBe("DATABASE_URL=a\nFOO=1\nDATABASE_URL=postgres://x/new\n");
   });
 
   it("shell format updates an existing export line in place", async () => {
