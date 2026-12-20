@@ -25,11 +25,13 @@ import { type Globals, type Io, loadTree, progress, redirectWorktree } from "./c
 import {
   assertBaseUrl,
   buildContext,
+  checkoutRoot,
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
   isDerivedDb,
   isPrimaryCheckout,
+  namingFor,
 } from "./context";
 import { envSpot, familyOf, findEnvRefs, isLeftover, removeLeftover } from "./env-refs";
 import {
@@ -88,9 +90,9 @@ async function readServer(url: string): Promise<Server> {
   return { databases, major: await serverMajorVersion(connector) };
 }
 
-/** The databases that can be a base: not Postgres' own, nor any copy Branchkit made. */
+/** The databases to choose a base from: not Postgres' own, nor any copy Branchkit made. */
 export function baseChoices(databases: ServerDb[]): ServerDb[] {
-  const namings = databases.map((db) => defaultNamingForBase(db.name));
+  const namings = databases.flatMap((db) => namingFor(db.name) ?? []);
   return databases.filter(
     (db) =>
       db.name !== "postgres" && !isDerivedDb(db.meta) && !db.meta.snapshotAt && !namings.some((naming) => isBackupDbName(db.name, naming))
@@ -369,17 +371,18 @@ class Setup {
   private savedInjection: InjectionSettings | null = null;
   private readonly globals: Globals;
 
-  constructor(globals: Globals, mainWorktreeRoot: string, path: string, draft: Draft) {
+  constructor(globals: Globals, worktreePath: string, mainWorktreeRoot: string, path: string, draft: Draft) {
     this.draft = draft;
     this.globals = globals;
     this.mainWorktreeRoot = mainWorktreeRoot;
     this.path = path;
-    this.worktreePath = resolve(globals.worktree ?? process.cwd());
+    this.worktreePath = worktreePath;
   }
 
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
-    const worktreePath = resolve(globals.worktree ?? process.cwd());
-    const path = await settingsPath(worktreePath);
+    const dir = resolve(globals.worktree ?? process.cwd());
+    const path = await settingsPath(dir);
+    const worktreePath = await checkoutRoot(dir);
     const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
     let saved: CliSettings | null = null;
     try {
@@ -388,7 +391,7 @@ class Setup {
       // A broken file is what running init again is for: start over from detection.
     }
     const savedFile = saved && !saved.injection.autoDetect ? (saved.injection.targetFile ?? null) : null;
-    const setup = new Setup(globals, mainWorktreeRoot, path, {
+    const setup = new Setup(globals, worktreePath, mainWorktreeRoot, path, {
       base: null,
       envFile: opts.envPath ?? savedFile,
       envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
@@ -580,7 +583,7 @@ class Setup {
       for (const { database, from, path, to } of lines) {
         try {
           await injectConnection(context.injection, path, context.connectionStringForDb(database));
-          await redirectWorktree(context, database, path);
+          redirectWorktree(context, database, path);
           moved += removeLeftover(path, from, to, family) ? 1 : 0;
         } catch {
           // Refused, e.g. the new file is tracked by git: the old line stays, and is counted as not moved.
@@ -989,11 +992,9 @@ async function offerIgnore(setup: Setup, screen: Screen): Promise<string | null>
   if (!add) {
     return null;
   }
-  const git = async (...args: string[]): Promise<string> =>
-    (await promisify(execFile)("git", ["-C", setup.worktreePath, "rev-parse", ...args])).stdout.trim();
-  const path = await git("--path-format=absolute", "--git-path", "info/exclude");
-  // The file is relative to where the setup runs, a rule to the top of the checkout.
-  const rule = `/${posix.normalize(`${await git("--show-prefix")}${file}`)}`;
+  const git = ["-C", setup.worktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
+  const path = (await promisify(execFile)("git", git)).stdout.trim();
+  const rule = `/${posix.normalize(file)}`;
   mkdirSync(dirname(path), { recursive: true });
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);

@@ -23,17 +23,22 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** `value` as a shell reads it back: quoted when it holds a character the shell acts on (`&` between URL parameters). */
+function shellValue(value: string): string {
+  return /^[\w@%+=:,./-]*$/.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
 /**
  * Set `key=value` in a `.env`-style file, updating the line in place if the key
- * exists (preserving a CRLF ending) or appending it otherwise. Generalizes the
- * CLI's DATABASE_URL patcher to any file + key.
+ * exists (preserving a CRLF ending) or appending it otherwise. Of several lines that
+ * set the key the last one is updated: it is the one that counts, in loaders and shells.
  *
  * `format` "shell" writes `export KEY=value` (for a direnv `.envrc`, whose lines
  * must `export` to reach the environment) and matches an existing `export KEY=`
  * line; "dotenv" (default) writes the flat `KEY=value` most loaders read.
  */
 export function setEnvKey(filePath: string, key: string, value: string, format: InjectionFormat = "dotenv"): void {
-  const assignment = format === "shell" ? `export ${key}=${value}` : `${key}=${value}`;
+  const assignment = format === "shell" ? `export ${key}=${shellValue(value)}` : `${key}=${value}`;
   const original = existsSync(filePath) ? readFileSync(filePath, "utf8") : "";
   // Drop a single trailing newline so appending doesn't leave a blank line; it's
   // re-added on write. Existing lines keep their content (incl. CRLF).
@@ -49,7 +54,7 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   // Match either an existing `KEY=` or `export KEY=` line regardless of the chosen
   // format, so switching a file's format rewrites its line in place instead of
   // leaving a stale duplicate.
-  const index = lines.findIndex((line) => new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=`).test(line));
+  const index = lines.findLastIndex((line) => new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=`).test(line));
   if (index >= 0) {
     const hasCarriageReturn = lines[index].endsWith("\r");
     lines[index] = assignment + (hasCarriageReturn ? "\r" : "");

@@ -5,12 +5,11 @@
  *
  * stdout carries the result (one JSON object with --json); progress goes to stderr.
  */
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { constants, homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
@@ -86,12 +85,6 @@ interface Target extends CliContext {
 /** `check` found something other than a correct connection; its result, already printed, says what. */
 export class CheckFailedError extends Error {
   override readonly name = "CheckFailedError";
-}
-
-/** The top of the checkout `path` is in. */
-async function checkoutRoot(path: string): Promise<string> {
-  const { stdout } = await promisify(execFile)("git", ["-C", resolve(path), "rev-parse", "--show-toplevel"]);
-  return stdout.trim();
 }
 
 /** Run `command` in the foreground and resolve to its exit code, as a shell would report it. */
@@ -258,13 +251,13 @@ export interface Provisioned extends RedirectResult {
 }
 
 /** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. */
-export async function redirectWorktree(context: CliContext, dbName: string, worktreePath: string): Promise<RedirectResult> {
+export function redirectWorktree(context: CliContext, dbName: string, worktreePath: string): RedirectResult {
   return redirectEnvFiles({
     database: dbName,
     family: familyOf(context.connectionStringForDb(dbName), context.naming),
     injection: context.injection,
     mainWorktreeRoot: context.mainWorktreeRoot,
-    worktreePath: await checkoutRoot(worktreePath),
+    worktreePath,
   });
 }
 
@@ -280,7 +273,7 @@ export async function provisionAt(context: CliContext, dbName: string, worktreeP
     shadowDb: false,
     worktreePath,
   });
-  const redirect = worktreePath === "" ? { changed: [], left: [] } : await redirectWorktree(context, dbName, worktreePath);
+  const redirect = worktreePath === "" ? { changed: [], left: [] } : redirectWorktree(context, dbName, worktreePath);
   if (worktreePath !== "") {
     rmSync(await sharedChoiceFile(worktreePath), { force: true });
   }
@@ -442,9 +435,9 @@ export function runUseBase(globals: Globals, io: Io): Promise<void> {
 }
 
 /** The variables that lead a command started in `cwd` to `target`'s database. */
-async function branchEnv(target: Target, cwd: string, io: Io): Promise<Record<string, string>> {
+function branchEnv(target: Target, cwd: string, io: Io): Record<string, string> {
   const url = target.connectionStringForDb(target.dbName);
-  const worktreePath = await checkoutRoot(target.worktreePath);
+  const { worktreePath } = target;
   const { env, overridden } = envFor({
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
     database: target.dbName,
@@ -506,7 +499,7 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
         io.err("remembered for this worktree — `branchkit new` gives it its own database later");
       }
     }
-    env = await branchEnv({ ...target, dbName }, process.cwd(), io);
+    env = branchEnv({ ...target, dbName }, process.cwd(), io);
     tag = runTag(dbName);
     io.err(`${command[0]} runs on ${dbName} (${Object.keys(env).join(", ")})`);
   });
@@ -526,8 +519,10 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
     if (dbName === null) {
       throw undecided(target, io);
     }
-    const env = await branchEnv({ ...target, dbName }, process.cwd(), io);
-    const lines = Object.entries(env).map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
+    const env = branchEnv({ ...target, dbName }, process.cwd(), io);
+    // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
+    const settable = Object.entries(env).filter(([key]) => !key.includes("."));
+    const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
     print(globals, io, { database: dbName, env }, lines.join("\n"));
   });
 }
@@ -546,10 +541,8 @@ export async function runCheck(globals: Globals, io: Io, opts: { wait?: number }
   try {
     const { connector } = context.ctx;
     const { naming } = context;
-    const [worktree, worktrees] = await Promise.all([
-      checkoutRoot(context.worktreePath),
-      listWorktreesWithTokens(context.mainWorktreeRoot),
-    ]);
+    const { worktreePath: worktree } = context;
+    const worktrees = await listWorktreesWithTokens(context.mainWorktreeRoot);
     let expected = naming.baseDbName;
     if (!context.isPrimaryCheckout) {
       const { match } = await resolveWorktreeDb({ connector, naming, worktreePath: context.worktreePath });
@@ -776,14 +769,13 @@ export interface LoadedTree {
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const { connector } = context.ctx;
-  const [catalog, checkpoints, worktrees, major, localBranches, sharing, herePath] = await Promise.all([
+  const [catalog, checkpoints, worktrees, major, localBranches, sharing] = await Promise.all([
     listDatabases(connector, context.naming),
     listCheckpoints(connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     serverMajorVersion(connector),
     listLocalBranches(context.mainWorktreeRoot),
     worktreesOnBase(context.mainWorktreeRoot),
-    context.isPrimaryCheckout ? undefined : checkoutRoot(context.worktreePath).catch(() => undefined),
   ]);
   const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
   // The primary checkout works on the base database, whatever branch it has checked out.
@@ -792,7 +784,7 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     catalog: rows,
     checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
     currentDb,
-    herePath,
+    herePath: context.isPrimaryCheckout ? undefined : context.worktreePath,
     localBranches,
     naming: context.naming,
     sharing,

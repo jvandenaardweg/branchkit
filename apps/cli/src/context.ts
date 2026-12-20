@@ -6,7 +6,6 @@
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -25,6 +24,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
+import { readEnvValue } from "./env-refs";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsPath } from "./settings";
 
@@ -41,21 +41,8 @@ export interface CliContext {
   isPrimaryCheckout: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
+  /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
-}
-
-/** First `KEY=value` line of an .env-style file (quotes tolerated), or null. */
-function readEnvLine(filePath: string, key: string): string | null {
-  if (!existsSync(filePath)) {
-    return null;
-  }
-  for (const line of readFileSync(filePath, "utf8").split("\n")) {
-    const match = line.match(new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.+)\\s*$`));
-    if (match) {
-      return match[1].replace(/^["']|["']$/g, "");
-    }
-  }
-  return null;
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
@@ -97,6 +84,16 @@ export function connectionTargets(
 /** True when every host is this machine (TCP loopback or a unix socket). */
 export function isLocalTargets(targets: ConnectionTargets): boolean {
   return targets.hosts.every((host) => host.startsWith("/") || LOCAL_HOSTS.has(host.toLowerCase()));
+}
+
+/**
+ * The top of the checkout `path` is in: env files are found and written from there, also when a command
+ * runs in a folder inside it. `path` itself where there is no checkout (a bare repository).
+ */
+export async function checkoutRoot(path: string): Promise<string> {
+  const dir = resolve(path);
+  const top = await promisify(execFile)("git", ["-C", dir, "rev-parse", "--show-toplevel"]).catch(() => null);
+  return top?.stdout.trim() || dir;
 }
 
 /** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
@@ -141,10 +138,19 @@ export function connectionCandidates(
     { source: "env", url: process.env.DATABASE_URL },
     ...BASE_ENV_FILES.map((file) => ({
       source: "dotenv" as const,
-      url: readEnvLine(join(mainWorktreeRoot, file), opts.envKey ?? "DATABASE_URL"),
+      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? "DATABASE_URL"),
     })),
   ];
   return all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
+}
+
+/** The names derived from a base called `name`; null when it can't be one (`my-app`: only letters, digits and underscores are safe in the statements). */
+export function namingFor(name: string): NamingConfig | null {
+  try {
+    return defaultNamingForBase(name);
+  } catch {
+    return null;
+  }
 }
 
 /** The base database a connection string names; refuses a string that is unusable, ambiguous or remote. */
@@ -166,6 +172,8 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
       "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)"
     );
   }
+  // A name the branch databases can't be derived from is refused here too, before anything relies on it.
+  defaultNamingForBase(baseDbName);
   return baseDbName;
 }
 
@@ -194,9 +202,10 @@ export async function buildContext(
   opts: { allowRemote?: boolean; url?: string; worktree?: string },
   onEvent: OnEvent
 ): Promise<CliContext> {
-  const worktreePath = resolve(opts.worktree ?? process.cwd());
+  const dir = resolve(opts.worktree ?? process.cwd());
   // First: it is what refuses, in words, a path that is in no repo.
-  const settingsFile = await settingsPath(worktreePath);
+  const settingsFile = await settingsPath(dir);
+  const worktreePath = await checkoutRoot(dir);
   const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);

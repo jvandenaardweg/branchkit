@@ -160,6 +160,10 @@ function readText(path: string): string {
   }
 }
 
+/** What the env file at `path` sets `key` to (the last line wins, as in every loader); null when it does not, or to nothing. */
+export const readEnvValue = (path: string, key: string): string | null =>
+  parseEntries(readText(path)).findLast((entry) => entry.key === key)?.value || null;
+
 interface FileScan {
   /** Every key the file sets, whatever it points at. */
   keys: Map<string, string>;
@@ -178,6 +182,13 @@ function scanText(file: string, text: string, family: Family): FileScan {
 
 export function scanEnvFiles(root: string, family: Family): Map<string, FileScan> {
   return new Map(envFiles(root).map((file) => [file, scanText(file, readText(join(root, file)), family)]));
+}
+
+/** The project database that `spot` leads to in the worktree at `root`; null when it leads elsewhere, or is not set. */
+export function spotDatabase(root: string, spot: EnvSpot, family: Family): string | null {
+  const { keys } = scanText(spot.file, readText(join(root, spot.file)), family);
+  const value = keys.get(spot.key);
+  return value === undefined ? null : databaseOf(spot.key, value, keys, family);
 }
 
 /** Every setting of a checkout that leads to one of the project's databases. */
@@ -332,9 +343,13 @@ export function redirectEnvFiles(opts: {
 
   for (const { dir, reason, ref } of overrides) {
     const { format, targetFile } = overrideFile(root, dir, injection);
-    const there = scanText(targetFile, readText(join(root, targetFile)), family).refs.find((entry) => entry.key === ref.key);
+    const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
+    if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
+      // Overridden already, by the user and with a database that is not the project's: theirs to keep.
+      continue;
+    }
     const writable = envFileProblem(root, targetFile) === null && (dir === "." || isIgnored(root, targetFile));
-    const done = there?.database === database;
+    const done = there === database;
     if (writable && !done) {
       setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);
       note(targetFile, ref.key);

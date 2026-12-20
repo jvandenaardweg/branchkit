@@ -108,6 +108,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 - **"points at a remote host"** means the connection string is not this machine. The
   tool creates databases and disconnects clients, so it stays on a local dev server;
   `--allow-remote` is the user's call, for a host they say is their own dev server.
-- **A detached HEAD has no database** — commands that act on one refuse; `ls` still works.
+- **A detached HEAD works too**: its database is named after the worktree's directory
+  (`<prefix>wt_<dir>`) instead of a branch.
 - **A failed `checkpoint restore` can leave the database missing.** The checkpoint is
   intact: run the restore again.

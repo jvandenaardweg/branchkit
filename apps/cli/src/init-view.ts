@@ -262,7 +262,6 @@ interface LeftBehind {
   snapshot: string | null;
 }
 
-/** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
 /** A worktree's connection string before and after a switch of env file or variable. */
 export interface MovedLine {
   from: { file: string; key: string };
@@ -276,6 +275,7 @@ export function movedText(lines: MovedLine[]): { from: string; to: string } {
   return { from: name(lines.map((line) => line.from)), to: name(lines.map((line) => line.to)) };
 }
 
+/** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
 export function leftBehindText(left: LeftBehind): string | null {
   const count = (n: number, noun: string): string[] => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
   const parts = [

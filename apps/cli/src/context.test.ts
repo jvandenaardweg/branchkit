@@ -1,12 +1,37 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { connectionTargets, isLocalTargets } from "./context";
+import { assertBaseUrl, connectionCandidates, connectionTargets, isLocalTargets } from "./context";
 
 /** What buildContext accepts without --allow-remote: one server, and it is this machine. */
 const accepted = (url: string, env: Record<string, string | undefined> = {}): boolean => {
   const targets = connectionTargets(url, env);
   return targets !== null && targets.sameServer && isLocalTargets(targets);
 };
+
+describe("the base's connection string", () => {
+  it.each([
+    ['"postgres://localhost/app" # local', "postgres://localhost/app"],
+    ["postgres://localhost/app # local", "postgres://localhost/app"],
+    ["'postgres://localhost/app' ", "postgres://localhost/app"],
+    ["postgres://localhost/old\nDATABASE_URL=postgres://localhost/app\r", "postgres://localhost/app"],
+  ])("is read from an env file as a loader reads it: %j", (line, url) => {
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
+      expect(connectionCandidates({}, dir, null).filter((candidate) => candidate.source === "dotenv")).toEqual([{ source: "dotenv", url }]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("is refused when no database names can be derived from it", () => {
+    expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+  });
+});
 
 describe("the local-only guard", () => {
   it.each([

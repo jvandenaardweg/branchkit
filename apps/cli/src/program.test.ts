@@ -69,6 +69,25 @@ describe("help", () => {
   });
 });
 
+describe("run without -- before the command", () => {
+  it.each([
+    ["run", "node", "-v"],
+    ["run", "npm", "test", "--", "--watch"],
+    ["run", "--worktree", "/x", "npx", "-y", "tool", "--", "arg"],
+  ])("is refused: %s %s %s", async (...argv) => {
+    expect(await cli(...argv)).toMatchObject({ code: 2, err: expect.stringContaining("put -- before the command") });
+  });
+
+  it("is no concern of options of its own, nor of another verb", async () => {
+    for (const argv of [
+      ["run", "--worktree", "/nowhere", "--", "true"],
+      ["new", "--from", "run", "--worktree", "/nowhere"],
+    ]) {
+      expect((await cli(...argv)).err).not.toContain("put --");
+    }
+  });
+});
+
 describe("outside a git repository", () => {
   it("every verb that needs the repo refuses in words, before it connects to anything", async () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));

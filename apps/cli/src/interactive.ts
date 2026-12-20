@@ -6,14 +6,13 @@
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 
-import { detectInjectionTarget, injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
+import { injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { slugifyCheckpointName } from "@branchkit/core/worktree-naming";
+import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -32,6 +31,7 @@ import { resolveWorktreeDb } from "@branchkit/node/worktree-link";
 import { copyToClipboard } from "./clipboard";
 import { type Globals, type Io, type LoadedTree, loadTree, provisionAt, redirectWorktree, shareBaseAt } from "./commands";
 import { buildContext, type CliContext } from "./context";
+import { envSpot, familyOf, readEnvValue, spotDatabase } from "./env-refs";
 import {
   type Action,
   type Activity,
@@ -128,22 +128,22 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   };
 }
 
-/** Whether the env file `e` would write (the one `new` writes) carries `url`. */
-export function envState(injection: InjectionSettings, worktreePath: string, url: string): EnvState {
-  const detected = detectInjectionTarget(worktreePath).targetFile;
-  const targetFile = injection.autoDetect ? detected : (injection.targetFile ?? detected);
-  const path = join(worktreePath, targetFile);
-  const key = injection.key ?? "DATABASE_URL";
-  const line = existsSync(path)
-    ? readFileSync(path, "utf8")
-        .split(/\r?\n/)
-        .map((text) => text.match(new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*?)\\s*$`)))
-        .findLast((match) => match !== null)
-    : undefined;
-  if (!line) {
-    return { file: targetFile, key, state: "unset" };
+/** Whether the env file `e` would write (the one `new` writes) leads to `database`, whatever way its URL is written. */
+export function envState(
+  injection: InjectionSettings,
+  worktreePath: string,
+  database: string,
+  url: string,
+  naming: NamingConfig
+): EnvState {
+  const spot = envSpot(worktreePath, injection);
+  const value = readEnvValue(join(worktreePath, spot.file), spot.key);
+  if (value === null) {
+    return { ...spot, state: "unset" };
   }
-  return { file: targetFile, key, state: line[1].replace(/^["']|["']$/g, "") === url ? "here" : "elsewhere" };
+  // A URL that names its host in a parameter is judged by nothing but being the same.
+  const here = value === url || spotDatabase(worktreePath, spot, familyOf(url, naming)) === database;
+  return { ...spot, state: here ? "here" : "elsewhere" };
 }
 
 // Not Esc: it backs out of a question, and one press too many must not close the view.
@@ -173,7 +173,7 @@ async function execute(
     }
     case "env": {
       const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(worksOn));
-      await redirectWorktree(context, worksOn, db.path ?? "");
+      redirectWorktree(context, worksOn, db.path ?? "");
       return outcome.wroteFile ? `wrote ${context.injection.key} to ${tilde(outcome.wroteFile, home)}` : "nothing written";
     }
     case "use-base": {
@@ -346,7 +346,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: hasEnv ? envState(context.injection, db.path ?? "", url) : null,
+          env: hasEnv ? envState(context.injection, db.path ?? "", worksOn ?? "", url, context.naming) : null,
           home: homedir(),
           now,
           url,
@@ -369,8 +369,12 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   const ask = async (question: string): Promise<boolean> => {
     prompt = { kind: "confirm", question };
-    draw();
-    const key = await terminal.readKey();
+    let key: Key;
+    do {
+      draw();
+      key = await terminal.readKey();
+      // Resizing the terminal is no answer.
+    } while (key.name === "resize");
     return key.name === "y";
   };
 

@@ -297,12 +297,21 @@ const isVerb = (argv: string[], index: number): boolean =>
   argv.slice(0, index).every((arg, at) => arg.startsWith("-") || ["--url", "--worktree"].includes(argv[at - 1] ?? "")) &&
   !["--url", "--worktree"].includes(argv[index - 1] ?? "");
 
+/**
+ * Whether `run`'s command starts before a `--`: options of it would then be taken as branchkit's own
+ * (`run npx -y …`, `run node -v`), and a `--` of its own (`run npm test -- --watch`) would be swallowed.
+ */
+function runsWithoutDashes(argv: string[]): boolean {
+  const verb = argv.findIndex((arg, at) => arg === "run" && isVerb(argv, at));
+  const dashes = argv.indexOf("--", verb + 1);
+  const own = argv.slice(verb + 1, dashes === -1 ? undefined : dashes);
+  return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
+}
+
 /** Run one invocation; never rejects — every outcome is an exit code. */
 export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
   try {
-    // Without the --, options of the command would be taken as branchkit's own (`run npx -y …`, `run node -v`).
-    const verb = argv.indexOf("run");
-    if (verb !== -1 && !argv.includes("--") && argv.slice(verb + 1).some((arg) => !arg.startsWith("-")) && isVerb(argv, verb)) {
+    if (runsWithoutDashes(argv)) {
       throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
     }
     await buildProgram(io).parseAsync(argv, { from: "user" });
