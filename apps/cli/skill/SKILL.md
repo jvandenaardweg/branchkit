@@ -61,12 +61,16 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 ## Reading the result
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
-  object: `new` → `{name, url, envFile, changed, left, from?, snapshot}` (`left`: settings in files that could
-  not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
+  object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
+  database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
   settings}`; `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
-  from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`;
-  `tree` → `{databases}`, a flat list: `from` is the database each was copied from,
+  from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
+  `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
+  `worktrees` (in `ls` and `tree`) → `[{path, branch, database, usesBase}]` for every linked worktree:
+  `database: null` with `usesBase: false` is one whose user has not chosen yet.
+  `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`,
+  `detected`, `default`); it needs no server and never contains the connection string.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.

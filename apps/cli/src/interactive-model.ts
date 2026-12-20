@@ -11,7 +11,7 @@ import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 import { clip, fieldText, wrap } from "./init-view";
 import type { Key } from "./interactive";
 import type { ToolsIssue } from "./pg-tools";
-import { formatAge, formatSize, headerLine, shorten, snapshotSync, type TreeDb } from "./tree";
+import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, type TreeDb } from "./tree";
 
 export type ActionId =
   | "backup"
@@ -25,7 +25,8 @@ export type ActionId =
   | "pin"
   | "refresh"
   | "reset"
-  | "restore";
+  | "restore"
+  | "use-base";
 
 export interface Action {
   id: ActionId;
@@ -60,11 +61,11 @@ export interface EnvState {
 }
 
 export interface DetailInput {
-  /** The env-file check for a branch row with a worktree; null otherwise. */
+  /** The env-file check for a row with a worktree and a database it works on; null otherwise. */
   env: EnvState | null;
   home: string;
   now: number;
-  /** The row's connection string, shown in full (local dev databases); ignored for rows without one. */
+  /** The connection string of the database the row works on, shown in full (local dev databases); ignored for rows without one. */
   url: string;
 }
 
@@ -86,6 +87,8 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
     path === input.home || path.startsWith(`${input.home}/`) ? `~${path.slice(input.home.length)}` : path;
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = db.migrations && migrationPillLabel(db.migrations);
+  const baseName = dbs.find((other) => other.role === "base")?.name ?? "";
+  const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     Checkpoints:
       db.role === "branch" &&
@@ -98,7 +101,7 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
       input.env &&
       {
         elsewhere: `${input.env.file}  ✗ points at another database (e fixes it)`,
-        here: `${input.env.file}  ✓ points here`,
+        here: `${input.env.file}  ✓ ${pointsAt}`,
         unset: `${input.env.file}  ✗ no ${input.env.key} yet (e writes it)`,
       }[input.env.state],
     Migrations: migrations && `${migrations.glyph} ${migrations.text}`,
@@ -108,14 +111,24 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
       branch: `${db.from ? `cloned from ${db.from}` : "unknown"}${age ? ` · ${age}` : ""}`,
       checkpoint: `saved from ${db.parent === db.from ? db.from : `${db.from} (dropped)`}${age ? ` · ${age}` : ""}`,
       snapshot: ["copy of base, cloned by new", age && `refreshed ${age}`, snapshotSync(db)?.summary].filter(Boolean).join(" · "),
+      worktree: db.usesBase
+        ? `works on ${baseName}, shared with the main checkout`
+        : "not chosen yet: n for its own database, u for the base",
     }[db.role],
-    Size: db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes),
-    URL: hasUrl(db) && input.url,
+    Size: db.role !== "worktree" && (db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes)),
+    URL: (db.usesBase || hasUrl(db)) && input.url,
     Worktree: db.orphan ? "none: its worktree is gone (orphan)" : db.path && `${tilde(db.path)}${db.branch ? `  (${db.branch})` : ""}`,
   };
-  const role = db.orphan ? "orphan branch" : db.role;
+  const role =
+    db.role === "worktree"
+      ? db.usesBase
+        ? "worktree on the shared base"
+        : "worktree without a database"
+      : db.orphan
+        ? "orphan branch"
+        : db.role;
   return [
-    { label: "", value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}  ·  ${role}${db.pinned ? "  ·  pinned" : ""}` },
+    { label: "", value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  pinned" : ""}` },
     ...DETAIL_LABELS.map((label) => ({ label, value: fields[label] || NO_VALUE })),
   ];
 }
@@ -123,7 +136,7 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
 /** A checkpoint whose database was dropped hangs elsewhere and has nothing to roll back. */
 const isLostCheckpoint = (db: TreeDb): boolean => db.role === "checkpoint" && db.parent !== db.from;
 
-/** The actions the selected row offers, in footer order. `n` (this worktree's database) is offered on every row. */
+/** The actions the selected row offers, in footer order. `n` (this worktree's database) is offered on every row but another worktree's. */
 export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope): Action[] {
   const here = canProvisionHere(dbs, scope);
   const actions: Array<Action | false> = [];
@@ -158,10 +171,19 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
       );
       break;
     }
+    case "worktree":
+      // `n` is about the row's worktree here, whichever one this view was opened in.
+      actions.push(
+        db.usesBase === true && { id: "copy", key: "c", label: "copy URL" },
+        db.usesBase === true && { id: "env", key: "e", label: "write to env file" },
+        { id: "new", key: "n", label: "give it its own database" },
+        !db.usesBase && { id: "use-base", key: "u", label: "use the shared base" }
+      );
+      break;
     default:
       break;
   }
-  if (here) {
+  if (here && db?.role !== "worktree") {
     actions.push({ id: "new", key: "n", label: "new database here" });
   }
   return actions.filter((action): action is Action => action !== false);
@@ -193,7 +215,10 @@ export function touchedBy(
     case "reset":
       return [db.name, naming.snapshotDbName];
     case "new":
-      return [here, naming.snapshotDbName];
+      // A worktree's row is held by its own name: the database it gets does not exist yet.
+      return [db.role === "worktree" ? db.name : here, naming.snapshotDbName];
+    case "use-base":
+      return [db.name];
     case "fork":
       return [db.name, here];
     case "drop":
@@ -388,6 +413,20 @@ export type Prompt =
   | { cursor?: number; kind: "input"; label: string; value: string }
   | { kind: "status"; text: string; tone: "error" | "info" | "ok" };
 
+/** What the view says where the branch databases will be, while there are none; empty once there is one. */
+export function emptyHint(dbs: TreeDb[]): string[] {
+  if (dbs.some((db) => db.role === "branch")) {
+    return [];
+  }
+  return dbs.some((db) => db.role === "worktree")
+    ? ["No branch databases yet.", "Select a worktree and press n, or run `branchkit new` in it."]
+    : [
+        "No branch databases yet.",
+        "They belong to git worktrees: in one, run `branchkit new`.",
+        `This checkout keeps using ${dbs.find((db) => db.role === "base")?.name ?? "the base"}.`,
+      ];
+}
+
 export interface Frame {
   /** Lines the shortcuts always take: the most any row needs at this width, so the panel never moves with the selection. */
   actionRows?: number;
@@ -399,6 +438,8 @@ export interface Frame {
   here: number;
   /** The column titles above the rows. */
   columns: string;
+  /** Lines under the rows while there is no branch database (see emptyHint): shown when they fit, the first to go when not. */
+  empty?: string[];
   /** The selected row's detail panel, from detailLines — also while actions run: their progress has the busy line. */
   details: Array<{ label: string; value: string }>;
   /** The header's facts, unstyled: the project first. */
@@ -544,6 +585,11 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     // Two gutter columns that never share a meaning: the cursor, then where you are.
     return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
+  // Under the row gutter, like the names above it.
+  const hint = (frame.empty ?? []).flatMap((line) => (line.length <= width - 4 ? [line] : wrap(line, Math.max(8, width - 4))));
+  // Never at the cost of a row, nor of the panel: only into room the tree leaves free.
+  const hintFits = hint.length > 0 && panelHeight === DETAIL_HEIGHT && frame.rows.length + 1 + hint.length <= room;
+  const empty = hintFits ? ["", ...hint.map((line) => `    ${paint("dim", line)}`)] : [];
   const position = frame.rows.length > room ? `  (${frame.selected + 1}/${frame.rows.length})` : "";
   const rule = paint("dim", "─".repeat(Math.max(1, frame.width)));
   const labelWidth = Math.max(0, ...frame.details.map((detail) => detail.label.length));
@@ -564,6 +610,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     "",
     `    ${frame.columns}`,
     ...visible,
+    ...empty,
     rule,
     ...panel,
     rule,

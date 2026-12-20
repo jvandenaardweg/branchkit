@@ -3,6 +3,8 @@
  * contract the desktop-bundled CLI also uses — 0 success, 1 operation failed,
  * 2 usage error or guard refusal.
  */
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { isRefusalError, RefusalError } from "@branchkit/core/errors";
@@ -166,6 +168,15 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
 
   program
+    .command("config")
+    .description("show the setup every command uses, and where each value comes from; `init` changes it")
+    .action(
+      run(async (_cmds, globals) => {
+        await (await import("./config")).runConfig(globals, io);
+      })
+    );
+
+  program
     .command("ls")
     .description("list this project's branch databases")
     .action(run((cmds, globals) => cmds.runLs(globals, io)));
@@ -258,8 +269,19 @@ export function buildProgram(io: Io): Command {
       if (io.interactive && !globals.json) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
         const init = await import("./init");
-        if (!(await init.needsInit(globals)) || (await init.runInit(globals, io, { firstRun: true })) !== "interrupted") {
-          await (await import("./interactive")).runInteractive(globals, io);
+        const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
+        if (outcome !== "interrupted") {
+          const { runInteractive } = await import("./interactive");
+          const { tilde } = await import("./tree");
+          const { settingsPath, shownSettingsPath } = await import("./settings");
+          const { getMainWorktreeRoot } = await import("@branchkit/node/git");
+          const { isPrimaryCheckout } = await import("./context");
+          const dir = resolve(globals.worktree ?? process.cwd());
+          const file = tilde(
+            shownSettingsPath(await settingsPath(dir), await getMainWorktreeRoot(dir), await isPrimaryCheckout(dir)),
+            homedir()
+          );
+          await runInteractive(globals, io, undefined, outcome === "saved" ? `✓ setup saved in ${file}` : undefined);
         }
       } else {
         await cmds.runTree(globals, io);

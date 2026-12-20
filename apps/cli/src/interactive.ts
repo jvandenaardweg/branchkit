@@ -27,9 +27,10 @@ import {
   saveCheckpoint,
   setWorktreeDbProtected,
 } from "@branchkit/core/worktree-ops";
+import { resolveWorktreeDb } from "@branchkit/node/worktree-link";
 
 import { copyToClipboard } from "./clipboard";
-import { type Globals, type Io, type LoadedTree, loadTree, provisionAt, redirectWorktree } from "./commands";
+import { type Globals, type Io, type LoadedTree, loadTree, provisionAt, redirectWorktree, shareBaseAt } from "./commands";
 import { buildContext, type CliContext } from "./context";
 import {
   type Action,
@@ -41,6 +42,7 @@ import {
   defaultCheckpointName,
   detailLines,
   editField,
+  emptyHint,
   type EnvState,
   type Field,
   failureText,
@@ -55,7 +57,7 @@ import {
   touchedBy,
 } from "./interactive-model";
 import type { ToolsIssue } from "./pg-tools";
-import { tableView, type TreeDb } from "./tree";
+import { rowLabel, tableView, tilde, type TreeDb } from "./tree";
 
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
 export interface Key {
@@ -126,8 +128,6 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   };
 }
 
-const tilde = (path: string, home: string): string => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
-
 /** Whether the env file `e` would write (the one `new` writes) carries `url`. */
 export function envState(injection: InjectionSettings, worktreePath: string, url: string): EnvState {
   const detected = detectInjectionTarget(worktreePath).targetFile;
@@ -164,18 +164,33 @@ async function execute(
   const { ctx } = context;
   const home = homedir();
   const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
+  // A worktree's row is no database: what it copies or writes is the base it shares.
+  const worksOn = db.role === "worktree" ? context.naming.baseDbName : db.name;
   switch (action.id) {
     case "copy": {
-      const how = await terminal.copy(context.connectionStringForDb(db.name));
-      return `copied the connection string of ${db.name}${how === "terminal" ? " (through the terminal)" : ""}`;
+      const how = await terminal.copy(context.connectionStringForDb(worksOn));
+      return `copied the connection string of ${worksOn}${how === "terminal" ? " (through the terminal)" : ""}`;
     }
     case "env": {
-      const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(db.name));
-      await redirectWorktree(context, db.name, db.path ?? "");
+      const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(worksOn));
+      await redirectWorktree(context, worksOn, db.path ?? "");
       return outcome.wroteFile ? `wrote ${context.injection.key} to ${tilde(outcome.wroteFile, home)}` : "nothing written";
+    }
+    case "use-base": {
+      const { left } = await shareBaseAt(context, db.path ?? "");
+      const kept =
+        left.length === 0
+          ? ""
+          : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
+      return `${rowLabel(db)} now uses the shared ${context.naming.baseDbName}${kept}`;
     }
     case "new":
     case "fork": {
+      if (db.role === "worktree") {
+        const { match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: db.path ?? "" });
+        const result = await provisionAt(context, match.dbName, db.path ?? "", false);
+        return `${result.name} ready${envNote(result.envFile)}`;
+      }
       const dbName = tree.currentDb ?? "";
       if (action.id === "fork") {
         await forkWorktreeDb(ctx, db.name, dbName);
@@ -255,11 +270,14 @@ interface Job {
 }
 
 /** The interactive loop over an open context; returns when the user quits. Exported for tests. */
-export async function interact(context: CliContext, terminal: Terminal): Promise<void> {
+export async function interact(context: CliContext, terminal: Terminal, opening?: string): Promise<void> {
   let tree = await loadTree(context);
   let rows: TreeDb[] = [];
   let selected = 0;
-  let selectedName: string | null = tree.currentDb;
+  // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
+  // primary checkout, the first worktree still to choose is the next step.
+  const next = opening === undefined ? undefined : tree.databases.find((db) => db.role === "worktree" && !db.usesBase);
+  let selectedName: string | null = tree.databases.find((db) => db.current && db.role === "worktree")?.name ?? next?.name ?? tree.currentDb;
   let top = 0;
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
@@ -268,9 +286,15 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
   let toolsIssue: ToolsIssue | null = context.toolsIssue();
   let prompt: Prompt | null = toolsIssue
     ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
-    : canProvisionHere(tree.databases, scope)
-      ? { kind: "status", text: "This worktree has no database yet — press n to create it, or f on a branch to fork it.", tone: "info" }
-      : null;
+    : opening === undefined
+      ? canProvisionHere(tree.databases, scope) && !tree.databases.some((db) => db.current && db.usesBase)
+        ? {
+            kind: "status",
+            text: "This worktree has no database yet — press n to create it, u to use the shared base, or f on a branch to fork it.",
+            tone: "info",
+          }
+        : null
+      : { kind: "status", text: opening, tone: "ok" };
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
   const actionsAt = (db: TreeDb | undefined): Action[] => [
@@ -307,7 +331,10 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
     selected = named === -1 ? Math.min(selected, rows.length - 1) : named;
     selectedName = rows[selected]?.name ?? null;
     const db = rows[selected];
-    const url = db ? context.connectionStringForDb(db.name) : "";
+    // A worktree's row shows the base it shares, and nothing while it has not chosen.
+    const worksOn = db?.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : (db?.name ?? null);
+    const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
+    const hasEnv = db !== undefined && db.path !== null && (db.role === "worktree" ? db.usesBase : db.role === "branch" && !db.orphan);
     const layout = layoutFrame(
       {
         // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
@@ -319,12 +346,13 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: db?.role === "branch" && db.path !== null && !db.orphan ? envState(context.injection, db.path, url) : null,
+          env: hasEnv ? envState(context.injection, db.path ?? "", url) : null,
           home: homedir(),
           now,
           url,
         }),
         columns: view.columns,
+        empty: emptyHint(tree.databases),
         header: view.facts,
         prompt,
         rows: view.rows.map((row) => row.text),
@@ -406,14 +434,17 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
 
   const start = (action: Action, db: TreeDb, input: string): void =>
     background(
-      `${action.label}: ${db.checkpoint ?? db.name}`,
+      `${action.label}: ${rowLabel(db)}`,
       touchedBy(action.id, db, tree.databases, scope, context.naming),
       (own) => execute(action, db, own, tree, terminal, input),
       async () => {
         if (action.id !== "copy" && action.id !== "env") {
           tree = await loadTree(context);
         }
-        if (action.id === "new" || action.id === "fork") {
+        if (db.role === "worktree") {
+          // Its row is gone once it has a database: follow it there.
+          selectedName = tree.databases.find((other) => other.path === db.path)?.name ?? selectedName;
+        } else if (action.id === "new" || action.id === "fork") {
           selectedName = tree.currentDb;
         }
       }
@@ -544,12 +575,18 @@ export async function interact(context: CliContext, terminal: Terminal): Promise
 }
 
 /** Bare `branchkit` on a terminal. */
-export async function runInteractive(globals: Globals, io: Io, terminal: Terminal = processTerminal(io)): Promise<void> {
+export async function runInteractive(
+  globals: Globals,
+  io: Io,
+  terminal: Terminal = processTerminal(io),
+  /** A line the view opens with, in place of its own hint: what the setup before it just did. */
+  opening?: string
+): Promise<void> {
   // Each action reports through its own sink (see interact); nothing before it is worth showing.
   const context = await buildContext(globals, () => undefined);
   terminal.enter();
   try {
-    await interact(context, terminal);
+    await interact(context, terminal, opening);
   } finally {
     terminal.leave();
     await context.dispose();

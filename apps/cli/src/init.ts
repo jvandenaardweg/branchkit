@@ -7,29 +7,38 @@
  */
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { listCheckpoints, listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget, envFileProblem } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { type DbMeta, parseDbMeta, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
-import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
+import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
 import { type Globals, type Io, progress } from "./commands";
-import { assertBaseUrl, buildContext, type ConnectionCandidate, connectionCandidates, detectMigration, isDerivedDb } from "./context";
+import {
+  assertBaseUrl,
+  buildContext,
+  type ConnectionCandidate,
+  connectionCandidates,
+  detectMigration,
+  isDerivedDb,
+  isPrimaryCheckout,
+} from "./context";
 import { familyOf, findEnvRefs } from "./env-refs";
-import { type Choice, choiceLines, clip, inputLines, type Summary, summaryLines } from "./init-view";
+import { type Choice, choiceLines, clip, inputLines, leftBehindText, type Summary, summaryLines } from "./init-view";
 import { isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
 import { applyEvent, busyLines, editField, failureText, type Field, startActivity } from "./interactive-model";
-import { localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
-import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, writeSettings } from "./settings";
+import { installedToolMajors, localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
+import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
-import { formatSize } from "./tree";
+import { formatSize, tilde } from "./tree";
 
 /** `skipped`: left with q, nothing saved. `interrupted`: ctrl+c. */
 export type InitOutcome = "interrupted" | "saved" | "skipped";
@@ -323,6 +332,19 @@ class Setup {
   /** Where the settings are saved. */
   readonly path: string;
   readonly worktreePath: string;
+  /** True once the change menu changed something: the summary then no longer shows the saved setup. */
+  changed = false;
+  /** False until a setup has been saved for this repo, by an earlier run or this one. */
+  hasSaved = false;
+  /** The base's connection string as saved before this run; null when nothing was. */
+  savedUrl: string | null = null;
+  /** The base whose switch the user already said yes to in this run, as familyKey gives it. */
+  switchAccepted: string | null = null;
+  /** What was saved before this run, to tell whether the summary still shows it. */
+  private loaded = "";
+  private inPrimary = true;
+  /** What the change menu answered about remote hosts; null while it was not asked. */
+  private allowRemoteChosen: boolean | null = null;
   private allowRemoteSaved = false;
   private readonly globals: Globals;
 
@@ -352,13 +374,53 @@ class Setup {
       pgBinDir: saved?.pgBinDir,
     });
     setup.allowRemoteSaved = Boolean(saved?.allowRemote);
+    setup.hasSaved = saved !== null;
+    setup.savedUrl = saved?.url ?? null;
+    // What the file holds, not what --env-path or --env-key ask for: a flag makes the summary differ from it.
+    setup.loaded = JSON.stringify([savedFile, saved?.injection.key ?? "DATABASE_URL", saved?.pgBinDir]);
+    setup.inPrimary = await isPrimaryCheckout(worktreePath);
     const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, mainWorktreeRoot, saved);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
 
+  /** The saved yes counts for the saved connection string only; one given in this run counts for whatever it then saves. */
   allowsRemote(source: Base["source"]): boolean {
-    return Boolean(this.globals.allowRemote || (source === "saved" && this.allowRemoteSaved));
+    return Boolean(this.globals.allowRemote || (this.allowRemoteChosen ?? (source === "saved" && this.allowRemoteSaved)));
+  }
+
+  async chooseRemote(allow: boolean): Promise<void> {
+    this.allowRemoteChosen = allow;
+    const { base } = this.draft;
+    this.draft.base = base && (await this.check(base.url, base.source));
+  }
+
+  /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
+  async leftBy(next: Base): Promise<string | null> {
+    const from = this.savedUrl;
+    if (from === null || next.problem !== null || [familyKey(from), this.switchAccepted].includes(familyKey(next.url))) {
+      return null;
+    }
+    try {
+      const naming = defaultNamingForBase(assertBaseUrl(from, this.allowsRemote("saved")));
+      const connector = createConnector(from, { queryTimeoutMs: 5000 });
+      const [managed, checkpoints] = await Promise.all([listManagedDbs(connector, naming), listCheckpoints(connector, naming)]);
+      const names = [...managed.map((db) => db.name), ...checkpoints.map((checkpoint) => checkpoint.dbName)];
+      const sizes = await Promise.all(names.map((name) => databaseSizeBytes(connector, name).catch(() => null)));
+      const backups = managed.filter((db) => isBackupDbName(db.name, naming)).length;
+      const snapshot = managed.some((db) => db.name === naming.snapshotDbName);
+      return leftBehindText({
+        backups,
+        // Everything else under the prefix: the snapshot's staging copy is counted with the branches it would serve.
+        branches: managed.length - backups - (snapshot ? 1 : 0),
+        bytes: sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0),
+        checkpoints: checkpoints.length,
+        snapshot: snapshot ? naming.snapshotDbName : null,
+      });
+    } catch {
+      // The old server is gone or refuses: nothing to count, and the switch is still theirs to make.
+      return null;
+    }
   }
 
   check(url: string, source: Base["source"]): Promise<Base> {
@@ -371,6 +433,17 @@ class Setup {
 
   async envProblem(): Promise<string | null> {
     return injectionProblem(this.draft.envFile, this.draft.envKey) ?? (await checkEnvFile(this.worktreePath, this.envFileShown())).problem;
+  }
+
+  /** The settings file, while the summary shows what it holds; undefined once something differs. */
+  currentIn(): string | undefined {
+    const { base, envFile, envKey, pgBinDir } = this.draft;
+    const same = this.hasSaved && !this.changed && base?.source === "saved" && JSON.stringify([envFile, envKey, pgBinDir]) === this.loaded;
+    return same ? this.shownPath() : undefined;
+  }
+
+  shownPath(): string {
+    return tilde(shownSettingsPath(this.path, this.mainWorktreeRoot, this.inPrimary), homedir());
   }
 
   toolsIssue(): ToolsIssue | null {
@@ -397,7 +470,7 @@ class Setup {
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
-  async summary(): Promise<Omit<Summary, "leave">> {
+  async summary(): Promise<Omit<Summary, "firstTime" | "leave">> {
     const { base, envFile, envKey } = this.draft;
     const migration = await detectMigration(this.mainWorktreeRoot);
     const file = this.envFileShown();
@@ -452,6 +525,31 @@ class Setup {
   }
 }
 
+/** Server and database of a connection string: two that share it name the same family of databases. */
+const familyKey = (url: string): string => `${serverLabel(url)}/${dbNameFromConnectionString(url)}`;
+
+/** Make `next` the base, after saying what the saved one's databases become. False when the user kept the old one. */
+async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boolean> {
+  const left = await setup.leftBy(next);
+  if (left !== null) {
+    const old = dbNameFromConnectionString(setup.savedUrl ?? "");
+    const go = await screen.choose(
+      `This leaves the databases of ${old} behind`,
+      [left, "They stay on the server, but Branchkit no longer lists them.", `To come back to them, choose ${old} as the base again.`],
+      [
+        { label: "Switch and keep them", value: true },
+        { label: "Cancel", note: `stay on ${old}`, value: false },
+      ]
+    );
+    if (!go) {
+      return false;
+    }
+    setup.switchAccepted = familyKey(next.url);
+  }
+  setup.draft.base = next;
+  return true;
+}
+
 function serverLabel(url: string): string {
   try {
     const { host, port } = pgConnectionParams(url);
@@ -491,8 +589,10 @@ async function chooseBase(setup: Setup, screen: Screen): Promise<boolean> {
       }
       if (picked !== undefined) {
         const source = picked === base?.name && !typedServer ? base.source : "picked";
-        setup.draft.base = await setup.check(connectionStringForDb(server.url, picked), source);
-        return true;
+        if (await switchBase(setup, screen, await setup.check(connectionStringForDb(server.url, picked), source))) {
+          return true;
+        }
+        continue;
       }
     }
     const answer = await askBaseUrl(setup, screen, typed);
@@ -500,8 +600,10 @@ async function chooseBase(setup: Setup, screen: Screen): Promise<boolean> {
       return false;
     }
     if (answer.base) {
-      setup.draft.base = answer.base;
-      return true;
+      if (await switchBase(setup, screen, answer.base)) {
+        return true;
+      }
+      continue;
     }
     found = answer.server;
     typed = answer.typed;
@@ -602,11 +704,66 @@ async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   return key !== null;
 }
 
+/** Which pg_dump/pg_restore: the ones found, or a folder of the user's. False when the user backed out. */
+async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
+  const serverMajor = setup.draft.base?.server?.major ?? null;
+  const found = installedToolMajors();
+  const picked = await screen.choose<"folder" | "found">(
+    "Which pg_dump and pg_restore?",
+    serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's.`],
+    [
+      { label: "The ones on this machine", note: found.length > 0 ? `version ${found.join(", ")}` : "none found", value: "found" },
+      { label: "Tools from another folder", note: setup.draft.pgBinDir, value: "folder" },
+    ],
+    setup.draft.pgBinDir ? 1 : 0
+  );
+  if (picked === "found") {
+    setup.draft.pgBinDir = undefined;
+    return true;
+  }
+  const dir =
+    picked &&
+    (await screen.input("Folder with pg_dump and pg_restore", setup.draft.pgBinDir ?? "", (value) =>
+      serverMajor === null
+        ? toolsFolder(value) === undefined
+          ? "There is no working pg_dump and pg_restore in that folder."
+          : null
+        : toolsFolderProblem(value, serverMajor)
+    ));
+  if (!dir) {
+    return false;
+  }
+  setup.draft.pgBinDir = toolsFolder(dir);
+  return true;
+}
+
+/** Whether the base may be on another machine. False when the user backed out. */
+async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
+  const allow = await screen.choose(
+    "May the base database be on another machine?",
+    ["Branchkit creates, replaces and drops databases on the base's server.", "Allow it only for a server whose data you can lose."],
+    [
+      { label: "No, refuse remote hosts", note: "the default", value: false },
+      { label: "Yes, allow a remote host for this repo", value: true },
+    ],
+    setup.allowsRemote(setup.draft.base?.source ?? "picked") ? 1 : 0
+  );
+  if (allow === null) {
+    return false;
+  }
+  await setup.chooseRemote(allow);
+  return true;
+}
+
 async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
   let last = 0;
   for (;;) {
-    const { base, envFile, envKey } = setup.draft;
-    const steps = [chooseBase, chooseEnvFile, chooseEnvKey];
+    const { base, envFile, envKey, pgBinDir } = setup.draft;
+    const steps = [chooseBase, chooseEnvFile, chooseEnvKey, chooseTools, chooseRemote];
+    const found = installedToolMajors(pgBinDir);
+    const tools = process.env.BRANCHKIT_PG_DIR
+      ? "from $BRANCHKIT_PG_DIR"
+      : `${found.length > 0 ? `version ${found.join(", ")}` : "none found"}${pgBinDir ? `, with ${tilde(pgBinDir, homedir())}` : ""}`;
     const picked = await screen.choose<number>(
       "What do you want to change?",
       [],
@@ -614,22 +771,31 @@ async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
         { label: "Base database", note: base?.name ?? "not found", value: 0 },
         { label: "Env file", note: envFile ?? `detected, ${setup.envFileShown()} here`, value: 1 },
         { label: "Variable", note: envKey, value: 2 },
-        { label: "Done", value: 3 },
+        { label: "pg tools", note: tools, value: 3 },
+        { label: "Remote hosts", note: setup.allowsRemote(base?.source ?? "picked") ? "allowed" : "refused", value: 4 },
+        { label: "Done", value: steps.length },
       ],
       last
     );
-    if (picked === null || picked === 3) {
+    if (picked === null || picked === steps.length) {
       return;
     }
     // Changed: on to Done. Backed out: stay where they were.
-    last = (await steps[picked](setup, screen)) ? 3 : picked;
+    const changed = await steps[picked](setup, screen);
+    setup.changed ||= changed;
+    last = changed ? steps.length : picked;
   }
 }
 
 /** The summary, until it is accepted (`saved`: the caller does that) or left. */
 async function confirmSummary(setup: Setup, terminal: Terminal, screen: Screen, firstRun: boolean): Promise<InitOutcome> {
   for (;;) {
-    const summary = { ...(await setup.summary()), leave: firstRun ? "skip" : "cancel" };
+    const summary = {
+      ...(await setup.summary()),
+      currentIn: setup.currentIn(),
+      firstTime: !setup.hasSaved,
+      leave: firstRun ? "skip" : "cancel",
+    };
     screen.draw(summaryLines(summary, screen.color, screen.width));
     const key = await terminal.readKey();
     // Not Esc: it means "back" in the menus above this, and one too many must not drop the changes.
@@ -645,7 +811,10 @@ async function confirmSummary(setup: Setup, terminal: Terminal, screen: Screen, 
       } else if (base.problem !== null) {
         setup.draft.base = await setup.check(base.url, base.source);
       } else if (summary.envFileProblem === null) {
-        return "saved";
+        // A base that --url switched to has not been through the change menu: say what it leaves, once.
+        if (await switchBase(setup, screen, base)) {
+          return "saved";
+        }
       } else {
         await chooseEnvFile(setup, screen);
       }
@@ -771,10 +940,19 @@ async function guidedInit(
     const outcome = await confirmSummary(setup, terminal, screen, Boolean(opts.firstRun));
     if (outcome !== "saved") {
       screen.keep();
-      io.err("nothing saved — run `branchkit init` to set this repo up");
+      io.err(setup.hasSaved ? "nothing changed" : "nothing saved — run `branchkit init` to set this repo up");
       return { built: false, ignoredIn: null, outcome, skill: null };
     }
+    // The summary stays on screen with its answer, and where that went, in place of the question.
+    const accepted = {
+      ...(await setup.summary()),
+      currentIn: setup.currentIn(),
+      firstTime: !setup.hasSaved,
+      leave: "",
+      savedIn: setup.shownPath(),
+    };
     setup.save();
+    screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();
     ignoredIn = await offerIgnore(setup, screen);
     skill = await offerSkill(screen);
@@ -803,7 +981,9 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   let built = false;
   let ignoredIn: string | null = null;
   let skill: string | null = null;
-  if (io.interactive && !globals.json && !globals.yes) {
+  let left: string | null = null;
+  const guided = Boolean(io.interactive && !globals.json && !globals.yes);
+  if (guided) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
     if (done.outcome !== "saved") {
       return done.outcome;
@@ -817,6 +997,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     if (problem !== null) {
       throw new RefusalError(problem);
     }
+    left = await setup.leftBy(setup.draft.base);
     setup.save();
     if (opts.snapshot !== false && !setup.hasSnapshot()) {
       const issue = setup.toolsIssue();
@@ -835,11 +1016,20 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     settings: setup.path,
     snapshotBuilt: built,
   };
-  io.out(
-    globals.json
-      ? JSON.stringify(result)
-      : `Saved for this repo in ${setup.path}${built ? `\nBuilt the first snapshot, ${setup.snapshotName()}` : ""}${skill ? `\nInstalled the agent skill, ${skill}` : ""}${ignoredIn ? `\nGit now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}` : ""}\nNext: run \`branchkit new\` in a worktree that needs its own database`
-  );
+  const lines = [
+    // The guided setup has drawn where it was saved.
+    ...(guided ? [] : [`Saved for this repo in ${setup.path}`]),
+    ...(built ? [`Built the first snapshot, ${setup.snapshotName()}`] : []),
+    ...(left
+      ? [
+          `Left behind, of ${dbNameFromConnectionString(setup.savedUrl ?? "")}: ${left}. They stay on the server, but Branchkit no longer lists them.`,
+        ]
+      : []),
+    ...(skill ? [`Installed the agent skill, ${skill}`] : []),
+    ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
+    "Next: run `branchkit new` in a worktree that needs its own database",
+  ];
+  io.out(globals.json ? JSON.stringify(result) : lines.join("\n"));
   return "saved";
 }
 

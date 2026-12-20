@@ -119,6 +119,8 @@ export async function ensureWorktreeToken(identity: WorktreeIdentityInfo): Promi
 
 /** A live linked worktree as its git admin dir records it. */
 interface LiveWorktree {
+  /** Its private git dir, `<common>/worktrees/<id>`. */
+  adminDir: string;
   branch: string | null;
   root: string;
   token: string | null;
@@ -161,7 +163,7 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
         return null;
       }
       const branch = head.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null;
-      return { branch, root: dirname(gitdir), token: await readToken(join(adminDir, WORKTREE_TOKEN_FILE)) };
+      return { adminDir, branch, root: dirname(gitdir), token: await readToken(join(adminDir, WORKTREE_TOKEN_FILE)) };
     })
   );
   return found.filter((worktree): worktree is LiveWorktree => worktree !== null);
@@ -171,6 +173,11 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
 export async function liveWorktreeTokens(repoDir: string): Promise<Map<string, string>> {
   const live = await scanLiveWorktrees(repoDir);
   return new Map(live.flatMap((worktree) => (worktree.token === null ? [] : [[worktree.root, worktree.token] as const])));
+}
+
+/** The git admin dir of each of the repo's live linked worktrees, by worktree root: where per-worktree files of the tool live. */
+export async function liveWorktreeAdminDirs(repoDir: string): Promise<Map<string, string>> {
+  return new Map((await scanLiveWorktrees(repoDir)).map((worktree) => [worktree.root, worktree.adminDir] as const));
 }
 
 /** The repo's local branch names; undefined when git can't say. */

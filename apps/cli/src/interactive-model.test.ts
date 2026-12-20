@@ -13,6 +13,7 @@ import {
   DETAIL_LABELS,
   detailLines,
   editField,
+  emptyHint,
   failureText,
   type Field,
   foldActions,
@@ -53,6 +54,9 @@ const dbs: TreeDb[] = buildTree({
   ],
 });
 const byName = (name: string): TreeDb => dbs.find((db) => db.name === name) as TreeDb;
+/** The row of the worktree at /code/new, which has no database: undecided, or on the shared base. */
+const undecidedRow = byName("worktree:/code/new");
+const sharingRow: TreeDb = { ...undecidedRow, usesBase: true };
 const keys = (db: TreeDb, scope: Scope): string =>
   actionsFor(db, dbs, scope)
     .map((action) => `${action.key}:${action.id}`)
@@ -93,6 +97,14 @@ describe("actionsFor", () => {
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
     expect(canProvisionHere(dbs, { currentDb: null, isPrimaryCheckout: false })).toBe(false);
+  });
+
+  it("offers a worktree without a database its own two choices, whichever worktree the view was opened in", () => {
+    for (const scope of [fresh, provisioned, primary]) {
+      expect(keys(undecidedRow, scope)).toBe("n:new u:use-base");
+      expect(keys(sharingRow, scope)).toBe("c:copy e:env n:new");
+    }
+    expect(actionsFor(undecidedRow, dbs, fresh).map((action) => action.label)).toEqual(["give it its own database", "use the shared base"]);
   });
 });
 
@@ -140,6 +152,52 @@ describe("layoutFrame", () => {
     selected,
     top,
     width: 60,
+  });
+
+  it("says how to get a first branch database under the rows, only while there is room and none exists", () => {
+    const none = buildTree({
+      catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
+      checkpoints: [],
+      currentDb: "shop_development",
+      naming,
+      worktrees: [{ branch: "main", isMain: true, path: "/code/shop" }],
+    });
+    const withWorktree = buildTree({
+      catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
+      checkpoints: [],
+      currentDb: "shop_development",
+      naming,
+      worktrees: [
+        { branch: "main", isMain: true, path: "/code/shop" },
+        { branch: "checkout", isMain: false, path: "/code/pay" },
+      ],
+    });
+    expect(emptyHint(dbs)).toEqual([]);
+    expect(emptyHint(none)).toEqual([
+      "No branch databases yet.",
+      "They belong to git worktrees: in one, run `branchkit new`.",
+      "This checkout keeps using shop_development.",
+    ]);
+    expect(emptyHint(withWorktree)).toEqual(["No branch databases yet.", "Select a worktree and press n, or run `branchkit new` in it."]);
+
+    const two = { ...frame(0), empty: emptyHint(withWorktree), rows: ["row 0", "row 1"] };
+    const roomy = layoutFrame(two, 40).lines;
+    expect(roomy.slice(3, 9)).toEqual([
+      "❯   row 0",
+      "  ⌂ row 1",
+      "",
+      "    No branch databases yet.",
+      "    Select a worktree and press n, or run `branchkit new`",
+      "    in it.",
+    ]);
+    // A short terminal keeps its rows and its panel title: the hint is the first to go.
+    const tight = layoutFrame(two, 14).lines;
+    expect(tight.join("\n")).not.toContain("No branch databases yet.");
+    expect(tight).toHaveLength(roomy.length - 4 - (DETAIL_HEIGHT - 1));
+    // Nor does it ever take a row's place.
+    const full = layoutFrame({ ...two, rows: frame(0).rows }, 28).lines;
+    expect(full.join("\n")).not.toContain("No branch databases yet.");
+    expect(full).toContain("    row 9");
   });
 
   it("shows a line per running action in the status spot, then the question or last outcome", () => {
@@ -371,6 +429,26 @@ describe("detailLines", () => {
     ]);
   });
 
+  it("shows a worktree without a database on the same labels: nothing while undecided, the base once chosen", () => {
+    expect(text(undecidedRow)).toEqual([
+      "|new  ·  worktree without a database",
+      "URL|—",
+      "Worktree|~/new  (new)",
+      "Env file|—",
+      "Origin|not chosen yet: n for its own database, u for the base",
+      "Size|—",
+      "Migrations|—",
+      "Checkpoints|—",
+    ]);
+    expect(text(sharingRow, { file: ".env.local", key: "DATABASE_URL", state: "here" }).slice(0, 5)).toEqual([
+      "|new  ·  worktree on the shared base",
+      "URL|postgres://me:pw@localhost:5432/x",
+      "Worktree|~/new  (new)",
+      "Env file|.env.local  ✓ points to the base",
+      "Origin|works on shop_development, shared with the main checkout",
+    ]);
+  });
+
   it("says when the env file points elsewhere, and calls out pins, orphans and dropped sources", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (e fixes it)"
@@ -425,6 +503,12 @@ describe("touchedBy", () => {
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
+  });
+
+  it("holds a worktree's row by its own name, since the database it gets does not exist yet", () => {
+    expect(touchedBy("new", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new", "shop_snapshot"]);
+    expect(touchedBy("use-base", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new"]);
+    expect(touchedBy("new", byName("shop_dev_feature"), dbs, fresh, naming)).toEqual(["shop_dev_new", "shop_snapshot"]);
   });
 
   it("never holds anything for copy or the env file", () => {
