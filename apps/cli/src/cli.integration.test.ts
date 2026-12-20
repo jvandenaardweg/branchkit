@@ -376,6 +376,33 @@ suite("standalone CLI against a real Postgres", () => {
     expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(uriFor(HOTFIX_DB));
   }, 60_000);
 
+  it("new --from: says why a branch can't be forked, and which ones can", async () => {
+    const base = await cli("new", "--from", "main", "--worktree", hotfix);
+    const unknown = await cli("new", "--from", "nope", "--worktree", hotfix);
+
+    expect([base.code, unknown.code]).toEqual([2, 2]);
+    expect(base.err.join("\n")).toBe(
+      "error: main is the primary checkout's branch, which works on the base database e2e_app — plain `branchkit new` clones the base"
+    );
+    expect(unknown.err.join("\n")).toMatch(
+      /^error: branch "nope" has no database to fork \(e2e_app_dev_nope does not exist\)\nBranches that have one: feature\. Plain `branchkit new` clones the base, e2e_app$/
+    );
+  });
+
+  it("checkpoint ls: names each checkpoint and says how long ago it was saved", async () => {
+    const out: string[] = [];
+    clearGitCaches();
+    const code = await runCli(["checkpoint", "ls", "--worktree", feature], {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: () => undefined,
+      out: (line) => out.push(line),
+    });
+
+    expect(code).toBe(0);
+    expect(out.join("\n")).toMatch(/^NAME +SAVED\nbefore +(just now|\d+m ago)$/);
+  });
+
   it("ls: lists branch databases with their branch, parent and checkpoints", async () => {
     const result = await cli("ls", "--worktree", feature);
 
@@ -471,7 +498,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(keys).toEqual([]);
     expect(copied).toEqual([uriFor(HOTFIX_DB)]);
     expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
-    expect(frames.some((frame) => frame.includes(`saved ckpt_${HOTFIX_DB}_mid`))).toBe(true);
+    expect(frames.some((frame) => frame.includes(`saved checkpoint "mid" of ${HOTFIX_DB}`))).toBe(true);
     expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
     // The detail panel: the full connection string, and the env file going from unset to pointing here.
     expect(frames[0]).toContain(`URL          ${uriFor(HOTFIX_DB)}`);
@@ -480,6 +507,51 @@ suite("standalone CLI against a real Postgres", () => {
     const names = await dbNames();
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
+  }, 60_000);
+
+  it("interactive: ? shows the keys, ctrl+r reads what changed elsewhere, and Esc clears the footer without quitting", async () => {
+    const elsewhere = `${NAMING.devDbPrefix}elsewhere`;
+    const keys: Key[] = [{ sequence: "?" }, { name: "space", sequence: " " }, { ctrl: true, name: "r" }, { name: "escape" }];
+    const frames: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 120,
+      copy: () => Promise.resolve("tool"),
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: async () => {
+        const next = keys.shift() ?? { name: "q" };
+        if (next.ctrl) {
+          // Another terminal creates a database while the view is open.
+          await sql("postgres", `CREATE DATABASE "${elsewhere}"`);
+        }
+        return next;
+      },
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    clearGitCaches();
+
+    try {
+      await runInteractive(
+        { json: false, worktree: hotfix, yes: false },
+        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
+        terminal
+      );
+    } finally {
+      await sql("postgres", `DROP DATABASE IF EXISTS "${elsewhere}"`);
+    }
+
+    expect(frames).toHaveLength(5);
+    expect(frames[0]).toContain("[ctrl+r] reload  [?] help  [q] quit");
+    expect(frames[1]).toContain("Press any key to go back.");
+    expect(frames[1]).not.toContain(HOTFIX_DB);
+    expect(frames[2]).not.toContain(elsewhere);
+    expect(frames[3]).toContain(elsewhere);
+    expect(frames[3]).toContain("reloaded");
+    // Esc took the message away and the view is still there: only q ended it.
+    expect(frames[4]).toContain(elsewhere);
+    expect(frames[4]).not.toContain("reloaded");
   }, 60_000);
 
   it("interactive: warns up front when the server's client tools are missing, and installs them on i", async () => {
@@ -829,6 +901,93 @@ suite("standalone CLI against a real Postgres", () => {
     expect(drawn).toContain('There is no database "nope" on this server.');
     expect(saved).toBe(true);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_app") });
+  }, 60_000);
+
+  it("init: a URL that names no database, or the server's own, lists what is on that server", async () => {
+    // Past e2e_app and the container's own `test` database, to "Another server, enter a URL".
+    const another = key("down", "down", "return");
+    const { frames, saved } = await guided(
+      [
+        ...key("e", "return"),
+        ...another,
+        clear,
+        ...type(uriFor("postgres")),
+        ...key("return"),
+        ...another,
+        clear,
+        ...type(uriFor("")),
+        ...key("return"),
+        ...another,
+        clear,
+        ...type(uriFor(NAMING.snapshotDbName)),
+        ...key("return", "escape", "q", "q"),
+      ],
+      { worktree: feature }
+    );
+
+    const at = (text: string, from = 0): number => frames.findIndex((frame, index) => index >= from && frame.includes(text));
+    const picker = "Which database do your branches start from?";
+    const own = at(`${uriFor("postgres")} \r\n`);
+    const bare = at(`${uriFor("")} \r\n`, own + 1);
+    expect(own).toBeGreaterThan(0);
+    expect(at(picker, own)).toBeGreaterThan(own);
+    expect(bare).toBeGreaterThan(own);
+    expect(at(picker, bare)).toBeGreaterThan(bare);
+    // The server's own database is no choice while it is empty.
+    expect(frames[at(picker, bare)]).not.toMatch(/\n[❯ ] postgres/);
+    expect(frames.join("")).toContain(`"${NAMING.snapshotDbName}" is a snapshot or backup that Branchkit made, not your base.`);
+    expect(saved).toBe(false);
+
+    // An app that keeps its tables there (Supabase's local setup) can branch from it.
+    await sql("postgres", "CREATE TABLE app_table (id int)");
+    const withTables = await guided(key("e", "return", "q", "q"), { worktree: feature });
+    await sql("postgres", "DROP TABLE app_table");
+    expect(withTables.frames.join("")).toMatch(/\n {2}postgres +[\d.]+ MB, 1 table/);
+  }, 60_000);
+
+  it("init: offers to keep an env file that git would pick up out of git, in the repo's own exclude file", async () => {
+    rmSync(settingsFile(), { force: true });
+    const exclude = join(tmp, "repo", ".git", "info", "exclude");
+    const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : null;
+    const question = "Keep config/db.env out of git?";
+
+    // Env file, Another file; then accept the summary and decline the offer.
+    const declined = await guided(
+      [
+        ...key("e", "down", "return", "down", "down", "down", "down", "return"),
+        ...type("config/db.env"),
+        ...key("return", "return", "return", "down", "return"),
+      ],
+      { worktree: feature }
+    );
+    expect(declined.saved).toBe(true);
+    expect(declined.frames.join("")).toContain(question);
+    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : null).toBe(before);
+
+    // Run from a folder inside the worktree: the file is relative to it, the rule to the top of the checkout.
+    const inside = join(feature, "apps", "web");
+    mkdirSync(inside, { recursive: true });
+    const nested = await guided(key("return", "return"), { worktree: inside });
+    expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/apps/web/config/db.env\n`);
+    expect(nested.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
+    expect((await guided(key("return"), { worktree: inside })).frames.join("")).not.toContain(question);
+    rmSync(join(feature, "apps"), { recursive: true });
+
+    const accepted = await guided(key("return", "return"), { worktree: feature });
+    expect(accepted.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/apps/web/config/db.env\n/config/db.env\n`);
+    expect(execFileSync("git", ["-C", feature, "check-ignore", "config/db.env"], { encoding: "utf8" }).trim()).toBe("config/db.env");
+
+    const again = await guided(key("return"), { worktree: feature });
+    expect(again.frames.join("")).toContain("ignored by git");
+    expect(again.frames.join("")).not.toContain(question);
+
+    if (before === null) {
+      rmSync(exclude);
+    } else {
+      writeFileSync(exclude, before);
+    }
+    rmSync(settingsFile());
   }, 60_000);
 
   it("init off a terminal: takes flags, and refuses what it can't use without saving", async () => {

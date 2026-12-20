@@ -28,6 +28,30 @@ class CommandExitError extends Error {
   }
 }
 
+/** The verb closest to a mistyped one, when it is close enough to be what was meant. */
+export function nearestVerb(typed: string, verbs: string[]): string | null {
+  const distance = (a: string, b: string): number => {
+    let row = [...Array.from({ length: b.length + 1 }).keys()];
+    for (let i = 1; i <= a.length; i += 1) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j += 1) {
+        next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      }
+      row = next;
+    }
+    return row[b.length];
+  };
+  const [best] = verbs.map((verb) => ({ away: distance(typed, verb), verb })).sort((a, b) => a.away - b.away);
+  // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `status` is another word.
+  return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
+}
+
+const EXAMPLES = `
+Examples:
+  branchkit                      browse this project's databases and act on them
+  branchkit new                  give the worktree you are in its own database
+  branchkit run -- npm run dev   start your app on the database this worktree uses`;
+
 export function defaultIo(): Io {
   return {
     async choose(title, notes, choices, initial) {
@@ -76,9 +100,11 @@ export function buildProgram(io: Io): Command {
     .option("--json", "print the result as one JSON object on stdout", false)
     .option("-y, --yes", "skip the confirmation of destructive commands", false)
     .exitOverride()
-    .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) });
+    .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) })
+    .addHelpText("after", EXAMPLES);
 
   program
+    .commandsGroup("Setup:")
     .command("init")
     .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
     // Not --env-file: node takes that flag for itself, even after the script name.
@@ -92,8 +118,9 @@ export function buildProgram(io: Io): Command {
     );
 
   program
+    .commandsGroup("Everyday:")
     .command("new")
-    .description("create this worktree's database (if missing) and write its URL into .env.local")
+    .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
     .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
     .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
@@ -124,6 +151,7 @@ export function buildProgram(io: Io): Command {
     .action(run((cmds, globals) => cmds.runEnv(globals, io)));
 
   program
+    .commandsGroup("Inspect:")
     .command("check")
     .description(
       "ask Postgres which database the apps running in this worktree really use; fails unless it is the one chosen for this worktree"
@@ -148,6 +176,7 @@ export function buildProgram(io: Io): Command {
     .action(run((cmds, globals) => cmds.runTree(globals, io)));
 
   program
+    .commandsGroup("Destructive:")
     .command("reset")
     .description("replace this worktree's database with a fresh clone (destructive)")
     .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
@@ -158,7 +187,10 @@ export function buildProgram(io: Io): Command {
     .description("drop this worktree's database and its checkpoints (destructive)")
     .action(run((cmds, globals) => cmds.runRm(globals, io)));
 
-  const checkpoint = program.command("checkpoint").description("save points of this worktree's database: save, roll back in place");
+  const checkpoint = program
+    .command("checkpoint")
+    .description("save points of this worktree's database: save, roll back in place")
+    .helpGroup("Everyday:");
   checkpoint
     .command("save <name>")
     .description("save a checkpoint (briefly disconnects the database's clients)")
@@ -179,6 +211,7 @@ export function buildProgram(io: Io): Command {
   const skill = program
     .command("skill")
     .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
+    .helpGroup("Setup:")
     .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
   skill
     .command("install")
@@ -193,13 +226,34 @@ export function buildProgram(io: Io): Command {
       io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
     });
 
+  const unknownVerb = (typed: string): never => {
+    const meant = nearestVerb(
+      typed,
+      program.commands.map((command) => command.name())
+    );
+    return program.error(
+      `error: unknown command '${typed}'${meant === null ? "" : ` — did you mean \`${meant}\`?`} (\`branchkit help\` lists the commands)`,
+      { code: "commander.unknownCommand", exitCode: 2 }
+    );
+  };
+
+  // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
+  program
+    .command("help [command]")
+    .description("show help, for one command when it is named")
+    .helpGroup("Inspect:")
+    .action((name?: string) => {
+      const verb = name === undefined ? program : program.commands.find((command) => command.name() === name);
+      return verb ? verb.help() : unknownVerb(name as string);
+    });
+
   // Bare `branchkit`: the tree to move through and act on — or, off a terminal or with --json, plain `tree`.
   // Set after the verbs so they do not inherit allowExcessArguments: excess arguments reach this
   // action only as a mistyped verb, which keeps commander's own message.
   program.allowExcessArguments(true).action(
     run(async (cmds, globals) => {
       if (program.args.length > 0) {
-        program.error(`error: unknown command '${program.args[0]}'`, { code: "commander.unknownCommand", exitCode: 2 });
+        unknownVerb(program.args[0]);
       }
       if (io.interactive && !globals.json) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.

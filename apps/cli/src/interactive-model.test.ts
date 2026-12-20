@@ -1,6 +1,7 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
+import type { Key } from "./interactive";
 import {
   actionsFor,
   applyEvent,
@@ -11,8 +12,11 @@ import {
   DETAIL_HEIGHT,
   DETAIL_LABELS,
   detailLines,
+  editField,
   failureText,
+  type Field,
   foldActions,
+  helpLines,
   toolsIssueText,
   type Frame,
   layoutFrame,
@@ -163,7 +167,7 @@ describe("layoutFrame", () => {
     expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 4);
     // Keys read as keycaps; off a colour terminal, as [k].
     expect(lines.at(-4)).toBe(" ACTIONS  [c] copy URL  [d] drop");
-    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [q] quit");
+    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
     expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
@@ -272,10 +276,63 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
   });
 
+  it("keeps the view's own keys on one line, dropping what the help page also lists before quit", () => {
+    const move = (width: number): string | undefined => layoutFrame({ ...frame, width }, 30).lines.find((line) => line.startsWith(" MOVE"));
+
+    expect(move(60)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
+    expect(move(58)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
+    expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
+    expect(move(30)).toBe(" MOVE     [?] help  [q] quit");
+  });
+
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
     const { lines } = layoutFrame({ ...frame, prompt: { kind: "input", label: "Checkpoint name", value: `${"a".repeat(30)}-end` } }, 30);
 
     expect(lines.slice(-2)).toEqual([`Checkpoint name: …${"a".repeat(16)}-end `, "enter save  ctrl+u clear  esc cancel"]);
+  });
+
+  it("shows the start of a long typed value once the cursor is moved there", () => {
+    const prompt = { cursor: 0, kind: "input" as const, label: "Checkpoint name", value: `start-${"a".repeat(30)}` };
+
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-2)).toBe(`Checkpoint name: start-${"a".repeat(15)}…`);
+  });
+});
+
+describe("helpLines", () => {
+  it("lists the view's keys and stays within the terminal's width", () => {
+    const wide = helpLines(false, 100);
+
+    expect(wide).toContain(" ctrl+r     reload: read the databases again");
+    expect(wide).toContain(" q          quit (ctrl+c also while an action runs)");
+    expect(wide.at(-1)).toBe(" Press any key to go back.");
+    // Narrow: a description goes on under itself instead of being cut.
+    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" ctrl+r     reload: read the databases", "            again"]));
+    expect(Math.max(...helpLines(false, 40).map((line) => line.length))).toBeLessThanOrEqual(39);
+    expect(helpLines(false, 40).length).toBeLessThanOrEqual(24);
+  });
+});
+
+describe("editField", () => {
+  const press = (field: Field, ...pressed: Key[]): Field => pressed.reduce(editField, field);
+  const char = (sequence: string): Key => ({ name: sequence, sequence });
+
+  it("types and deletes where the cursor is", () => {
+    const moved = press({ cursor: 4, value: "shpo" }, { name: "left" }, { name: "left" });
+
+    expect(moved).toEqual({ cursor: 2, value: "shpo" });
+    expect(press(moved, { name: "delete" }, { name: "right" }, char("p"))).toEqual({ cursor: 4, value: "shop" });
+    expect(press(moved, { name: "backspace" }, char("H"))).toEqual({ cursor: 2, value: "sHpo" });
+  });
+
+  it("jumps to either end, stops at them, and clears on ctrl+u", () => {
+    const field = { cursor: 2, value: "shop" };
+
+    expect(press(field, { name: "home" }, { name: "left" }, { name: "backspace" })).toEqual({ cursor: 0, value: "shop" });
+    expect(press(field, { ctrl: true, name: "e" }, { name: "right" }, { name: "delete" })).toEqual({ cursor: 4, value: "shop" });
+    expect(press(field, { ctrl: true, name: "a" })).toEqual({ cursor: 0, value: "shop" });
+    expect(press(field, { ctrl: true, name: "u" })).toEqual({ cursor: 0, value: "" });
+    // An arrow's escape sequence, or any other control key, types nothing.
+    expect(press(field, { name: "up", sequence: "\u001B[A" }, { ctrl: true, name: "x", sequence: "\u0018" })).toEqual(field);
   });
 });
 

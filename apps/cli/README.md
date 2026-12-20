@@ -19,7 +19,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into `.env.local`. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local` unless the setup names another). | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
@@ -38,8 +38,11 @@ branchkit rm                     # drop the database and its checkpoints
 `branchkit init` looks for the base database, migrations, env file and pg tools, shows
 what it found in one summary, and saves it on Enter. `e` changes something first: the
 base from a list of the server's databases (or a URL), the env file, the variable name.
+A URL that names no database lists the ones on that server. Branchkit's own copies are
+never a base, and `postgres` only when your app keeps its tables there.
 A connection that fails says why and can't be saved; neither can an env file git tracks,
-since the URL carries a password. When the server's `pg_dump`/`pg_restore` are missing it
+since the URL carries a password. For an env file git would pick up, it offers to add a
+line to `.git/info/exclude`. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
 snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected.
@@ -80,7 +83,9 @@ running one holds are locked (dimmed) until it finishes. `q` waits for running a
 `.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
 plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
-destructive key asks `[y/N]` first. Off a terminal, or with `--json`, bare `branchkit`
+destructive key asks `[y/N]` first. `?` lists the view's own keys, `ctrl+r` reads the
+databases again after something else changed them, `Esc` backs out of a question, and
+`q` quits. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `tree`, so scripts and agents see no change.
 
 ## Optional, and your choice
