@@ -20,6 +20,9 @@ branchkit rm                     # drop the database and its checkpoints
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
 | `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into `.env.local`. | no |
+| `run -- <command>` | Run a command with every variable that leads to the base leading to this worktree's database; creates it if missing. | no |
+| `env` | Print those variables for a shell. | no |
+| `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -78,6 +81,43 @@ plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`x
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
 destructive key asks `[y/N]` first. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `tree`, so scripts and agents see no change.
+
+## Fitting your setup
+
+**Settings are matched by value, not by name.** `new` looks through the env files of the
+worktree, packages included, for everything that leads to the base (or to another branch
+database) and points all of it at the worktree's database: URLs under any name, and
+separate parts such as `PGDATABASE` or `DB_NAME`. Credentials, parameters, quotes and
+comments stay. Another database (`shop_test`) or another server is never touched, and
+neither is a file outside the worktree:
+
+- A file **git tracks** is not written, because the URL holds a password. The setting is
+  overridden in `.env.local` beside it.
+- A file that is a **link out of the worktree** is not written: it is usually the primary
+  checkout's own `.env`. It is overridden the same way.
+
+An override only helps an app that reads `.env.local`. Plain `dotenv`, which Prisma 7
+recommends, reads only `.env`. `new` says when that can matter, and `run` settles it:
+
+```bash
+branchkit run -- npm run dev              # real variables win over env files
+branchkit run -- npx prisma migrate dev
+infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goes last
+eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
+```
+
+`run` passes the exit code on and, in the primary checkout, starts the command unchanged,
+so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
+
+**`check` proves it.** It reads the server's own list of connections and finds the process
+behind each one, so it does not matter which language or loader the app uses. It exits 0
+only when this worktree's apps are on this worktree's database; `--wait 30` gives an app
+time to start.
+
+```text
+✗ this worktree uses shop_development, not its own shop_dev_feature — run `branchkit new` and restart the app, …
+  node (pid 49807)  1 connection  shop_development
+```
 
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
@@ -165,7 +205,9 @@ then run `branchkit skill` and follow it to give this worktree its own database.
 ## How it resolves everything
 
 - **Repo** — git, from the worktree.
-- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`.
+- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`, or else its
+  `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
+  names a branch database is passed over.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
 - **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
@@ -205,6 +247,13 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
   without tools of the server's major the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
+- **`check` sees open connections only**, so a quick migration command can slip past it;
+  start those with `run`. It needs `lsof`, and can't trace unix sockets or apps that run in
+  containers. When Postgres itself runs in a container, the server does not see which
+  local process a connection belongs to: with several databases in use, `check` can only
+  tell for apps started with `run`, and says so otherwise.
+- **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when one
+  names another database.
 - **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, custom
   naming, shadow DB, expiry (`--delete-after`), a published release for
   the installer. The desktop-bundled CLI still owns the first five.

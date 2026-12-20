@@ -1,0 +1,156 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+
+import { databaseOf, envFiles, envFor, familyOf, redirected, redirectEnvFiles } from "./env-refs";
+
+const BASE = "postgres://me:pw@localhost:5432/shop";
+const BRANCH = "shop_dev_feature";
+const family = familyOf(BASE, defaultNamingForBase("shop"));
+const of = (key: string, value: string, siblings: Record<string, string> = {}): string | null =>
+  databaseOf(key, value, new Map(Object.entries({ ...siblings, [key]: value })), family);
+
+function checkout(files: Record<string, string>, ...tracked: string[]): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-refs-")));
+  execFileSync("git", ["init", "-q", root]);
+  for (const [file, text] of Object.entries({ ".gitignore": ".env*\n", ...files })) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  if (tracked.length > 0) {
+    execFileSync("git", ["-C", root, "add", "-f", ...tracked]);
+  }
+  return root;
+}
+const read = (root: string, file: string): string => readFileSync(join(root, file), "utf8");
+const redirect = (worktreePath: string, mainWorktreeRoot = worktreePath) =>
+  redirectEnvFiles({ database: BRANCH, family, injection: DEFAULT_INJECTION, mainWorktreeRoot, worktreePath });
+
+describe("which settings lead to the project", () => {
+  it.each([
+    ["ANY_NAME", BASE],
+    ["DIRECT_URL", "postgresql://other:x%40y@127.0.0.1/shop?schema=public"],
+    ["SPRING_DATASOURCE_URL", "jdbc:postgresql://localhost:5432/shop"],
+    ["SQLALCHEMY_URL", "postgresql+asyncpg://me@[::1]:5432/shop"],
+    ["OLD_BRANCH", "postgres://localhost:5432/shop_dev_other"],
+    ["PGDATABASE", "shop"],
+    ["DB_NAME", "shop"],
+    ["APP_DB_NAME", "shop"],
+    ["DB_DATABASE", "shop"],
+  ])("%s=%s does", (key, value) => {
+    expect(of(key, value)).not.toBeNull();
+  });
+
+  it.each([
+    ["TEST_URL", "postgres://localhost:5432/shop_test"],
+    ["SNAPSHOT", "postgres://localhost:5432/shop_snapshot"],
+    ["OTHER_PORT", "postgres://localhost:6543/shop"],
+    ["REMOTE", "postgres://db.example.com:5432/shop"],
+    ["SOCKET", "postgres://localhost/shop?host=/tmp"],
+    ["REDIS_URL", "redis://localhost:5432/shop"],
+    ["APP_NAME", "shop"],
+    ["EXPANDED", "postgres://localhost:5432/$DB_NAME"],
+  ])("%s=%s does not", (key, value) => {
+    expect(of(key, value)).toBeNull();
+  });
+
+  it("a database name counts only while the host and port beside it are the project's", () => {
+    expect(of("DB_NAME", "shop", { DB_HOST: "localhost", DB_PORT: "5432" })).toBe("shop");
+    expect(of("DB_NAME", "shop", { DB_HOST: "db.example.com" })).toBeNull();
+    expect(of("DB_NAME", "shop", { DB_PORT: "6543" })).toBeNull();
+    expect(of("DB_NAME", "shop", { CACHE_DB_HOST: "elsewhere" })).toBe("shop");
+  });
+
+  it("changes only the database, keeping credentials and parameters", () => {
+    expect(redirected("jdbc:postgresql://u:p$&@localhost:5432/shop?ssl=false#x", "b")).toBe(
+      "jdbc:postgresql://u:p$&@localhost:5432/b?ssl=false#x"
+    );
+    expect(redirected("shop", "b")).toBe("b");
+  });
+
+  it("finds env files in packages, not templates, dependencies or checkouts inside this one", () => {
+    const files = ["apps/web/.env", ".env", ".env.example", "node_modules/x/.env", ".envrc", "nested/.env", ".environment"];
+    const root = checkout(Object.fromEntries(files.map((file) => [file, ""])));
+    writeFileSync(join(root, "nested", ".git"), "gitdir: elsewhere\n");
+    expect(envFiles(root)).toEqual([".env", ".envrc", "apps/web/.env"]);
+  });
+});
+
+describe("redirecting a worktree's env files", () => {
+  it("keeps quotes, comments, CRLF and other lines, and is idempotent", () => {
+    const root = checkout({ ".env": `# ${BASE}\r\nexport A='${BASE}' # note\r\nB=${BASE}\r\nC=1\r\n` });
+    const url = BASE.replace(/shop$/, BRANCH);
+
+    expect(redirect(root).changed).toEqual([{ file: ".env", keys: ["A", "B"] }]);
+    expect(read(root, ".env")).toBe(`# ${BASE}\r\nexport A='${url}' # note\r\nB=${url}\r\nC=1\r\n`);
+    expect(redirect(root)).toEqual({ changed: [], left: [] });
+  });
+
+  it("never writes a tracked file: overrides it beside, and says so every time", () => {
+    const root = checkout({ ".env.development": `URL=${BASE}\n` }, ".env.development");
+    const left = [{ file: ".env.development", key: "URL", overriddenIn: ".env.local", reason: expect.stringContaining("tracked") }];
+
+    expect(redirect(root)).toEqual({ changed: [{ file: ".env.local", keys: ["URL"] }], left });
+    expect(read(root, ".env.development")).toBe(`URL=${BASE}\n`);
+    expect(read(root, ".env.local")).toContain(`/${BRANCH}`);
+    expect(redirect(root)).toEqual({ changed: [], left });
+  });
+
+  it("never writes through a link to the primary checkout's file", () => {
+    const main = checkout({ ".env": `URL=${BASE}\n` });
+    const root = checkout({});
+    symlinkSync(join(main, ".env"), join(root, ".env"));
+
+    expect(redirect(root, main).left).toEqual([expect.objectContaining({ file: ".env", overriddenIn: ".env.local" })]);
+    expect(read(main, ".env")).toBe(`URL=${BASE}\n`);
+  });
+
+  it("does not create a file with a password in a package where git would pick it up", () => {
+    const root = checkout({ ".gitignore": "/.env*\n", "apps/web/.env": `URL=${BASE}\n` }, "apps/web/.env");
+    expect(redirect(root)).toEqual({ changed: [], left: [expect.objectContaining({ key: "URL", overriddenIn: null })] });
+  });
+
+  it("leaves a test run's settings to the test run", () => {
+    const main = checkout({ ".env.test": `URL=${BASE}\n` });
+    expect(redirect(checkout({}), main)).toEqual({ changed: [], left: [] });
+  });
+});
+
+describe("the variables for a command", () => {
+  const url = BASE.replace(/shop$/, BRANCH);
+  const envIn = (root: string, cwd = root, environment: Record<string, string> = {}) =>
+    envFor({ cwd, database: BRANCH, environment, family, key: "DATABASE_URL", mainWorktreeRoot: root, url, worktreePath: root });
+
+  it("always sets the configured one, and what the files set", () => {
+    expect(envIn(checkout({ ".env": `DIRECT_URL=${BASE}\nOTHER=1\n` })).env).toEqual({ DATABASE_URL: url, DIRECT_URL: url });
+  });
+
+  it("a package's own setting decides for a command there", () => {
+    const root = checkout({ ".env": `URL=${BASE}\n`, "apps/api/.env": "URL=postgres://localhost:5432/analytics\n" });
+    expect(envIn(root, join(root, "apps", "api")).env).not.toHaveProperty("URL");
+    expect(envIn(root).env).toHaveProperty("URL", url);
+  });
+
+  it("from the root, a name packages disagree on is left to their own files", () => {
+    const agree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": `URL=${BASE}\n` });
+    const disagree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": "URL=postgres://localhost:5432/analytics\n" });
+    expect(envIn(agree).env).toHaveProperty("URL", url);
+    expect(envIn(disagree).env).not.toHaveProperty("URL");
+  });
+
+  it("the environment it already has wins over files, except for the configured variable", () => {
+    const root = checkout({ ".env": `DIRECT_URL=${BASE}\n` });
+    const { env } = envIn(root, root, { DATABASE_URL: "postgres://elsewhere/x", DIRECT_URL: "postgres://elsewhere/x", SECRET_URL: BASE });
+    expect(env).toEqual({ DATABASE_URL: url, SECRET_URL: url });
+  });
+
+  it("says which test database it overrides", () => {
+    const root = checkout({ ".env.test": "DATABASE_URL=postgres://localhost:5432/shop_test\n" });
+    expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
+  });
+});

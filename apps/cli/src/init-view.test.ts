@@ -15,6 +15,7 @@ const base: NonNullable<Summary["base"]> = {
 const summary: Summary = {
   base,
   branchPattern: "shop_dev_<branch>",
+  alsoRedirected: null,
   envFile: ".env.local",
   envFileAuto: true,
   envFileNote: "ignored by git",
@@ -34,7 +35,7 @@ describe("the summary", () => {
         "",
         "shop  this is what I found",
         "",
-        "  Base database   shop_development   localhost:5432, 1.0 KB, from .env",
+        "  Base database   shop_development   localhost:5432, 1.0 KB, from your env file",
         "  Server          PostgreSQL 18      ✓ matching pg_dump found",
         "  Migrations      Prisma             prisma/migrations",
         "  Env file        .env.local         detected in each worktree, ignored by git",

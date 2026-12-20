@@ -6,7 +6,7 @@
 import { createInterface } from "node:readline/promises";
 
 import { isRefusalError, RefusalError } from "@branchkit/core/errors";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
@@ -16,6 +16,17 @@ type Commands = typeof import("./commands");
 // Injected by scripts/bundle.mjs (esbuild define) in the shipped bundle; dev runs show "dev".
 declare const __BRANCHKIT_VERSION__: string | undefined;
 const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION__ : "dev";
+
+/** The command `run` started ended with this code; it has said why itself. */
+class CommandExitError extends Error {
+  readonly code: number;
+
+  constructor(code: number) {
+    super(`exited with code ${code}`);
+    this.name = "CommandExitError";
+    this.code = code;
+  }
+}
 
 export function defaultIo(): Io {
   return {
@@ -82,6 +93,36 @@ export function buildProgram(io: Io): Command {
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
     .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
     .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
+
+  program
+    .command("run")
+    .description("run a command with its database variables set to this worktree's database, e.g. `branchkit run -- npm run dev`")
+    .argument("<command...>", "the command and its arguments, after --")
+    .action(
+      run<[string[]]>(async (cmds, globals, command) => {
+        const code = await cmds.runRun(globals, io, command);
+        if (code !== 0) {
+          throw new CommandExitError(code);
+        }
+      })
+    );
+
+  program
+    .command("env")
+    .description('print this worktree\'s database variables for a shell: eval "$(branchkit env)"')
+    .action(run((cmds, globals) => cmds.runEnv(globals, io)));
+
+  program
+    .command("check")
+    .description("ask Postgres which database the apps running in this worktree really use; fails unless it is this worktree's own")
+    .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
+      const seconds = Number(value);
+      if (!(seconds > 0)) {
+        throw new InvalidArgumentError("give a number of seconds, e.g. 30");
+      }
+      return seconds;
+    })
+    .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
 
   program
     .command("ls")
@@ -162,15 +203,32 @@ export function buildProgram(io: Io): Command {
   return program;
 }
 
+/** Whether `argv[index]` is the verb, and not an argument of one or the value of a global option before it. */
+const isVerb = (argv: string[], index: number): boolean =>
+  argv.slice(0, index).every((arg, at) => arg.startsWith("-") || ["--url", "--worktree"].includes(argv[at - 1] ?? "")) &&
+  !["--url", "--worktree"].includes(argv[index - 1] ?? "");
+
 /** Run one invocation; never rejects — every outcome is an exit code. */
 export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
   try {
+    // Without the --, options of the command would be taken as branchkit's own (`run npx -y …`, `run node -v`).
+    const verb = argv.indexOf("run");
+    if (verb !== -1 && !argv.includes("--") && argv.slice(verb + 1).some((arg) => !arg.startsWith("-")) && isVerb(argv, verb)) {
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
+    }
     await buildProgram(io).parseAsync(argv, { from: "user" });
     return 0;
   } catch (error) {
     if (error instanceof CommanderError) {
       // Help and --version exit through here too (exitCode 0); usage errors are 2.
       return error.exitCode === 0 ? 0 : 2;
+    }
+    if (error instanceof CommandExitError) {
+      return error.code;
+    }
+    // Its result is already printed, and is the message.
+    if (error instanceof Error && error.name === "CheckFailedError") {
+      return 1;
     }
     io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
     return isRefusalError(error) ? 2 : 1;

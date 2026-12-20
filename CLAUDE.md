@@ -23,7 +23,7 @@ against bundled `pg_dump`/`pg_restore` (no Docker).
 | `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by main + CLI | `packages/node/CLAUDE.md` |
 | `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
-| `apps/cli` | **Exploration**: Branchkit as a standalone, app-free CLI (`init`/`new`/`tree`/`ls`/`rm`/`reset`/`checkpoint`, forks via `new --from`). Shares only core + node with the desktop app; never import `apps/desktop` from it | `apps/cli/README.md` |
+| `apps/cli` | **Exploration**: Branchkit as a standalone, app-free CLI (`init`/`new`/`run`/`env`/`check`/`tree`/`ls`/`rm`/`reset`/`checkpoint`, forks via `new --from`). Shares only core + node with the desktop app; never import `apps/desktop` from it | `apps/cli/README.md` |
 
 ## Commands
 

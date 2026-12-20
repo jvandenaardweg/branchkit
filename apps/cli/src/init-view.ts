@@ -19,7 +19,7 @@ const keycap = (paint: Paint, color: boolean, key: string, label: string): strin
   `${color ? paint("inverse", ` ${key} `) : `[${key}]`} ${label}`;
 
 const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
-  dotenv: "from .env",
+  dotenv: "from your env file",
   env: "from $DATABASE_URL",
   flag: "from --url",
   picked: "chosen here",
@@ -27,6 +27,8 @@ const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = 
 };
 
 export interface Summary {
+  /** Other settings that lead to the base and are redirected along with the variable; null when there are none. */
+  alsoRedirected: { files: string[]; keys: string[] } | null;
   /** Null when no connection string was found anywhere. */
   base: {
     name: string;
@@ -84,6 +86,10 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
     rows.push(...problem(`✗ ${summary.envFileProblem}`));
   }
   rows.push(["Variable", summary.envKey, ""]);
+  if (summary.alsoRedirected) {
+    const { files, keys } = summary.alsoRedirected;
+    rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);
+  }
   const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => visibleLength(row[1])), 0);
   const keys = (...pairs: Array<[string, string]>): string => pairs.map(([key, label]) => keycap(paint, color, key, label)).join("   ");
   const usable = base !== null && base.problem === null;

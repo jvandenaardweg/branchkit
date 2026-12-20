@@ -21,9 +21,13 @@ call.
    missing and always rewrites `DATABASE_URL` in the worktree's `.env.local` (or the variable
    and file the repo's saved setup names; `envFile` in the JSON is the file written). Done when it
    exits 0 and the JSON carries `name` and `url`.
-2. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
+2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
+   migrate dev`). It works whichever env file the app reads; without it, an app that reads
+   only `.env` can still be on the base. Once the app runs, `branchkit check --json` proves
+   it: done when `state` is `ok`. On `wrong`, stop the app before it writes to the base.
+3. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
    `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0.
-3. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
+4. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
    the database to the checkpoint, in place. Same name, same URL.
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
@@ -33,7 +37,9 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 ## Reading the result
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
-  object: `new` → `{name, url, envFile, from?, snapshot}`; `ls` → `{databases: [{name, branch,
+  object: `new` → `{name, url, envFile, changed, left, from?, snapshot}` (`left`: settings in files that could
+  not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
+  settings}`; `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}]}`; `checkpoint ls` → `{of, checkpoints}`;
   `tree` → `{databases}`, a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
@@ -56,9 +62,11 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   `DATABASE_URL` from `.env.local`). The saved setup wins over `$DATABASE_URL`; `--url`
   wins over both.
 - **"is a Branchkit branch database, not your base"** means `DATABASE_URL` in the
-  environment points at a branch database (a shell that loaded `.env.local`). Run with
-  `--url <base database URL>`, or with `DATABASE_URL` unset so the primary checkout's
-  `.env` is used.
+  environment points at a branch database (a shell that loaded `.env.local`) and nothing
+  else names the base. Run with `--url <base database URL>`.
+- **`check` exits 1 for anything but `ok`.** `none`: no app of this worktree is connected (start
+  it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
+  in use; restart the app with `branchkit run --` and check again.
 - **The first `new` in a project is slow**: it builds the clone template with
   `pg_dump | pg_restore`, which must be the same major version as the server. Every later
   command is a fast template copy.

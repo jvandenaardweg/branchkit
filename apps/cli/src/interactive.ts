@@ -28,7 +28,7 @@ import {
 } from "@branchkit/core/worktree-ops";
 
 import { copyToClipboard } from "./clipboard";
-import { type Globals, type Io, type LoadedTree, loadTree, provisionAt } from "./commands";
+import { type Globals, type Io, type LoadedTree, loadTree, provisionAt, redirectWorktree } from "./commands";
 import { buildContext, type CliContext } from "./context";
 import {
   type Action,
@@ -176,6 +176,7 @@ async function execute(
     }
     case "env": {
       const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(db.name));
+      await redirectWorktree(context, db.name, db.path ?? "");
       return outcome.wroteFile ? `wrote ${context.injection.key} to ${tilde(outcome.wroteFile, home)}` : "nothing written";
     }
     case "new":
