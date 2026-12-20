@@ -6,7 +6,7 @@
  * another database (`shop_test`) or another server is never touched.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
@@ -195,6 +195,72 @@ function overrideFile(root: string, dir: string, injection: InjectionSettings): 
       : { format: injection.format ?? "dotenv", targetFile: injection.targetFile };
   }
   return { format: "dotenv", targetFile: join(dir, ".env.local") };
+}
+
+/** A place the configured variable is written: an env file, relative to the worktree, and the variable in it. */
+export interface EnvSpot {
+  file: string;
+  key: string;
+}
+
+/** Where `injection` puts a worktree's connection string. */
+export function envSpot(root: string, injection: InjectionSettings): EnvSpot {
+  return { file: overrideFile(root, ".", injection).targetFile, key: injection.key ?? "DATABASE_URL" };
+}
+
+/** Whether `spot` leads to one of the project's databases in the worktree at `root`. */
+const leadsToProject = (root: string, spot: EnvSpot, family: Family): boolean =>
+  scanText(spot.file, readText(join(root, spot.file)), family).refs.some((ref) => ref.key === spot.key);
+
+/**
+ * After the setup switched from `from` to `to`: whether the worktree's line at `from` is left over, so
+ * that nothing is lost once `to` holds the connection string. A line that leads elsewhere is the
+ * user's own, a file git tracks is never edited, and a variable that another env file of the worktree
+ * or the primary checkout still sets is an override `new` would write back.
+ */
+export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRoot: string; root: string; to: EnvSpot }): boolean {
+  const { family, from, mainWorktreeRoot, root, to } = opts;
+  if ((from.file === to.file && from.key === to.key) || !leadsToProject(root, from, family) || envFileProblem(root, from.file) !== null) {
+    return false;
+  }
+  const setElsewhere =
+    findEnvRefs(mainWorktreeRoot, family).some((ref) => ref.key === from.key) ||
+    findEnvRefs(root, family).some((ref) => ref.key === from.key && ref.file !== from.file);
+  return from.key === to.key || !setElsewhere;
+}
+
+/**
+ * Take the line that sets `spot` to one of the project's databases out of its file; every other
+ * byte stays, and a file with nothing else in it is removed. Only once `keep` leads there too, so the worktree never ends up without one. Returns
+ * whether a line was removed.
+ */
+export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, family: Family): boolean {
+  if (!leadsToProject(root, keep, family)) {
+    return false;
+  }
+  const path = join(root, spot.file);
+  const text = readText(path);
+  const entries = parseEntries(text);
+  const keys = new Map(entries.map((entry) => [entry.key, entry.value]));
+  const gone = new Set(
+    entries
+      .filter((entry) => entry.key === spot.key && databaseOf(entry.key, entry.value, keys, family) !== null)
+      .map((entry) => entry.line)
+  );
+  if (gone.size === 0) {
+    return false;
+  }
+  const rest = text
+    .split("\n")
+    .filter((_line, index) => !gone.has(index))
+    .join("\n");
+  // A file that held nothing else goes with its line: left empty, it would still be picked as the worktree's env file.
+  if (rest.trim() === "") {
+    rmSync(path);
+  } else {
+    writeFileSync(path, rest);
+  }
+  return true;
 }
 
 function isIgnored(root: string, file: string): boolean {

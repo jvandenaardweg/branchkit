@@ -46,7 +46,12 @@ A URL that names no database lists the ones on that server. Branchkit's own copi
 never a base, and `postgres` only when your app keeps its tables there.
 A connection that fails says why and can't be saved; neither can an env file git tracks,
 since the URL carries a password. For an env file git would pick up, it offers to add a
-line to `.git/info/exclude`. When the server's `pg_dump`/`pg_restore` are missing it
+line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
+have their URL where it was written before: it offers to move it, which writes the new line
+in each worktree first and then removes the old one (and a file that held nothing else).
+It asks at the switch only, so a no leaves the old lines to you.
+A variable that another env file still sets is left, since `new` would write it back, and so
+is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
 snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
@@ -60,7 +65,9 @@ without it.
 
 Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
 `--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
-saving when something can't be used.
+saving when something can't be used. It never edits a worktree's env file: after a switch
+of env file or variable it names the lines that stay, on stderr: `new` in a worktree writes
+the new line, and the old one is yours to remove.
 
 ## Interactive view
 
