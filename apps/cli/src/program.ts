@@ -32,13 +32,13 @@ export function defaultIo(): Io {
   return {
     color: process.stdout.isTTY && !process.env.NO_COLOR,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
-    async confirm(prompt) {
+    async confirm(prompt, question = "Continue?") {
       if (!process.stdin.isTTY) {
         throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
       }
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        return /^y(es)?$/i.test((await rl.question(`${prompt} Continue? [y/N] `)).trim());
+        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question} [y/N] `)).trim());
       } finally {
         rl.close();
       }
@@ -63,7 +63,7 @@ export function buildProgram(io: Io): Command {
   program
     .name("branchkit")
     .version(VERSION, "-v, --version", "print the version")
-    .description("Database branching for local Postgres: every git worktree gets its own database, cloned from your dev database.")
+    .description("Database branching for local Postgres: any git worktree can get its own database, cloned from your dev database.")
     .option("--worktree <path>", "the worktree to act on (default: the current directory)")
     .option(
       "--url <connection-string>",
@@ -95,8 +95,15 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
 
   program
+    .command("use-base")
+    .description("keep this worktree on the shared base database, and remember that; `new` changes it later")
+    .action(run((cmds, globals) => cmds.runUseBase(globals, io)));
+
+  program
     .command("run")
-    .description("run a command with its database variables set to this worktree's database, e.g. `branchkit run -- npm run dev`")
+    .description(
+      "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run -- npm run dev`"
+    )
     .argument("<command...>", "the command and its arguments, after --")
     .action(
       run<[string[]]>(async (cmds, globals, command) => {
@@ -114,7 +121,9 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("check")
-    .description("ask Postgres which database the apps running in this worktree really use; fails unless it is this worktree's own")
+    .description(
+      "ask Postgres which database the apps running in this worktree really use; fails unless it is the one chosen for this worktree"
+    )
     .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
       const seconds = Number(value);
       if (!(seconds > 0)) {

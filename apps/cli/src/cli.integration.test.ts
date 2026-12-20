@@ -24,6 +24,7 @@ import { runInit } from "./init";
 import { interact, type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
+import { installSkill, skillInstalled } from "./skill";
 
 function systemPgMajor(): number | null {
   try {
@@ -113,6 +114,10 @@ suite("standalone CLI against a real Postgres", () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("BRANCHKIT_PG_DIR", "");
     vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
+    // Nor may the setup install a skill in the real home. Installed here, so only its own test is offered it.
+    vi.stubEnv("HOME", join(tmp, "home"));
+    vi.stubEnv("CODEX_HOME", "");
+    installSkill();
   }, 180_000);
 
   afterAll(async () => {
@@ -254,8 +259,67 @@ suite("standalone CLI against a real Postgres", () => {
       expect(out.trim()).toBe(uriFor(FEATURE_DB));
 
       const before = await dbNames();
-      expect(spawnCli(hotfix, ["env"])).toMatchObject({ code: 2, err: expect.stringContaining("has no database yet") });
+      expect(spawnCli(hotfix, ["env"])).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one") });
       expect(await dbNames()).toEqual(before);
+    }, 60_000);
+
+    it("run: refuses off a terminal until a database is chosen, and creates none", async () => {
+      const before = await dbNames();
+      const run = spawnCli(hotfix, ["run", "--", process.execPath, "-e", "console.log('started')"]);
+
+      expect(run).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one"), out: "" });
+      expect(await cli("check", "--worktree", hotfix)).toMatchObject({ code: 2 });
+      expect(await dbNames()).toEqual(before);
+    }, 60_000);
+
+    it("use-base: keeps the worktree on the shared database and remembers it, until new", async () => {
+      const name = `${NAMING.devDbPrefix}choice`;
+      const choice = join(tmp, "choice");
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "choice", choice]);
+      const database = async (): Promise<unknown> => (await cli("env", "--worktree", choice)).json.database;
+
+      const shared = await cli("use-base", "--worktree", choice);
+      expect(shared.code, shared.err.join("\n")).toBe(0);
+      expect(shared.json.name).toBe("e2e_app");
+      expect(await database()).toBe("e2e_app");
+      const run = spawnCli(choice, ["run", "--", process.execPath, "-e", PRINT_ENV]);
+      expect(JSON.parse(run.out)[0]).toBe(uriFor("e2e_app"));
+      expect(await dbNames()).not.toContain(name);
+
+      expect((await cli("new", "--worktree", choice)).code).toBe(0);
+      expect(await database()).toBe(name);
+      expect(await cli("use-base", "--worktree", choice)).toMatchObject({ code: 2 });
+
+      // Dropped: undecided again, not silently back on the earlier answer.
+      expect((await cli("rm", "--yes", "--worktree", choice)).code).toBe(0);
+      expect(await cli("env", "--worktree", choice)).toMatchObject({ code: 2 });
+      expect((await cli("use-base", "--worktree", choice)).code).toBe(0);
+      expect(readFileSync(join(choice, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor("e2e_app")}`);
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", choice]);
+      execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "choice"]);
+    }, 60_000);
+
+    it("run on a terminal: asks, and no means the shared database from then on", async () => {
+      const asked = join(tmp, "asked");
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "asked", asked]);
+      const prompts: string[] = [];
+      const io: Io = {
+        color: false,
+        confirm: (prompt, question) => {
+          prompts.push(`${prompt} ${question}`);
+          return Promise.resolve(false);
+        },
+        err: () => undefined,
+        interactive: true,
+        out: () => undefined,
+      };
+      const run = (): Promise<number> => runCli(["--worktree", asked, "run", "--", process.execPath, "-e", ""], io);
+
+      expect([await run(), await run()]).toEqual([0, 0]);
+      expect(prompts).toEqual([expect.stringContaining("Create one?")]);
+      expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}asked`);
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", asked]);
+      execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "asked"]);
     }, 60_000);
 
     it("check: tells an app on its branch from one on the base, and from none", async () => {
@@ -638,6 +702,20 @@ suite("standalone CLI against a real Postgres", () => {
     expect(out.join("\n")).toContain(`Built the first snapshot, ${NAMING.snapshotDbName}`);
     expect(await dbNames()).toContain(NAMING.snapshotDbName);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });
+  }, 60_000);
+
+  it("init: offers the agent skill once, and installs it only on yes", async () => {
+    rmSync(join(tmp, "home"), { force: true, recursive: true });
+    const skipped = await guided(key("return", "down", "return"), { worktree: feature });
+    expect([skipped.saved, skillInstalled()]).toEqual([true, false]);
+
+    const { frames, out } = await guided(key("return", "return"), { worktree: feature });
+    expect(frames.join("")).toContain("Do you use an AI coding agent?");
+    expect(out.join("\n")).toContain("Installed the agent skill");
+    expect(skillInstalled()).toBe(true);
+
+    const again = await guided(key("return"), { worktree: feature });
+    expect(again.frames.join("")).not.toContain("AI coding agent");
   }, 60_000);
 
   it("init: the saved base beats a $DATABASE_URL that a worktree's env file leaked into the shell", async () => {

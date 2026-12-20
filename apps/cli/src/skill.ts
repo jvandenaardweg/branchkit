@@ -17,6 +17,14 @@ export function skillMarkdown(): string {
     : readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8");
 }
 
+const skillPath = (home: string): string => join(home, ".claude", "skills", "branchkit", "SKILL.md");
+
+/** Whether the installed skill is this CLI's own version of it. */
+export function skillInstalled(home: string = homedir()): boolean {
+  const path = skillPath(home);
+  return existsSync(path) && readFileSync(path, "utf8") === skillMarkdown();
+}
+
 export interface SkillInstall {
   /** Other agents' skill directories now linked to {@link path}'s directory. */
   linked: string[];
@@ -32,9 +40,9 @@ export interface SkillInstall {
  * replaces a real file or directory at a link target.
  */
 export function installSkill(home: string = homedir(), env: Record<string, string | undefined> = process.env): SkillInstall {
-  const skillDir = join(home, ".claude", "skills", "branchkit");
+  const path = skillPath(home);
+  const skillDir = dirname(path);
   mkdirSync(skillDir, { recursive: true });
-  const path = join(skillDir, "SKILL.md");
   writeFileSync(path, skillMarkdown());
 
   const linked: string[] = [];
