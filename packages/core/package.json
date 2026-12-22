@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Branchkit's framework-agnostic per-worktree Postgres database logic (naming, migration drift, DB operations).",
-  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "author": "Jordy van den Aardweg",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {

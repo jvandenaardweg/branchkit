@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Branchkit — standalone Electron desktop app for managing per-worktree Postgres databases across projects.",
-  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "author": "Jordy van den Aardweg",
   "license": "AGPL-3.0-or-later",
   "main": "./out/main/index.js",
   "scripts": {
