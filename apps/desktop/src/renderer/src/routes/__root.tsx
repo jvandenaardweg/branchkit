@@ -1,7 +1,7 @@
 import { Button } from "@branchkit/ui/components/button";
 import { Card } from "@branchkit/ui/components/card";
 import { Notice } from "@branchkit/ui/components/notice";
-import { createRootRoute, Navigate, Outlet, useRouter } from "@tanstack/react-router";
+import { createRootRoute, type ErrorComponentProps, Navigate, Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { UpdateBanner } from "../components/update-banner";
@@ -17,13 +17,13 @@ export const Route = createRootRoute({
  * Route-level error UI: a throw in a beforeLoad/loader (e.g. the entry redirect's
  * projects.list()) previously fell through to TanStack Router's unstyled default.
  */
-function RootRouteError({ error }: { error: Error }) {
+function RootRouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
   return (
     <div className="flex h-screen items-center justify-center bg-background p-6 text-foreground" role="alert">
       <Card className="w-full max-w-lg">
         <h1 className="font-semibold text-base text-foreground">Something went wrong</h1>
-        <Notice tone="red">{error.message}</Notice>
+        <Notice tone="red">{error instanceof Error ? error.message : String(error)}</Notice>
         <div className="flex gap-2">
           <Button onClick={() => void router.invalidate()}>Try again</Button>
           <Button onClick={() => window.location.reload()} variant="outline">

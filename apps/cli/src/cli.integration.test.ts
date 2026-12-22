@@ -539,6 +539,45 @@ suite("standalone CLI against a real Postgres", () => {
     ]);
   });
 
+  it("tree: reads what a Prisma 8 database has applied from its signature and ledger", async () => {
+    const migrations = join("migrations", "app");
+    for (const dir of [join(tmp, "repo"), feature, hotfix]) {
+      const init = join(dir, migrations, "20260101T0900_init");
+      mkdirSync(init, { recursive: true });
+      writeFileSync(join(init, "migration.json"), JSON.stringify({ createdAt: "2026-01-01", from: null, to: "h1" }));
+    }
+    for (const name of [FEATURE_DB, HOTFIX_DB]) {
+      await sql(name, "CREATE SCHEMA prisma");
+      await sql(name, "CREATE TABLE prisma.signatures (space text PRIMARY KEY, core_hash text NOT NULL)");
+      await sql(
+        name,
+        "CREATE TABLE prisma.ledger (id bigserial, space text, migration_name text, origin_core_hash text, destination_core_hash text)"
+      );
+      // Prisma signs its own tables too; only the application's row counts.
+      await sql(name, "INSERT INTO prisma.signatures VALUES ('_prisma', 'own')");
+    }
+    await sql(FEATURE_DB, "INSERT INTO prisma.signatures VALUES ('app', 'h1')");
+    await sql(HOTFIX_DB, "INSERT INTO prisma.signatures VALUES ('app', 'h2')");
+    await sql(
+      HOTFIX_DB,
+      "INSERT INTO prisma.ledger (space, migration_name, origin_core_hash, destination_core_hash) VALUES ('app', '', 'h1', 'h2')"
+    );
+
+    const result = await cli("tree", "--worktree", hotfix);
+    for (const dir of [join(tmp, "repo"), feature, hotfix]) {
+      rmSync(join(dir, "migrations"), { recursive: true });
+    }
+    for (const name of [FEATURE_DB, HOTFIX_DB]) {
+      await sql(name, "DROP SCHEMA prisma CASCADE");
+    }
+
+    expect(result.code, result.err.join("\n")).toBe(0);
+    const databases = result.json.databases as Array<{ migrations: { ahead: string[]; state: string } | null; name: string }>;
+    const stateOf = (name: string) => databases.find((db) => db.name === name)?.migrations;
+    expect(stateOf(FEATURE_DB)).toMatchObject({ state: "in_sync" });
+    expect(stateOf(HOTFIX_DB)).toMatchObject({ ahead: ["h2"], state: "ahead" });
+  });
+
   it("bare branchkit off a terminal prints the plain tree", async () => {
     const result = await cli("--worktree", hotfix);
 
