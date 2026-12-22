@@ -93,8 +93,16 @@ function Hero() {
             Send to my computer
           </CopyButton>
         </div>
-        <p className="agent-line on-desk">Paste the prompt into your coding agent, or run the command in your terminal.</p>
-        <p className="agent-line on-phone">Paste the prompt into your coding agent, or open this page on your computer to install it.</p>
+        <div className="agent-line">
+          <ul>
+            {AGENTS.map(({ name, logo, width, height }) => (
+              <li key={name}>
+                <img src={logo} alt={name} width={Math.round(width * 0.7)} height={Math.round(height * 0.7)} />
+              </li>
+            ))}
+          </ul>
+          <p>Works with any coding agent that can run a command.</p>
+        </div>
       </div>
       <PauseButton />
     </section>
