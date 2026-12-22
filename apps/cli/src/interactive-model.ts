@@ -3,16 +3,14 @@
  * destructive one asks before it runs, and how a frame is laid out. No I/O — the
  * terminal loop and the operations themselves live in ./interactive.
  */
-import { styleText } from "node:util";
-
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
 import { clip, fieldText, wrap } from "./init-view";
 import type { Key } from "./interactive";
 import type { ToolsIssue } from "./pg-tools";
-import { takeStart, textWidth } from "./text-width";
-import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, type TreeDb } from "./tree";
+import { type Paint, painter, takeStart, textWidth } from "./text-width";
+import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, tilde, type TreeDb } from "./tree";
 
 export type ActionId =
   | "backup"
@@ -70,6 +68,8 @@ export interface DetailInput {
   url: string;
 }
 
+const checkpointsOf = (dbs: TreeDb[], name: string): TreeDb[] => dbs.filter((db) => db.role === "checkpoint" && db.from === name);
+
 /** The panel's labels: every row shows all of them, in this order, so nothing moves as the selection does. */
 export const DETAIL_LABELS = ["URL", "Worktree", "Env file", "Origin", "Size", "Migrations", "Checkpoints"] as const;
 
@@ -84,8 +84,6 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
   if (db === undefined) {
     return [];
   }
-  const tilde = (path: string): string =>
-    path === input.home || path.startsWith(`${input.home}/`) ? `~${path.slice(input.home.length)}` : path;
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = db.migrations && migrationPillLabel(db.migrations);
   const baseName = dbs.find((other) => other.role === "base")?.name ?? "";
@@ -93,8 +91,7 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     Checkpoints:
       db.role === "branch" &&
-      (dbs
-        .filter((other) => other.role === "checkpoint" && other.from === db.name)
+      (checkpointsOf(dbs, db.name)
         .map((other) => other.checkpoint)
         .join(", ") ||
         "none"),
@@ -118,7 +115,9 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
     }[db.role],
     Size: db.role !== "worktree" && (db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes)),
     URL: (db.usesBase || hasUrl(db)) && input.url,
-    Worktree: db.orphan ? "none: its worktree is gone (orphan)" : db.path && `${tilde(db.path)}${db.branch ? `  (${db.branch})` : ""}`,
+    Worktree: db.orphan
+      ? "none: its worktree is gone (orphan)"
+      : db.path && `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
   };
   const role =
     db.role === "worktree"
@@ -203,9 +202,9 @@ export function touchedBy(
   scope: Scope,
   naming: { baseDbName: string; snapshotDbName: string }
 ): string[] {
-  const checkpointsOf = (name: string): string[] =>
-    dbs.filter((other) => other.role === "checkpoint" && other.from === name).map((other) => other.name);
   const here = scope.currentDb ?? "";
+  // While this worktree has no database it is a row of its own, which a clone into it takes away.
+  const hereRow = dbs.filter((other) => other.role === "worktree" && other.current).map((other) => other.name);
   switch (action) {
     case "backup":
       return [naming.baseDbName];
@@ -217,13 +216,13 @@ export function touchedBy(
       return [db.name, naming.snapshotDbName];
     case "new":
       // A worktree's row is held by its own name: the database it gets does not exist yet.
-      return [db.role === "worktree" ? db.name : here, naming.snapshotDbName];
+      return [...(db.role === "worktree" ? [db.name] : [here, ...hereRow]), naming.snapshotDbName];
     case "use-base":
       return [db.name];
     case "fork":
-      return [db.name, here];
+      return [db.name, here, ...hereRow];
     case "drop":
-      return [db.name, ...checkpointsOf(db.name)];
+      return [db.name, ...checkpointsOf(dbs, db.name).map((other) => other.name)];
     case "checkpoint":
     case "pin":
       return [db.name];
@@ -242,7 +241,7 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
       if (db.role === "backup") {
         return `Drop backup ${db.name}? Its data is lost.`;
       }
-      const checkpoints = dbs.filter((other) => other.role === "checkpoint" && other.from === db.name).length;
+      const checkpoints = checkpointsOf(dbs, db.name).length;
       const also = checkpoints === 0 ? "" : ` and its ${checkpoints === 1 ? "checkpoint" : `${checkpoints} checkpoints`}`;
       return `Drop ${db.name}${also}? Its data is lost.`;
     }
@@ -464,8 +463,7 @@ const MOVE_HELP = [
 
 /** The view's help, in place of the tree until a key is pressed. */
 export function helpLines(color: boolean, width: number): string[] {
-  const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
-    color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const paint = painter(color);
   const keys: Array<[string, string]> = [
     ["↑↓  j k", "select a row"],
     ["PgUp PgDn", "move a page"],
@@ -539,8 +537,7 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
  * progress and the prompt fold onto further lines instead (all of each has to stay readable), the rest is cut.
  */
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
-  const paint = (style: Parameters<typeof styleText>[0], text: string): string =>
-    frame.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const paint = painter(frame.color);
   const width = lineWidth(frame.width);
   const fold = (text: string): string[] => (textWidth(text) <= width ? [text] : wrap(text, width));
   // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide.
@@ -626,7 +623,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
 const INPUT_HELP = "enter save  ctrl+u clear  esc cancel";
 
 /** The prompt, folded to the terminal's width: a question keeps its `[y/N]`, an input the end of what was typed. */
-function promptLines(prompt: Prompt, paint: (style: Parameters<typeof styleText>[0], text: string) => string, width: number): string[] {
+function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
   switch (prompt.kind) {
     case "confirm": {
       const lines = wrap(`${prompt.question} [y/N]`, width);

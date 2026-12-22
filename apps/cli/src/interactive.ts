@@ -6,19 +6,18 @@
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
  */
 import { spawn } from "node:child_process";
-import { homedir } from "node:os";
+import { constants, homedir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 
-import { injectConnection, type InjectionSettings } from "@branchkit/core/env-injection";
+import type { InjectionSettings } from "@branchkit/core/env-injection";
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
   dropCheckpoint,
-  dropCheckpointsOf,
-  dropWorktreeDb,
   forkWorktreeDb,
   refreshSnapshot,
   restoreBackupDb,
@@ -29,9 +28,19 @@ import {
 import { resolveWorktreeDb } from "@branchkit/node/worktree-link";
 
 import { copyToClipboard } from "./clipboard";
-import { type Globals, type Io, type LoadedTree, loadTree, provisionAt, redirectWorktree, shareBaseAt } from "./commands";
+import {
+  assertEnvWritable,
+  dropBranch,
+  type Globals,
+  type Io,
+  type LoadedTree,
+  loadTree,
+  provisionAt,
+  pointWorktreeAt,
+  shareBaseAt,
+} from "./commands";
 import { buildContext, type CliContext } from "./context";
-import { envSpot, familyOf, readEnvValue, spotDatabase } from "./env-refs";
+import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
 import {
   type Action,
   type Activity,
@@ -98,6 +107,8 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   const restore = (): void => {
     stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
+  // Nor must a kill, which ends the process without its exit event.
+  const onKill = (signal: NodeJS.Signals): void => process.exit(128 + constants.signals[signal]);
   return {
     color: io.color,
     columns: () => stdout.columns || 80,
@@ -108,6 +119,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.on("keypress", onKeypress);
       stdout.on("resize", onResize);
       process.once("exit", restore);
+      process.on("SIGTERM", onKill).on("SIGHUP", onKill);
       stdin.resume();
       stdout.write(inline ? "\u001B[?25l" : "\u001B[?1049h\u001B[?25l");
     },
@@ -115,6 +127,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.off("keypress", onKeypress);
       stdout.off("resize", onResize);
       process.off("exit", restore);
+      process.off("SIGTERM", onKill).off("SIGHUP", onKill);
       stdin.setRawMode(false);
       stdin.pause();
       restore();
@@ -164,6 +177,15 @@ async function execute(
   const { ctx } = context;
   const home = homedir();
   const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
+  const leftNote = ({ left }: RedirectResult): string =>
+    left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
+  /** The worktree at `path` can have switched branches since the tree was read: `expected` is then another branch's database. */
+  const assertStillOn = async (path: string, expected: string): Promise<void> => {
+    const { match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: path });
+    if (match.dbName !== expected) {
+      throw new RefusalError(`${tilde(path, home)} is on another branch now — nothing done, ctrl+r reloads the tree`);
+    }
+  };
   // A worktree's row is no database: what it copies or writes is the base it shares.
   const worksOn = db.role === "worktree" ? context.naming.baseDbName : db.name;
   switch (action.id) {
@@ -172,16 +194,14 @@ async function execute(
       return `copied the connection string of ${worksOn}${how === "terminal" ? " (through the terminal)" : ""}`;
     }
     case "env": {
-      const outcome = await injectConnection(context.injection, db.path ?? "", context.connectionStringForDb(worksOn));
-      redirectWorktree(context, worksOn, db.path ?? "");
-      return outcome.wroteFile ? `wrote ${context.injection.key} to ${tilde(outcome.wroteFile, home)}` : "nothing written";
+      if (db.role === "branch") {
+        await assertStillOn(db.path ?? "", db.name);
+      }
+      const result = await pointWorktreeAt(context, worksOn, db.path ?? "");
+      return result.envFile ? `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}` : "nothing written";
     }
     case "use-base": {
-      const { left } = await shareBaseAt(context, db.path ?? "");
-      const kept =
-        left.length === 0
-          ? ""
-          : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
+      const kept = leftNote(await shareBaseAt(context, db.path ?? ""));
       return `${rowLabel(db)} now uses the shared ${context.naming.baseDbName}${kept}`;
     }
     case "new":
@@ -189,22 +209,25 @@ async function execute(
       if (db.role === "worktree") {
         const { match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: db.path ?? "" });
         const result = await provisionAt(context, match.dbName, db.path ?? "", false);
-        return `${result.name} ready${envNote(result.envFile)}`;
+        return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}`;
       }
       const dbName = tree.currentDb ?? "";
+      await assertStillOn(context.worktreePath, dbName);
       if (action.id === "fork") {
+        assertEnvWritable(context, context.worktreePath);
         await forkWorktreeDb(ctx, db.name, dbName);
       }
       const result = await provisionAt(context, dbName, context.worktreePath, false);
-      return `${result.name} ready${envNote(result.envFile)}`;
+      return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}`;
     }
     case "checkpoint": {
       await saveCheckpoint(ctx, db.name, input);
       return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
+      await assertStillOn(db.path ?? "", db.name);
       const result = await provisionAt(context, db.name, db.path ?? "", true);
-      return `${result.name} reset${envNote(result.envFile)}`;
+      return `${result.name} reset${envNote(result.envFile)}${leftNote(result)}`;
     }
     case "restore":
       if (db.role === "backup") {
@@ -227,9 +250,7 @@ async function execute(
       } else if (db.role === "checkpoint") {
         await dropCheckpoint(ctx, db.from ?? "", db.checkpoint ?? "");
       } else {
-        // The database first: its pin guard must refuse before any checkpoint is lost.
-        await dropWorktreeDb(ctx, db.name);
-        await dropCheckpointsOf(ctx, db.name);
+        await dropBranch(ctx, db.name);
       }
       return `dropped ${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}`;
     default:
@@ -266,11 +287,15 @@ export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
 /** An action running in the background. */
 interface Job {
   activity: Activity;
+  /** Settles once the action and what follows it are over; never rejects. */
+  done: Promise<void>;
   touched: Set<string>;
+  /** Works through pg_dump/pg_restore or Homebrew: long, and leaves nothing half made in the tree when it is cut short. */
+  usesTools: boolean;
 }
 
-/** The interactive loop over an open context; returns when the user quits. Exported for tests. */
-export async function interact(context: CliContext, terminal: Terminal, opening?: string): Promise<void> {
+/** The interactive loop over an open context; returns when the user quits, with the actions still running. Exported for tests. */
+export async function interact(context: CliContext, terminal: Terminal, opening?: string): Promise<Job[]> {
   let tree = await loadTree(context);
   let rows: TreeDb[] = [];
   let selected = 0;
@@ -281,7 +306,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   let top = 0;
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
-  const scope = { currentDb: tree.currentDb, isPrimaryCheckout: context.isPrimaryCheckout };
+  // Through the tree, which a reload replaces.
+  const scope = {
+    get currentDb() {
+      return tree.currentDb;
+    },
+    isPrimaryCheckout: context.isPrimaryCheckout,
+  };
+  let closed = false;
   // Checked up front: tools that can't serve this server would only fail at the end of a long copy.
   let toolsIssue: ToolsIssue | null = context.toolsIssue();
   let prompt: Prompt | null = toolsIssue
@@ -308,7 +340,24 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   let helpOpen = false;
 
+  let loads = 0;
+  let landed = 0;
+  /** Read the tree again. Two reads can overlap: an older one that ends last is dropped. */
+  const reload = async (): Promise<void> => {
+    loads += 1;
+    const load = loads;
+    const loaded = await loadTree(context);
+    if (load > landed) {
+      landed = load;
+      tree = loaded;
+    }
+  };
+
   const draw = (): void => {
+    if (closed) {
+      // An action that outlives the view: the screen is the shell's again.
+      return;
+    }
     // A running action redraws on its own: the help stays up until a key closes it.
     if (helpOpen) {
       const lines = helpLines(terminal.color, terminal.columns()).slice(0, terminal.rows());
@@ -402,8 +451,18 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   };
 
   /** Run work in the background: the loop keeps taking keys while it works. */
-  const background = (title: string, touched: string[], work: (own: CliContext) => Promise<string>, after: () => Promise<void>): void => {
-    const job: Job = { activity: startActivity(title, Date.now()), touched: new Set(touched) };
+  const background = (
+    title: string,
+    holds: { touched: string[]; usesTools: boolean },
+    work: (own: CliContext) => Promise<string>,
+    after: () => Promise<void>
+  ): void => {
+    const job: Job = {
+      activity: startActivity(title, Date.now()),
+      done: Promise.resolve(),
+      touched: new Set(holds.touched),
+      usesTools: holds.usesTools,
+    };
     jobs.push(job);
     // The spinner and the elapsed time move even while a step reports nothing.
     ticker ??= setInterval(draw, 100);
@@ -433,17 +492,21 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         draw();
       }
     };
-    void finish();
+    job.done = finish();
   };
 
   const start = (action: Action, db: TreeDb, input: string): void =>
     background(
       `${action.label}: ${rowLabel(db)}`,
-      touchedBy(action.id, db, tree.databases, scope, context.naming),
+      { touched: touchedBy(action.id, db, tree.databases, scope, context.naming), usesTools: needsPgTools(action.id) },
       (own) => execute(action, db, own, tree, terminal, input),
       async () => {
         if (action.id !== "copy" && action.id !== "env") {
-          tree = await loadTree(context);
+          await reload();
+        }
+        if (selectedName !== db.name) {
+          // The user has moved on: the next key is for the row they are on.
+          return;
         }
         if (db.role === "worktree") {
           // Its row is gone once it has a database: follow it there.
@@ -471,7 +534,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     prompt = null;
     background(
       command,
-      [],
+      { touched: [], usesTools: true },
       async (own) => {
         await runInstall(command, own.ctx.onEvent);
         toolsIssue = context.toolsIssue();
@@ -529,7 +592,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       if (isQuit(key)) {
         // Leaving mid-copy would stop pg_dump/pg_restore half way: quitting waits, ctrl+c insists.
         if (jobs.length === 0 || (key.ctrl && key.name === "c")) {
-          return;
+          return jobs;
         }
         prompt = { kind: "status", text: "still running — wait for it to finish, or press ctrl+c to quit anyway", tone: "error" };
         continue;
@@ -543,12 +606,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         helpOpen = false;
       } else if (key.ctrl && key.name === "r") {
         // What other terminals, the desktop app or psql changed since this view last looked.
-        try {
-          tree = await loadTree(context);
-          prompt = { kind: "status", text: "reloaded", tone: "info" };
-        } catch (error) {
-          prompt = { kind: "status", text: `reload failed: ${error instanceof Error ? error.message : String(error)}`, tone: "error" };
-        }
+        // Not waited for: behind a running clone it takes as long as that does, and keys must keep working.
+        prompt = { kind: "status", text: "reloading…", tone: "info" };
+        void reload()
+          .then(
+            () => report({ kind: "status", text: "reloaded", tone: "info" }),
+            (error: unknown) =>
+              report({ kind: "status", text: `reload failed: ${error instanceof Error ? error.message : String(error)}`, tone: "error" })
+          )
+          .then(draw);
       } else if (key.name === "escape") {
         prompt = null;
       } else if (key.name === "up" || key.name === "k") {
@@ -574,6 +640,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       }
     }
   } finally {
+    closed = true;
     clearInterval(ticker);
   }
 }
@@ -588,11 +655,18 @@ export async function runInteractive(
 ): Promise<void> {
   // Each action reports through its own sink (see interact); nothing before it is worth showing.
   const context = await buildContext(globals, () => undefined);
+  let running: Job[] = [];
   terminal.enter();
   try {
-    await interact(context, terminal, opening);
+    running = await interact(context, terminal, opening);
   } finally {
     terminal.leave();
+    // A clone can't be stopped halfway, and until its last step the new database has no record of where it belongs.
+    const clones = running.filter((job) => !job.usesTools);
+    if (clones.length > 0) {
+      io.err(`finishing ${clones.map((job) => job.activity.title).join(", ")} (ctrl+c stops waiting)`);
+      await Promise.all(clones.map((job) => job.done));
+    }
     await context.dispose();
   }
 }

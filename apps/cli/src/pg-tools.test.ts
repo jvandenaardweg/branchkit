@@ -1,10 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { parsePgMajor, toolDirsByMajor, toolsIssue } from "./pg-tools";
+import { installedToolMajors, parsePgMajor, pgToolsRoot, toolDirsByMajor, toolsIssue } from "./pg-tools";
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
@@ -56,5 +56,41 @@ describe("toolsIssue", () => {
     expect(toolsIssue([18, 19], 16, true)?.message).toMatch(/only 18, 19 found, and newer tools can't restore into a Postgres 16 server/);
     expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
     expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
+  });
+});
+
+describe("the tools on PATH", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const tools = (dir: string, major: number): string => {
+    const made = toolDir(dir, "bin");
+    writeFileSync(join(made, "pg_dump"), `#!/bin/sh\necho "pg_dump (PostgreSQL) ${major}.1"\n`);
+    return made;
+  };
+
+  it("passes over Debian's pg_wrapper, whose version is not that of the tools it runs", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const real = tools(root, 3);
+    writeFileSync(join(root, "pg_wrapper"), '#!/bin/sh\necho "pg_dump (PostgreSQL) 4.1"\n', { mode: 0o755 });
+    const wrapped = join(root, "wrapped");
+    mkdirSync(wrapped);
+    for (const name of ["pg_dump", "pg_restore"]) {
+      symlinkSync(join(root, "pg_wrapper"), join(wrapped, name));
+    }
+
+    vi.stubEnv("PATH", `${real}:/usr/bin:/bin`);
+    expect(installedToolMajors(undefined, {})).toContain(3);
+    vi.stubEnv("PATH", `${wrapped}:/usr/bin:/bin`);
+    expect(installedToolMajors(undefined, {})).not.toContain(4);
+  });
+
+  it("relinks them on every run, leaving nothing else behind", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const env = { XDG_CACHE_HOME: join(root, "cache") };
+    pgToolsRoot(tools(join(root, "old"), 3), env);
+    const upgraded = tools(join(root, "new"), 3);
+    const bin = join(pgToolsRoot(upgraded, env), "3", "bin");
+
+    expect(readdirSync(bin).toSorted()).toEqual(["pg_dump", "pg_restore"]);
+    expect(realpathSync(join(bin, "pg_dump"))).toBe(realpathSync(join(upgraded, "pg_dump")));
   });
 });

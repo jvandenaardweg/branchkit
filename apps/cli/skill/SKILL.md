@@ -42,8 +42,8 @@ its own database later on.
 ## Working in a worktree
 
 1. **Know what `new` did** — it creates the database only when missing and always rewrites
-   `DATABASE_URL` in the worktree's `.env.local` (or the variable and file the repo's saved
-   setup names; `envFile` in the JSON is the file written).
+   `DATABASE_URL` in the worktree's `.env.local`, or another local env file it already has (or the
+   variable and file the repo's saved setup names; `envFile` in the JSON is the file written).
 2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
    migrate dev`). It works whichever env file the app reads; without it, an app that reads
    only `.env` can still be on the base. Once the app runs, `branchkit check --json` proves
@@ -70,7 +70,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   `worktrees` (in `ls` and `tree`) → `[{path, branch, database, usesBase}]` for every linked worktree:
   `database: null` with `usesBase: false` is one whose user has not chosen yet.
   `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`,
-  `detected`, `default`); it needs no server and never contains the connection string.
+  `detected`, `found`, `default`); it needs no server and never contains the connection string.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.
@@ -92,7 +92,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 - **"is a Branchkit branch database, not your base"** means `DATABASE_URL` in the
   environment points at a branch database (a shell that loaded `.env.local`) and nothing
   else names the base. Run with `--url <base database URL>`.
-- **`check` exits 1 for anything but `ok`.** `none`: no app of this worktree is connected (start
+- **`check` exits 1 for anything but `ok`**, and 2 while no database was chosen. `none`: no app of this worktree is connected (start
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
 - **The first `new` in a project is slow**: it builds the clone template with

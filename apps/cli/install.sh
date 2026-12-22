@@ -51,7 +51,21 @@ sha256_of() {
 rc_file() {
   case "${SHELL:-}" in
     */zsh) say "${ZDOTDIR:-$HOME}/.zshrc" ;;
-    */bash) say "$HOME/.bashrc" ;;
+    */bash)
+      # macOS opens login shells, which read the first of these and never .bashrc.
+      if [ "$(uname -s)" = Darwin ]; then
+        for rc in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+          if [ -f "$rc" ]; then
+            say "$rc"
+            return
+          fi
+        done
+        say "$HOME/.bash_profile"
+      else
+        say "$HOME/.bashrc"
+      fi
+      ;;
+    */fish) say "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish" ;;
     *) say "$HOME/.profile" ;;
   esac
 }
@@ -93,7 +107,10 @@ main() {
 
   on_path=0
   case ":$PATH:" in *":$BIN_DIR:"*) on_path=1 ;; esac
-  path_line="export PATH=\"$BIN_DIR:\$PATH\""
+  case "${SHELL:-}" in
+    */fish) path_line="fish_add_path \"$BIN_DIR\"" ;;
+    *) path_line="export PATH=\"$BIN_DIR:\$PATH\"" ;;
+  esac
 
   if [ "$yes" -eq 1 ]; then
     # Through the new bundle's own path: `branchkit` on PATH may be another tool, or absent.
@@ -103,6 +120,7 @@ main() {
       if [ -f "$rc" ] && grep -qF "$path_line" "$rc"; then
         say "$BIN_DIR is already added to PATH in $rc — open a new shell"
       else
+        mkdir -p "$(dirname "$rc")"
         printf '\n# branchkit\n%s\n' "$path_line" >>"$rc"
         say "Added $BIN_DIR to PATH in $rc — open a new shell"
       fi

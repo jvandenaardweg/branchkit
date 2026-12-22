@@ -17,14 +17,14 @@ import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injec
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { type DbMeta, readDbMeta, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { type DbMeta, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
-import { readEnvValue } from "./env-refs";
+import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsPath } from "./settings";
 
@@ -44,8 +44,6 @@ export interface CliContext {
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
-
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 
 export interface ConnectionTargets {
   /** Every host the string can reach, through either consumer. */
@@ -81,16 +79,26 @@ export function connectionTargets(
   }
 }
 
+/** `host:port` of a connection string; null when it is not a postgres:// URL. */
+export function serverAddress(url: string): string | null {
+  try {
+    const { host, port } = pgConnectionParams(url);
+    return `${decodeURIComponent(host)}:${port}`;
+  } catch {
+    return null;
+  }
+}
+
 /** True when every host is this machine (TCP loopback or a unix socket). */
 export function isLocalTargets(targets: ConnectionTargets): boolean {
-  return targets.hosts.every((host) => host.startsWith("/") || LOCAL_HOSTS.has(host.toLowerCase()));
+  return targets.hosts.every((host) => host.startsWith("/") || LOOPBACK_HOSTS.has(host.toLowerCase()));
 }
 
 /**
  * The top of the checkout `path` is in: env files are found and written from there, also when a command
  * runs in a folder inside it. `path` itself where there is no checkout (a bare repository).
  */
-export async function checkoutRoot(path: string): Promise<string> {
+async function checkoutRoot(path: string): Promise<string> {
   const dir = resolve(path);
   const top = await promisify(execFile)("git", ["-C", dir, "rev-parse", "--show-toplevel"]).catch(() => null);
   return top?.stdout.trim() || dir;
@@ -106,6 +114,27 @@ export async function isPrimaryCheckout(worktreePath: string): Promise<boolean> 
   });
   const [gitDir, commonDir] = stdout.trim().split("\n");
   return gitDir === commonDir;
+}
+
+interface RepoPlace {
+  /** True in the primary checkout. */
+  inPrimary: boolean;
+  mainWorktreeRoot: string;
+  settingsFile: string;
+  /** The top of the checkout `dir` is in. */
+  worktreePath: string;
+}
+
+/** Where in a repo `dir` is. */
+export async function locateRepo(dir: string): Promise<RepoPlace> {
+  // First, alone: it is what refuses, in words, a path that is in no repo.
+  const settingsFile = await settingsPath(dir);
+  const [worktreePath, mainWorktreeRoot, inPrimary] = await Promise.all([
+    checkoutRoot(dir),
+    getMainWorktreeRoot(dir),
+    isPrimaryCheckout(dir),
+  ]);
+  return { inPrimary, mainWorktreeRoot, settingsFile, worktreePath };
 }
 
 export async function detectMigration(repoDir: string): Promise<MigrationSettings> {
@@ -180,17 +209,27 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 /** A database carrying clone provenance: a branch, checkpoint or shadow database, never a base. */
 export const isDerivedDb = (meta: DbMeta): boolean => Boolean(meta.clonedFrom || meta.checkpointOf || meta.shadowOf);
 
+/** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
+export function isBranchNameOf(name: string, baseUrl: string): boolean {
+  const naming = namingFor(dbNameFromConnectionString(baseUrl) ?? "");
+  return naming !== null && name !== naming.baseDbName && name.startsWith(naming.devDbPrefix);
+}
+
 /**
  * True when the first candidate is a $DATABASE_URL that names a branch database and
  * another source is left to find the base: a shell that loaded a worktree's env file
- * (direnv), or a command started by `run`, hands its own branch back this way.
+ * (direnv), or a command started by `run`, hands its own branch back this way. Also
+ * after `rm`: a database that is gone has no provenance, but its name is one of the next base's branches.
  */
 async function leaksBranch(candidates: ConnectionCandidate[], allowRemote: boolean): Promise<boolean> {
   const [first, next] = candidates;
   if (first?.source !== "env" || next === undefined) {
     return false;
   }
-  return isDerivedDb(await readDbMeta(createConnector(first.url), assertBaseUrl(first.url, allowRemote)));
+  const connector = createConnector(first.url);
+  const name = assertBaseUrl(first.url, allowRemote);
+  const meta = (await readDbMetas(connector, [name])).get(name);
+  return meta === undefined ? isBranchNameOf(name, next.url) : isDerivedDb(meta);
 }
 
 /** The connection string every command uses: the first on offer, unless that one is a leaked branch URL. */
@@ -198,15 +237,26 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
   return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
 }
 
+/** Run `fn` with this invocation's context, always releasing the connection. */
+export async function withContext<T>(
+  opts: Parameters<typeof buildContext>[0],
+  onEvent: OnEvent,
+  fn: (context: CliContext) => Promise<T>
+): Promise<T> {
+  const context = await buildContext(opts, onEvent);
+  try {
+    return await fn(context);
+  } finally {
+    await context.dispose();
+  }
+}
+
 export async function buildContext(
   opts: { allowRemote?: boolean; url?: string; worktree?: string },
   onEvent: OnEvent
 ): Promise<CliContext> {
   const dir = resolve(opts.worktree ?? process.cwd());
-  // First: it is what refuses, in words, a path that is in no repo.
-  const settingsFile = await settingsPath(dir);
-  const worktreePath = await checkoutRoot(dir);
-  const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
+  const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = await locateRepo(dir);
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
@@ -260,7 +310,7 @@ export async function buildContext(
     toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),
     dispose: () => connector.end(),
     injection: saved?.injection ?? DEFAULT_INJECTION,
-    isPrimaryCheckout: await isPrimaryCheckout(worktreePath),
+    isPrimaryCheckout: inPrimary,
     mainWorktreeRoot,
     naming,
     worktreePath,

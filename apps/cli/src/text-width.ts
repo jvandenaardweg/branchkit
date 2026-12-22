@@ -2,10 +2,20 @@
  * Text measured in terminal columns, not characters: CJK text and emoji take two columns
  * each, so a path counted in characters would overflow its column and wrap the line.
  */
+import { styleText } from "node:util";
+
 import textWidth from "fast-string-width";
 
 /** The columns `text` takes; colour codes take none. */
 export { textWidth };
+
+export type Paint = (style: Parameters<typeof styleText>[0], text: string) => string;
+
+/** Colours text, or leaves it as it is. validateStream: false — whether to colour is the caller's decision, not stdout's. */
+export const painter =
+  (color: boolean): Paint =>
+  (style, text) =>
+    color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
 
 const segmenter = new Intl.Segmenter();
 

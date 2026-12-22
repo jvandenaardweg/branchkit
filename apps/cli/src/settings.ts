@@ -4,7 +4,7 @@
  * never be committed. Optional — without it everything is resolved as in ./context.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, isAbsolute, join, posix, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
@@ -88,7 +88,13 @@ export function writeSettings(path: string, settings: CliSettings): void {
 export function injectionFor(file: string | null, key: string): InjectionSettings {
   return file === null
     ? { ...DEFAULT_INJECTION, key }
-    : { autoDetect: false, format: basename(file) === ".envrc" ? "shell" : "dotenv", key, mode: "file", targetFile: file };
+    : {
+        autoDetect: false,
+        format: basename(file) === ".envrc" ? "shell" : "dotenv",
+        key,
+        mode: "file",
+        targetFile: file && posix.normalize(file),
+      };
 }
 
 /** Why `file`/`key` can't be used, or null when they can. */

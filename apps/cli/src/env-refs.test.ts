@@ -7,7 +7,17 @@ import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { databaseOf, envFiles, envFor, familyOf, isLeftover, redirected, redirectEnvFiles, removeLeftover } from "./env-refs";
+import {
+  databaseOf,
+  envFiles,
+  envFor,
+  envSpotProblem,
+  familyOf,
+  isLeftover,
+  redirected,
+  redirectEnvFiles,
+  removeLeftover,
+} from "./env-refs";
 
 const BASE = "postgres://me:pw@localhost:5432/shop";
 const BRANCH = "shop_dev_feature";
@@ -147,6 +157,33 @@ describe("the variables for a command", () => {
     expect(envIn(root).env).toHaveProperty("URL", url);
   });
 
+  it("a package's own setting of the configured variable is left alone when it leads elsewhere, and is named", () => {
+    const root = checkout({ ".env": `DATABASE_URL=${BASE}\n`, "apps/api/.env": "DATABASE_URL=postgres://localhost:5432/analytics\n" });
+    const own = { file: "apps/api/.env", key: "DATABASE_URL" };
+    const api = join(root, "apps", "api");
+    expect(envIn(root, api)).toEqual({ env: {}, kept: own, overridden: [] });
+    expect(envIn(root)).toEqual({ env: { DATABASE_URL: url }, kept: null, overridden: [] });
+    // A shell that has the base in it beats the file already.
+    expect(envIn(root, api, { DATABASE_URL: BASE })).toEqual({ env: { DATABASE_URL: url }, kept: null, overridden: [own] });
+    expect(envIn(root, api, { DATABASE_URL: "postgres://elsewhere/x" }).env).toEqual({});
+  });
+
+  it("overrides the configured variable where the env file does not say in full where it leads, and at the root", () => {
+    for (const value of [`postgres://\${PGHOST}/shop`, "postgres:///shop?host=/tmp"]) {
+      const root = checkout({ "apps/api/.env": `DATABASE_URL=${value}\n` });
+      expect(envIn(root, join(root, "apps", "api"))).toMatchObject({ env: { DATABASE_URL: url }, kept: null });
+    }
+    expect(envIn(checkout({ ".env": "DATABASE_URL=postgres://localhost:5432/analytics\n" }))).toMatchObject({
+      env: { DATABASE_URL: url },
+      overridden: [{ file: ".env", key: "DATABASE_URL" }],
+    });
+  });
+
+  it("fills in credentials an env file leaves to variables, which nothing expands in a real one", () => {
+    const root = checkout({ ".env": `DIRECT_URL=postgres://\${U}:\${P}@localhost:5432/shop?sslmode=disable\n` });
+    expect(envIn(root).env.DIRECT_URL).toBe(`postgres://me:pw@localhost:5432/${BRANCH}?sslmode=disable`);
+  });
+
   it("from the root, a name packages disagree on is left to their own files", () => {
     const agree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": `URL=${BASE}\n` });
     const disagree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": "URL=postgres://localhost:5432/analytics\n" });
@@ -180,6 +217,14 @@ describe("the line a switch of env file or variable leaves", () => {
 
     expect(left(worktree, otherFile, main)).toBe(true);
     expect(left(worktree, old, main)).toBe(false);
+  });
+
+  it("is not left over when the new file is the same one, spelled differently", () => {
+    const worktree = checkout({ ".env.local": `DATABASE_URL=${URL}\n` });
+    symlinkSync(".env.local", join(worktree, ".env.alias"));
+
+    expect(left(worktree, { ...old, file: "./.env.local" })).toBe(false);
+    expect(left(worktree, { ...old, file: ".env.alias" })).toBe(false);
   });
 
   it("after a switch of variable, is an override while another file still sets the old one", () => {
@@ -219,5 +264,14 @@ describe("the line a switch of env file or variable leaves", () => {
     expect(read(kept, ".env.local")).toBe(elsewhere);
     expect(removeLeftover(emptied, old, otherFile, family)).toBe(true);
     expect(existsSync(join(emptied, ".env.local"))).toBe(false);
+  });
+});
+
+describe("envSpotProblem", () => {
+  it("names a file git tracks and a folder that is not there", () => {
+    const root = checkout({ "apps/web/.env": "A=1\n", "app.env": "A=1\n" }, "app.env");
+    expect(envSpotProblem(root, "app.env")).toMatch(/tracked by git/);
+    expect(envSpotProblem(root, "ap/web/.env")).toMatch(/folder of ap\/web\/\.env does not exist/);
+    expect(envSpotProblem(root, "apps/web/.env.local")).toBeNull();
   });
 });

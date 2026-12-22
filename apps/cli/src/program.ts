@@ -78,6 +78,17 @@ export function defaultIo(): Io {
   };
 }
 
+/** What the view says when it opens right after a first setup. Its modules load only then: they add to every launch. */
+async function savedNote(globals: Globals): Promise<string> {
+  const [{ tilde }, { shownSettingsPath }, { locateRepo }] = await Promise.all([
+    import("./tree"),
+    import("./settings"),
+    import("./context"),
+  ]);
+  const { inPrimary, mainWorktreeRoot, settingsFile } = await locateRepo(resolve(globals.worktree ?? process.cwd()));
+  return `✓ setup saved in ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}`;
+}
+
 export function buildProgram(io: Io): Command {
   const program = new Command();
   // Commands load lazily: `--help` must not pay for the pg driver and core's ops.
@@ -272,16 +283,7 @@ export function buildProgram(io: Io): Command {
         const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
         if (outcome !== "interrupted") {
           const { runInteractive } = await import("./interactive");
-          const { tilde } = await import("./tree");
-          const { settingsPath, shownSettingsPath } = await import("./settings");
-          const { getMainWorktreeRoot } = await import("@branchkit/node/git");
-          const { isPrimaryCheckout } = await import("./context");
-          const dir = resolve(globals.worktree ?? process.cwd());
-          const file = tilde(
-            shownSettingsPath(await settingsPath(dir), await getMainWorktreeRoot(dir), await isPrimaryCheckout(dir)),
-            homedir()
-          );
-          await runInteractive(globals, io, undefined, outcome === "saved" ? `✓ setup saved in ${file}` : undefined);
+          await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
         }
       } else {
         await cmds.runTree(globals, io);

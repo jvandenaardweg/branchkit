@@ -47,6 +47,22 @@ const options: RenderOptions = {
 };
 
 describe("tableView", () => {
+  it("still fits a chain of forks deeper than the name column on a narrow terminal", () => {
+    const names = Array.from({ length: 14 }, (_, index) => `acme_dev_${index}`);
+    const chain = buildTree({
+      catalog: [
+        { meta: {}, name: "acme_development", sizeBytes: GB },
+        { meta: { snapshotAt: ago(2) }, name: "acme_snapshot", sizeBytes: GB },
+        ...names.map((name, index) => ({ meta: { clonedFrom: names[index - 1] ?? "acme_snapshot" }, name, sizeBytes: GB })),
+      ],
+      checkpoints: [],
+      currentDb: null,
+      naming,
+      worktrees: [],
+    });
+    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(16);
+  });
+
   it("lines every row up under the column titles, with the worktree last", () => {
     const view = tableView(dbs, options);
     const columnAt = (title: string): number => view.columns.indexOf(title);

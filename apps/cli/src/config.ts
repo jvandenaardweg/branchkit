@@ -7,28 +7,28 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
-import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
 import type { Globals, Io } from "./commands";
 import {
   assertBaseUrl,
-  checkoutRoot,
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
   isPrimaryCheckout,
+  locateRepo,
   namingFor,
   pickConnection,
+  serverAddress,
 } from "./context";
+import { envSpot } from "./env-refs";
 import { painter, SOURCE_LABELS } from "./init-view";
 import { installedToolMajors } from "./pg-tools";
-import { type CliSettings, readSettings, settingsPath, shownSettingsPath } from "./settings";
+import { type CliSettings, readSettings, shownSettingsPath } from "./settings";
 import { textWidth } from "./text-width";
+import { tilde } from "./tree";
 
 interface Value<T> {
   /** Where the value comes from, as a word a script can match. */
@@ -71,9 +71,7 @@ const serverMajor = (url: string): Promise<number | null> =>
 
 export async function readConfig(globals: Globals): Promise<Config> {
   const dir = resolve(globals.worktree ?? process.cwd());
-  const file = await settingsPath(dir);
-  const worktreePath = await checkoutRoot(dir);
-  const mainWorktreeRoot = await getMainWorktreeRoot(worktreePath);
+  const { mainWorktreeRoot, settingsFile: file, worktreePath } = await locateRepo(dir);
   let saved: CliSettings | null = null;
   let problem: string | null = null;
   try {
@@ -87,14 +85,10 @@ export async function readConfig(globals: Globals): Promise<Config> {
     candidates.at(0)
   );
   const base = candidate ? dbNameFromConnectionString(candidate.url) : null;
-  let address: string | null = null;
-  try {
-    const { host, port } = pgConnectionParams(candidate?.url ?? "");
-    address = `${decodeURIComponent(host)}:${port}`;
-  } catch {
-    // Not a postgres:// URL: the commands refuse it, and say why.
-  }
+  // Null when it is not a postgres:// URL: the commands refuse it, and say why.
+  const address = serverAddress(candidate?.url ?? "");
   const injection = saved?.injection ?? DEFAULT_INJECTION;
+  const spot = envSpot(worktreePath, injection);
   const migration = await detectMigration(mainWorktreeRoot);
   const envUrl = candidates.find((other) => other.source === "env" && other !== candidate);
   const envDb = envUrl ? dbNameFromConnectionString(envUrl.url) : null;
@@ -117,10 +111,8 @@ export async function readConfig(globals: Globals): Promise<Config> {
     baseDatabase: candidate && base ? { source: candidate.source, value: base } : null,
     branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
-    envFile: injection.autoDetect
-      ? { source: "detected", value: detectInjectionTarget(worktreePath).targetFile }
-      : { source: "saved", value: injection.targetFile ?? "" },
-    envKey: { source: saved ? "saved" : "default", value: injection.key ?? "DATABASE_URL" },
+    envFile: { source: injection.autoDetect ? "detected" : "saved", value: spot.file },
+    envKey: { source: saved ? "saved" : "default", value: spot.key },
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
     migrations:
@@ -145,7 +137,6 @@ export async function readConfig(globals: Globals): Promise<Config> {
 /** The table `config` prints: a row per value, then where it is from. */
 export function configLines(config: Config, color: boolean, home: string, inPrimary = true): string[] {
   const paint = painter(color);
-  const tilde = (path: string): string => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
   // The line above the table already says where the saved setup is.
   const from = (source: string): string => (source === "saved" ? "saved" : (SOURCE_LABELS[source as keyof typeof SOURCE_LABELS] ?? source));
   const { baseDatabase: base, server } = config;
@@ -184,7 +175,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const setup = config.problem
     ? paint("red", "the saved setup can't be read")
     : config.saved
-      ? `setup saved in ${tilde(shownSettingsPath(config.file, config.checkout, inPrimary))}`
+      ? `setup saved in ${tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home)}`
       : "no setup saved: this is what the commands detect";
   return [
     `${paint("bold", config.project)}  ${paint("dim", setup)}`,

@@ -236,7 +236,7 @@ async function rebuildSnapshotStep(ctx: WorktreeOpsContext, clone: "dump" | "tem
     } else {
       await cloneViaDump(ctx, baseDbName, staging);
     }
-    await setDbComment(ctx.connector, staging, { baseWrites: baseWrites ?? undefined, snapshotAt: nowIso() });
+    await setDbComment(ctx.connector, staging, { baseWrites: baseWrites ?? undefined, clonedFrom: baseDbName, snapshotAt: nowIso() });
     ctx.onSnapshotRebuildStart?.();
     // Two statements, not one: ALTER DATABASE … RENAME cannot run in a transaction block.
     // The comment lives on the database's oid, so it survives the rename.
@@ -549,7 +549,8 @@ async function assertPromoteSafe(
  * Ensure the snapshot DB matches base before cloning from it. Snapshot must match
  * base in BOTH directions: `behind` (base has migrations snapshot lacks) and
  * `ahead` (snapshot carries migrations base no longer has). Either way the fix is
- * a fresh refresh. No-op for adapters that don't track migrations.
+ * a fresh refresh. A snapshot recorded as a copy of another base is rebuilt too; for
+ * adapters that don't track migrations that is the only check.
  */
 async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -559,10 +560,17 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     await refreshSnapshot(ctx);
     return;
   }
-  if (!ctx.migrations.guardsPromote) {
+  if (!existing.has(baseDbName)) {
     return;
   }
-  if (!existing.has(baseDbName)) {
+  // `shop` and `shop_development` derive the same snapshot name: one taken of the other holds the wrong data.
+  const { clonedFrom } = await readDbMeta(ctx.connector, snapshotDbName);
+  if (clonedFrom !== undefined && clonedFrom !== baseDbName) {
+    log(ctx, `snapshot "${snapshotDbName}" is a copy of ${clonedFrom}, not ${baseDbName} — rebuilding it first`);
+    await refreshSnapshot(ctx);
+    return;
+  }
+  if (!ctx.migrations.guardsPromote) {
     return;
   }
   try {

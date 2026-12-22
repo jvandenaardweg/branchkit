@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -38,6 +38,17 @@ describe("the agent skill", () => {
     for (const link of links) {
       expect(readlinkSync(link)).toBe(join(home, ".claude", "skills", "branchkit"));
     }
+  });
+
+  it("changes nothing for an agent whose skills folder is Claude's own", () => {
+    mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+    mkdirSync(join(home, "elsewhere"));
+    symlinkSync(join(home, "elsewhere"), join(home, ".claude", "skills", "branchkit"));
+    mkdirSync(join(home, ".codex"));
+    symlinkSync(join(home, ".claude", "skills"), join(home, ".codex", "skills"));
+
+    installSkill(home, {});
+    expect(readFileSync(installSkill(home, {}).path, "utf8")).toBe(skillMarkdown());
   });
 
   it("leaves a real directory at a link target alone", () => {

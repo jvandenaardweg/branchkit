@@ -77,3 +77,9 @@ describe("judging a worktree's connections", () => {
     ]);
   });
 });
+
+describe("parseLsof", () => {
+  it("reads a non-ASCII path back that lsof escaped for want of a UTF-8 locale", () => {
+    expect(parseLsof("p7\ncnode\nfcwd\nn/code/wt-\\xc3\\xa9\n")).toEqual([{ command: "node", name: "/code/wt-é", pid: 7 }]);
+  });
+});

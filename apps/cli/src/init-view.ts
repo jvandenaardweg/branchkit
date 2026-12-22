@@ -2,22 +2,18 @@
  * `branchkit init`'s pure half: what each screen of the setup says. No I/O — the key
  * loop, the probing and the saving live in ./init.
  */
-import { stripVTControlCharacters, styleText } from "node:util";
+import { stripVTControlCharacters } from "node:util";
 
 import type { ConnectionCandidate } from "./context";
 import type { ToolsIssue } from "./pg-tools";
-import { graphemes, padEnd, takeStart, textWidth } from "./text-width";
-import { formatSize } from "./tree";
+import { graphemes, padEnd, type Paint, painter, takeStart, textWidth } from "./text-width";
+import { formatSize, plural } from "./tree";
 
-export type Paint = (style: Parameters<typeof styleText>[0], text: string) => string;
+export { type Paint, painter };
 
-export const painter =
-  (color: boolean): Paint =>
-  (style, text) =>
-    color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
-
-const keycap = (paint: Paint, color: boolean, key: string, label: string): string =>
-  `${color ? paint("inverse", ` ${key} `) : `[${key}]`} ${label}`;
+/** The keys a screen takes, each as a keycap and what it does. */
+const keyLine = (color: boolean, ...pairs: Array<[key: string, label: string]>): string =>
+  pairs.map(([key, label]) => `${color ? painter(color)("inverse", ` ${key} `) : `[${key}]`} ${label}`).join("   ");
 
 export const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
   dotenv: "from your env file",
@@ -98,7 +94,7 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
     rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);
   }
   const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => textWidth(row[1])), 0);
-  const keys = (...pairs: Array<[string, string]>): string => pairs.map(([key, label]) => keycap(paint, color, key, label)).join("   ");
+  const keys = (...pairs: Array<[string, string]>): string => keyLine(color, ...pairs);
   const usable = base !== null && base.problem === null;
   const question = usable
     ? summary.envFileProblem === null
@@ -175,13 +171,7 @@ export function choiceLines<T>(title: string, notes: string[], choices: Array<Ch
     }),
     ...(choices.length > CHOICES_SHOWN ? [paint("dim", `  (${selected + 1}/${choices.length})`)] : []),
     "",
-    [
-      ["↑↓", "choose"],
-      ["Enter", "use it"],
-      ["Esc", "back"],
-    ]
-      .map(([key, label]) => keycap(paint, color, key, label))
-      .join("   "),
+    keyLine(color, ["↑↓", "choose"], ["Enter", "use it"], ["Esc", "back"]),
   ];
 }
 
@@ -236,13 +226,7 @@ export function inputLines(
     `  ${fieldText(value, cursor, Math.max(1, width - 4) + 1, paint)}`,
     ...(problem === null ? [] : wrap(`✗ ${problem}`, width - 2).map((line) => `  ${paint("red", line)}`)),
     "",
-    [
-      ["Enter", "use it"],
-      ["ctrl+u", "clear"],
-      ["Esc", "back"],
-    ]
-      .map(([key, label]) => keycap(paint, color, key, label))
-      .join("   "),
+    keyLine(color, ["Enter", "use it"], ["ctrl+u", "clear"], ["Esc", "back"]),
   ];
 }
 
@@ -302,7 +286,7 @@ export function movedText(lines: MovedLine[]): { from: string; to: string } {
 
 /** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
 export function leftBehindText(left: LeftBehind): string | null {
-  const count = (n: number, noun: string): string[] => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
+  const count = (n: number, noun: string): string[] => (n === 0 ? [] : [plural(n, noun)]);
   const parts = [
     ...(left.snapshot ? [left.snapshot] : []),
     ...count(left.branches, "branch database"),

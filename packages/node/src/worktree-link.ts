@@ -51,11 +51,37 @@ async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
     "--show-toplevel",
     "--git-dir",
     "--git-common-dir",
-    "--abbrev-ref",
-    "HEAD",
   ]);
-  const [root = "", gitDir = "", commonDir = "", head = ""] = stdout.split("\n").map((line) => line.trim());
-  return { branch: head === "HEAD" ? null : head, commonDir, gitDir, root };
+  const [root = "", gitDir = "", commonDir = ""] = stdout.split("\n").map((line) => line.trim());
+  return { branch: await headBranch(worktreePath, gitDir), commonDir, gitDir, root };
+}
+
+/** The branch a full ref names; null for anything else. */
+const branchOfRef = (ref: string): string | null => (ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null);
+
+/**
+ * The checked-out branch. Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the
+ * same name, and fails on a branch without commits.
+ */
+async function headBranch(worktreePath: string, gitDir: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]);
+    return branchOfRef(stdout.trim());
+  } catch {
+    return rebasingBranch(gitDir);
+  }
+}
+
+/** The branch a rebase in progress will return to: git detaches HEAD meanwhile, but the work is still that branch's. */
+async function rebasingBranch(gitDir: string): Promise<string | null> {
+  for (const state of ["rebase-merge", "rebase-apply"]) {
+    try {
+      return branchOfRef((await readFile(join(gitDir, state, "head-name"), "utf8")).trim());
+    } catch {
+      // Not this kind of rebase, or none.
+    }
+  }
+  return null;
 }
 
 async function readToken(file: string): Promise<string | null> {
@@ -162,7 +188,7 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
       if (!existsSync(gitdir)) {
         return null;
       }
-      const branch = head.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : null;
+      const branch = head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
       return { adminDir, branch, root: dirname(gitdir), token: await readToken(join(adminDir, WORKTREE_TOKEN_FILE)) };
     })
   );
@@ -183,7 +209,7 @@ export async function liveWorktreeAdminDirs(repoDir: string): Promise<Map<string
 /** The repo's local branch names; undefined when git can't say. */
 export async function listLocalBranches(repoDir: string): Promise<Set<string> | undefined> {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:short)", "refs/heads"]);
+    const { stdout } = await execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]);
     return new Set(stdout.split("\n").filter((line) => line !== ""));
   } catch {
     return undefined;
@@ -230,8 +256,13 @@ export async function resolveWorktreeDb(opts: ResolveWorktreeDbOptions): Promise
 
 /** The repo's live worktrees (as `listWorktrees` gives them), each with its token. */
 export async function listWorktreesWithTokens(repoDir: string): Promise<Array<WorktreeInfo & { token: string | null }>> {
-  const [worktrees, tokens] = await Promise.all([listWorktrees(repoDir), liveWorktreeTokens(repoDir)]);
-  return worktrees.map((worktree) => ({ ...worktree, token: tokens.get(worktree.path) ?? null }));
+  const [worktrees, live] = await Promise.all([listWorktrees(repoDir), scanLiveWorktrees(repoDir)]);
+  const byRoot = new Map(live.map((worktree) => [worktree.root, worktree] as const));
+  // Mid-rebase git lists a worktree as detached: it keeps its branch here, so listings match resolveWorktreeDb.
+  return worktrees.map((worktree) => {
+    const found = byRoot.get(worktree.path);
+    return { ...worktree, branch: worktree.branch ?? found?.branch ?? null, token: found?.token ?? null };
+  });
 }
 
 /** The link to record for the worktree at `worktreePath` (writing its token if needed); null in the primary checkout. */
