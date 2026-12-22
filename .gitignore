@@ -3,8 +3,9 @@ node_modules/
 dist/
 .turbo/
 out/
-# Cloudflare Wrangler local state (apps/www).
+# Cloudflare local state, types and build output (apps/www).
 .wrangler/
+.cloudflare/
 *.tsbuildinfo
 next-env.d.ts
 .env
