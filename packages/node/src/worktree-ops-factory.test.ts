@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // behavior is covered by its own tests).
 const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
+  createDbLock: vi.fn(),
   createPooledConnector: vi.fn(),
   databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
 vi.mock("./pg-client", () => ({
+  createDbLock: mocks.createDbLock,
   createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
@@ -93,6 +95,8 @@ describe("createWorktreeOpsContext", () => {
 
   it("assembles the connector, lazy tools, naming, adapter and event sink into one context", async () => {
     const onSnapshotRebuildStart = () => {};
+    const withLock = () => {};
+    mocks.createDbLock.mockReturnValue(withLock);
     const { connector, ctx } = createWorktreeOpsContext({ ...OPTS, onSnapshotRebuildStart });
 
     expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
@@ -103,6 +107,8 @@ describe("createWorktreeOpsContext", () => {
     expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(OPTS.migration);
     expect(ctx.onEvent).toBe(OPTS.onEvent);
     expect(ctx.onSnapshotRebuildStart).toBe(onSnapshotRebuildStart);
+    expect(mocks.createDbLock).toHaveBeenCalledWith(CONNECTION);
+    expect(ctx.withLock).toBe(withLock);
 
     // The tools are the lazy runner over this same connector and root.
     await ctx.tools.dumpRestore("a", "b", () => {});

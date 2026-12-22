@@ -226,6 +226,45 @@ suite("standalone CLI against a real Postgres", () => {
     });
     return { code: result.status ?? -1, err: result.stderr, out: result.stdout };
   }
+
+  it("new: several at once without a snapshot, even twice in one worktree, all get their data", async () => {
+    await sql("postgres", 'CREATE DATABASE "e2e_race"');
+    await sql("e2e_race", "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1), (2), (3);");
+    const branches = ["race-1", "race-2", "race-3", "race-4"];
+    const paths = branches.map((branch) => join(tmp, branch));
+    for (const [index, branch] of branches.entries()) {
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch, paths[index]]);
+    }
+    const run = async (path: string): Promise<{ code: number; err: string }> => {
+      const child = spawn(
+        process.execPath,
+        ["--import", TSX, join(import.meta.dirname, "index.ts"), "new", "--json", "--url", uriFor("e2e_race")],
+        { cwd: path, stdio: ["ignore", "ignore", "pipe"] }
+      );
+      let err = "";
+      child.stderr.on("data", (chunk) => (err += String(chunk)));
+      const [code] = (await once(child, "close")) as [number];
+      return { code, err };
+    };
+
+    const results = await Promise.all([...paths, paths[0]].map(run));
+
+    expect(
+      results.map((result) => result.code),
+      results.map((result) => result.err).join("\n")
+    ).toEqual([0, 0, 0, 0, 0]);
+    expect(results.filter((result) => result.err.includes("→ refresh "))).toHaveLength(1);
+    for (const index of [1, 2, 3, 4]) {
+      expect(await widgets(`e2e_race_dev_race_${index}`)).toBe(3);
+    }
+    for (const path of paths) {
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", path]);
+    }
+    for (const name of (await dbNames()).filter((db) => db.startsWith("e2e_race"))) {
+      await sql("postgres", `DROP DATABASE "${name}" WITH (FORCE)`);
+    }
+  }, 90_000);
+
   const PRINT_ENV = "console.log(JSON.stringify([process.env.DATABASE_URL, process.env.DIRECT_URL, process.env.PGDATABASE]))";
 
   describe("settings beyond DATABASE_URL", () => {
