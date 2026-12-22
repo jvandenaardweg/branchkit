@@ -50,6 +50,8 @@ mac:
   artifactName: "${productName}-${version}-${arch}.${ext}"
 linux:
   category: Development
+  # Without this the name comes from the package, `@branchkit/desktop`, which AppImage refuses.
+  executableName: branchkit
   icon: build/icon.png
   extraResources:
     - from: resources/pg/linux-${arch}
