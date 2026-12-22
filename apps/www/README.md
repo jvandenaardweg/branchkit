@@ -12,7 +12,9 @@ The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, a
 draws the pictures and handles the buttons once the page has loaded. The picture under the title
 is `hero-picture.ts` alone, so it can be replaced without touching the rest.
 
-`public/og.png`, the image in link previews, is a picture of the header: remake it when that changes.
+The image in link previews is a picture of the header that `pnpm build` takes with Google Chrome
+(`scripts/og-image.mjs`), so it follows every change to the page. If the header's layout changes,
+look at the new image and adjust the styles in that script.
 
 ## Develop
 
@@ -27,7 +29,7 @@ Or from this directory:
 
 ```bash
 pnpm dev            # dev server with HMR
-pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
+pnpm build          # prerender + build the Worker bundle into .cloudflare/output/ + make og.png
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
 pnpm lint           # oxlint --fix
@@ -47,7 +49,7 @@ right away.
 From this directory:
 
 ```bash
-pnpm exec cf deploy --dry-run   # build and check, without an account
+pnpm run build && pnpm exec cf deploy --prebuilt --dry-run   # build and check, without an account
 pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
 ```

@@ -8,9 +8,9 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite dev",
-    "build": "cf build",
+    "build": "cf build && node scripts/og-image.mjs",
     "preview": "vite preview",
-    "deploy": "cf build && cf deploy --prebuilt",
+    "deploy": "pnpm run build && cf deploy --prebuilt",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",
@@ -32,6 +32,7 @@
     "cf": "^1.2.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.74.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.0.2",
     "vite": "^8.1.5"
   }

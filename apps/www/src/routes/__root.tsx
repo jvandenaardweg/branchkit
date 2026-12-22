@@ -25,7 +25,7 @@ export const Route = createRootRoute({
       { property: "og:image", content: `${SITE}/og.png` },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
-      { property: "og:image:alt", content: "Git branches your code. Branchkit branches your database." },
+      { property: "og:image:alt", content: TITLE },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
