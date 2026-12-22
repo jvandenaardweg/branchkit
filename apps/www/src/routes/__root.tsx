@@ -1,4 +1,3 @@
-import hostGrotesk from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
 import geistMono from "../assets/fonts/GeistMono-Variable.woff2?url";
@@ -31,13 +30,7 @@ export const Route = createRootRoute({
     links: [
       { rel: "canonical", href: `${SITE}/` },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
-      ...[hostGrotesk, geistMono].map((href) => ({
-        rel: "preload",
-        as: "font",
-        type: "font/woff2",
-        crossOrigin: "anonymous" as const,
-        href,
-      })),
+      { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: geistMono },
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: homeCss },
     ],
