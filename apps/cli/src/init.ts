@@ -986,7 +986,11 @@ async function offerAgentSetup(setup: Setup, screen: Screen): Promise<AgentSetup
           note: `in every repo, Claude Code may run ${SAFE_COMMANDS.join(", ")} without asking`,
           value: "all",
         },
-        { label: "Install the skill only", note: "for Claude Code, and Codex and OpenCode if you have them", value: "skill" },
+        {
+          label: "Install the skill only",
+          note: "for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot",
+          value: "skill",
+        },
         { label: "Skip", note: "`branchkit skill install` does it later", value: "skip" },
       ]
     );
