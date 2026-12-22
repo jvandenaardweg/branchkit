@@ -233,15 +233,13 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // The restore dialog's "behind main" hint is fetched on demand (backups:behindMain).
   const backups: BackupNode[] = databases
     .filter((db) => isBackupDbName(db.name, deps.naming))
-    .map(
-      (db): BackupNode => ({
-        connectionString: deps.connectionStringForDb(db.name),
-        connections: db.connections,
-        createdAt: parseBackupTimestamp(db.name, deps.naming),
-        name: db.name,
-        sizeLabel: formatSize(db.sizeBytes),
-      })
-    )
+    .map((db): BackupNode => ({
+      connectionString: deps.connectionStringForDb(db.name),
+      connections: db.connections,
+      createdAt: parseBackupTimestamp(db.name, deps.naming),
+      name: db.name,
+      sizeLabel: formatSize(db.sizeBytes),
+    }))
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
   // Orphans: dev-prefixed databases no live worktree claims. "Claimed" spans ALL
