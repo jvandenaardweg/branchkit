@@ -9,6 +9,9 @@ import appCss from "../styles/app.css?url";
 const TITLE = "Branchkit: database branching for your local Postgres";
 const DESCRIPTION = "A command-line tool for your local Postgres. Any git worktree can have its own copy of the database, data included.";
 
+/** Even from inside the stylesheet, the text font can be a frame late. Asked for here, Chrome holds the first paint for it. */
+const LOAD_FONT = `document.fonts.load('1em "Host Grotesk Variable"')`;
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -34,6 +37,7 @@ export const Route = createRootRoute({
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: homeCss },
     ],
+    scripts: [{ children: LOAD_FONT }],
   }),
   component: RootDocument,
 });
