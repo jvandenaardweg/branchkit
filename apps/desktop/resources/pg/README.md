@@ -21,7 +21,7 @@ debugging (nothing consumes it programmatically).
 Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 
 **Every shipped bundle is vendored in CI at release time
-(`.github/workflows/release-build.yml`)** — uniform provenance and automatic
+(`.github/workflows/release-desktop.yml`)** — uniform provenance and automatic
 openssl/krb5 CVE pickup on every release. The `darwin-arm64` tree is additionally
 **committed as a dev seed** so clones and fresh git worktrees can run
 refresh/backup/promote without setup; it never ships — the mac release leg deletes the

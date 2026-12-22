@@ -1,8 +1,9 @@
-# @branchkit/cli — Branchkit as a standalone CLI (exploration)
+# The Branchkit CLI
 
 Database branching for local Postgres with **no desktop app**: no account, no required
-config, no bundled binaries. It lives beside `apps/desktop` and shares only
-`@branchkit/core` and `@branchkit/node` with it, so both derive the same database names.
+config, no bundled binaries. This is the main way to use Branchkit, by hand and with AI
+agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
+so both derive the same database names.
 
 ```bash
 branchkit init                   # optional: guided setup, once per repo
@@ -215,7 +216,8 @@ Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one
 verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
 `~/.local/bin/branchkit` to it. `--yes` also installs the agent skill and adds
 `~/.local/bin` to `PATH`; without it the installer prints those two steps instead. It
-never replaces a `branchkit` it did not install — see Known limits.
+never replaces a `branchkit` it did not install, such as the one an early build of the desktop
+app put there; that one is now called `branchkit-desktop`.
 
 > **Not live yet.** This works once the repository is public and has a release. Until then,
 > build and install from a checkout: `pnpm --filter=@branchkit/cli bundle`, then
@@ -296,12 +298,6 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **A failed restore can leave the database missing.** Restore drops the database, then
   copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
   intact, only the database's provenance (`clonedFrom`) is lost.
-- **Same command name as the desktop app's CLI.** The app installs its own
-  `~/.local/bin/branchkit` (agent hooks call it), with different verbs. The installer
-  refuses to replace it, and the app's hooks call that exact path, so removing it breaks
-  them. On a machine with the app's CLI installed, install into another `PATH` directory
-  (`BRANCHKIT_BIN_DIR`); `PATH` order then decides which one a bare `branchkit` runs.
-  Which of the two owns the name is undecided.
 - **A repo used without worktrees gets nothing.** The primary checkout always works on
   the base, even when it has a feature branch checked out.
 - **Orphans can only be dropped from the interactive view.** `rm` acts on a worktree's
@@ -322,4 +318,4 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
   names another database. In a package whose own env file sets the variable to another
   database, `run` leaves it alone and says so.
 - **Not here yet**: `promote`, `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
-  naming, shadow DB, expiry (`--delete-after`). The desktop-bundled CLI still owns the first five.
+  naming, shadow DB, expiry (`--delete-after`). The desktop app's own CLI, `branchkit-desktop`, has most of these.

@@ -1,7 +1,6 @@
 /**
- * branchkit (standalone) — database branching for local Postgres as a plain CLI,
- * with no desktop app behind it. An exploration that lives beside apps/desktop and
- * shares only @branchkit/core and @branchkit/node with it. All routing is in ./program.
+ * branchkit — database branching for local Postgres as a plain CLI, and the main way
+ * to use Branchkit. Shares only @branchkit/core and @branchkit/node with apps/desktop. All routing is in ./program.
  */
 import { runCli } from "./program";
 

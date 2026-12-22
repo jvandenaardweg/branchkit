@@ -217,7 +217,7 @@ export function HookToolRow({
  * Cursor's script-path form). Points the user at the terminal snippet with a copy button.
  */
 export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
-  const snippet = `branchkit hook ${tool}`;
+  const snippet = `branchkit-desktop hook ${tool}`;
   const { copied, copy } = useCopiedFlash();
   return (
     <Notice tone="amber">

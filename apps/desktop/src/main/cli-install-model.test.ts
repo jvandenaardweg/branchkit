@@ -21,7 +21,7 @@ describe("shimScript", () => {
 
 describe("shimTargetPath / isDirOnPath", () => {
   it("targets ~/.local/bin and detects PATH membership", () => {
-    expect(shimTargetPath("/Users/u")).toBe("/Users/u/.local/bin/branchkit");
+    expect(shimTargetPath("/Users/u")).toBe("/Users/u/.local/bin/branchkit-desktop");
     expect(isDirOnPath("/Users/u/.local/bin", "/usr/bin:/Users/u/.local/bin")).toBe(true);
     expect(isDirOnPath("/Users/u/.local/bin", "/usr/bin")).toBe(false);
     expect(isDirOnPath("/Users/u/.local/bin", undefined)).toBe(false);

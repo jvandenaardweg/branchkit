@@ -1,8 +1,8 @@
 # packages/node — electron-free Node infrastructure
 
-Shared by the Electron main process and the standalone CLI, which must never import
-from `apps/desktop/src/main`. **This package must stay electron-free** — it is bundled
-into the standalone CLI (`build:cli`) and its smoke run fails on any electron leak; an
+Shared by the Electron main process, the app's own CLI (`branchkit-desktop`) and the
+standalone CLI (`apps/cli`). Neither CLI may import from `apps/desktop/src/main`. **This package must stay electron-free** — it is bundled
+into both CLIs (`bundle`, `build:cli`) and its smoke run fails on any electron leak; an
 oxlint override also forbids `electron` imports here. Core stays free of the `pg`
 runtime dependency; this package is where pg-composing infra lives.
 

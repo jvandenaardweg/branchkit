@@ -29,8 +29,14 @@ export type IntegrationTool = "claude" | "codex" | "cursor";
 
 export const INTEGRATION_TOOLS: readonly IntegrationTool[] = ["claude", "cursor", "codex"];
 
-/** Substring marking a command as ours during detection. */
-export const COMMAND_MARKER = "branchkit";
+/**
+ * Whether a hook command is one the desktop app wrote. The app's CLI was called plain
+ * `branchkit` before that name went to the standalone CLI (apps/cli), so both names count,
+ * but only with the desktop CLI's own hook verbs: a hook running the standalone CLI is the user's.
+ */
+export function isOurCommand(command: string): boolean {
+  return /branchkit(-desktop)?["']?\s+(claude-create|claude-remove|codex-setup|ensure|removed)\b/.test(command);
+}
 
 export interface IntegrationTemplate {
   description: string;
@@ -70,7 +76,7 @@ export function templateFor(tool: IntegrationTool): IntegrationTemplate {
 }
 
 /** Where the app installs the shim, relative to any user's home (see cli-install-model). */
-export const PORTABLE_SHIM = '"$HOME/.local/bin/branchkit"';
+export const PORTABLE_SHIM = '"$HOME/.local/bin/branchkit-desktop"';
 
 export const CLAUDE_CREATE_COMMAND = `${PORTABLE_SHIM} claude-create`;
 

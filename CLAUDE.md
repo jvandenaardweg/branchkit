@@ -11,19 +11,30 @@ migration history (Prisma or Drizzle). Git worktrees/branches are only how datab
 discovered — the tool never creates or removes worktrees, with two deliberate exceptions:
 the `claude-create` hook runs `git worktree add` (Claude Code's `WorktreeCreate` hook
 replaces git's own creation), and the app's prune action runs `git worktree prune`
-(which only clears records whose directories are already gone). It ships as a standalone,
-multi-project **Electron app** (`apps/desktop`) that runs all DB operations in-process
-against bundled `pg_dump`/`pg_restore` (no Docker).
+(which only clears records whose directories are already gone).
+
+There are two separate products on the same shared packages:
+
+- **The CLI** (`apps/cli`, command `branchkit`) is the main product: how people and their AI
+  agents use Branchkit. It launches first, and releases and the root README are about it.
+- **The desktop app** (`apps/desktop`) is a **beta**, not released yet: a multi-project
+  Electron app that runs all DB operations in-process against bundled
+  `pg_dump`/`pg_restore` (no Docker). It has its own CLI, `branchkit-desktop`, for its hooks.
+
+Neither imports the other. Keep their commands, docs and releases apart: the CLI owns the
+`vX.Y.Z` tags and GitHub's "latest" release; the app goes to its own `desktop-beta`
+prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 ## Layout
 
 | Workspace | Purpose | Details |
 |---|---|---|
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
+| `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
+| `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
-| `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by main + CLI | `packages/node/CLAUDE.md` |
-| `apps/desktop` | Electron app (main + preload + React 19 renderer) + the unified CLI | `apps/desktop/CLAUDE.md` |
+| `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by both CLIs and the app's main process | `packages/node/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
-| `apps/cli` | **Exploration**: Branchkit as a standalone, app-free CLI (`init`/`new`/`use-base`/`run`/`env`/`check`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`update`, forks via `new --from`). Shares only core + node with the desktop app; never import `apps/desktop` from it | `apps/cli/README.md` |
 
 ## Commands
 
@@ -37,22 +48,26 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; packages/core, packages/node and apps/desktop)
+pnpm test                 # turbo run test (vitest; core, node, cli and desktop)
 ```
 
-Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node` and `apps/desktop`):
+Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli` and `apps/desktop`):
 
 ```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
 pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by name
 ```
 
+Run the CLI from source with
+`pnpm --filter=@branchkit/cli exec tsx src/index.ts <cmd> --worktree <path>`; `bundle` builds
+what gets released.
+
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
 not via the turbo `build` task.
 
-The **unified, Docker-free CLI** lives in `apps/desktop/src/cli/` (commander-based),
-ships inside the app, and is the only shipped CLI (`apps/cli` is an app-free exploration, not yet a replacement) — the Docker-backed `worktree:db:*` scripts
-were retired at parity. Commands: `ensure | create | drop | promote | status | removed |
+The **desktop app's own CLI**, `branchkit-desktop`, lives in `apps/desktop/src/cli/`
+(commander-based) and ships inside the app. It is not the `branchkit` CLI: new CLI features go
+into `apps/cli`. Commands: `ensure | create | drop | promote | status | removed |
 list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
 claude-remove | codex-setup`. Every command takes `--json` except the agent-hook commands (`hook`,
 `claude-create`, `claude-remove`, `codex-setup`), whose stdout is a fixed contract; destructive ones confirm on a TTY and take
@@ -79,7 +94,7 @@ template to have zero active connections and the dev server is always connected 
 
 - **Never guess database names or reimplement migration logic in the app.** Import from
   `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus` (the
+- **Promote is guarded identically in `branchkit-desktop` and the app** (`apps/cli` has no promote) via `assessMigrationStatus` (the
   `none` adapter skips the guard with a "schema safety unverified" warning): it is
   refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
   as last fetched — has migrations missing everywhere locally; the fix is pulling the main
@@ -125,7 +140,7 @@ Follow these when committing:
   jumps straight to `1.0.0` — **flag it and confirm with the user before committing `!`.**
 - **One logical change per commit** — the subject becomes a changelog line, so it must stand
   alone (no "wip", "address review", or feature+refactor bundled together).
-- **Scope is cosmetic here** (single package): use `desktop`/`core`/`ui`/`release`/`deps` for
+- **Scope is cosmetic here** (single package): use `cli`/`desktop`/`core`/`ui`/`release`/`deps` for
   changelog grouping; it does not affect the version or tag.
 - Force a specific version with a `Release-As: X.Y.Z` footer. Bypass the hook only when truly
   necessary with `git commit --no-verify`.

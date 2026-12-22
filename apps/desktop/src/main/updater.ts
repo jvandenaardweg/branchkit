@@ -115,7 +115,7 @@ function getUpdater(): Promise<AppUpdater> {
 }
 
 /**
- * Wire electron-updater against the GitHub Releases feed: a delayed check after launch
+ * Wire electron-updater against the desktop beta feed (`publish` in electron-builder.yml): a delayed check after launch
  * plus a periodic re-check, manual check/download/install channels, the auto-update
  * setting, and streamed status to the renderer + tray. Channels are registered in dev
  * too (unpackaged) — only the actual checks are skipped, so electron-updater itself is

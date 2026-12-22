@@ -23,9 +23,9 @@ import {
   CLAUDE_CREATE_COMMAND,
   CLAUDE_REMOVE_COMMAND,
   CODEX_SETUP_COMMAND,
-  COMMAND_MARKER,
   CURSOR_SETUP_COMMAND,
   type IntegrationTool,
+  isOurCommand,
 } from "./integration-templates";
 
 export type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
@@ -115,7 +115,7 @@ function replaceOurCommands(entries: MatcherEntry[], command: string): boolean {
       continue;
     }
     for (const item of entry.hooks as HookItem[]) {
-      if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
+      if (typeof item?.command === "string" && isOurCommand(item.command)) {
         item.command = command;
         replaced = true;
       }
@@ -143,9 +143,7 @@ function pruneOurCommands(config: Json, events: readonly string[]): void {
       if (!Array.isArray(entry?.hooks)) {
         return true;
       }
-      const remaining = entry.hooks.filter(
-        (item: HookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
-      );
+      const remaining = entry.hooks.filter((item: HookItem) => !(typeof item?.command === "string" && isOurCommand(item.command)));
       entry.hooks = remaining;
       return remaining.length > 0;
     });
@@ -170,7 +168,7 @@ export function detectClaude(content: string | null): IntegrationState {
   if (!settings) {
     return "manual";
   }
-  const ours = CLAUDE_EVENTS.map((event) => hookCommandsIn(settings, event).filter((cmd) => cmd.includes(COMMAND_MARKER)));
+  const ours = CLAUDE_EVENTS.map((event) => hookCommandsIn(settings, event).filter(isOurCommand));
   if (ours.every((commands) => commands.length === 0)) {
     // A foreign WorktreeCreate hook REPLACES worktree creation — adding ours
     // alongside it means two competing `git worktree add`s. Hands off.
@@ -227,7 +225,7 @@ export function detectCursor(content: string | null): IntegrationState {
     const value = config[key];
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   });
-  const ours = commands.filter((cmd) => cmd.includes(COMMAND_MARKER));
+  const ours = commands.filter(isOurCommand);
   if (ours.length === 0) {
     // Nothing of ours anywhere; if the key we'd write to is a script-path string,
     // we can't append a command — the user manages that script by hand.
@@ -245,7 +243,7 @@ export function mergeCursor(content: string | null): string {
     const value = config[key];
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
-        if (typeof value[i] === "string" && (value[i] as string).includes(COMMAND_MARKER)) {
+        if (typeof value[i] === "string" && isOurCommand(value[i] as string)) {
           value[i] = command;
           replaced = true;
         }
@@ -275,7 +273,7 @@ export function removeCursor(content: string | null): string {
     if (!Array.isArray(value)) {
       continue;
     }
-    const kept = value.filter((item) => !(typeof item === "string" && item.includes(COMMAND_MARKER)));
+    const kept = value.filter((item) => !(typeof item === "string" && isOurCommand(item)));
     // undefined instead of delete (lint: no-dynamic-delete) — JSON.stringify omits it.
     config[key] = kept.length > 0 ? kept : undefined;
   }
@@ -296,7 +294,7 @@ export function detectCodex(content: string | null): IntegrationState {
   if (!config) {
     return "manual";
   }
-  const ours = hookCommandsIn(config, CODEX_EVENT).filter((cmd) => cmd.includes(COMMAND_MARKER));
+  const ours = hookCommandsIn(config, CODEX_EVENT).filter(isOurCommand);
   if (ours.length === 0) {
     // SessionStart hooks compose (all matching hooks run), so foreign hooks are
     // never a conflict — unlike Claude's WorktreeCreate.

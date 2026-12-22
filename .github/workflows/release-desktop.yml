@@ -1,38 +1,29 @@
-name: Release Build
+name: Release Desktop
+
+# Builds the desktop app (apps/desktop, beta) and puts it on its own release channel: one
+# GitHub prerelease, tagged `desktop-beta`, that keeps the installers of every version and the
+# feed files (latest-mac.yml, latest-linux.yml) the app's updater reads (`publish` in
+# electron-builder.yml). GitHub's "latest" release is always one of the CLI (release-cli.yml).
 
 on:
-  # Called by release-please after it cuts a release (see release-please.yml).
-  workflow_call:
-    inputs:
-      tag:
-        description: The release tag to build (vX.Y.Z).
-        required: true
-        type: string
-      publish:
-        description: electron-builder publish mode; "never" builds without uploading.
-        required: false
-        type: string
-        default: always
-  # Manual re-run against an existing tag (e.g. flaky notarization), or a dry run
-  # with publish=never (artifacts land on the workflow run instead of the release).
+  # By hand only, for a tag that is already pushed: see "Releasing" in CONTRIBUTING.md.
   workflow_dispatch:
     inputs:
       tag:
-        description: The release tag to build (vX.Y.Z).
+        description: The desktop release tag to build (desktop-vX.Y.Z).
         required: true
         type: string
       publish:
-        description: Upload to the GitHub release, or keep artifacts on the run only.
+        description: Put it on the beta channel. Off keeps the files on the workflow run only.
         required: true
-        type: choice
-        options: [always, never]
-        default: always
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-build-${{ inputs.tag }}
+  group: release-desktop
   cancel-in-progress: false
 
 jobs:
@@ -43,18 +34,13 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
-      # Reject anything that isn't a vX.Y.Z tag before it reaches `ref:` below.
+      # Reject anything that isn't a desktop-vX.Y.Z tag before it reaches `ref:` below.
       - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Refusing to build untrusted tag: $TAG"
-            exit 1
-          fi
-          if [[ "$PUBLISH" != "always" && "$PUBLISH" != "never" ]]; then
-            echo "::error::publish must be 'always' or 'never', got: $PUBLISH"
             exit 1
           fi
 
@@ -72,8 +58,8 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           version="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "v$version" != "$TAG" ]]; then
-            echo "::error::apps/desktop version v$version != tag $TAG"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
             exit 1
           fi
 
@@ -118,28 +104,18 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      # electron-builder reads GH_TOKEN (not GITHUB_TOKEN) to upload release assets.
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      # electron-builder refuses to upload to a release published more than 2h ago;
-      # needed for manual re-runs against an already-published tag.
-      EP_GH_IGNORE_TIME: "true"
     steps:
       - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Refusing to build untrusted tag: $TAG"
-            exit 1
-          fi
-          if [[ "$PUBLISH" != "always" && "$PUBLISH" != "never" ]]; then
-            echo "::error::publish must be 'always' or 'never', got: $PUBLISH"
             exit 1
           fi
 
@@ -183,8 +159,8 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           version="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "v$version" != "$TAG" ]]; then
-            echo "::error::apps/desktop version v$version != tag $TAG"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
             exit 1
           fi
 
@@ -237,17 +213,12 @@ jobs:
       - name: Build dependencies
         run: pnpm turbo run build --filter=@branchkit/desktop...
 
-      # Signs, notarizes, and (publish=always) uploads dmg + zip + blockmaps and the
-      # MERGED latest-mac.yml (arm64 + x64 entries) onto the release-please release.
-      - name: Package + publish (arm64 + x64, one invocation)
-        env:
-          PUBLISH: ${{ inputs.publish }}
+      # Signs, notarizes and writes the MERGED latest-mac.yml (arm64 + x64 entries).
+      - name: Package (arm64 + x64, one invocation)
         # `--` forwards the flags to the script's trailing electron-builder unambiguously.
-        run: pnpm --filter=@branchkit/desktop dist -- --publish "$PUBLISH" --mac --arm64 --x64
+        run: pnpm --filter=@branchkit/desktop dist -- --publish never --mac --arm64 --x64
 
-      # Dry run (publish=never): keep the artifacts on the workflow run for inspection.
       - uses: actions/upload-artifact@v4
-        if: inputs.publish == 'never'
         with:
           name: mac-dist
           path: |
@@ -258,28 +229,18 @@ jobs:
           if-no-files-found: error
 
   # The ubuntu:22.04 container pins the glibc floor (2.35) for the vendored pg binaries
-  # regardless of what ubuntu-latest resolves to. Only GH_TOKEN — no Apple secrets, no
-  # signing gate; latest-linux.yml is a separate feed file from latest-mac.yml, so the
-  # two build jobs can't clobber each other's uploads.
+  # regardless of what ubuntu-latest resolves to. No Apple secrets, no signing gate.
   build-linux:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      EP_GH_IGNORE_TIME: "true"
     steps:
       - name: Validate inputs
         env:
           TAG: ${{ inputs.tag }}
-          PUBLISH: ${{ inputs.publish }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Refusing to build untrusted tag: $TAG"
-            exit 1
-          fi
-          if [[ "$PUBLISH" != "always" && "$PUBLISH" != "never" ]]; then
-            echo "::error::publish must be 'always' or 'never', got: $PUBLISH"
             exit 1
           fi
 
@@ -314,8 +275,8 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           version="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "v$version" != "$TAG" ]]; then
-            echo "::error::apps/desktop version v$version != tag $TAG"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
             exit 1
           fi
 
@@ -336,17 +297,44 @@ jobs:
       - name: Build dependencies
         run: pnpm turbo run build --filter=@branchkit/desktop...
 
-      # Uploads the AppImage + latest-linux.yml onto the release (publish=always).
-      - name: Package + publish (AppImage)
-        env:
-          PUBLISH: ${{ inputs.publish }}
-        run: pnpm --filter=@branchkit/desktop dist -- --publish "$PUBLISH" --linux
+      - name: Package (AppImage)
+        run: pnpm --filter=@branchkit/desktop dist -- --publish never --linux
 
       - uses: actions/upload-artifact@v4
-        if: inputs.publish == 'never'
         with:
           name: linux-dist
           path: |
             apps/desktop/dist/*.AppImage
             apps/desktop/dist/latest-linux.yml
           if-no-files-found: error
+
+  # Runs only when both builds are done, so every platform gets a version at the same time.
+  publish:
+    needs: [build-mac, build-linux]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-dist"
+          path: dist
+          merge-multiple: true
+
+      # A prerelease that is never "latest": the CLI's installer and updates follow "latest".
+      - name: Create the beta channel, the first time
+        run: |
+          gh release view desktop-beta > /dev/null 2>&1 || gh release create desktop-beta \
+            --prerelease --latest=false --target "$GITHUB_SHA" --title "Desktop app (beta)" \
+            --notes "Installers of the Branchkit desktop app, which is in beta. The main way to use Branchkit is its CLI: see the README."
+
+      # The feed files last: until they are up, the app keeps seeing the version before.
+      - name: Upload
+        run: |
+          gh release upload desktop-beta --clobber dist/*.dmg dist/*.zip dist/*.blockmap dist/*.AppImage
+          gh release upload desktop-beta --clobber dist/latest-mac.yml dist/latest-linux.yml

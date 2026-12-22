@@ -229,7 +229,7 @@ describe("runCodexSetup", () => {
 describe("hookSnippet", () => {
   it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
     for (const tool of ["claude", "codex", "cursor", "conductor"]) {
-      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit");
+      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit-desktop");
     }
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
     expect(hookSnippet("codex")).toContain("SessionStart");
