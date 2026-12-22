@@ -25,24 +25,25 @@ on:
         required: true
         type: string
 
-# release-please.yml has to grant these to its job too.
-permissions:
-  contents: write
-  # For the signature: proves to Sigstore which workflow this is, and saves the result.
-  id-token: write
-  attestations: write
+# Each job gets only what it needs. release-please.yml has to grant all of it to its job too.
+permissions: {}
 
 concurrency:
   group: release-cli
   cancel-in-progress: false
 
+env:
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
 jobs:
-  publish:
+  # A prerelease is never "latest": until the files are up, everybody keeps getting the
+  # version before this one.
+  hold:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      TAG: ${{ inputs.tag }}
-      GH_REPO: ${{ github.repository }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       # Reject anything that isn't a vX.Y.Z tag before it reaches `ref:` below.
       - name: Validate inputs
@@ -52,17 +53,22 @@ jobs:
             exit 1
           fi
 
-      # A prerelease is never "latest": until the files are up, everybody keeps getting the
-      # version before this one.
       - name: Hold the release back
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$TAG" --prerelease
 
+  # Runs code from npm packages, so it can't sign, publish or change the repository.
+  build:
+    needs: hold
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
-          # The build runs code from npm packages: leave it no token that can write here.
           persist-credentials: false
 
       # The signature names the commit this workflow runs from, so that has to be the one it builds.
@@ -72,6 +78,11 @@ jobs:
             echo "::error::$TAG is not the commit this runs from. Run: gh workflow run release-cli.yml --ref $TAG -f tag=$TAG"
             exit 1
           fi
+
+      - name: Get the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
 
       - uses: pnpm/action-setup@v6
 
@@ -90,11 +101,6 @@ jobs:
             exit 1
           fi
 
-      - name: Get the release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
-
       - name: Bundle
         env:
           BRANCHKIT_NOTES_FILE: ${{ runner.temp }}/notes.md
@@ -108,31 +114,64 @@ jobs:
           sh apps/cli/dist/latest/download/install.sh
           test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli
+          path: apps/cli/dist
+          if-no-files-found: error
+
+  # Never runs what was built: it only signs the files and uploads them.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      # For the signature: proves to Sigstore which workflow this is, and saves the result.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli
+          path: dist
+
       # A signed, public statement that these exact files were built here, from this commit.
       # People check it with `gh attestation verify`.
       - name: Sign the files
         uses: actions/attest@v4
         with:
           subject-path: |
-            apps/cli/dist/download/${{ inputs.tag }}/branchkit.cjs
-            apps/cli/dist/latest/download/install.sh
+            dist/download/${{ inputs.tag }}/branchkit.cjs
+            dist/latest/download/install.sh
 
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$TAG" --clobber "apps/cli/dist/download/$TAG/branchkit.cjs" apps/cli/dist/latest/download/install.sh apps/cli/dist/latest/download/latest.json
+          gh release upload "$TAG" --clobber "dist/download/$TAG/branchkit.cjs" dist/latest/download/install.sh dist/latest/download/latest.json
           gh release edit "$TAG" --prerelease=false --latest
 
+  check:
+    needs: publish
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+    steps:
+      # The lowest version install.sh accepts.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - name: Install it the way the public does
-        if: ${{ !github.event.repository.private }}
         run: |
           export HOME="$RUNNER_TEMP/public"
           curl -fsSL --retry 5 --retry-all-errors "https://branchkit.dev/install.sh" | sh
           test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
 
-      - name: Check the signature of what the public gets
-        if: ${{ !github.event.repository.private }}
+      - name: Check its signature
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "$RUNNER_TEMP/public/.local/share/branchkit/branchkit.cjs" --repo "$GH_REPO"
