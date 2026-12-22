@@ -3,12 +3,12 @@
  * Bundle the standalone CLI into ONE file and lay dist/ out like GitHub's release
  * downloads, so an install or update can be tried from it:
  *
- *   latest/download/install.sh           the installer
+ *   latest/download/install.sh           the installer, with the version and sha256 of its release
  *   latest/download/latest.json          version + sha256 of the current release, and its notes
  *   download/v<version>/branchkit.cjs    the CLI
  *
- * latest.json names the version whose file its checksum belongs to, so an install never
- * pairs one version's checksum with another version's file.
+ * install.sh and latest.json name the version whose file their checksum belongs to, so an
+ * install or update never pairs one version's checksum with another version's file.
  *
  * The bundle needs only `node` on PATH: pg is bundled in, and the agent skill
  * (skill/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
@@ -91,7 +91,7 @@ const { metafile } = await build({
   outfile,
   bundle: true,
   platform: "node",
-  // The lowest Node the bundle has been run on end to end; keep in step with MIN_NODE_MAJOR in install.sh.
+  // The lowest Node the bundle has been run on end to end; keep in step with install.sh.
   target: "node22",
   format: "cjs",
   external: ["pg-native"],
@@ -114,10 +114,13 @@ appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafi
 chmodSync(outfile, 0o755);
 const sha256 = createHash("sha256").update(readFileSync(outfile)).digest("hex");
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
-// One field per line, version and sha256 first: install.sh reads them with sed.
 mkdirSync(latest, { recursive: true });
 writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, notes }, null, 2)}\n`);
-copyFileSync(join(root, "install.sh"), join(latest, "install.sh"));
+const stamped = installer.replace('VERSION="__VERSION__"', `VERSION="${pkg.version}"`).replace('SHA256="__SHA256__"', `SHA256="${sha256}"`);
+if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`SHA256="${sha256}"`))) {
+  throw new Error("install.sh has no place for the version and the checksum");
+}
+writeFileSync(join(latest, "install.sh"), stamped);
 
 // Smoke, from a copy in an empty directory so nothing resolves from this workspace's
 // node_modules: the version and the embedded skill, then a command that forces the
