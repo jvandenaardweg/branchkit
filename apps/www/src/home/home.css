@@ -277,6 +277,8 @@ h1 span { display: block; }
   .ag-pic { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ag-db .db { --s: min(132px, 92%); } .ag-db .name { overflow-wrap: anywhere; } .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; }
 }
 @media (max-width: 280px) { .gh span { display: none; } }
+/* Where the longest result takes two lines, every card keeps room for two, so the page below doesn't move. */
+@media (max-width: 359px), (min-width: 1000px) and (max-width: 1079px) { .ac-out { min-height: 2.7em; } }
 /* ---------- Closing a copy panel ---------- */
 .said-head { padding-right: 32px; }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
