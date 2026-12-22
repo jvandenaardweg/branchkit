@@ -101,7 +101,7 @@ function Hero() {
               </li>
             ))}
           </ul>
-          <p>Works with any coding agent that can run a command.</p>
+          <p>Works with any AI coding agent.</p>
         </div>
       </div>
       <PauseButton />
