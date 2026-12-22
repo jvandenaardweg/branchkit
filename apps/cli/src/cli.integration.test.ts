@@ -18,6 +18,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
 import type { Io } from "./commands";
 import { buildContext } from "./context";
 import { runInit } from "./init";
@@ -106,6 +107,7 @@ suite("standalone CLI against a real Postgres", () => {
     const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("e2e_app")}\n`);
+    writeFileSync(join(repo, "AGENTS.md"), `${AGENT_NOTE}\n`);
     writeFileSync(join(repo, ".gitignore"), ".env*\n");
     git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
@@ -122,6 +124,7 @@ suite("standalone CLI against a real Postgres", () => {
     vi.stubEnv("HOME", join(tmp, "home"));
     vi.stubEnv("CODEX_HOME", "");
     installSkill();
+    allowCommands();
   }, 180_000);
 
   afterAll(async () => {
@@ -1110,18 +1113,32 @@ suite("standalone CLI against a real Postgres", () => {
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });
   }, 60_000);
 
-  it("init: offers the agent skill once, and installs it only on yes", async () => {
+  it("init: offers the agent skill and its commands once, then the note, and writes each only on yes", async () => {
     rmSync(join(tmp, "home"), { force: true, recursive: true });
-    const skipped = await guided(key("return", "down", "return"), { worktree: feature });
-    expect([skipped.saved, skillInstalled()]).toEqual([true, false]);
+    const agentsFile = join(feature, "AGENTS.md");
+    const committed = readFileSync(agentsFile, "utf8");
+    try {
+      const skipped = await guided(key("return", "down", "down", "return"), { worktree: feature });
+      expect([skipped.saved, skillInstalled(), commandsAllowed()]).toEqual([true, false, false]);
 
-    const { frames, out } = await guided(key("return", "return"), { worktree: feature });
-    expect(frames.join("")).toContain("Do you use an AI coding agent?");
-    expect(out.join("\n")).toContain("Installed the agent skill");
-    expect(skillInstalled()).toBe(true);
+      rmSync(agentsFile);
+      writeFileSync(join(feature, "CLAUDE.md"), "# Claude\n");
+      const declined = await guided(key("return", "down", "return", "down", "return"), { worktree: feature });
+      expect(declined.frames.join("")).toContain("Add a note to CLAUDE.md?");
+      expect([skillInstalled(), commandsAllowed(), readFileSync(join(feature, "CLAUDE.md"), "utf8")]).toEqual([true, false, "# Claude\n"]);
 
-    const again = await guided(key("return"), { worktree: feature });
-    expect(again.frames.join("")).not.toContain("AI coding agent");
+      const { frames, out } = await guided(key("return", "return", "return"), { worktree: feature });
+      expect(frames.join("")).toContain("allow its safe commands");
+      expect(out.join("\n")).toContain("Added the database note to CLAUDE.md");
+      expect(commandsAllowed()).toBe(true);
+      expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe(`# Claude\n\n${AGENT_NOTE}\n`);
+
+      const again = await guided(key("return"), { worktree: feature });
+      expect(again.frames.join("")).not.toMatch(/AI coding agent|Add a note/);
+    } finally {
+      rmSync(join(feature, "CLAUDE.md"), { force: true });
+      writeFileSync(agentsFile, committed);
+    }
   }, 60_000);
 
   it("init: the saved base beats a $DATABASE_URL that a worktree's env file leaked into the shell", async () => {

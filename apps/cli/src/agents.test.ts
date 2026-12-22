@@ -1,0 +1,81 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { AGENT_NOTE, ALLOWED_RULES, allowCommands, commandsAllowed, noteTargets, writeNote } from "./agents";
+
+describe("agent setup", () => {
+  let dir: string;
+  const read = (file: string): string => readFileSync(join(dir, file), "utf8");
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "branchkit-agents-"));
+  });
+  afterEach(() => rmSync(dir, { force: true, recursive: true }));
+
+  it("allows only commands that keep data, and never `run`", () => {
+    expect(ALLOWED_RULES).toContain("Bash(branchkit new --json)");
+    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
+  });
+
+  it("adds the rules to Claude Code's settings once, keeping the rest", () => {
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"], defaultMode: "plan" } })
+    );
+    expect(commandsAllowed(dir)).toBe(false);
+
+    allowCommands(dir);
+    allowCommands(dir);
+
+    const settings = JSON.parse(read(".claude/settings.json"));
+    expect(settings).toMatchObject({ model: "opus", permissions: { defaultMode: "plan" } });
+    expect(settings.permissions.allow).toEqual(["Bash(ls)", ...ALLOWED_RULES]);
+    expect(commandsAllowed(dir)).toBe(true);
+  });
+
+  it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
+    expect(writeNote(dir)).toEqual(["AGENTS.md", "CLAUDE.md"]);
+    expect(read("AGENTS.md")).toBe(`${AGENT_NOTE}\n`);
+    expect(read("CLAUDE.md")).toBe("@AGENTS.md\n");
+    expect(noteTargets(dir)).toEqual([]);
+  });
+
+  it("appends to the files there are, skipping a CLAUDE.md that imports AGENTS.md", () => {
+    writeFileSync(join(dir, "AGENTS.md"), "# Rules");
+    writeFileSync(join(dir, "CLAUDE.md"), "Read this.\n@AGENTS.md\n");
+    expect(writeNote(dir)).toEqual(["AGENTS.md"]);
+    expect(read("AGENTS.md")).toBe(`# Rules\n\n${AGENT_NOTE}\n`);
+
+    writeFileSync(join(dir, "CLAUDE.md"), "# Claude only\n");
+    rmSync(join(dir, "AGENTS.md"));
+    expect(writeNote(dir)).toEqual(["CLAUDE.md"]);
+    expect(writeNote(dir)).toEqual([]);
+  });
+
+  it("writes a linked file once, and never through a link out of the checkout", () => {
+    writeFileSync(join(dir, "AGENTS.md"), "# Rules\n");
+    symlinkSync("AGENTS.md", join(dir, "CLAUDE.md"));
+    expect(writeNote(dir)).toEqual(["AGENTS.md"]);
+    expect(read("AGENTS.md")).toBe(`# Rules\n\n${AGENT_NOTE}\n`);
+
+    const outside = mkdtempSync(join(tmpdir(), "branchkit-outside-"));
+    writeFileSync(join(outside, "AGENTS.md"), "elsewhere\n");
+    rmSync(join(dir, "CLAUDE.md"));
+    rmSync(join(dir, "AGENTS.md"));
+    symlinkSync(join(outside, "AGENTS.md"), join(dir, "AGENTS.md"));
+    writeFileSync(join(dir, "CLAUDE.md"), "# Claude\n");
+    expect(writeNote(dir)).toEqual(["CLAUDE.md"]);
+    expect(readFileSync(join(outside, "AGENTS.md"), "utf8")).toBe("elsewhere\n");
+
+    // Both names linked out: nothing to write, and nothing replaced.
+    rmSync(join(dir, "CLAUDE.md"));
+    symlinkSync(join(outside, "AGENTS.md"), join(dir, "CLAUDE.md"));
+    expect(writeNote(dir)).toEqual([]);
+    expect(readFileSync(join(outside, "AGENTS.md"), "utf8")).toBe("elsewhere\n");
+    rmSync(outside, { force: true, recursive: true });
+  });
+});

@@ -248,7 +248,15 @@ the desktop app, its UI package or the website release nothing.
 "a branched database, or the shared one?" once the work turns out to touch the database,
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
-refusing is the second chance. `init` offers to install it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
+refusing is the second chance. `init` offers to install it, and with it to let Claude Code
+run `new`, `use-base`, `env`, `check`, `ls`, `tree` and `checkpoint ls` without asking,
+bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
+`--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
+command, and everything that drops or replaces data. It then offers a
+short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
+so they ask about the database even when they skip the skill. Both files are committed, so
+the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that
+imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
 that directory into Codex's and OpenCode's skill directories when those tools are
 installed. The skill is baked into the bundle, so it always matches the installed CLI.
 
