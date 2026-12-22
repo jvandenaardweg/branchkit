@@ -1,15 +1,20 @@
 # @branchkit/www
 
 Marketing landing page for **Branchkit**, built with [TanStack Start](https://tanstack.com/start)
-(React 19 + Vite), styled with Tailwind CSS v4, and deployed to **Cloudflare Workers**.
+(React 19 + Vite), styled with plain CSS, and deployed to **Cloudflare Workers**.
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
 Workers static assets. The Worker server entry stays as the fallback for anything not
 prerendered, so we can add dynamic routes later without changing the deploy model.
 
-> This is a scaffold — a hello-world placeholder. The landing page itself is designed in a
-> separate session.
+The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
+draws the pictures and handles the buttons once the page has loaded. The picture under the title
+is `hero-picture.ts` alone, so it can be replaced without touching the rest.
+
+The image in link previews, `public/og.png`, is a picture of the header. After changing the header,
+run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
+in `scripts/og-image.mjs`.
 
 ## Develop
 
@@ -25,6 +30,7 @@ Or from this directory:
 ```bash
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
+pnpm og-image       # remake the link preview image from the page
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
 pnpm lint           # oxlint --fix
