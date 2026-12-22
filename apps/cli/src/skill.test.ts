@@ -18,14 +18,16 @@ describe("the agent skill", () => {
     expect(skillMarkdown()).toMatch(/^---\nname: branchkit\ndescription: .+\n---\n/);
   });
 
-  it("installs for Claude Code alone when no other agent is present", () => {
+  it("installs for Claude Code and the shared ~/.agents folder when no other agent is present", () => {
     const result = installSkill(home, {});
 
-    expect(result).toEqual({ linked: [], path: join(home, ".claude", "skills", "branchkit", "SKILL.md"), skipped: [] });
+    const shared = join(home, ".agents", "skills", "branchkit");
+    expect(result).toEqual({ linked: [shared], path: join(home, ".claude", "skills", "branchkit", "SKILL.md"), skipped: [] });
+    expect(readFileSync(join(shared, "SKILL.md"), "utf8")).toBe(skillMarkdown());
     expect(readFileSync(result.path, "utf8")).toBe(skillMarkdown());
   });
 
-  it("links the same directory for Codex ($CODEX_HOME) and OpenCode when they exist, idempotently", () => {
+  it("also links the same directory for Codex ($CODEX_HOME) and OpenCode when they exist, idempotently", () => {
     const codexHome = join(home, "custom-codex");
     mkdirSync(codexHome);
     mkdirSync(join(home, ".config", "opencode"), { recursive: true });
@@ -33,7 +35,11 @@ describe("the agent skill", () => {
     installSkill(home, { CODEX_HOME: codexHome });
     const result = installSkill(home, { CODEX_HOME: codexHome });
 
-    const links = [join(codexHome, "skills", "branchkit"), join(home, ".config", "opencode", "skills", "branchkit")];
+    const links = [
+      join(home, ".agents", "skills", "branchkit"),
+      join(codexHome, "skills", "branchkit"),
+      join(home, ".config", "opencode", "skills", "branchkit"),
+    ];
     expect(result.linked).toEqual(links);
     for (const link of links) {
       expect(readlinkSync(link)).toBe(join(home, ".claude", "skills", "branchkit"));
@@ -49,6 +55,19 @@ describe("the agent skill", () => {
 
     installSkill(home, {});
     expect(readFileSync(installSkill(home, {}).path, "utf8")).toBe(skillMarkdown());
+  });
+
+  it("changes nothing when Claude's own skill is a link into ~/.agents", () => {
+    const shared = join(home, ".agents", "skills", "branchkit");
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+    symlinkSync(shared, join(home, ".claude", "skills", "branchkit"));
+
+    const result = installSkill(home, {});
+
+    expect(result).toMatchObject({ linked: [shared], skipped: [] });
+    expect(lstatSync(shared).isDirectory()).toBe(true);
+    expect(readFileSync(join(shared, "SKILL.md"), "utf8")).toBe(skillMarkdown());
   });
 
   it("leaves a real directory at a link target alone", () => {

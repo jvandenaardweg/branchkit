@@ -26,7 +26,7 @@ export function skillInstalled(home: string = homedir()): boolean {
 }
 
 export interface SkillInstall {
-  /** Other agents' skill directories now linked to {@link path}'s directory. */
+  /** The shared and other agents' skill directories now linked to {@link path}'s directory. */
   linked: string[];
   /** The installed SKILL.md (Claude Code's skill directory is the single source of truth). */
   path: string;
@@ -35,9 +35,11 @@ export interface SkillInstall {
 }
 
 /**
- * Write the skill for Claude Code and link the same directory into Codex's and
- * OpenCode's skill directories when those tools are installed. Idempotent; never
- * replaces a real file or directory at a link target.
+ * Write the skill for Claude Code and link the same directory into `~/.agents/skills`,
+ * the folder Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot share. That one
+ * is always linked: none of them has to have created it. Codex's and OpenCode's own
+ * folders are linked too when those tools are installed; agents that read both show the
+ * skill once. Idempotent; never replaces a real file or directory at a link target.
  */
 export function installSkill(home: string = homedir(), env: Record<string, string | undefined> = process.env): SkillInstall {
   const path = skillPath(home);
@@ -47,13 +49,11 @@ export function installSkill(home: string = homedir(), env: Record<string, strin
 
   const linked: string[] = [];
   const skipped: string[] = [];
-  for (const agentHome of [env.CODEX_HOME || join(home, ".codex"), join(home, ".config", "opencode")]) {
-    if (!existsSync(agentHome)) {
-      continue;
-    }
+  const agentHomes = [env.CODEX_HOME || join(home, ".codex"), join(home, ".config", "opencode")].filter((dir) => existsSync(dir));
+  for (const agentHome of [join(home, ".agents"), ...agentHomes]) {
     const link = join(agentHome, "skills", "branchkit");
-    if (existsSync(dirname(link)) && realpathSync(dirname(link)) === realpathSync(dirname(skillDir))) {
-      // Its skills folder is Claude's own: the skill is there already, and a link would replace it with itself.
+    if (existsSync(link) && realpathSync(link) === realpathSync(skillDir)) {
+      // Already the same directory, whichever of the two is the link: replacing it could link it to itself.
       linked.push(link);
       continue;
     }

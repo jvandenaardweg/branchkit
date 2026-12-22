@@ -95,10 +95,11 @@ Every command and option is in the [CLI reference](apps/cli/README.md).
 
 ## Use it with your AI agent
 
-`branchkit skill install` teaches Claude Code, Codex and OpenCode how to use Branchkit. When
-a task turns out to need a migration, a schema change or a write to the database, the agent
-asks you one question first: a branched database, or the shared one? It then works on the
-database you chose, saves a checkpoint before risky changes, and can roll back.
+`branchkit skill install` teaches Claude Code, Codex, OpenCode, Grok Build, Antigravity and
+GitHub Copilot how to use Branchkit. When a task turns out to need a migration, a schema
+change or a write to the database, the agent asks you one question first: a branched
+database, or the shared one? It then works on the database you chose, saves a checkpoint
+before risky changes, and can roll back.
 
 Agents can read the output of the commands as JSON with `--json`. `branchkit run` refuses to
 start off a terminal while a worktree has no answer to that question yet, so an agent that

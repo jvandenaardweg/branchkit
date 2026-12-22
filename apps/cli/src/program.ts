@@ -234,7 +234,7 @@ export function buildProgram(io: Io): Command {
     .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
   skill
     .command("install")
-    .description("install the skill for Claude Code, and link it for Codex and OpenCode when they are installed")
+    .description("install the skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot")
     .action(async (_opts: unknown, command: Command) => {
       const result = (await import("./skill")).installSkill();
       const lines = [
