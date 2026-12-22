@@ -53,6 +53,10 @@ float hash(vec2 p) { return fract(sin(p.x * 12.9898 + p.y * 78.233) * 43758.5453
 void main() {
   int code = int(cell.z), id = code & 3; float cut = (float(code >> 2) + .5) / 256.; vec4 d = uDb[id]; vec2 p = cell.xy;
   float R = d.z, k = uSolid.x, T = uSolid.y * R, G = uSolid.z * R, a = d.w, light = -1., deep = 0., soft = uPitch * .75, cover = 1.;
+  if (uPair > 0 && id == 0) {
+    vec4 f = uDb[1]; float x = (p.x - f.x) / (f.z + uPitch * 2.);
+    if (abs(x) < 1.) { float e = k * f.z * sqrt(1. - x * x); if (p.y > f.y - e - uPitch * 2. && p.y < f.y + e + 3. * T + 2. * G) { gl_Position = vec4(3.); gl_PointSize = 0.; return; } }
+  }
   vec2 L = vec2(sin(a), cos(a));
   for (int i = 0; i < 3; i++) {
     float x = (p.x - d.x - uSlip[i] * R) / R;
@@ -82,10 +86,6 @@ void main() {
     }
     cover *= side;
     break;
-  }
-  if (uPair > 0 && id == 0) {
-    vec4 f = uDb[1]; float x = (p.x - f.x) / (f.z + uPitch * 2.);
-    if (abs(x) < 1.) { float e = k * f.z * sqrt(1. - x * x); if (p.y > f.y - e - uPitch * 2. && p.y < f.y + e + 3. * T + 2. * G) light = -1.; }
   }
   if (light < 0.) { gl_Position = vec4(3.); gl_PointSize = 0.; return; }
   light += .55 * exp(-pow((deep - uSweep[id]) / .11, 2.));
@@ -140,18 +140,23 @@ export function printer(canvas: HTMLCanvasElement): Printer {
   gl.linkProgram(program);
   gl.useProgram(program);
   const at = (name: string) => gl.getUniformLocation(program, name);
+  const [uPair, uDb, uSweep, uSlip, uHit, uDim, uInk] = ["uPair", "uDb[0]", "uSweep[0]", "uSlip", "uHit", "uDim", "uInk"].map(at);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   const slot = gl.getAttribLocation(program, "cell");
   gl.enableVertexAttribArray(slot);
   gl.vertexAttribPointer(slot, 3, gl.FLOAT, false, 0, 0);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  let count = 0;
+  /** Per database: where its dots start in the buffer, and how they are spread over columns. */
+  let grids: { first: number; x0: number; s: number; columns: number; rows: number }[] = [];
   let dbs: Solid[] = [];
+  let drawn = "";
 
   return {
     layout(w, h, dpr, list, pitch, shape = SOLID, spare = 0.12) {
       dbs = list;
+      drawn = "";
+      grids = [];
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -163,16 +168,17 @@ export function printer(canvas: HTMLCanvasElement): Printer {
         const low = Math.min(h + s, b.low ?? bottomOf(b, shape) + s);
         const n = Math.ceil((b.r * (1 + spare)) / s);
         const [n0, n1] = b.span ? b.span.map((x) => Math.round((x - cx) / s)) : [-n, n];
-        for (let j = 0, y = top; y < low; y += s, j++) {
-          for (let i = n0; i <= n1; i++) {
-            const x = cx + i * s;
-            if (x > -s && x < w + s) {
-              data.push(x, y, id + 4 * threshold(i, j));
-            }
+        const i0 = Math.max(n0, Math.floor((-s - cx) / s) + 1);
+        const i1 = Math.min(n1, Math.ceil((w + s - cx) / s) - 1);
+        const columns = Math.max(0, i1 - i0 + 1);
+        const rows = Math.max(0, Math.ceil((low - top) / s));
+        grids.push({ first: data.length / 3, x0: cx + i0 * s, s, columns, rows });
+        for (let i = i0; i <= i1; i++) {
+          for (let j = 0; j < rows; j++) {
+            data.push(cx + i * s, top + j * s, id + 4 * threshold(i, j));
           }
         }
       }
-      count = data.length / 3;
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
       gl.uniform2f(at("uRes"), w, h);
       gl.uniform1f(at("uDpr"), dpr);
@@ -180,21 +186,34 @@ export function printer(canvas: HTMLCanvasElement): Printer {
       gl.uniform3f(at("uSolid"), shape.k, shape.tier, shape.gap);
     },
     draw({ ink = 0, dim = 1, angle = -0.5, sweep = [-9, -9, -9], slip = [0, 0, 0], hit = [0, 0, 0], drop = 0, pair = false, move = [] }) {
+      const frame = JSON.stringify([ink, dim, angle, sweep, slip, hit, drop, pair, move]);
+      if (frame === drawn) {
+        return;
+      }
+      drawn = frame;
       const flat = new Float32Array(12);
       for (const [i, b] of dbs.entries()) {
         const [dx, dy] = move[i] ?? [0, 0];
         flat.set([b.x + dx, b.y + drop + dy, b.r, angle], i * 4);
       }
-      gl.uniform1i(at("uPair"), pair ? 1 : 0);
-      gl.uniform4fv(at("uDb[0]"), flat);
-      gl.uniform1fv(at("uSweep[0]"), sweep);
-      gl.uniform3fv(at("uSlip"), slip);
-      gl.uniform3fv(at("uHit"), hit);
-      gl.uniform1f(at("uDim"), dim);
-      gl.uniform1i(at("uInk"), ink);
+      gl.uniform1i(uPair, pair ? 1 : 0);
+      gl.uniform4fv(uDb, flat);
+      gl.uniform1fv(uSweep, sweep);
+      gl.uniform3fv(uSlip, slip);
+      gl.uniform3fv(uHit, hit);
+      gl.uniform1f(uDim, dim);
+      gl.uniform1i(uInk, ink);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.drawArrays(gl.POINTS, 0, count);
+      // Only the columns the database is in now.
+      for (const [i, { first, x0, s, columns, rows }] of grids.entries()) {
+        const { r } = dbs[i];
+        const from = Math.max(0, Math.floor((flat[i * 4] + (Math.min(...slip) - 1) * r - x0) / s));
+        const to = Math.min(columns, Math.ceil((flat[i * 4] + (Math.max(...slip) + 1) * r - x0) / s) + 1);
+        if (to > from) {
+          gl.drawArrays(gl.POINTS, first + from * rows, (to - from) * rows);
+        }
+      }
     },
   };
 }
