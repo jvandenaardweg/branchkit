@@ -1,15 +1,16 @@
 # @branchkit/www
 
 Marketing landing page for **Branchkit**, built with [TanStack Start](https://tanstack.com/start)
-(React 19 + Vite), styled with Tailwind CSS v4, and deployed to **Cloudflare Workers**.
+(React 19 + Vite), styled with plain CSS, and deployed to **Cloudflare Workers**.
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
 Workers static assets. The Worker server entry stays as the fallback for anything not
 prerendered, so we can add dynamic routes later without changing the deploy model.
 
-> This is a scaffold — a hello-world placeholder. The landing page itself is designed in a
-> separate session.
+The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
+draws the pictures and handles the buttons once the page has loaded. The picture under the title
+is `hero-picture.ts` alone, so it can be replaced without touching the rest.
 
 ## Develop
 
