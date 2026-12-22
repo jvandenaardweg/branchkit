@@ -243,6 +243,16 @@ sh install.sh
 The checksum is in the script itself, so it catches a damaged or incomplete download. Both files
 come from the same GitHub release, so it can't tell you whether that release can be trusted.
 
+For that, releases after 0.1.0 are signed. GitHub's [`gh`](https://cli.github.com), signed in to
+any account, can check that the installed file was built on GitHub from this repository and not
+changed since:
+
+```bash
+gh attestation verify ~/.local/share/branchkit/branchkit.cjs --repo jvandenaardweg/branchkit
+```
+
+It proves where the file came from, not that the code in it is safe.
+
 To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
 `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
 

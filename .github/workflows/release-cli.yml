@@ -17,6 +17,7 @@ on:
         type: string
   # Publish a tag again. An older tag becomes the current version for new installs;
   # nobody is moved back to it by `branchkit update`.
+  # Run it from the tag itself: `gh workflow run release-cli.yml --ref vX.Y.Z -f tag=vX.Y.Z`.
   workflow_dispatch:
     inputs:
       tag:
@@ -24,8 +25,12 @@ on:
         required: true
         type: string
 
+# release-please.yml has to grant these to its job too.
 permissions:
   contents: write
+  # For the signature: proves to Sigstore which workflow this is, and saves the result.
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-cli
@@ -37,7 +42,6 @@ jobs:
     timeout-minutes: 15
     env:
       TAG: ${{ inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       # Reject anything that isn't a vX.Y.Z tag before it reaches `ref:` below.
@@ -51,11 +55,23 @@ jobs:
       # A prerelease is never "latest": until the files are up, everybody keeps getting the
       # version before this one.
       - name: Hold the release back
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "$TAG" --prerelease
 
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+          # The build runs code from npm packages: leave it no token that can write here.
+          persist-credentials: false
+
+      # The signature names the commit this workflow runs from, so that has to be the one it builds.
+      - name: Assert the tag is the commit this runs from
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG is not the commit this runs from. Run: gh workflow run release-cli.yml --ref $TAG -f tag=$TAG"
+            exit 1
+          fi
 
       - uses: pnpm/action-setup@v6
 
@@ -74,12 +90,15 @@ jobs:
             exit 1
           fi
 
+      - name: Get the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+
       - name: Bundle
         env:
           BRANCHKIT_NOTES_FILE: ${{ runner.temp }}/notes.md
-        run: |
-          gh release view "$TAG" --json body --jq .body > "$BRANCHKIT_NOTES_FILE"
-          pnpm --filter=@branchkit/cli bundle
+        run: pnpm --filter=@branchkit/cli bundle
 
       - name: Install it once from the files to be published
         env:
@@ -89,7 +108,18 @@ jobs:
           sh apps/cli/dist/latest/download/install.sh
           test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
 
+      # A signed, public statement that these exact files were built here, from this commit.
+      # People check it with `gh attestation verify`.
+      - name: Sign the files
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            apps/cli/dist/download/${{ inputs.tag }}/branchkit.cjs
+            apps/cli/dist/latest/download/install.sh
+
       - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "$TAG" --clobber "apps/cli/dist/download/$TAG/branchkit.cjs" apps/cli/dist/latest/download/install.sh apps/cli/dist/latest/download/latest.json
           gh release edit "$TAG" --prerelease=false --latest
@@ -100,3 +130,9 @@ jobs:
           export HOME="$RUNNER_TEMP/public"
           curl -fsSL --retry 5 --retry-all-errors "https://branchkit.dev/install.sh" | sh
           test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
+
+      - name: Check the signature of what the public gets
+        if: ${{ !github.event.repository.private }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "$RUNNER_TEMP/public/.local/share/branchkit/branchkit.cjs" --repo "$GH_REPO"
