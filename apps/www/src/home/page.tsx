@@ -332,6 +332,7 @@ export function HomePage() {
         <External href={REPO}>GitHub</External>
         <External href={DOCS}>Docs</External>
         <External href={`${REPO}/blob/main/LICENSE`}>License</External>
+        <a href="/index.md">Markdown</a>
       </footer>
       <div className="sr" role="status" aria-live="polite" id="live" />
     </>

@@ -45,7 +45,10 @@ export const Route = createFileRoute("/")({
       { property: "og:image:alt", content: TITLE },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: `${SITE}/` }],
+    links: [
+      { rel: "canonical", href: `${SITE}/` },
+      { rel: "alternate", type: "text/markdown", href: "/index.md" },
+    ],
     scripts: [{ type: "application/ld+json", children: JSON.stringify(STRUCTURED_DATA) }],
   }),
   component: HomePage,
