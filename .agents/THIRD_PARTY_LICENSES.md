@@ -5,13 +5,7 @@ has the exact source of each). They are not part of Branchkit and not under its 
 
 | Skill | From | License |
 |---|---|---|
-| `efficient-fable` | [builderio/skills](https://github.com/builderio/skills) | MIT, Copyright (c) 2026 Builder.io |
-| `find-skills` | [vercel-labs/skills](https://github.com/vercel-labs/skills) | MIT, Copyright (c) 2026 Vercel, Inc. |
-| `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0, see its `LICENSE.txt` |
-| `grill-me` | [mattpocock/skills](https://github.com/mattpocock/skills) | MIT, Copyright (c) 2026 Matt Pocock |
-| `improve` | [shadcn/improve](https://github.com/shadcn/improve) | MIT, Copyright (c) 2026 shadcn |
 | `shadcn` | [shadcn-ui/ui](https://github.com/shadcn-ui/ui) | MIT, Copyright (c) 2023 shadcn |
-| `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT, Copyright (c) 2024 Next Level Builder |
 | `vercel-composition-patterns` | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT, by Vercel |
 
 ## MIT License

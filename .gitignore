@@ -14,7 +14,6 @@ out/
 .dev.vars.*
 .DS_Store
 .claude/worktrees/
-.agents/skills/ui-ux-pro-max/scripts/__pycache__/
 # Build artifact of apps/desktop/scripts/build-cli.mjs.
 apps/desktop/resources/cli/
 # Vendored pg bundles. darwin-arm64 is committed as a DEV SEED so clones and fresh git
