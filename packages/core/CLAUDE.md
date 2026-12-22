@@ -65,7 +65,7 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `project-schema.ts` — zod project-input schema shared by the renderer form and the
   main process's `ConfigStore.validate`. The only module that imports zod.
 - `adapters/` — the `MigrationAdapter` port (`adapter.ts`, with the shared repo-scan BFS
-  and `RefTreeReader`) and one module per adapter (`prisma.ts`, `drizzle.ts`, `none.ts`);
+  and `RefTreeReader`) and one module per adapter (`prisma.ts`, `prisma-8.ts`, `drizzle.ts`, `none.ts`);
   each adapter owns its detection probe, dir/tag pattern, migrate commands, and
   applied-migration naming (Drizzle maps hash rows back to journal tags via `journalDirs`).
   `pg-ports.ts` — the `PgConnector`/`PgToolRunner` port interfaces the app injects into
