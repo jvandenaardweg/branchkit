@@ -1,21 +1,31 @@
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
+import type { ReactNode } from "react";
 
-import { DOWNLOADS, REPO } from "./commands";
+import { AGENTS } from "./agents";
+import { REPO } from "./commands";
 import type { CopyKind } from "./copy";
 import { startHome } from "./start";
 
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
-const BRANCHES = ["feature/checkout", "fix/search", "feature/invoices"];
+const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
+/** Phones leave out the part before the slash. */
+const BRANCHES = [
+  { prefix: "feature/", name: "checkout", action: "applies a migration" },
+  { prefix: "fix/", name: "search", action: "runs its seed" },
+  { prefix: "feature/", name: "invoices", action: "resets the database" },
+];
+/** The install address, in the pieces it may break into on a phone. */
+const DOWNLOAD_PARTS = ["https://", "github.com/", "jvandenaardweg/", "branchkit/", "releases/", "latest/", "download"];
 
-function CopyButton({ kind, line, children }: { kind: CopyKind; line?: boolean; children: string }) {
+function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
   return (
-    <button className={line ? "btn line" : "btn"} type="button" data-copy={kind}>
+    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind}>
       {children}
     </button>
   );
 }
 
-function External({ href, className, children }: { href: string; className?: string; children: string }) {
+function External({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
   return (
     // The referrer stays on: GitHub shows the repo's owner where visitors came from.
     // oxlint-disable-next-line react/jsx-no-target-blank
@@ -38,17 +48,26 @@ function PauseButton() {
   );
 }
 
+function BranchName({ prefix, name }: { prefix: string; name: string }) {
+  return (
+    <span className="name">
+      <span className="pre">{prefix}</span>
+      {name}
+    </span>
+  );
+}
+
 function BranchCards() {
   return (
     <ul className="ac-cards">
-      {BRANCHES.map((branch) => (
-        <li key={branch} className="ac-card">
+      {BRANCHES.map(({ prefix, name }) => (
+        <li key={name} className="ac-card">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 3v12M18 9a9 9 0 0 1-9 9" />
             <circle cx="18" cy="6" r="3" />
             <circle cx="6" cy="18" r="3" />
           </svg>
-          <span className="name">{branch}</span>
+          <BranchName prefix={prefix} name={name} />
           <b className="ac-out">No change.</b>
         </li>
       ))}
@@ -69,11 +88,15 @@ function Hero() {
         </p>
         <div className="duo">
           <CopyButton kind="prompt">Copy the prompt</CopyButton>
-          <CopyButton kind="install" line>
+          <CopyButton kind="install" className="line on-desk">
             Copy install command
           </CopyButton>
+          <CopyButton kind="link" className="line on-phone">
+            Send to my computer
+          </CopyButton>
         </div>
-        <p className="agent-line">Paste the prompt into your coding agent, or run the command in your terminal.</p>
+        <p className="agent-line on-desk">Paste the prompt into your coding agent, or run the command in your terminal.</p>
+        <p className="agent-line on-phone">Paste the prompt into your coding agent, or open this page on your computer to install it.</p>
       </div>
       <PauseButton />
     </section>
@@ -90,30 +113,17 @@ function Problem() {
       </div>
       <div className="ac" id="story">
         <div className="cell ac-bar" role="group" aria-label="What one branch does">
-          <button type="button" aria-pressed="true">
-            <span className="name">
-              feature/
-              <wbr />
-              checkout
-            </span>
-            <b>applies a migration</b>
-          </button>
-          <button type="button" aria-pressed="false">
-            <span className="name">
-              fix/
-              <wbr />
-              search
-            </span>
-            <b>runs its seed</b>
-          </button>
-          <button type="button" aria-pressed="false">
-            <span className="name">
-              feature/
-              <wbr />
-              invoices
-            </span>
-            <b>resets the database</b>
-          </button>
+          {BRANCHES.map(({ prefix, name, action }, i) => (
+            <button key={name} type="button" aria-pressed={i === 0}>
+              <BranchName prefix={prefix} name={name} />
+              <b>{action}</b>
+              {/* The same words in reverse, uncovered from left to right while the action plays. */}
+              <span className="over" aria-hidden="true">
+                <BranchName prefix={prefix} name={name} />
+                <b>{action}</b>
+              </span>
+            </button>
+          ))}
         </div>
         <div className="ac-split">
           <div className="cell ac-side ac-bad">
@@ -185,12 +195,12 @@ function Agents() {
           Run several agents in one repo. <span>They learn to ask before they touch your database.</span>
         </h2>
       </div>
-      <div className="ag cell is-branched" id="ag">
-        <fieldset className="ag-ask">
-          <legend>
+      <div className="ag cell is-branched" id="ag" role="radiogroup" aria-labelledby="ag-title">
+        <div className="ag-ask">
+          <div id="ag-title">
             <span className="ag-when">Your agent, before the first migration</span>{" "}
             <span className="ag-q">A branched database, or the shared one?</span>
-          </legend>
+          </div>
           <label className="ag-opt">
             <input type="radio" name="ag" value="branched" defaultChecked />
             <span className="ag-text">
@@ -208,30 +218,53 @@ function Agents() {
           <p className="ag-note">
             If your agent forgets to ask, <code>branchkit run</code> stops until you choose.
           </p>
-        </fieldset>
+        </div>
         <div className="ag-pic" aria-hidden="true">
           <canvas className="ag-base" />
           <canvas className="ag-copy" />
           <canvas className="ag-wires" />
           <div className="ag-db">
             <i className="db" />
-            <span className="name">shop_development</span>
+            <span className="name">
+              shop_
+              <wbr />
+              development
+            </span>
           </div>
           <div className="ag-db ag-own">
             <i className="db" />
-            <span className="name">shop_dev_feature_checkout</span>
+            <span className="name">
+              shop_dev_
+              <wbr />
+              <span className="pre">feature_</span>
+              checkout
+            </span>
           </div>
           <div className="ag-node">
-            <svg viewBox="0 0 24 24">
-              <path d="m5 7 5 5-5 5M12.5 17H19" />
-            </svg>
-            <span>your agent</span>
+            <i className="ag-box">
+              <i className="ag-one on">
+                <svg viewBox="0 0 24 24">
+                  <path d="m5 7 5 5-5 5M12.5 17H19" />
+                </svg>
+              </i>
+              {AGENTS.map(({ name, logo, width, height }) =>
+                logo ? (
+                  <i key={name} className="ag-one" data-agent={name}>
+                    <img src={logo} alt="" width={width} height={height} />
+                  </i>
+                ) : null
+              )}
+            </i>
+            <span className="ag-who">your agent</span>
           </div>
         </div>
       </div>
       <div className="cell row">
         <p>
-          <b>Teach your agent once.</b> <code>branchkit skill install</code> adds a skill for Claude Code, Codex and OpenCode.
+          <b>Teach your agent once.</b> <code>branchkit skill install</code> adds a skill for Claude Code, Codex and OpenCode.{" "}
+          <External className="see" href={SKILL}>
+            Read the skill
+          </External>
         </p>
         <CopyButton kind="skill">Copy the command</CopyButton>
       </div>
@@ -247,9 +280,23 @@ function Install() {
       <div className="install">
         <code>
           <span className="sigil">$ </span>
-          <span className="cut">curl -fsSL {DOWNLOADS}</span>
-          <span className="tail">/install.sh</span>
-          <span className="flags"> | sh -s -- --yes</span>
+          <span className="cut">
+            curl <span className="stay">-fsSL</span>{" "}
+            {DOWNLOAD_PARTS.map((part, i) => (
+              <Fragment key={part}>
+                {i ? <wbr /> : null}
+                {part}
+              </Fragment>
+            ))}
+          </span>
+          <span className="tail">
+            /<wbr />
+            install.sh
+          </span>
+          <span className="flags">
+            {" "}
+            | <span className="stay">sh -s -- --yes</span>
+          </span>
         </code>
         <CopyButton kind="install">Copy install command</CopyButton>
       </div>
@@ -279,7 +326,7 @@ export function HomePage() {
           Branchkit
         </a>
         <External className="gh" href={REPO}>
-          View on GitHub
+          <span>View on&nbsp;</span>GitHub
         </External>
         <CopyButton kind="prompt">Copy the prompt</CopyButton>
       </header>

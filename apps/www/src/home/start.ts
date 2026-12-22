@@ -13,8 +13,9 @@ function startHeader({ signal }: Stage) {
   const ready = setTimeout(() => bar.classList.add("ready"), 600);
   window.addEventListener("resize", measure, { signal });
   document.fonts.ready.then(measure);
-  const watcher = new IntersectionObserver(([entry]) => bar.classList.toggle("at-top", entry.isIntersecting), {
+  const watcher = new IntersectionObserver(([entry]) => bar.classList.toggle("at-top", entry.intersectionRatio >= 0.5), {
     rootMargin: "-64px 0px 0px",
+    threshold: 0.5,
   });
   watcher.observe($(".duo"));
   signal.addEventListener("abort", () => {

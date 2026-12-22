@@ -2,6 +2,7 @@ import hostGrotesk from "@fontsource-variable/host-grotesk/files/host-grotesk-la
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
 import geistMono from "../assets/fonts/GeistMono-Variable.woff2?url";
+import { SITE } from "../home/commands";
 
 import homeCss from "../home/home.css?url";
 import appCss from "../styles/app.css?url";
@@ -18,12 +19,17 @@ export const Route = createRootRoute({
       { name: "description", content: DESCRIPTION },
       { name: "theme-color", content: "#0f0f0e" },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://branchkit.dev/" },
+      { property: "og:url", content: `${SITE}/` },
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
+      { property: "og:image", content: `${SITE}/og.png` },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: "Git branches your code. Branchkit branches your database." },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "canonical", href: "https://branchkit.dev/" },
+      { rel: "canonical", href: `${SITE}/` },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       ...[hostGrotesk, geistMono].map((href) => ({
         rel: "preload",

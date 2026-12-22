@@ -1,3 +1,4 @@
+import { AGENTS } from "./agents";
 import { boxIn, comet, dotted, lid, sheet, solidIn, trace } from "./lines";
 import type { Line } from "./lines";
 import { printer } from "./printer";
@@ -108,7 +109,7 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
       const spread = ease((c - 1.7) / 1);
       paint(c > 1.1, c > 2.5);
       if (c < ACT_SECONDS + 1) {
-        tabs[act].style.setProperty("--go", String(auto ? clamp(c / ACT_SECONDS) : 0));
+        tabs[act].style.setProperty("--go", String(auto ? clamp(c / ACT_SECONDS) : 1));
       }
       const end = lid(bad.solids[0], [-0.5, 0, 0.5][who]);
       bad.art.draw({ angle: -0.62, slip: [0.085 * hurt, -0.06 * hurt, 0.02 * hurt], hit: [end.x, end.y, hurt * 1.5] });
@@ -137,9 +138,6 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
 
   const choose = (i: number) => {
     auto = false;
-    for (const tab of tabs) {
-      tab.style.setProperty("--go", "0");
-    }
     act = i;
     // Without motion the result is there at once.
     start = reduced || isPaused() ? scene.clock - 5.5 : scene.clock;
@@ -155,7 +153,10 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
   const box = $("#ag");
   const pic = $(".ag-pic", box);
   const [baseEl, ownEl] = $$(".db", pic);
-  const node = $<SVGElement>(".ag-node svg", pic);
+  const node = $(".ag-box", pic);
+  const icons = $$(".ag-one", node);
+  const who = $(".ag-who", pic);
+  const names = ["your agent", ...AGENTS.map(({ name }) => name)];
   const base = printer($<HTMLCanvasElement>(".ag-base", pic));
   const own = printer($<HTMLCanvasElement>(".ag-copy", pic));
   let wires = sheet($<HTMLCanvasElement>(".ag-wires", pic), 0, 0);
@@ -165,6 +166,22 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
   let state = 1;
   let since = 0;
   let before = 0;
+  let turn = 0;
+  let loop = 0;
+
+  const next = () => {
+    turn = (turn + 1) % names.length;
+    // An agent without a logo gets the first icon, the picture's own.
+    const shown = icons.find((icon) => icon.dataset.agent === names[turn]) ?? icons[0];
+    for (const icon of icons) {
+      icon.classList.toggle("on", icon === shown);
+    }
+    who.classList.add("swap");
+    setTimeout(() => {
+      who.textContent = names[turn];
+      who.classList.remove("swap");
+    }, 160);
+  };
 
   const scene = addScene(
     pic,
@@ -192,6 +209,11 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
       const dt = Math.min(0.05, Math.max(0, t - before));
       before = t;
       since += dt;
+      const lap = Math.floor(since / 3.4);
+      if (lap > loop) {
+        next();
+      }
+      loop = lap;
       state += Math.sign(goal - state) * Math.min(Math.abs(goal - state), dt * 1.7);
       const on = ease(state);
       const beat = (since % 3.4) / 1.5;
