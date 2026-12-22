@@ -104,9 +104,10 @@ Releases are automated end-to-end (see `.github/workflows/`):
 
 - **Conventional Commits are required on `main`.** [release-please](https://github.com/googleapis/release-please)
   derives the next version and the changelog from commit prefixes: `fix:` → patch, `feat:` →
-  minor, `feat!:` / a `BREAKING CHANGE:` footer → major. `chore:` / `docs:` / `refactor:` /
-  `test:` don't bump the version. A commit that doesn't move a version is fine — just keep the
-  prefix.
+  minor, `feat!:` / a `BREAKING CHANGE:` footer → major, or minor while the version is 0.x.
+  `1.0.0` comes only from a `Release-As: 1.0.0` footer. `chore:` / `docs:` / `refactor:` /
+  `test:` / `deps:` don't bump the version. A commit that doesn't move a version is fine — just
+  keep the prefix.
 - Releases are those of the standalone CLI (`apps/cli`). Commits that only touch
   `apps/desktop`, `apps/www` or `packages/ui` release nothing.
 - release-please maintains a rolling **release PR**; merging it tags `vX.Y.Z`, publishes a
