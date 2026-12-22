@@ -7,7 +7,7 @@
 # Layout: the bundle lives at $XDG_DATA_HOME/branchkit/branchkit.cjs and
 # $BRANCHKIT_BIN_DIR/branchkit is a symlink to it. That symlink is how a later run
 # recognises its own install — anything else named `branchkit` there (such as the
-# Branchkit desktop app's command-line tool) is never replaced.
+# command-line tool of an early Branchkit desktop app) is never replaced.
 #
 # Environment: BRANCHKIT_INSTALL_URL (in place of the address below; file:// works),
 # BRANCHKIT_BIN_DIR (default ~/.local/bin).
@@ -92,7 +92,7 @@ main() {
   # Never replace a `branchkit` this installer did not put there.
   if [ -e "$BIN" ] || [ -L "$BIN" ]; then
     if [ ! -L "$BIN" ] || [ "$(readlink "$BIN")" != "$TARGET" ]; then
-      fail "$BIN already exists and was not installed by this script (the Branchkit desktop app installs its own command-line tool there, and its agent hooks call that exact path — removing it breaks them). Nothing was changed. To install beside it, choose another directory on your PATH: BRANCHKIT_BIN_DIR=<dir>"
+      fail "$BIN already exists and was not installed by this script (an early build of the Branchkit desktop app put its command-line tool there; that one is now called branchkit-desktop). Nothing was changed. To install beside it, choose another directory on your PATH: BRANCHKIT_BIN_DIR=<dir>"
     fi
   fi
 

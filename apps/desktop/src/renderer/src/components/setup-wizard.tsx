@@ -325,8 +325,8 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
           </div>
         ) : (
           <p className="text-muted-foreground text-xs">
-            Installs to <span className="font-mono">{cli.target || "~/.local/bin/branchkit"}</span>. No Docker required. Uninstall anytime
-            from Settings.
+            Installs to <span className="font-mono">{cli.target || "~/.local/bin/branchkit-desktop"}</span>. No Docker required. Uninstall
+            anytime from Settings.
           </p>
         )}
       </div>

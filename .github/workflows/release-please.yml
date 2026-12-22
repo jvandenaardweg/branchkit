@@ -28,8 +28,7 @@ jobs:
   # GITHUB_TOKEN do NOT emit `release` events, so an event-triggered workflow would never
   # run.
   #
-  # Releases are the CLI's. The desktop app has not launched: release-build.yml still
-  # builds it, by hand only.
+  # These releases are the CLI's. The desktop app has its own beta channel: release-desktop.yml.
   cli:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'

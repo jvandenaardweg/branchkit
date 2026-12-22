@@ -1,6 +1,6 @@
 /**
  * Looping fake-terminal demo for the setup wizard's CLI step: types
- * `branchkit ensure`, plays the CLI's spinner→checkmark checklist (labels
+ * `branchkit-desktop ensure`, plays the CLI's spinner→checkmark checklist (labels
  * mirror worktree-ops' clone step and provision's env log line), holds the
  * done state, then restarts. One interval advances a tick counter and every
  * frame derives purely from it; prefers-reduced-motion renders the finished
@@ -11,7 +11,7 @@ import { cn } from "@branchkit/ui/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 
 const TICK_MS = 60;
-const COMMAND = "branchkit ensure";
+const COMMAND = "branchkit-desktop ensure";
 const STEPS = ["create app_dev_feature_x from app_snapshot", "wrote DATABASE_URL to .env.local"] as const;
 // The CLI renderer's braille spinner (cli/output.ts), at its ~120ms cadence (2 ticks).
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];

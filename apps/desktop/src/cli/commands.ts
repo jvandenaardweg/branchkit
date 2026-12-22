@@ -341,7 +341,7 @@ export async function runStatus(
     return;
   }
   print(`branch:    ${branch}`);
-  print(`database:  ${dbName}${dbExists ? "" : "  (does not exist — run `branchkit ensure`)"}`);
+  print(`database:  ${dbName}${dbExists ? "" : "  (does not exist — run `branchkit-desktop ensure`)"}`);
   if (meta.clonedAt) {
     print(`cloned:    ${meta.clonedAt} (from ${meta.clonedFrom})`);
   }

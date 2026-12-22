@@ -1,5 +1,5 @@
 /**
- * The tools `branchkit hook <tool>` prints a snippet for — one list for the
+ * The tools `branchkit-desktop hook <tool>` prints a snippet for — one list for the
  * program's argument help, the snippet table, and the unknown-tool error. A leaf
  * module so program.ts can read it without loading the hook commands eagerly.
  */

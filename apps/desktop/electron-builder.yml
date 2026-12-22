@@ -32,7 +32,7 @@ mac:
   notarize: true
   # Bundled pg_dump / pg_restore for exactly the arch being built (the ${arch} macro
   # keeps a darwin-x64 tree out of the arm64 artifact and vice versa). Vendored in CI
-  # (release-build.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
+  # (release-desktop.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
   # committed as a dev seed, but releases always re-vendor over it.
   extraResources:
     - from: resources/pg/darwin-${arch}
@@ -76,12 +76,9 @@ electronFuses:
   # electron-builder skips signing, and the fuse flip otherwise leaves a broken
   # ad-hoc signature (SIGKILL at launch). A real signing step later re-signs anyway.
   resetAdHocDarwinSignature: true
-# electron-updater feed (GitHub Releases).
+# electron-updater feed: the fixed `desktop-beta` prerelease, which release-desktop.yml
+# uploads to. Not the github provider: that follows the repository's "latest" release, which
+# is always one of the CLI.
 publish:
-  provider: github
-  owner: jvandenaardweg
-  repo: pg-worktrees
-  # releaseType: release (not the default `draft`): release-please already publishes the
-  # release, and electron-publish REFUSES to upload to a published release when it expects
-  # a draft ("existing type not compatible with publishing type").
-  releaseType: release
+  provider: generic
+  url: https://github.com/jvandenaardweg/branchkit/releases/download/desktop-beta

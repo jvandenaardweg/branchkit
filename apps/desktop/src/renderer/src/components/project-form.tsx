@@ -572,7 +572,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
                   )}
                 />
               }
-              description="Checks origin for new migrations at this interval so drift warnings stay current. Never prompts for credentials — if your repo needs them, run `branchkit status --fetch` from a terminal instead."
+              description="Checks origin for new migrations at this interval so drift warnings stay current. Never prompts for credentials — if your repo needs them, run `branchkit-desktop status --fetch` from a terminal instead."
               label="Fetch origin automatically"
             />
           </SettingsSection>

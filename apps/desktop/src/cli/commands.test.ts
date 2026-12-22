@@ -868,7 +868,7 @@ describe("runStatus", () => {
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
-    expect(text).toContain("does not exist — run `branchkit ensure`");
+    expect(text).toContain("does not exist — run `branchkit-desktop ensure`");
     expect(text).toContain("migrations: unverified (no migration adapter configured)");
   });
 });

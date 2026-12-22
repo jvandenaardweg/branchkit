@@ -18,8 +18,8 @@ const SECTIONS: { value: string; label: string; icon: SettingsNavItem["icon"]; d
     icon: TerminalIcon,
     description: (
       <>
-        Installs <span className="font-mono">branchkit</span> on your PATH so editor and agent worktree hooks can provision databases
-        without the app window. Requires Node.js.
+        Installs <span className="font-mono">branchkit-desktop</span> on your PATH so editor and agent worktree hooks can provision
+        databases without the app window. Requires Node.js.
       </>
     ),
   },
@@ -225,7 +225,7 @@ function GeneralSection() {
 }
 
 /**
- * Install/repair the `branchkit` PATH shim (VS Code's "install code command"
+ * Install/repair the `branchkit-desktop` PATH shim (VS Code's "install code command"
  * pattern). The disk is the source of truth: read on mount and window focus.
  */
 function CliToolSection() {
@@ -305,7 +305,7 @@ function CliToolSection() {
           </span>
         }
         footer={<CliDemoTerminal />}
-        label={<span className="font-mono">branchkit</span>}
+        label={<span className="font-mono">branchkit-desktop</span>}
       />
     </SettingsSection>
   );

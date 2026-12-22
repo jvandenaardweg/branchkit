@@ -4,33 +4,26 @@
 
 # Branchkit
 
-**Git-style database branching for your local Postgres — free, offline, no Docker.**
+**Git-style database branching for your local Postgres, made for working with AI agents.**
 
 [![Latest release](https://img.shields.io/github/v/release/jvandenaardweg/branchkit)](https://github.com/jvandenaardweg/branchkit/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/jvandenaardweg/branchkit/total)](https://github.com/jvandenaardweg/branchkit/releases)
 [![License](https://img.shields.io/github/license/jvandenaardweg/branchkit)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-blue)
 
-[Download](https://github.com/jvandenaardweg/branchkit/releases/latest) • [Report an issue](https://github.com/jvandenaardweg/branchkit/issues) • [Contributing](CONTRIBUTING.md)
+[Install](#install) • [Commands](apps/cli/README.md) • [Report an issue](https://github.com/jvandenaardweg/branchkit/issues) • [Contributing](CONTRIBUTING.md)
 
 </div>
 
-<!-- TODO(screenshot): hero — dashboard with the topology graph + worktree table,
-     captured with neutral example data. Save as .github/assets/hero-dashboard.png
-     and swap this placeholder for:
-     <img src=".github/assets/hero-dashboard.png" alt="Branchkit dashboard showing the database topology graph and per-worktree status table" width="800">
--->
-> _[screenshot placeholder: dashboard with topology graph and worktree table]_
-
 You branch your code with git — Branchkit branches your database to match. Every
-worktree gets a near-instant clone of your base dev DB, _real data included_, isolated
+worktree can get a near-instant clone of your base dev DB, _real data included_, isolated
 from every other branch and every AI agent running beside it.
 
 **Migrations stay your ORM's job.** Branchkit never diffs schemas or generates DDL: it
-branches _data_, and before a branch merges back it checks the branch's applied
-migrations against the migration files in git — the only source of truth.
+branches _data_, and shows how each branch's applied migrations compare with the
+migration files in git, the only source of truth.
 
-Works with **[Prisma](#orm-support--migration-guarding) · [Drizzle](#orm-support--migration-guarding) · any other stack** (branching without guarding).
+Works with **[Prisma](#migrations) · [Drizzle](#migrations) · any other stack** (branching without migration status).
 
 ## The problem
 
@@ -47,39 +40,62 @@ at the **same** local Postgres. The same goes for your own feature branch and ho
 Code branches in a second. Your database shouldn't be the one blob every branch fights
 over.
 
-## What you get
-
-- [x] **A database per worktree** — start a branch, get a fresh clone of your base data,
-      isolated from every other branch.
-- [x] **Wired up automatically** — the clone's connection string is written into that
-      worktree's `.env.local`, so your app just runs.
-- [x] **Guarded merge-back** — `promote` pushes a branch's data onto base, but only when
-      its migrations line up with your main checkout, and after an automatic backup.
-- [x] **A real app, not a bare CLI** — a desktop app + menu-bar tray showing every
-      project, every branch, and its migration/promote status at a glance.
-- [x] **A Docker-free CLI** — bundled with the app, sharing its exact naming and safety
-      logic.
-- [x] **Zero-click provisioning** — hooks for Claude Code, Cursor, OpenAI Codex, and
-      Conductor provision a database the instant a worktree is created.
-- [x] **No new infrastructure** — runs on the plain Postgres already on your machine.
-      No cloud, no billing, no Docker, no thin-clone storage layer.
-
 ## Install
 
-Branchkit ships for **macOS** (Apple Silicon + Intel) and **Linux** (x64).
+```bash
+curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes
+```
 
-1. Download from [Releases](https://github.com/jvandenaardweg/branchkit/releases/latest):
-   the `…-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel mac), or the `…-x64.AppImage`
-   on Linux.
-2. macOS: drag **Branchkit** into Applications and launch it. Linux: make the AppImage
-   executable (`chmod +x`) and run it.
+You need macOS or Linux, Node 22+, a local PostgreSQL server (13+) with a role that can
+`CREATE DATABASE`, and the `pg_dump`/`pg_restore` of that server's version. `--yes` also
+installs the [agent skill](#use-it-with-your-ai-agent) and adds `~/.local/bin` to your `PATH`.
 
-You'll also need a **local PostgreSQL server (13+)** with a role that can
-`CREATE DATABASE`, and a repo to develop in.
+> **Not live yet.** This works once the repository is public and has a release. Until then,
+> [install from a checkout](apps/cli/README.md#install).
 
-Updates are delivered **in the app** — it checks GitHub Releases in the background,
-shows a banner when a new version is available, and (with automatic updates on, the
-default) installs it the next time you quit. No re-downloading.
+## Quick start
+
+```bash
+branchkit init                          # once per repo: find the base database, build the snapshot
+git worktree add ../shop-checkout -b feature/checkout
+cd ../shop-checkout
+branchkit new                           # this worktree's own database, wired into its env file
+branchkit run -- npx prisma migrate dev # run anything against it
+branchkit checkpoint save before-seed   # a save point
+branchkit checkpoint restore before-seed
+branchkit                               # see every database and act on it
+branchkit rm                            # drop the database when you are done
+```
+
+- **A database per worktree, when you want one.** Nothing is created until you say so, and
+  a worktree can stay on the shared database with `branchkit use-base`.
+- **Wired up for you.** `new` writes the connection string into the worktree's env file.
+- **Checkpoints and forks.** Roll a database back, or start from another branch's data with
+  `branchkit new --from <branch>`.
+- **Proof.** `branchkit check` asks Postgres which database your running app really uses.
+- **No new infrastructure.** It runs on the Postgres already on your machine: no cloud, no
+  account, no Docker.
+
+Every command and option is in the [CLI reference](apps/cli/README.md).
+
+## Use it with your AI agent
+
+`branchkit skill install` teaches Claude Code, Codex and OpenCode how to use Branchkit. When
+a task turns out to need a migration, a schema change or a write to the database, the agent
+asks you one question first: a branched database, or the shared one? It then works on the
+database you chose, saves a checkpoint before risky changes, and can roll back.
+
+Agents can read the output of the commands as JSON with `--json`. `branchkit run` refuses to
+start off a terminal while a worktree has no answer to that question yet, so an agent that
+skipped it is stopped before it reaches your shared data.
+
+Or hand the whole setup to your agent:
+
+```text
+Install the branchkit CLI with
+`curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
+then run `branchkit skill` and follow it whenever work touches the database.
+```
 
 ## How it works
 
@@ -90,11 +106,11 @@ use `example_development`):
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| **base** | `example_development` | Authoritative live dev DB. Only promote/restore replace it, always after a backup. |
+| **base** | `example_development` | Authoritative live dev DB. Only restoring a backup, or a promote in the desktop app, replaces it. |
 | **snapshot** | `example_snapshot` | Idle copy of base; exists only to be cloned. |
-| **worktree clone** | `example_dev_<branch-slug>` | One live database per worktree. |
-| **backup** | `example_development_bak_<timestamp>` | Auto-taken before every promote/restore. |
-| **shadow** _(opt-in)_ | `example_dev_<slug>_shadow` | Per-branch shadow DB for `prisma migrate dev`. |
+| **worktree clone** | `example_dev_<branch-slug>` | The worktree's own live database. |
+| **backup** | `example_development_bak_<timestamp>` | Safety copy of base. |
+| **checkpoint** | `ckpt_<database>_<name>` | A save point of a worktree clone. |
 
 Branch names are slugified and truncated to Postgres's 63-char limit; slug collisions
 are detected, not silently overwritten.
@@ -106,7 +122,7 @@ flowchart LR
     base["base<br/>live dev DB"]
     snap["snapshot<br/>idle · zero connections"]
 
-    subgraph worktrees [one live DB per worktree]
+    subgraph worktrees [branch databases]
         direction TB
         c1["example_dev_feature"]
         c2["example_dev_hotfix"]
@@ -117,7 +133,6 @@ flowchart LR
     snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
     snap ==> c2
     snap ==> c3
-    c1 -. "promote<br/>(drift-guarded + auto-backup)" .-> base
 ```
 
 - **Cloning is a template copy** — `CREATE DATABASE … TEMPLATE snapshot`, near-instant
@@ -125,82 +140,30 @@ flowchart LR
   `pg_dump`/`pg_restore` per branch.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**.
   Your dev server is always attached to base, so the snapshot is kept idle for exactly
-  this — and refreshed from base before each clone if it's drifted.
+  this, and refreshed first when base's migrations have changed.
 - **Provenance lives in the databases** — a JSON `COMMENT ON DATABASE` per DB. No
-  datastore, no migrations for the tool itself; the graph is derived live from git and
+  datastore, no migrations for the tool itself; what you see is read live from git and
   Postgres.
 
-## ORM support & migration guarding
+## Migrations
 
-Branchkit **never diffs schemas or writes DDL** — all schema movement is a wholesale
-`pg_dump | pg_restore` or a template copy, and it never runs `prisma migrate` or
-`drizzle-kit migrate` for you. Instead, merge-back is gated by your migration history:
-
-| Stack | Database branching | Migration guarding |
-|---|---|---|
-| **Prisma** | ✓ | ✓ full — drift-aware promote, optional per-branch shadow DB |
-| **Drizzle** (`drizzle-kit`) | ✓ | ✓ full — drift-aware promote |
-| **Anything else** | ✓ | — promote proceeds with a "schema safety unverified" warning |
-
-The adapter is auto-detected on setup and can be switched anytime in project settings.
-
-Before a promote, the branch's applied migrations are compared to your **primary
-checkout's** on-disk migrations, and promote is refused if the branch is:
-
-- **ahead** — has migrations main doesn't (unmerged work),
-- **behind** — is missing migrations main already has,
-- **behind origin** — your main checkout lacks migrations already on origin's default
-  branch (as last fetched; pull main first), or
-- **pending** — has migrations on disk not yet applied.
-
-So a promote can never rewrite schema your migration history doesn't describe — and a
-backup is taken first, so it's reversible.
+Branchkit **never diffs schemas or writes DDL**, and it never runs `prisma migrate` or
+`drizzle-kit migrate` for you. Prisma and Drizzle projects are detected automatically:
+`branchkit tree` then shows for each branch database whether its migrations are in sync with
+your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
+branching without that status.
 
 > **Note:** your Prisma datasource / `drizzle.config.ts` must read the connection from
-> env (e.g. `process.env.DATABASE_URL`) — a hardcoded URL bypasses the per-worktree
-> connection Branchkit injects.
+> env (e.g. `process.env.DATABASE_URL`). A hardcoded URL bypasses the connection
+> Branchkit sets.
 
-## Command-line tool
+## Desktop app (beta)
 
-Install the bundled **`branchkit`** CLI from **Settings → "Install command-line tool"**
-— Docker-free, and sharing the app's exact naming and safety logic:
-
-```bash
-branchkit ensure  --worktree <path>   # clone the branch DB if missing + write .env.local
-branchkit status [--data] [--fetch]   # this branch's DB + migration drift (same verdict as the app)
-branchkit list [--json]               # list branch databases with provenance
-branchkit create | drop | promote [branch]   # re-clone / drop / promote a branch's DB (guarded, confirmed)
-branchkit refresh                     # rebuild the snapshot from base
-branchkit backup [list|drop|restore]  # manage timestamped backups of base
-branchkit orphans | sweep             # find / drop clone DBs whose worktree is gone
-branchkit removed --worktree <path>   # worktree gone: auto-drop (opt-in) or mark for sweep
-branchkit hook <claude|codex|cursor|conductor>   # print the hook config for that tool
-branchkit claude-create | claude-remove | codex-setup   # agent-hook entry points (run by the hooks)
-```
-
-Every command has `--help`, and every non-hook command takes `--json`; destructive ones
-confirm on a TTY and take `--yes` for scripts. `promote --fetch` / `status --fetch` fetch
-origin first; `status --data` also diffs table data against base. Set `BRANCHKIT_PG_DIR`
-to point the CLI at a directory of `pg_dump`/`pg_restore` binaries. Long operations show a live checklist with byte-level progress.
-Connection resolves from `--url` → `$DATABASE_URL` → your primary checkout's `.env`.
-
-## Zero-click provisioning for agents & worktrees
-
-Wire the CLI into your tool's worktree lifecycle and every new worktree provisions its
-own database and writes its own `DATABASE_URL` (plus `SHADOW_DATABASE_URL` if enabled);
-deleted worktrees can auto-drop their databases. Never copy a connection string again.
-
-- **Claude Code** — `WorktreeCreate`/`WorktreeRemove` hooks in `.claude/settings.json`.
-  Auto-detected and merged.
-- **Cursor** — an `ensure` setup step in `.cursor/worktrees.json`. Auto-detected and
-  merged (no removal hook).
-- **OpenAI Codex** — a `SessionStart` hook in `.codex/hooks.json`. Auto-detected and
-  merged (no removal hook; Codex's own app-managed detached-HEAD worktrees are skipped,
-  and Codex asks you to trust the hook once via `/hooks`).
-- **Conductor** — a `.conductor/settings.toml` snippet the app prints for you to paste.
-
-The app can also poll for new/removed worktrees as a backstop. Everything automatic
-(`autoEnsure`, `autoDrop`, `shadowDb`) is **off by default**.
+There is also a desktop app for macOS and Linux, with a window and a menu-bar icon that show
+every project and branch. It is in beta and has no download yet. You don't need it to use
+Branchkit: the CLI is the main way to work, also for your agents. The app can do a few things
+the CLI can't yet, such as promoting a branch's data back to base. See
+[apps/desktop](apps/desktop/README.md).
 
 ## Why not just…
 
@@ -208,10 +171,8 @@ The app can also poll for new/removed worktrees as a backstop. Everything automa
 |---|---|---|---|
 | Instant branch **with real data** | ✓ copy-on-write | ⚠️ schema-only or empty | ✓ template clone of real data |
 | Parallel live DBs, one per worktree | ✓ per-branch endpoint | ⚠️ one working DB reset in place | ✓ a live DB per worktree, at once |
-| ORM-owned migrations, no invented DDL | ⚠️ often diff-and-generate | ✗ schema-diff / DDL-gen | ✓ migration history is authoritative |
-| Guarded merge-back (promote) | ✗ refused or unguarded | ✗ one-way only | ✓ drift-guarded + backup, reversible |
+| ORM-owned migrations, no invented DDL | ⚠️ often diff-and-generate | ✗ schema-diff / DDL-gen | ✓ your ORM's migrations stay in charge |
 | Plain local Postgres, no special infra | ✗ account + managed service | ⚠️ storage/container layer | ✓ native `CREATE DATABASE`, no Docker |
-| Zero-click via agent/worktree hooks | ⚠️ CI per-PR, not local | ✗ manual CLI | ✓ self-provisions on worktree create/remove |
 
 Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
 [open an issue](https://github.com/jvandenaardweg/branchkit/issues).
@@ -219,12 +180,12 @@ Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
 ## Scope & limitations
 
 - **Local development only** — not for production; trusts your machine.
-- **macOS and Linux (x64) only** — no Windows build. On Linux, launch-at-login and the
-  menu-bar count are unavailable; the tray degrades gracefully where no status area
-  exists.
-- **PostgreSQL 13+** (collation repair needs 15+); clones need an idle, connection-free
-  template.
-- **One active project** is live-polled at a time.
+- **macOS and Linux only.**
+- **PostgreSQL 13+.** Clones need an idle, connection-free template, which is what the
+  snapshot is for.
+- **Built around git worktrees.** The primary checkout always works on the base database.
+
+The [CLI reference](apps/cli/README.md#known-limits) has the full list.
 
 ## Development
 

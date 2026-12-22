@@ -1,5 +1,5 @@
 /**
- * The branchkit command tree (commander). This module owns argv → command
+ * The branchkit-desktop command tree (commander). This module owns argv → command
  * routing, help text, and the exit-code contract; the commands themselves live
  * in ./commands (worktree-targeted) and ./commands-server (project-targeted).
  *
@@ -66,7 +66,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   const hookCommands = lazy<HookCommands>(() => import("./commands-hooks"));
 
   program
-    .name("branchkit")
+    .name("branchkit-desktop")
     .description(
       "Database branches for git worktrees — every branch gets its own Postgres database, cloned instantly from a snapshot of your dev data. Docker-free, app-bundled."
     )
@@ -327,7 +327,7 @@ export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = def
   const program = buildProgram(deps, io);
   try {
     if (argv.length === 0) {
-      // A bare `branchkit` is a discovery gesture, not a mistake: full help, exit 0.
+      // A bare `branchkit-desktop` is a discovery gesture, not a mistake: full help, exit 0.
       program.outputHelp();
       return 0;
     }
@@ -339,7 +339,7 @@ export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = def
       // Commander has already printed its message through configureOutput.
       return error.exitCode === 0 ? 0 : 2;
     }
-    io.writeErr(`branchkit: ${errorMessage(error)}\n`);
+    io.writeErr(`branchkit-desktop: ${errorMessage(error)}\n`);
     return exitCodeForError(error);
   }
 }

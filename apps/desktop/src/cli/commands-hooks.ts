@@ -182,7 +182,7 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
     (await deps.getBranchForPath(worktree).catch(() => null));
   if (branch === null) {
     note(
-      `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit ensure --worktree" after checking out a branch to provision manually)`
+      `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit-desktop ensure --worktree" after checking out a branch to provision manually)`
     );
     return;
   }

@@ -1,5 +1,5 @@
 /**
- * branchkit — the unified, Docker-free CLI over the same core operations the
+ * branchkit-desktop — the unified, Docker-free CLI over the same core operations the
  * desktop app runs, against the app-bundled pg binaries. Installed onto PATH as
  * a shim by the app ("Install command-line tool"); typed by humans and invoked
  * by editor/agent worktree hooks alike. All routing/help lives in ./program.

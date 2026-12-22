@@ -101,7 +101,7 @@ export function assertPgToolsAvailable(deps: CommandDeps, command: string): void
   if (!deps.pgToolsAvailable()) {
     throw new RefusalError(
       `${command} needs the app's bundled Postgres tools, which weren't found\n` +
-        `  try: install the branchkit app and re-run "Install command-line tool" in Settings\n` +
+        `  try: install the Branchkit app and re-run "Install command-line tool" in Settings\n` +
         "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)"
     );
   }
@@ -188,7 +188,7 @@ export interface CommandArgs {
 export interface WorktreeCommandArgs extends CommandArgs {
   /** Branch override (detached HEAD / slug collisions); defaults to the worktree's branch. */
   branch?: string;
-  /** Defaults to the current directory, so `cd <worktree> && branchkit <cmd>` works. */
+  /** Defaults to the current directory, so `cd <worktree> && branchkit-desktop <cmd>` works. */
   worktree?: string;
 }
 
