@@ -139,6 +139,49 @@ describe("resolveWorktreeDb", () => {
     expect(resolved.link).not.toHaveProperty("worktreeBranch");
   });
 
+  it("keeps a worktree on the database of the branch it is rebasing", async () => {
+    const wt = join(dir, "wt");
+    const commit = (file: string): void => {
+      writeFileSync(join(wt, file), file);
+      git(wt, "add", "-A");
+      git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", file);
+    };
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat/a");
+    git(wt, "switch", "-q", "-c", "feat/b");
+    commit("one");
+    const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
+    // Stops after replaying the commit: HEAD is detached while the rebase is in progress.
+    expect(() =>
+      execFileSync(
+        "git",
+        ["-C", wt, "-c", "user.email=t@t", "-c", "user.name=t", "rebase", "-q", "--force-rebase", "-x", "false", "main"],
+        {
+          stdio: "ignore",
+        }
+      )
+    ).toThrow();
+    expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+
+    const dbs = ["feat/a", "feat/b"].map((branch) => ({
+      meta: { worktreeBranch: branch, worktreeToken: token ?? "" },
+      name: `app_dev_${branch.replace("/", "_")}`,
+    }));
+    const resolved = await resolveWorktreeDb({ connector: catalog(dbs), naming: NAMING, worktreePath: wt });
+    expect(resolved.match).toMatchObject({ dbName: "app_dev_feat_b", kind: "linked" });
+    expect((await linkContextAt(repo)).liveWorktrees.get(token ?? "")).toBe("feat/b");
+    expect((await listWorktreesWithTokens(repo)).find((worktree) => worktree.path === wt)?.branch).toBe("feat/b");
+  });
+
+  it("reads the branch when a tag has the same name, and before its first commit", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "rel");
+    git(repo, "tag", "rel");
+    expect((await readWorktreeIdentity(wt)).branch).toBe("rel");
+    expect(await listLocalBranches(repo)).toEqual(new Set(["main", "rel"]));
+    git(wt, "switch", "-q", "--orphan", "empty");
+    expect((await readWorktreeIdentity(wt)).branch).toBe("empty");
+  });
+
   it("returns no link in the primary checkout", async () => {
     const resolved = await resolveWorktreeDb({ connector: catalog([]), naming: NAMING, worktreePath: repo });
     expect(resolved.link).toBeNull();

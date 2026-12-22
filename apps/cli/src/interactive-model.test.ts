@@ -511,6 +511,13 @@ describe("touchedBy", () => {
     expect(touchedBy("new", byName("shop_dev_feature"), dbs, fresh, naming)).toEqual(["shop_dev_new", "shop_snapshot"]);
   });
 
+  it("holds this worktree's own row while a clone fills it, so it can't be put on the base meanwhile", () => {
+    const here: TreeDb = { ...undecidedRow, current: true };
+    const all = [...dbs, here];
+    expect(touchedBy("fork", byName("shop_dev_feature"), all, fresh, naming)).toEqual(["shop_dev_feature", "shop_dev_new", here.name]);
+    expect(touchedBy("new", byName("shop_dev_feature"), all, fresh, naming)).toEqual(["shop_dev_new", here.name, "shop_snapshot"]);
+  });
+
   it("never holds anything for copy or the env file", () => {
     expect(touched("copy", "shop_dev_feature")).toEqual([]);
     expect(touched("env", "shop_dev_feature")).toEqual([]);

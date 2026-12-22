@@ -3,7 +3,7 @@
  * the CLI so the skill and the binary can never be different versions — the
  * installer just runs `branchkit skill install`.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -52,6 +52,11 @@ export function installSkill(home: string = homedir(), env: Record<string, strin
       continue;
     }
     const link = join(agentHome, "skills", "branchkit");
+    if (existsSync(dirname(link)) && realpathSync(dirname(link)) === realpathSync(dirname(skillDir))) {
+      // Its skills folder is Claude's own: the skill is there already, and a link would replace it with itself.
+      linked.push(link);
+      continue;
+    }
     const existing = lstatSync(link, { throwIfNoEntry: false });
     if (existing && !existing.isSymbolicLink()) {
       skipped.push(link);

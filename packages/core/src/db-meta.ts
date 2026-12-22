@@ -19,6 +19,7 @@ export interface DbMeta {
   /** On a checkpoint database: the worktree DB it is a save point of. */
   checkpointOf?: string;
   clonedAt?: string;
+  /** The database this one was copied from; on the snapshot, the base it was taken of. */
   clonedFrom?: string;
   /**
    * On a worktree DB: when it was last promoted into base. Unlike base's

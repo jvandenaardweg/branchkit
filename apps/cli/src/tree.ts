@@ -3,8 +3,6 @@
  * from. Pure — {@link buildTree} turns catalog rows and git worktrees into flat rows
  * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
  */
-import { styleText } from "node:util";
-
 import {
   type MigrationStatus,
   migrationPillLabel,
@@ -23,7 +21,7 @@ import {
 } from "@branchkit/core/worktree-naming";
 import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
 
-import { takeEnd, takeStart, textWidth } from "./text-width";
+import { type Paint, painter, takeEnd, takeStart, textWidth } from "./text-width";
 
 /** A linked worktree, and the database it works on. */
 export interface WorktreeUse {
@@ -252,7 +250,7 @@ export function formatAge(iso: string, now: number): string {
   return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
 }
 
-type Style = Parameters<typeof styleText>[0];
+type Style = Parameters<Paint>[0];
 
 const TONE_STYLE: Record<StatusTone, Style> = { amber: "yellow", green: "green", muted: "dim", red: "red" };
 
@@ -286,7 +284,7 @@ function glyph(db: TreeDb): { char: string; style: Style } {
 }
 
 function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
-  const path = db.path !== null && (db.path === home || db.path.startsWith(`${home}/`)) ? `~${db.path.slice(home.length)}` : db.path;
+  const path = db.path && tilde(db.path, home);
   const age = db.at === null ? null : formatAge(db.at, now);
   // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).
   const lost = db.from !== null && db.from !== db.parent && db.from !== naming.snapshotDbName;
@@ -352,7 +350,7 @@ export function shorten(text: string, width: number): string {
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** Every database in display order, with the branch-drawing prefix that places it under its parent. */
 function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
@@ -371,23 +369,21 @@ function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
   return lines;
 }
 
-/** The tree as a header line and one drawn row per database, in display order. */
-export interface TreeView {
-  /** What `header` says, one fact each and unstyled, for a caller that has to fit it to a width. */
-  facts: string[];
-  header: string;
-  rows: Array<{ db: TreeDb; text: string }>;
+/** What the header says, one fact each and unstyled, for a caller that has to fit it to a width. */
+function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
+  const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
+  const worktrees = dbs.filter((db) => db.role === "worktree").length;
+  return [
+    options.project,
+    // The server line can carry the Postgres version as a fact of its own.
+    ...options.server.split("  ·  "),
+    `${plural(dbs.length - checkpoints - worktrees, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
+    formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
+  ];
 }
 
 export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
-  const { header, rows } = treeView(dbs, options);
-  return [header, "", ...rows.map((row) => row.text)].join("\n");
-}
-
-export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
-  // validateStream: false — whether to colour is the caller's decision, not stdout's.
-  const paint = (style: Style, text: string): string =>
-    options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const paint = painter(options.color);
 
   const lines = treeLines(dbs);
 
@@ -418,18 +414,7 @@ export function treeView(dbs: TreeDb[], options: RenderOptions): TreeView {
       `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - textWidth(shortened))}${tail}`,
     ].join("  ");
   };
-  const body = rows.map((r) => ({ db: r.db, text: drawRow(r) }));
-
-  const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
-  const worktrees = dbs.filter((db) => db.role === "worktree").length;
-  const facts = [
-    options.project,
-    // The server line can carry the Postgres version as a fact of its own.
-    ...options.server.split("  ·  "),
-    `${plural(dbs.length - checkpoints - worktrees, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
-    formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
-  ];
-  return { facts, header: headerLine(facts, paint), rows: body };
+  return [headerLine(headerFacts(dbs, options), paint), "", ...rows.map(drawRow)].join("\n");
 }
 
 /** The header's facts as one line: the project in bold, the rest dim. */
@@ -439,9 +424,12 @@ export function headerLine(facts: string[], paint: (style: "bold" | "dim", text:
 }
 
 /** The interactive view's tree: fixed columns under a header row, the worktree path last so it is the one cut short. */
-export interface TableView extends TreeView {
+export interface TableView {
   /** The column titles, aligned with the rows. */
   columns: string;
+  /** The header's facts, unstyled: the project first. */
+  facts: string[];
+  rows: Array<{ db: TreeDb; text: string }>;
 }
 
 /** `14m ago` → `14m`: the AGE column's compact form. */
@@ -451,8 +439,7 @@ const shortAge = (iso: string, now: number): string => formatAge(iso, now).repla
 const cut = (text: string, width: number): string => (textWidth(text) <= width ? text : `${takeStart(text, width - 1)}…`);
 
 export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
-  const paint = (style: Style, text: string): string =>
-    options.color && text !== "" ? styleText(style, text, { validateStream: false }) : text;
+  const paint = painter(options.color);
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
     // Where you are is the interactive view's gutter marker (⌂), not a status.
@@ -474,7 +461,9 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const statusWidth = Math.max(6, ...cells.map((c) => c.status.length));
   // A name column never takes more than ~45% of the width, so the status always fits.
   const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + textWidth(c.name)));
-  const nameWidth = Math.min(naturalName, Math.max(24, Math.floor(width * 0.45)));
+  // Nor less than the deepest row's branch lines, its glyph and one character of the name.
+  const deepest = Math.max(...cells.map((c) => c.prefix.length + 3));
+  const nameWidth = Math.min(naturalName, Math.max(24, deepest, Math.floor(width * 0.45)));
   const worktreeWidth = Math.max(8, width - nameWidth - sizeWidth - ageWidth - statusWidth - 8);
 
   const columns = paint(
@@ -501,6 +490,5 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
       ].join("  "),
     };
   });
-  const { facts, header } = treeView(dbs, options);
-  return { columns, facts, header, rows };
+  return { columns, facts: headerFacts(dbs, options), rows };
 }

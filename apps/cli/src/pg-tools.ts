@@ -16,7 +16,7 @@
  * tmp dir: the links are executed).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -85,7 +85,9 @@ export function majorOfTool(pgDump: string): number | null {
 
 /** The directory of each installed major's tools: `extraDir` first, then PATH, then the usual versioned installs. */
 function installedToolDirs(extraDir?: string): Map<number, string> {
-  const pathDump = onPath("pg_dump");
+  const found = onPath("pg_dump");
+  // Debian's wrapper says the version of the default cluster but runs the newest tools: its versioned folders are found anyway.
+  const pathDump = found !== null && basename(realpathSync(found)) !== "pg_wrapper" ? found : null;
   return toolDirsByMajor([...(extraDir ? [extraDir] : []), ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
 }
 
@@ -115,8 +117,11 @@ export function pgToolsRoot(extraDir?: string, env: Record<string, string | unde
     const binDir = join(root, String(major), "bin");
     mkdirSync(binDir, { recursive: true });
     for (const name of ["pg_dump", "pg_restore"]) {
-      rmSync(join(binDir, name), { force: true });
-      symlinkSync(join(dir, name), join(binDir, name));
+      // Swapped in: another branchkit process never finds the tool missing, or trips over a link made meanwhile.
+      const staging = join(binDir, `${name}.${process.pid}.tmp`);
+      rmSync(staging, { force: true });
+      symlinkSync(join(dir, name), staging);
+      renameSync(staging, join(binDir, name));
     }
   }
   return root;

@@ -165,6 +165,16 @@ describe("matchWorktreeDb", () => {
     expect(matchWorktreeDb(wt(null), dbs, context, NAMING)).toMatchObject({ dbName: "app_dev_feat", kind: "linked" });
   });
 
+  it("refuses to pick between the databases of several branches on a detached HEAD, unless one was made detached", () => {
+    const dbs = [db("app_dev_a", { worktreeBranch: "a", worktreeToken: T1 }), db("app_dev_b", { worktreeBranch: "b", worktreeToken: T1 })];
+    const context: LinkContext = { liveWorktrees: new Map([[T1, null]]), localBranches: new Set(["a", "b"]) };
+    expect(() => matchWorktreeDb(wt(null), dbs, context, NAMING)).toThrow(
+      /detached HEAD and has several databases \(app_dev_a, app_dev_b\)/
+    );
+    const own = db("app_dev_wt_feat", { worktreeToken: T1 });
+    expect(matchWorktreeDb(wt(null), [...dbs, own], context, NAMING)).toMatchObject({ dbName: "app_dev_wt_feat", kind: "linked" });
+  });
+
   it("lets a branch override name the database explicitly", () => {
     const dbs = [db("app_dev_jordy_abc", { worktreeToken: T1 }), db("app_dev_other", { worktreeToken: T2 })];
     expect(matchWorktreeDb(wt("x"), dbs, live, NAMING, "other")).toEqual({ dbName: "app_dev_other", kind: "adopted" });

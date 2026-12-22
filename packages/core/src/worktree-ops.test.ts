@@ -759,6 +759,32 @@ describe("refreshSnapshot", () => {
     expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
   });
 
+  it("is rebuilt before a clone when it was taken of another base that derives the same name", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.comments.set("app_snap", { clonedFrom: "app" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+    expect(pg.comments.get("app_snap")).toMatchObject({ clonedFrom: "app_dev" });
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_y");
+    expect(pg.dumps).toHaveLength(1);
+  });
+
+  it("is kept when it does not say which base it was taken of, as one made before that was recorded", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.dumps).toEqual([]);
+  });
+
   it("builds into a staging database and swaps it in, leaving no staging database behind", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");

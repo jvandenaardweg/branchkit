@@ -19,7 +19,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local` unless the setup names another). | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
@@ -27,6 +27,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
+| `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
@@ -91,8 +92,8 @@ checkpoints. Actions run in the background, their progress in one fixed place un
 the shortcuts — a line per running action: the current step, a progress bar for
 dump/restore copies and the elapsed time, with the outcome below — while you keep moving around,
 copying and acting on other databases — only the actions that would touch a database the
-running one holds are locked (dimmed) until it finishes. `q` waits for running actions;
-`ctrl+c` quits anyway.
+running one holds are locked (dimmed) until it finishes. `q` does not quit while
+an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
 
 `e` writes the same file `new` does: the one saved by `init`, else the worktree's `.env.development.local`,
 `.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
@@ -200,7 +201,8 @@ worktree to another branch that still exists gives that branch its own database;
 deletes the token, which is how `tree` knows the database is an orphan. Databases made before
 links existed are picked up by their branch-derived name and linked on the next `new`. A
 worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
-named after its directory.
+named after its directory. During a rebase a worktree keeps the database of the branch being
+rebased; on any other detached HEAD, one that has databases of several branches is refused.
 
 ## Install
 
@@ -287,8 +289,9 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   containers. When Postgres itself runs in a container, the server does not see which
   local process a connection belongs to: with several databases in use, `check` can only
   tell for apps started with `run`, and says so otherwise.
-- **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when one
-  names another database.
-- **Not here yet**: `promote`, `status`, backups, orphan sweep, agent hooks, custom
+- **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that
+  names another database. In a package whose own env file sets the variable to another
+  database, `run` leaves it alone and says so.
+- **Not here yet**: `promote`, `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
   naming, shadow DB, expiry (`--delete-after`), a published release for
   the installer. The desktop-bundled CLI still owns the first five.

@@ -55,6 +55,10 @@ function lsof(args: string[]): Promise<string> {
   });
 }
 
+/** Without a UTF-8 locale, as in many an agent's shell, lsof writes the bytes of a non-ASCII path as `\\xc3\\xa9`. */
+const unescapeLsof = (text: string): string =>
+  text.replace(/(?:\\x[89a-f][0-9a-f])+/g, (bytes) => Buffer.from(bytes.replaceAll(String.raw`\x`, ""), "hex").toString("utf8"));
+
 /** lsof -F output as one record per file: each line is a field, `p` starts a process and `f` a file. */
 export function parseLsof(output: string): Array<{ command: string; name: string; pid: number }> {
   const files: Array<{ command: string; name: string; pid: number }> = [];
@@ -68,7 +72,7 @@ export function parseLsof(output: string): Array<{ command: string; name: string
     } else if (line.startsWith("c")) {
       command = text;
     } else if (line.startsWith("n")) {
-      files.push({ command, name: text, pid });
+      files.push({ command, name: unescapeLsof(text), pid });
     }
   }
   return files;

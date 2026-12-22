@@ -27,7 +27,7 @@ export function isWorktreeToken(value: string): boolean {
 
 /** What a worktree is, as far as linking goes. */
 export interface WorktreeIdentity {
-  /** Checked-out branch; null on a detached HEAD. */
+  /** Checked-out branch, or the one being rebased; null on any other detached HEAD. */
   branch: string | null;
   /** The worktree's root directory. */
   path: string;
@@ -121,7 +121,7 @@ export interface LinkContext {
 /**
  * Whether a worktree now on `branch` keeps the linked database `db`: it is on the branch
  * the link was written under, its branch was renamed (the recorded one is gone), or it
- * is detached (mid-rebase, bisect).
+ * is detached (a bisect, a checked-out commit).
  */
 function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
   const recorded = db.meta.worktreeBranch;
@@ -139,7 +139,8 @@ function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext
  *
  * 1. the database carrying the worktree's token — the one linked under its current branch
  *    first, else one whose recorded branch was renamed away (a branch switch is not a
- *    rename: the old branch keeps its database);
+ *    rename: the old branch keeps its database). Detached with the databases of several
+ *    branches, it is refused: picking one could drop or reset the wrong branch's;
  * 2. the name derived from the branch (or, detached, from the worktree directory) when that
  *    database is unlinked, or linked to a worktree that is gone or no longer on it — it is
  *    adopted;
@@ -161,7 +162,13 @@ export function matchWorktreeDb(
   const { token } = identity;
   if (branchOverride === undefined && token !== null) {
     const linked = dbs.filter((db) => db.meta.worktreeToken === token);
-    const current = linked.find((db) => db.meta.worktreeBranch === identity.branch);
+    const current = linked.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch);
+    if (!current && identity.branch === null && linked.length > 1) {
+      // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
+      throw new RefusalError(
+        `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`
+      );
+    }
     const followed = current ?? linked.find((db) => followsLink(db, identity.branch, context));
     if (followed) {
       const was = followed.meta.worktreeBranch;
