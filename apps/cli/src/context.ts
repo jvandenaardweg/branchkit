@@ -70,7 +70,8 @@ export function connectionTargets(
     const tools = pgConnectionParams(connectionString);
     const driverHost = String(driver.host || env.PGHOST || "localhost");
     const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
-    const toolsHost = decodeURIComponent(tools.host);
+    // The driver reports an IPv6 host without the brackets a URL puts around it.
+    const toolsHost = decodeURIComponent(tools.host).replace(/^\[(.+)\]$/, "$1");
     return {
       hosts: [driverHost, toolsHost, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
       sameServer: driverHost.toLowerCase() === toolsHost.toLowerCase() && driverPort === tools.port,

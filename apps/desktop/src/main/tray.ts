@@ -274,14 +274,12 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
 }
 
 function projectSwitcher(projects: ProjectSummary[], activeProjectId: string | null): MenuItemConstructorOptions[] {
-  return projects.map(
-    (p): MenuItemConstructorOptions => ({
-      label: p.name,
-      type: "radio",
-      checked: p.id === activeProjectId,
-      click: () => switchActiveProject(p.id),
-    })
-  );
+  return projects.map((p): MenuItemConstructorOptions => ({
+    label: p.name,
+    type: "radio",
+    checked: p.id === activeProjectId,
+    click: () => switchActiveProject(p.id),
+  }));
 }
 
 /** Switch the single active project from the tray — and tell the window so it follows too. */
@@ -294,7 +292,7 @@ function switchActiveProject(id: string): void {
 function copyConnectionUrl(projectId: string, dbName: string): void {
   const project = getConfigStore().get(projectId);
   if (project?.baseConnectionString) {
-    clipboard.writeText(connectionStringForDb(project.baseConnectionString, dbName));
+    void clipboard.writeText(connectionStringForDb(project.baseConnectionString, dbName));
   }
 }
 
