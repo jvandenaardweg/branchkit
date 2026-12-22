@@ -202,7 +202,7 @@ export function SetupWizard({
           <div className="px-8">
             <StepIndicator current={step} steps={stepperSteps} />
           </div>
-          <Card className="w-full p-8 shadow-[0_8px_50px_0] shadow-black/30" variant="shell">
+          <Card className="w-full" elevated padding="lg" variant="shell">
             {/* The project form stays mounted (hidden past step 1) so stepping Back preserves
                 its input; existingProjectId makes a re-Continue update rather than re-create. */}
             <div className={index === 0 ? "" : "hidden"}>
@@ -325,8 +325,8 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
           </div>
         ) : (
           <p className="text-muted-foreground text-xs">
-            Installs to <span className="font-mono">{cli.target || "~/.local/bin/branchkit"}</span>. No Docker required. Uninstall anytime
-            from Settings.
+            Installs to <span className="font-mono">{cli.target || "~/.local/bin/branchkit-desktop"}</span>. No Docker required. Uninstall
+            anytime from Settings.
           </p>
         )}
       </div>

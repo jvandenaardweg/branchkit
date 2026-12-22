@@ -1,0 +1,379 @@
+/**
+ * The command tree (commander): argv → verb routing, help, and the exit-code
+ * contract the desktop-bundled CLI also uses — 0 success, 1 operation failed,
+ * 2 usage error or guard refusal.
+ */
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+
+import { isRefusalError, RefusalError } from "@branchkit/core/errors";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
+
+import type { Globals, Io } from "./commands";
+import type { InitOptions } from "./init";
+import { VERSION } from "./version";
+
+type Commands = typeof import("./commands");
+
+/** The command `run` started ended with this code; it has said why itself. */
+class CommandExitError extends Error {
+  readonly code: number;
+
+  constructor(code: number) {
+    super(`exited with code ${code}`);
+    this.name = "CommandExitError";
+    this.code = code;
+  }
+}
+
+/** The verb closest to a mistyped one, when it is close enough to be what was meant. */
+export function nearestVerb(typed: string, verbs: string[]): string | null {
+  const distance = (a: string, b: string): number => {
+    let row = [...Array.from({ length: b.length + 1 }).keys()];
+    for (let i = 1; i <= a.length; i += 1) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j += 1) {
+        next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+      }
+      row = next;
+    }
+    return row[b.length];
+  };
+  const [best] = verbs.map((verb) => ({ away: distance(typed, verb), verb })).sort((a, b) => a.away - b.away);
+  // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `status` is another word.
+  return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
+}
+
+const EXAMPLES = `
+Examples:
+  branchkit                      browse this project's databases and act on them
+  branchkit new                  give the worktree you are in its own database
+  branchkit run -- npm run dev   start your app on the database this worktree uses`;
+
+export function defaultIo(): Io {
+  return {
+    async choose(title, notes, choices, initial) {
+      return (await import("./init")).chooseInline(this, title, notes, choices, initial);
+    },
+    color: process.stdout.isTTY && !process.env.NO_COLOR,
+    columns: process.stdout.isTTY ? process.stdout.columns : undefined,
+    async confirm(prompt, question = "Continue?") {
+      if (!process.stdin.isTTY) {
+        throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+      }
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      try {
+        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question} [y/N] `)).trim());
+      } finally {
+        rl.close();
+      }
+    },
+    err: (line) => process.stderr.write(`${line}\n`),
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    out: (line) => process.stdout.write(`${line}\n`),
+  };
+}
+
+/** What the view says when it opens right after a first setup. Its modules load only then: they add to every launch. */
+async function savedNote(globals: Globals): Promise<string> {
+  const [{ tilde }, { shownSettingsPath }, { locateRepo }] = await Promise.all([
+    import("./tree"),
+    import("./settings"),
+    import("./context"),
+  ]);
+  const { inPrimary, mainWorktreeRoot, settingsFile } = await locateRepo(resolve(globals.worktree ?? process.cwd()));
+  return `✓ setup saved in ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}`;
+}
+
+export function buildProgram(io: Io): Command {
+  const program = new Command();
+  // Commands load lazily: `--help` must not pay for the pg driver and core's ops.
+  // Commander calls an action with (...positionals, options, command).
+  const run =
+    <A extends unknown[]>(body: (cmds: Commands, globals: Globals, ...args: A) => Promise<void>) =>
+    async (...args: unknown[]): Promise<void> => {
+      const command = args.at(-1) as Command;
+      await body(await import("./commands"), command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+    };
+
+  program
+    .name("branchkit")
+    .version(VERSION, "-v, --version", "print the version")
+    .description("Database branching for local Postgres: any git worktree can get its own database, cloned from your dev database.")
+    .option("--worktree <path>", "the worktree to act on (default: the current directory)")
+    .option(
+      "--url <connection-string>",
+      "base database URL (default: what `init` saved, then $DATABASE_URL, then DATABASE_URL in the primary checkout's .env)"
+    )
+    .option("--allow-remote", "accept a connection string whose host is not this machine", false)
+    .option("--json", "print the result as one JSON object on stdout", false)
+    .option("-y, --yes", "skip the confirmation of destructive commands", false)
+    .exitOverride()
+    .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) })
+    .addHelpText("after", EXAMPLES);
+
+  program
+    .commandsGroup("Setup:")
+    .command("init")
+    .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
+    // Not --env-file: node takes that flag for itself, even after the script name.
+    .option("--env-path <path>", "the env file to write in each worktree, e.g. .env.local (default: detected per worktree)")
+    .option("--env-key <name>", "the variable to set in it (default: DATABASE_URL)")
+    .option("--no-snapshot", "don't build the first snapshot now; the first `new` does")
+    .action(
+      run<[InitOptions]>(async (_cmds, globals, opts) => {
+        await (await import("./init")).runInit(globals, io, opts);
+      })
+    );
+
+  program
+    .commandsGroup("Everyday:")
+    .command("new")
+    .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
+    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
+    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
+
+  program
+    .command("use-base")
+    .description("keep this worktree on the shared base database, and remember that; `new` changes it later")
+    .action(run((cmds, globals) => cmds.runUseBase(globals, io)));
+
+  program
+    .command("run")
+    .description(
+      "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run -- npm run dev`"
+    )
+    .argument("<command...>", "the command and its arguments, after --")
+    .action(
+      run<[string[]]>(async (cmds, globals, command) => {
+        const code = await cmds.runRun(globals, io, command);
+        if (code !== 0) {
+          throw new CommandExitError(code);
+        }
+      })
+    );
+
+  program
+    .command("env")
+    .description('print this worktree\'s database variables for a shell: eval "$(branchkit env)"')
+    .action(run((cmds, globals) => cmds.runEnv(globals, io)));
+
+  program
+    .commandsGroup("Inspect:")
+    .command("check")
+    .description(
+      "ask Postgres which database the apps running in this worktree really use; fails unless it is the one chosen for this worktree"
+    )
+    .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
+      const seconds = Number(value);
+      if (!(seconds > 0)) {
+        throw new InvalidArgumentError("give a number of seconds, e.g. 30");
+      }
+      return seconds;
+    })
+    .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
+
+  program
+    .command("config")
+    .description("show the setup every command uses, and where each value comes from; `init` changes it")
+    .action(
+      run(async (_cmds, globals) => {
+        await (await import("./config")).runConfig(globals, io);
+      })
+    );
+
+  program
+    .command("ls")
+    .description("list this project's branch databases")
+    .action(run((cmds, globals) => cmds.runLs(globals, io)));
+
+  program
+    .command("tree")
+    .description("show every database of this project under the one it came from, with its worktree, size and migration state")
+    .action(run((cmds, globals) => cmds.runTree(globals, io)));
+
+  program
+    .commandsGroup("Destructive:")
+    .command("reset")
+    .description("replace this worktree's database with a fresh clone (destructive)")
+    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .action(run<[{ fresh?: boolean }]>((cmds, globals, opts) => cmds.runReset(globals, io, opts)));
+
+  program
+    .command("rm")
+    .description("drop this worktree's database and its checkpoints (destructive)")
+    .action(run((cmds, globals) => cmds.runRm(globals, io)));
+
+  const checkpoint = program
+    .command("checkpoint")
+    .description("save points of this worktree's database: save, roll back in place")
+    .helpGroup("Everyday:");
+  checkpoint
+    .command("save <name>")
+    .description("save a checkpoint (briefly disconnects the database's clients)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointSave(globals, io, name)));
+  checkpoint
+    .command("restore <name>")
+    .description("roll the database back to a checkpoint, in place (destructive)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRestore(globals, io, name)));
+  checkpoint
+    .command("ls")
+    .description("list this database's checkpoints")
+    .action(run((cmds, globals) => cmds.runCheckpointLs(globals, io)));
+  checkpoint
+    .command("rm <name>")
+    .description("drop a checkpoint (destructive)")
+    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRm(globals, io, name)));
+
+  const skill = program
+    .command("skill")
+    .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
+    .helpGroup("Setup:")
+    .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
+  skill
+    .command("install")
+    .description("install the skill for Claude Code, and link it for Codex and OpenCode when they are installed")
+    .action(async (_opts: unknown, command: Command) => {
+      const result = (await import("./skill")).installSkill();
+      const lines = [
+        `installed ${result.path}`,
+        ...result.linked.map((l) => `linked ${l}`),
+        ...result.skipped.map((l) => `skipped ${l} (not a link)`),
+      ];
+      io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
+    });
+
+  program
+    .command("update")
+    .description("install the newest Branchkit, and show what changed")
+    .helpGroup("Setup:")
+    .action(async (_opts: unknown, command: Command) => {
+      const { fetchLatest, installRelease, isNewer, plainNotes } = await import("./update");
+      const release = await fetchLatest();
+      const updated = isNewer(release.version, VERSION);
+      const notes = updated ? await installRelease(release) : [];
+      if (command.optsWithGlobals<Globals>().json) {
+        io.out(JSON.stringify({ from: VERSION, notes, to: updated ? release.version : VERSION, updated }));
+        return;
+      }
+      io.out(
+        updated
+          ? [`updated branchkit ${VERSION} to ${release.version}`, ...plainNotes(release.notes).map((line) => `  ${line}`), ...notes].join(
+              "\n"
+            )
+          : `branchkit ${VERSION} is the newest version`
+      );
+    });
+
+  program.command("check-for-update", { hidden: true }).action(async () => {
+    await (await import("./update")).check();
+  });
+
+  const unknownVerb = (typed: string): never => {
+    const meant = nearestVerb(
+      typed,
+      program.commands.map((command) => command.name()).filter((name) => name !== "check-for-update")
+    );
+    return program.error(
+      `error: unknown command '${typed}'${meant === null ? "" : ` — did you mean \`${meant}\`?`} (\`branchkit help\` lists the commands)`,
+      { code: "commander.unknownCommand", exitCode: 2 }
+    );
+  };
+
+  // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
+  program
+    .command("help [command]")
+    .description("show help, for one command when it is named")
+    .helpGroup("Inspect:")
+    .action((name?: string) => {
+      const verb = name === undefined ? program : program.commands.find((command) => command.name() === name);
+      return verb ? verb.help() : unknownVerb(name as string);
+    });
+
+  // Bare `branchkit`: the tree to move through and act on — or, off a terminal or with --json, plain `tree`.
+  // Set after the verbs so they do not inherit allowExcessArguments: excess arguments reach this
+  // action only as a mistyped verb, which keeps commander's own message.
+  program.allowExcessArguments(true).action(
+    run(async (cmds, globals) => {
+      if (program.args.length > 0) {
+        unknownVerb(program.args[0]);
+      }
+      if (io.interactive && !globals.json) {
+        // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
+        const init = await import("./init");
+        const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
+        if (outcome !== "interrupted") {
+          const { runInteractive } = await import("./interactive");
+          await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
+        }
+      } else {
+        await cmds.runTree(globals, io);
+      }
+    })
+  );
+
+  return program;
+}
+
+/** Whether `argv[index]` is the verb, and not an argument of one or the value of a global option before it. */
+const isVerb = (argv: string[], index: number): boolean =>
+  argv.slice(0, index).every((arg, at) => arg.startsWith("-") || ["--url", "--worktree"].includes(argv[at - 1] ?? "")) &&
+  !["--url", "--worktree"].includes(argv[index - 1] ?? "");
+
+/**
+ * Whether `run`'s command starts before a `--`: options of it would then be taken as branchkit's own
+ * (`run npx -y …`, `run node -v`), and a `--` of its own (`run npm test -- --watch`) would be swallowed.
+ */
+function runsWithoutDashes(argv: string[]): boolean {
+  const verb = argv.findIndex((arg, at) => arg === "run" && isVerb(argv, at));
+  const dashes = argv.indexOf("--", verb + 1);
+  const own = argv.slice(verb + 1, dashes === -1 ? undefined : dashes);
+  return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
+}
+
+/** Verbs that end without the update line: the view shows it itself, and what `run` started had the last word. */
+const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "run", "update"]);
+
+/** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
+async function noticeUpdate(program: Command, io: Io): Promise<void> {
+  if (!io.interactive || program.opts<Globals>().json || WITHOUT_NOTICE.has(program.args[0])) {
+    return;
+  }
+  try {
+    const notice = (await import("./update")).updateNotice();
+    if (notice !== null) {
+      io.err(`\n${notice}`);
+    }
+  } catch {
+    // The command has succeeded: nothing about an update may turn that into a failure.
+  }
+}
+
+/** Run one invocation; never rejects — every outcome is an exit code. */
+export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
+  try {
+    if (runsWithoutDashes(argv)) {
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
+    }
+    const program = buildProgram(io);
+    await program.parseAsync(argv, { from: "user" });
+    await noticeUpdate(program, io);
+    return 0;
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // Help and --version exit through here too (exitCode 0); usage errors are 2.
+      return error.exitCode === 0 ? 0 : 2;
+    }
+    if (error instanceof CommandExitError) {
+      return error.code;
+    }
+    // Its result is already printed, and is the message.
+    if (error instanceof Error && error.name === "CheckFailedError") {
+      return 1;
+    }
+    io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
+    return isRefusalError(error) ? 2 : 1;
+  }
+}

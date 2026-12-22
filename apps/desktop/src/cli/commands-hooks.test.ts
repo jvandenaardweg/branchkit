@@ -163,7 +163,7 @@ describe("runCodexSetup", () => {
   });
 
   it("skips a detached HEAD worktree before even building a context", async () => {
-    const { deps, pg, calls } = fakeDeps({ branch: "HEAD", gitResults: gitFor("/wt") });
+    const { deps, pg, calls } = fakeDeps({ branch: null, gitResults: gitFor("/wt") });
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);
@@ -229,7 +229,7 @@ describe("runCodexSetup", () => {
 describe("hookSnippet", () => {
   it("embeds the portable shim reference for every tool and rejects unknown tools", () => {
     for (const tool of ["claude", "codex", "cursor", "conductor"]) {
-      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit");
+      expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit-desktop");
     }
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
     expect(hookSnippet("codex")).toContain("SessionStart");

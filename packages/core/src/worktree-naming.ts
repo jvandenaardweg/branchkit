@@ -5,14 +5,16 @@
  * these constants and helpers. Keep all naming logic here so the app can never
  * predict a different name than the operations actually create.
  *
- * This module intentionally has no dependencies so it is safe to import from the
- * tsx CLI and from the app's renderer alike.
+ * This module depends only on the equally dependency-free `./errors`, so it is safe
+ * to import from the tsx CLI and from the app's renderer alike.
  *
- * Every naming helper accepts an optional trailing {@link NamingConfig} so the
- * desktop app can drive naming per-project. When omitted it falls back to
- * {@link DEFAULT_NAMING} (the generic, env-overridable defaults),
- * so the existing CLI keeps working unchanged.
+ * Every naming helper takes the project's {@link NamingConfig} explicitly — there is
+ * no silent fallback to {@link DEFAULT_NAMING}, so a caller can never derive another
+ * project's (or the generic `app_development`) names by omission.
  */
+
+import type { DbMeta } from "./db-meta";
+import { RefusalError } from "./errors";
 
 /** Per-project database naming contract. */
 export interface NamingConfig {
@@ -55,7 +57,9 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
  */
 export function assertSafeIdentifier(label: string, value: string): void {
   if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
-    throw new Error(`invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`);
+    throw new RefusalError(
+      `invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`
+    );
   }
 }
 
@@ -73,18 +77,18 @@ export function assertNamingSafe(naming: NamingConfig): void {
   assertSafeIdentifier("baseDbName", naming.baseDbName);
   assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
   if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
-    throw new Error(
+    throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
     );
   }
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
-    throw new Error(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
+    throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
   }
   // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
   // slug would derive their exact name and a create/drop would clobber the source of
   // truth. Reject the overlap at config time so it can never reach a destructive op.
   if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
-    throw new Error(
+    throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
     );
   }
@@ -147,7 +151,7 @@ export function slugifyBranch(branch: string, devDbPrefix: string = DEV_DB_PREFI
   return slug.slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
-export function devDbNameForBranch(branch: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+export function devDbNameForBranch(branch: string, cfg: NamingConfig): string {
   return `${cfg.devDbPrefix}${slugifyBranch(branch, cfg.devDbPrefix)}`;
 }
 
@@ -164,6 +168,45 @@ export function shadowDbNameFor(dbName: string): string {
   return `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
 }
 
+const SNAPSHOT_STAGING_SUFFIX = "_next";
+
+/**
+ * Where a snapshot refresh builds the new copy before swapping it in, so the snapshot
+ * itself is replaced only once the copy is complete. Callers refuse a staging name
+ * that collides with the project's other database names.
+ */
+export function snapshotStagingDbName(naming: NamingConfig): string {
+  return `${naming.snapshotDbName.slice(0, MAX_IDENTIFIER_LENGTH - SNAPSHOT_STAGING_SUFFIX.length)}${SNAPSHOT_STAGING_SUFFIX}`;
+}
+
+/**
+ * Prefix of every checkpoint database. Deliberately OUTSIDE the dev prefix: a
+ * dev-prefixed name is listed as a worktree clone, reported as an orphan and swept,
+ * so a checkpoint must match none of the catalog patterns (dev prefix, snapshot,
+ * backup prefix). Provenance (`checkpointOf`) — not the name — says whose it is.
+ */
+export const CHECKPOINT_DB_PREFIX = "ckpt_";
+export const MAX_CHECKPOINT_NAME_LENGTH = 24;
+
+/** Normalize a user-typed checkpoint label to an identifier-safe slug ("" when nothing usable is left). */
+export function slugifyCheckpointName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * Database name of checkpoint `slug` (from {@link slugifyCheckpointName}) of the
+ * worktree DB `dbName`. The parent part truncates to keep the whole name within
+ * MAX_IDENTIFIER_LENGTH, so two long parents can derive the same name — the ops
+ * detect that through provenance instead of overwriting (as with slug collisions).
+ */
+export function checkpointDbName(dbName: string, slug: string): string {
+  const parentBudget = MAX_IDENTIFIER_LENGTH - CHECKPOINT_DB_PREFIX.length - 1 - slug.length;
+  return `${CHECKPOINT_DB_PREFIX}${dbName.slice(0, parentBudget)}_${slug}`;
+}
+
 /**
  * Prefix shared by every backup database name (`<base><infix>`), with the base
  * component truncated so that `<prefix><14-digit stamp>` always fits within
@@ -174,24 +217,26 @@ export function shadowDbNameFor(dbName: string): string {
  * ({@link backupDbName}) and consumers ({@link parseBackupTimestamp}, LIKE-pattern
  * discovery) all derive the prefix here so the name still round-trips and lists.
  */
-export function backupDbPrefix(cfg: NamingConfig = DEFAULT_NAMING): string {
+export function backupDbPrefix(cfg: NamingConfig): string {
   const maxBase = Math.max(0, MAX_IDENTIFIER_LENGTH - cfg.backupInfix.length - BACKUP_TIMESTAMP_LENGTH);
   return `${cfg.baseDbName.slice(0, maxBase)}${cfg.backupInfix}`;
 }
 
 /** Name of a timestamped backup database created before a promote. */
-export function backupDbName(timestamp: string, cfg: NamingConfig = DEFAULT_NAMING): string {
+export function backupDbName(timestamp: string, cfg: NamingConfig): string {
   return `${backupDbPrefix(cfg)}${timestamp}`;
 }
 
 /** Parse the trailing 14-digit stamp from a backup db name (<base>_bak_YYYYMMDDHHMMSS) to ISO. */
-export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_NAMING): string | null {
+export function parseBackupTimestamp(name: string, cfg: NamingConfig): string | null {
   const prefix = backupDbPrefix(cfg);
   if (!name.startsWith(prefix)) {
     return null;
   }
   const stamp = name.slice(prefix.length);
-  if (stamp.length < 14) {
+  // Exactly the 14-digit stamp: this is the sole gate for backup drop/restore, so a
+  // longer name that merely starts with a stamp must not pass as a backup.
+  if (!/^\d{14}$/.test(stamp)) {
     return null;
   }
   const [y, mo, d, h, mi, s] = [
@@ -207,20 +252,29 @@ export function parseBackupTimestamp(name: string, cfg: NamingConfig = DEFAULT_N
 }
 
 /** Whether `name` matches the timestamped backup naming convention. */
-export function isBackupDbName(name: string, cfg: NamingConfig = DEFAULT_NAMING): boolean {
+export function isBackupDbName(name: string, cfg: NamingConfig): boolean {
   return parseBackupTimestamp(name, cfg) !== null;
 }
 
 /**
- * Dev-prefixed databases not claimed by any live worktree branch (and not
+ * Whether `name` is a worktree-clone database (incl. shadows): dev-prefixed and not
+ * base, snapshot or a promote backup — the prefix alone is not enough, since base/
+ * snapshot/backups can share it.
+ */
+export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean {
+  return name.startsWith(cfg.devDbPrefix) && name !== cfg.baseDbName && name !== cfg.snapshotDbName && !isBackupDbName(name, cfg);
+}
+
+/**
+ * Dev-prefixed databases not claimed by any live worktree (and not
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
- * claimed when ANY live branch derives its name (so slug collisions keep it
+ * claimed when it is linked to a live worktree (`links`), or when ANY live branch derives its name (so slug collisions keep it
  * alive as long as one of the colliding branches exists). Branches whose slug
  * is empty derive the bare prefix and claim nothing. Each live branch also
  * claims its shadow database name, so an opt-in shadow DB is never reported as
  * an orphan while its worktree lives — but IS orphaned (and swept) with it.
  */
-export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig = DEFAULT_NAMING): string[] {
+export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig, links?: OrphanLinkInfo): string[] {
   const claimed = new Set(
     liveBranches
       .filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0)
@@ -229,20 +283,25 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
         return [dbName, shadowDbNameFor(dbName)];
       })
   );
-  return dbNames
-    .filter(
-      (name) =>
-        name.startsWith(cfg.devDbPrefix) &&
-        name !== cfg.baseDbName &&
-        name !== cfg.snapshotDbName &&
-        !isBackupDbName(name, cfg) &&
-        !claimed.has(name)
-    )
-    .sort();
+  // A database linked to a live worktree is claimed by that link whatever its name —
+  // the worktree's branch may have been renamed since (see worktree-link.ts).
+  for (const [dbName, meta] of links?.metas ?? []) {
+    if (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) {
+      claimed.add(dbName);
+      claimed.add(shadowDbNameFor(dbName));
+    }
+  }
+  return dbNames.filter((name) => isWorktreeCloneDbName(name, cfg) && !claimed.has(name)).sort();
+}
+
+/** Link provenance for {@link findOrphanDbNames}: each database's meta and the tokens of live worktrees. */
+export interface OrphanLinkInfo {
+  liveTokens: ReadonlySet<string>;
+  metas: Iterable<readonly [string, DbMeta]>;
 }
 
 /** Branches that slugify to the same dev database name (collision risk). */
-export function findSlugCollisions(branches: string[], cfg: NamingConfig = DEFAULT_NAMING): Map<string, string[]> {
+export function findSlugCollisions(branches: string[], cfg: NamingConfig): Map<string, string[]> {
   const byDb = new Map<string, string[]>();
   for (const branch of branches) {
     const dbName = devDbNameForBranch(branch, cfg);

@@ -10,18 +10,42 @@ promote-safety verdict that differs from what the actual DB operations do.
   goes through an injected `PgConnector`, dump/restore through an injected
   `PgToolRunner`, progress via `onEvent` (log lines plus `step:start`/`step:done`/
   `progress` events that renderers turn into checklists). Refuses to touch
-  base/snapshot and honors pins. Re-exports the split-out provenance/catalog modules,
+  base/snapshot and honors pins — except `purgeProjectDbs` (delete-project cleanup),
+  which deliberately drops the snapshot and pinned databases too, selecting by name
+  prefix alone (no provenance check), so it only ever runs behind the delete-project
+  confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
+  Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
+  advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
+  the unlocked functions (`refreshSnapshotLocked`), never the exported ones.
+  Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
+  `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
+  worktree DB, used by the standalone CLI only. Checkpoint databases are named
+  `ckpt_<db>_<name>`, deliberately outside the dev prefix so no catalog query lists or
+  sweeps them; ownership is provenance (`checkpointOf`), never the name.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`) with LIKE-escaped prefixes.
+- `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
+  the snapshot records base's `pg_stat_database` row-write counter (`baseWrites`) when
+  it is built, and `snapshotDataFreshness` compares it with base's current one (no
+  connection to base). Advisory only — schema drift is repaired before every clone, data
+  is refreshed only on request (`--fresh`, the app's Refresh). A refresh builds into
+  `<snapshot>_next` and swaps it in, so a failed one keeps the old snapshot.
+- `worktree-link.ts` — which database belongs to which worktree: a random token in the
+  worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
+  `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`
+  keeps the database; a branch *switch* does not (a link is followed only while its
+  recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
+  worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
+  never map a worktree to a database by `devDbNameForBranch` alone.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — pure drift assessment (`assessMigrationStatus`,
-  `migrationsBehind`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
+  `missingFrom`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
   promote-safety; optional `originMigrations` input adds the origin-aware verdicts
   (`aheadMergedUpstream`, `behindOrigin`).
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
@@ -30,6 +54,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
   in the app and CLI. Advisory only — it never gates promote.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
+- `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
+  (migrate + injection command) use on cancel/timeout.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
   actions, CLI, hooks) must go through it** so none can provision differently.
@@ -39,7 +65,7 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `project-schema.ts` — zod project-input schema shared by the renderer form and the
   main process's `ConfigStore.validate`. The only module that imports zod.
 - `adapters/` — the `MigrationAdapter` port (`adapter.ts`, with the shared repo-scan BFS
-  and `RefTreeReader`) and one module per adapter (`prisma.ts`, `drizzle.ts`, `none.ts`);
+  and `RefTreeReader`) and one module per adapter (`prisma.ts`, `prisma-8.ts`, `drizzle.ts`, `none.ts`);
   each adapter owns its detection probe, dir/tag pattern, migrate commands, and
   applied-migration naming (Drizzle maps hash rows back to journal tags via `journalDirs`).
   `pg-ports.ts` — the `PgConnector`/`PgToolRunner` port interfaces the app injects into

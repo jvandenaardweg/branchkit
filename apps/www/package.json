@@ -8,14 +8,13 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "cf build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy",
-    "cf-typegen": "wrangler types",
+    "deploy": "cf build && cf deploy --prebuilt",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",
-    "clean": "rm -rf dist .turbo .wrangler node_modules"
+    "clean": "rm -rf dist .turbo .wrangler .cloudflare node_modules"
   },
   "dependencies": {
     "@branchkit/ui": "workspace:*",
@@ -25,17 +24,17 @@
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.45.1",
+    "@cloudflare/vite-plugin": "^2.2.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "cf": "^1.2.0",
     "oxfmt": "^0.59.0",
     "oxlint": "^1.74.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.1.5",
-    "wrangler": "^4.112.0"
+    "vite": "^8.1.5"
   }
 }

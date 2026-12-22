@@ -22,12 +22,14 @@ import { relativeTime, relativeTimeFromEpochSeconds, relativeTimeFromIso } from 
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon, LockIcon, RefreshIcon } from "../icons";
 import {
+  blockingMigrationCount,
   connectionsActiveLabel,
   InlineStatus,
   migrationPillLabel,
   migrationSqlSummary,
   migrationSummaryLine,
   NodeMetaLine,
+  promoteSafety,
   RoleBadge,
   StatusDot,
   unmergedMigrationsWarning,
@@ -190,14 +192,10 @@ export function WorktreeDetail({
   const busyHere = busyWorktreePath === worktree.path;
   const { meta, migrations } = worktree;
   const pinned = Boolean(meta.protectedAt);
-  // When migrations are the blocking verdict (ahead/behind/pending — higher precedence than
+  // When migrations are the blocking verdict (ahead/behind/behind-origin/pending — higher precedence than
   // slug collision / collation), fold that message together with the "View schema changes"
   // entry point into one full-width section instead of the generic top verdict slot.
-  const migrationIssue =
-    reachable &&
-    worktree.dbExists &&
-    migrations.guarded &&
-    (migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.pending.length > 0);
+  const migrationIssue = reachable && worktree.dbExists && migrations.guarded && blockingMigrationCount(migrations) > 0;
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
   const recloneDescription = `Re-cloning will drop ${worktree.dbName} and replace it from snapshot. All branch-local data will be lost.${
     worktree.slugCollisionBranches.length > 0
@@ -362,8 +360,8 @@ function MigrationSection({
   const line = migrationSummaryLine(migrations);
   const summary = migrationSqlSummary(counts);
   const showBadge = counts !== null && (counts.destructive > 0 || counts.warn > 0);
-  // ahead/behind block a promote (red); pending-only is a softer amber.
-  const tone: "amber" | "red" = migrations.ahead.length > 0 || migrations.behind.length > 0 ? "red" : "amber";
+  // Core's verdict tone: ahead/behind/behind-origin are red, pending-only a softer amber.
+  const tone = promoteSafety(migrations, true).tone === "red" ? "red" : "amber";
   return (
     <div className="flex flex-col gap-3">
       <Notice className="flex flex-col gap-1.5" tone={tone}>

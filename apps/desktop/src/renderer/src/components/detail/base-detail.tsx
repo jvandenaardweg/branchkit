@@ -20,15 +20,8 @@ import { copyText } from "../../lib/copy-text";
 import { relativeTimeFromIso } from "../../lib/relative-time";
 import { ConnectionField } from "../connection-field";
 import { EllipsisIcon, WarningIcon } from "../icons";
-import {
-  collationStatus,
-  fetchAgeLabel,
-  InlineStatus,
-  mainCheckoutDriftStatus,
-  NodeMetaLine,
-  RoleBadge,
-  snapshotDriftStatus,
-} from "../status-pill";
+import { FetchNowButton, originFreshness } from "../origin-freshness";
+import { collationStatus, InlineStatus, NodeMetaLine, RoleBadge, snapshotDriftStatus } from "../status-pill";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { useToast } from "../ui/toast";
 import { BackupsSection } from "./backups-section";
@@ -173,8 +166,7 @@ function OriginFreshnessSection({
   if (!status) {
     return null;
   }
-  const drift = mainCheckoutDriftStatus(status.drift);
-  const fetchAge = fetchAgeLabel(status.lastFetchedAt, Date.now());
+  const { drift, fetchAge } = originFreshness(status);
   return (
     <div className="flex flex-col gap-2">
       {drift.pullNeeded ? (
@@ -184,15 +176,7 @@ function OriginFreshnessSection({
       ) : null}
       <div className="flex items-center gap-2">
         <span className="flex-1 text-muted-foreground text-xs">{fetchAge ?? "origin never fetched"}</span>
-        <Button
-          disabled={busy !== null}
-          loading={busy === "fetchOrigin"}
-          onClick={() => onAction({ kind: "fetchOrigin" })}
-          size="sm"
-          variant="outline"
-        >
-          Fetch now
-        </Button>
+        <FetchNowButton busy={busy} onAction={onAction} />
       </div>
       {originFetch?.ok === false ? (
         <p className="text-faint text-xs" title={originFetch.error ?? undefined}>
@@ -276,7 +260,7 @@ function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onActi
  * verdict: in sync recedes into a calm InlineStatus line, drift stays a loud amber Badge.
  */
 function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
-  const drift = snapshotDriftStatus(node.drift);
+  const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
   if (!drift.known) {
     return null;
   }
@@ -353,7 +337,7 @@ function SnapshotDriftActions({
   onAction: (request: ActionRequest) => void;
   rebuilding: boolean;
 }) {
-  const drift = snapshotDriftStatus(node.drift);
+  const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
   return (
     <div className="flex flex-col gap-2">
       <Button disabled={busy !== null || rebuilding} loading={busy === "refresh"} onClick={() => onAction({ kind: "refresh" })}>
@@ -363,7 +347,10 @@ function SnapshotDriftActions({
             ? `Refresh snapshot (${drift.short})`
             : "Refresh snapshot from base"}
       </Button>
-      <p className="text-faint text-xs">Re-snapshots base into the snapshot DB so new worktrees clone the latest data.</p>
+      <p className="text-faint text-xs">
+        Re-snapshots base into the snapshot DB so new worktrees clone the latest data. Schema changes are picked up automatically before
+        each clone; data written to base is not, until you refresh.
+      </p>
     </div>
   );
 }

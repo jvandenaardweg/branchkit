@@ -6,7 +6,7 @@ export type AppliedState = string[] | "missing" | "error";
 /** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
 export type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
 
-/** Reverse of worktree-ops' escapeLikePrefix: LIKE pattern back to a literal prefix. */
+/** Reverse of db-catalog's escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {
   return pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
 }
@@ -28,6 +28,8 @@ export class FakePg implements PgConnector, PgToolRunner {
   dumps: Array<{ from: string; to: string }> = [];
   /** REINDEX DATABASE calls: which DB was reindexed, over which connection. */
   reindexed: Array<{ connection: string; db: string }> = [];
+  /** pg_stat_database row-write counters (inserted + updated + deleted) by database; absent = no stats row. */
+  writes = new Map<string, bigint>();
   /** ALTER DATABASE … REFRESH COLLATION VERSION calls: which DB, over which connection. */
   collationRefreshed: Array<{ connection: string; db: string }> = [];
 
@@ -84,11 +86,11 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     // listManagedDbs: everything but base — snapshot, dev-prefix clones, backups.
     if (text.startsWith("SELECT datname, shobj_description")) {
-      const [base, snapshot] = [String(values?.[0]), String(values?.[1])];
+      const [base, snapshots] = [String(values?.[0]), (values?.[1] as string[]) ?? []];
       const devPrefix = unescapeLikePrefix(String(values?.[2]));
       const backupPrefix = unescapeLikePrefix(String(values?.[3]));
       const names = [...this.dbs]
-        .filter((n) => n !== base && (n === snapshot || n.startsWith(devPrefix) || n.startsWith(backupPrefix)))
+        .filter((n) => n !== base && (snapshots.includes(n) || n.startsWith(devPrefix) || n.startsWith(backupPrefix)))
         .sort();
       return {
         rows: names.map((datname) => {
@@ -159,6 +161,7 @@ export class FakePg implements PgConnector, PgToolRunner {
         this.applied.delete(name);
         this.drizzleApplied.delete(name);
         this.comments.delete(name);
+        this.writes.delete(name);
       }
       return { rows: [] };
     }
@@ -181,12 +184,41 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: [] };
     }
 
+    if (text.startsWith("SELECT (tup_inserted + tup_updated + tup_deleted)")) {
+      const count = this.writes.get(String(values?.[0]));
+      return { rows: count === undefined ? [] : [{ writes: count.toString() }] };
+    }
+
+    if (text.includes(" RENAME TO ")) {
+      const match = text.match(/ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"/);
+      if (!match) {
+        throw new Error(`fake: unparseable RENAME statement: ${text}`);
+      }
+      const [, from, to] = match;
+      if (!this.dbs.has(from) || this.dbs.has(to)) {
+        throw new Error(`fake: cannot rename "${from}" to "${to}"`);
+      }
+      for (const map of [this.applied, this.drizzleApplied, this.comments, this.writes] as Map<string, unknown>[]) {
+        if (map.has(from)) {
+          map.set(to, map.get(from));
+          map.delete(from);
+        }
+      }
+      this.dbs.delete(from);
+      this.dbs.add(to);
+      return { rows: [] };
+    }
+
     if (text.startsWith("COMMENT ON DATABASE")) {
       const name = text.match(/COMMENT ON DATABASE "([^"]+)"/)?.[1];
       if (name && this.failCommentDbs.has(name)) {
         throw new Error(`fake: COMMENT rejected for "${name}"`);
       }
-      const raw = text.slice(text.indexOf("IS '") + 4, text.lastIndexOf("';")).replace(/''/g, "'");
+      // Mirrors Postgres' E'' literal: '' is a quote, \\ a backslash.
+      const raw = text
+        .slice(text.indexOf("IS E'") + 5, text.lastIndexOf("';"))
+        .replace(/''/g, "'")
+        .replace(/\\\\/g, "\\");
       if (name) {
         this.comments.set(name, JSON.parse(raw));
       }

@@ -1,15 +1,9 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import {
-  defaultBranchRef,
-  getMainWorktreeRoot,
-  getWorktreeGitInfo,
-  lastFetchAt,
-  listTreeDirectories,
-  listWorktrees,
-  readTreeFile,
-} from "@branchkit/node/git";
+import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, readTreeFile } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
-import { connectionStringForDb, createPollingConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
+import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
+import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
+
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
  * the latest graph, and pushes it to both the renderer (IPC `topology:update`) and the
@@ -21,11 +15,10 @@ import { connectionStringForDb, createPollingConnector, type DisposableConnector
  * exports delegate to a default instance wired to the real `buildTopology` / Electron /
  * git / pg ports, so callers keep importing `* as topologyService`.
  */
-import { BrowserWindow } from "electron";
-
 import { IPC, type TopologyUpdate } from "../shared/api";
 import type { OriginFetchAttempt, ProjectConfig, SnapshotRunState, TopologyGraph } from "../shared/domain";
 import { cachedListApplied, clearAppliedMigrationsCache } from "./applied-migrations-cache";
+import { broadcastToWindows } from "./broadcast";
 import { notifyDbDown } from "./notifications";
 import { originFetchAttempts } from "./origin-fetch-state";
 import { snapshotRuns } from "./snapshot-run-state";
@@ -59,7 +52,8 @@ export interface TopologyServicePorts {
 }
 
 export interface TopologyService {
-  ensure(projectId: string): Promise<TopologyGraph>;
+  /** The project's graph (cached when warm) — and repoints the single poll at it, so it stays watched. */
+  getAndWatch(projectId: string): Promise<TopologyGraph>;
   getActiveProjectId(): string | null;
   getLatest(): TopologyUpdate | null;
   refreshNow(): void;
@@ -70,7 +64,7 @@ export interface TopologyService {
   setSuspended(value: boolean): void;
   start(): void;
   subscribe(fn: (update: TopologyUpdate) => void): () => void;
-  /** Fires with the new id whenever the single poll repoints (start(), setActiveProject, ensure()). */
+  /** Fires with the new id whenever the single poll repoints (start(), setActiveProject, getAndWatch()). */
   subscribeActiveProject(fn: (id: string | null) => void): () => void;
 }
 
@@ -96,7 +90,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   let foreground = true;
   /** Machine is asleep — pause polling entirely until resume. */
   let suspended = false;
-  /** The one build currently running, shared so a poll and an ensure() never build twice. */
+  /** The one build currently running, shared so a poll and a getAndWatch() never build twice. */
   let inFlight: { projectId: string; promise: Promise<TopologyGraph> } | null = null;
   /** Per-project last-known reachability, to fire "went down" only on a true→false edge. */
   const lastReachableByProject = new Map<string, boolean>();
@@ -128,7 +122,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
    * Cache the freshly-built graph, fire the down-edge notification, and push to
    * subscribers — but only emit when the graph actually changed, so an idle 8s poll
    * doesn't re-render the window and rebuild the tray menu for identical data.
-   * `latest` still refreshes on every successful build (keeps ensure()'s cache warm
+   * `latest` still refreshes on every successful build (keeps getAndWatch()'s cache warm
    * and `builtAt` honest) and reachability is noted unconditionally (the down-edge
    * detector must see every sample); only the emit is gated.
    */
@@ -154,7 +148,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 
   /**
    * Build the graph for a project, coalescing concurrent callers (a poll and an
-   * ensure()) onto one raw build promise — each caller keeps its own post-build
+   * getAndWatch()) onto one raw build promise — each caller keeps its own post-build
    * handling, including rejection.
    */
   function buildOnce(projectId: string, project: ProjectConfig): Promise<TopologyGraph> {
@@ -238,18 +232,23 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     scheduleNext();
   }
 
-  function setActiveProject(id: string | null): void {
-    // Same-id echoes (the renderer's launch seed, a tray switch bouncing back through the
-    // window) must not rebuild or reset the backoff — keep `latest` warm and do nothing.
-    if (id === activeProjectId) {
-      return;
-    }
+  /** Point the single poll at a different project (callers skip same-id echoes). */
+  function repoint(id: string | null): void {
     activeProjectId = id;
     notifyActiveProject();
     lastPollReachable = true; // reset backoff so a switch polls promptly
     if (latest && latest.projectId !== id) {
       latest = null; // drop a stale cache so getLatest() never returns another project's graph
     }
+  }
+
+  function setActiveProject(id: string | null): void {
+    // Same-id echoes (the renderer's launch seed, a tray switch bouncing back through the
+    // window) must not rebuild or reset the backoff — keep `latest` warm and do nothing.
+    if (id === activeProjectId) {
+      return;
+    }
+    repoint(id);
     if (started) {
       void runCycle();
     }
@@ -294,16 +293,11 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     }
   }
 
-  async function ensure(projectId: string): Promise<TopologyGraph> {
+  async function getAndWatch(projectId: string): Promise<TopologyGraph> {
     // Repoint the single poll at this project WITHOUT kicking a second concurrent cycle;
     // we build once below and the periodic timer continues on its own schedule.
     if (activeProjectId !== projectId) {
-      activeProjectId = projectId;
-      notifyActiveProject();
-      lastPollReachable = true;
-      if (latest && latest.projectId !== projectId) {
-        latest = null;
-      }
+      repoint(projectId);
     }
     if (latest && latest.projectId === projectId) {
       return latest.graph;
@@ -312,7 +306,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
-    // ensure() returns graphs directly to topology:get, so the merge must happen here
+    // getAndWatch() returns graphs directly to topology:get, so the merge must happen here
     // too — not only in the poll path — or a fresh mount would miss the pending state.
     const graph = withLiveState(projectId, await buildOnce(projectId, project));
     if (activeProjectId === projectId) {
@@ -337,7 +331,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     refreshNow() {
       void runCycle();
     },
-    ensure,
+    getAndWatch,
     getLatest: () => latest,
     getActiveProjectId: () => activeProjectId,
     subscribe(fn) {
@@ -352,7 +346,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 }
 
 /**
- * Single-entry cache for the polling connector, keyed by connection string ONLY —
+ * Single-entry cache for the poll's pooled connector, keyed by connection string ONLY —
  * deliberately not caching whole TopologyDeps: naming/migration settings can change
  * via projects:update without the connection string changing, and a whole-deps cache
  * would serve a stale adapter until restart. On swap the old pool is end()ed.
@@ -362,7 +356,7 @@ let cachedConnector: { connectionString: string; connector: DisposableConnector 
 function connectorFor(connectionString: string): DisposableConnector {
   if (cachedConnector?.connectionString !== connectionString) {
     void cachedConnector?.connector.end().catch(() => {});
-    cachedConnector = { connectionString, connector: createPollingConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
+    cachedConnector = { connectionString, connector: createPooledConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
   }
   return cachedConnector.connector;
 }
@@ -385,12 +379,13 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
       ),
     listMigrationsOnRef: (reader, repoDir, ref) => adapter.listMigrationsOnRef(reader, repoDir, ref),
     listOnDiskMigrations: (worktreeDir) => adapter.listOnDiskMigrations(worktreeDir),
+    hasMigrationsSource: (worktreeDir) => adapter.hasMigrationsSource(worktreeDir),
     migrationsDir: (worktreeDir) => adapter.migrationsDir(worktreeDir),
     readMigrationSql: (worktreeDir, name) => adapter.readMigrationSql(worktreeDir, name),
   };
 }
 
-/** The exact topology deps the topology:get handler used to construct (8s read timeout). */
+/** The poll's topology deps for a project (pooled connector with an 8s read timeout, cached applied-migration reads). */
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
@@ -399,8 +394,8 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     adapter: withCachedApplied(buildMigrationAdapter(project.migration), connectionString),
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
-    listWorktrees: () => listWorktrees(project.repoDir),
-    getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
+    listWorktrees: () => listWorktreesWithTokens(project.repoDir),
+    listLocalBranches: () => listLocalBranches(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
@@ -418,13 +413,7 @@ const defaultService = createTopologyService({
   buildGraph: (project) => buildTopology(topologyDepsFor(project)),
   getSnapshotState: (projectId) => snapshotRuns.get(projectId),
   getFetchAttempt: (projectId) => originFetchAttempts.get(projectId),
-  broadcast: (update) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send(IPC.topologyUpdate, update);
-      }
-    }
-  },
+  broadcast: (update) => broadcastToWindows(IPC.topologyUpdate, update),
   notifyDown: (projectName) => notifyDbDown(projectName),
   schedule: (fn, ms) => {
     const handle = setTimeout(fn, ms);
@@ -442,7 +431,7 @@ export const refreshNow = (): void => {
   clearAppliedMigrationsCache();
   defaultService.refreshNow();
 };
-export const ensure = (projectId: string): Promise<TopologyGraph> => defaultService.ensure(projectId);
+export const getAndWatch = (projectId: string): Promise<TopologyGraph> => defaultService.getAndWatch(projectId);
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();
 export const getActiveProjectId = (): string | null => defaultService.getActiveProjectId();
 export const subscribe = (fn: (update: TopologyUpdate) => void): (() => void) => defaultService.subscribe(fn);

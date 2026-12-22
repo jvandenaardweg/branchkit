@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -54,8 +54,48 @@ describe("runEnsure", () => {
     expect(JSON.parse(lines[0])).toMatchObject({ dbName: "app_wt_feature_foo" });
   });
 
+  it("--fresh refreshes the snapshot from base before cloning", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    const wt = await tmpWorktree();
+
+    await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
+
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+  });
+
+  it("--fresh leaves the snapshot alone when the database already exists (nothing is cloned)", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    const wt = await tmpWorktree();
+
+    await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
+
+    expect(pg.dumps).toEqual([]);
+  });
+
+  it("provisions the database linked to the worktree after its branch was renamed, and records the link", async () => {
+    const token = "wt_aaaaaaaaaaaa";
+    const { deps, pg } = fakeDeps({ branch: "feature/renamed", link: { liveTokens: [token], token } });
+    seedServer(pg);
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap", worktreeBranch: "feature/foo", worktreeToken: token });
+    const wt = await tmpWorktree();
+
+    await runEnsure({ worktree: wt, json: false }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_feature_renamed")).toBe(false);
+    expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({
+      worktreeBranch: "feature/renamed",
+      worktreePath: wt,
+      worktreeToken: token,
+    });
+  });
+
   it("refuses a detached HEAD worktree", async () => {
-    const { deps } = fakeDeps({ branch: "HEAD" });
+    const { deps } = fakeDeps({ branch: null });
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
 
@@ -97,6 +137,32 @@ describe("runEnsure", () => {
 });
 
 describe("runRemoved", () => {
+  it("goes by the token, not a recorded path, while the worktree directory exists", async () => {
+    const { deps, pg } = fakeDeps({ branch: "feature/foo", link: { liveTokens: ["wt_bbbbbbbbbbbb"], token: null }, paths: ["/wt"] });
+    seedWorktreeDb(pg);
+    pg.dbs.add("app_wt_other");
+    pg.comments.set("app_wt_other", { worktreePath: "/wt", worktreeToken: "wt_bbbbbbbbbbbb" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.comments.get("app_wt_other")?.worktreeRemovedAt).toBeUndefined();
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
+  it("finds the removed worktree's database by its link, whatever the branch is called now", async () => {
+    const { deps, pg } = fakeDeps({
+      branch: "something-else",
+      link: { liveTokens: ["wt_aaaaaaaaaaaa"], token: "wt_aaaaaaaaaaaa" },
+      paths: ["/wt"],
+    });
+    pg.dbs.add("app_wt_jordy_abc");
+    pg.comments.set("app_wt_jordy_abc", { clonedAt: "2026-01-01T00:00:00.000Z", worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.comments.get("app_wt_jordy_abc")?.worktreeRemovedAt).toBeTruthy();
+  });
+
   it("marks (default policy) and keeps the database", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
     seedWorktreeDb(pg);
@@ -106,6 +172,18 @@ describe("runRemoved", () => {
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({ clonedFrom: "app_snap" });
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
+  it("--json reports what it did on stdout, and prints nothing without it", async () => {
+    const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+    seedWorktreeDb(pg);
+    const json = collectPrint();
+    await runRemoved({ json: true, worktree: "/wt" }, deps, json.print);
+    expect(json.lines.map((l) => JSON.parse(l))).toEqual([{ action: "marked", dbName: "app_wt_feature_foo" }]);
+
+    const plain = collectPrint();
+    await runRemoved({ worktree: "/wt" }, deps, plain.print);
+    expect(plain.lines).toEqual([]);
   });
 
   it("drops (with its shadow) when the project opted into autoDrop", async () => {
@@ -166,6 +244,25 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
+    // git lists the canonical path; the hook hands us a symlink to the same directory.
+    const real = await realpath(await tmpWorktree());
+    const link = join(await tmpWorktree(), "link");
+    await symlink(real, link);
+    const { deps, pg } = fakeDeps({
+      paths: [link],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      gitResults: {
+        "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${real}\nbranch refs/heads/feature/foo\n\n`,
+      },
+    });
+    seedWorktreeDb(pg);
+
+    await runRemoved({ worktree: link }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
   });
 
   it("resolves the branch from git worktree records when the directory is gone", async () => {
@@ -336,21 +433,6 @@ describe("status --data / promote data line", () => {
     return { calls, deps, pg };
   }
 
-  /** Temporarily fake a TTY stdin (promoteDataDiffLine only scans when a human reads the prompt). */
-  async function onTty(body: () => Promise<void>): Promise<void> {
-    const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
-    try {
-      await body();
-    } finally {
-      if (desc) {
-        Object.defineProperty(process.stdin, "isTTY", desc);
-      } else {
-        Reflect.deleteProperty(process.stdin, "isTTY");
-      }
-    }
-  }
-
   it("status --data emits the diff summary in the JSON payload", async () => {
     const { deps } = await dataDeps();
     const { print, lines } = collectPrint();
@@ -401,19 +483,19 @@ describe("status --data / promote data line", () => {
   });
 
   it("appends the advisory data line to promote's confirmation on a TTY", async () => {
-    const { calls, deps } = await dataDeps({ confirmAnswer: false });
+    const { calls, deps } = await dataDeps({ confirmAnswer: false, interactive: true });
 
-    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+    await runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {});
 
     expect(calls).toContainEqual(["confirm", expect.stringContaining("Data:"), false]);
   });
 
   it("omits the data line when the diff fails — it never gates a promote", async () => {
-    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false, interactive: true });
     seedServer(pg);
     seedWorktreeDb(pg);
 
-    await onTty(() => runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {}));
+    await runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {});
 
     const [, prompt] = calls.find(([name]) => name === "confirm") ?? [];
     expect(prompt).toContain("This OVERWRITES");
@@ -447,7 +529,7 @@ describe("runCreate", () => {
 
     await runCreate({ json: false, worktree: "/wt", yes: false }, deps, print);
 
-    expect(lines).toEqual(["aborted."]);
+    expect(lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(pg.applied.get("app_wt_feature_foo")).toEqual(["precious"]);
   });
 
@@ -493,7 +575,7 @@ describe("runDrop", () => {
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
     await runDrop({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dbs.has("app_wt_feature_foo")).toBe(true);
 
     const accepted = fakeDeps();
@@ -536,6 +618,46 @@ describe("runPromote", () => {
     // Base was preserved as a timestamped backup first.
     expect([...pg.dbs].some((name) => /^app_dev_bak_\d{14}$/.test(name))).toBe(true);
     expect(lines).toEqual(["promoted app_wt_feature_foo into app_dev"]);
+  });
+
+  it("a [branch] override is guarded against THAT branch's checkout, not the cwd worktree", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"], "/wt-other": ["m1", "m2"] }, { app_wt_other: ["m1"] });
+    const { deps, pg } = fakeDeps({
+      adapter,
+      gitResults: {
+        "worktree list --porcelain":
+          "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt-other\nbranch refs/heads/other\n\n",
+      },
+    });
+    seedServer(pg);
+    pg.dbs.add("app_wt_other");
+
+    // /wt-other has m2 on disk but unapplied: pending — invisible if judged against /wt.
+    await expect(runPromote({ branch: "other", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
+      /pending migration/
+    );
+  });
+
+  it("judges a [branch] override on a DETACHED target worktree against that worktree", async () => {
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_detached_work: ["m1"] });
+    const { deps, pg } = fakeDeps({
+      adapter,
+      gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nHEAD abc\n\n" },
+    });
+    seedServer(pg);
+    pg.dbs.add("app_wt_detached_work");
+    pg.applied.set("app_dev", ["m1"]);
+
+    await runPromote({ branch: "detached-work", json: false, worktree: "/wt", yes: true }, deps, () => {});
+    expect(pg.dumps).toContainEqual({ from: "app_wt_detached_work", to: "app_dev" });
+  });
+
+  it("refuses a [branch] override no worktree has checked out", async () => {
+    const { deps, pg } = fakeDeps();
+    seedServer(pg);
+    await expect(runPromote({ branch: "nowhere", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(
+      (e: unknown) => isRefusalError(e) && /no worktree has it checked out/.test(String(e))
+    );
   });
 
   it("--fetch fetches the primary checkout before the confirm prompt and the origin guard", async () => {
@@ -582,7 +704,7 @@ describe("runPromote", () => {
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
     await runPromote({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dumps).toEqual([]);
 
     const accepted = fakeDeps();
@@ -608,6 +730,7 @@ function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<st
     },
     listMigrationsOnRef: () => Promise.resolve([]),
     listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
+    hasMigrationsSource: () => Promise.resolve(true),
     migrationsDir: () => null,
     readMigrationSql: () => Promise.resolve(null),
   };
@@ -745,7 +868,7 @@ describe("runStatus", () => {
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
-    expect(text).toContain("does not exist — run `branchkit ensure`");
+    expect(text).toContain("does not exist — run `branchkit-desktop ensure`");
     expect(text).toContain("migrations: unverified (no migration adapter configured)");
   });
 });

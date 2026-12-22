@@ -1,13 +1,22 @@
-import type { CollationMismatch, SnapshotDrift, SnapshotRunState, WorktreeNode } from "@shared/domain";
+import type {
+  CollationMismatch,
+  MainCheckoutDrift,
+  SnapshotDataFreshness,
+  SnapshotDrift,
+  SnapshotRunState,
+  WorktreeNode,
+} from "@shared/domain";
 import type { Node } from "@xyflow/react";
 
 export interface BaseLikeNodeData {
-  /** Base role only: number of origin-committed migrations the main checkout lacks (pull needed). */
-  behindOriginMigrations?: number;
   /** Base role only: turns the status dot amber while the mismatch is unrepaired. */
   collationMismatch?: CollationMismatch | null;
   connections: number;
+  /** Snapshot role only: base rows written since the snapshot was taken. */
+  dataFreshness?: SnapshotDataFreshness | null;
   drift?: SnapshotDrift | null;
+  /** Base role only: local main checkout vs origin (null when origin state is unknown). */
+  mainCheckoutDrift?: MainCheckoutDrift | null;
   name: string;
   /** Base role only: number of migrations committed on the default branch but not applied. */
   pendingMigrations?: number;

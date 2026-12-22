@@ -10,7 +10,7 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import { buildMigrationAdapter } from "./migration-factory";
-import { createPollingConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
+import { createDbLock, createPooledConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunnerAt } from "./pg-tool-runner";
 
 export interface LazyToolRunnerOptions {
@@ -38,7 +38,9 @@ export function createLazyPgToolRunner(connectionString: string, connector: PgCo
         // Match the bundled pg_dump/pg_restore to the server's major (version-skewed
         // tools break restores, e.g. pg_restore 18's SET transaction_timeout on a v16 server).
         serverMajorPromise ??= serverMajorVersion(connector);
-        runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, opts.signal, await serverMajorPromise, {
+        runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, {
+          serverMajor: await serverMajorPromise,
+          signal: opts.signal,
           sourceSizeBytes: (db) => databaseSizeBytes(connector, db),
         });
       }
@@ -65,7 +67,7 @@ export interface WorktreeOpsContextOptions {
  * lifetime (`connector.end()` when the run/invocation finishes).
  */
 export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext } {
-  const connector = createPollingConnector(opts.connectionString, opts.pool);
+  const connector = createPooledConnector(opts.connectionString, opts.pool);
   return {
     connector,
     ctx: {
@@ -75,6 +77,7 @@ export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { con
       migrations: buildMigrationAdapter(opts.migration),
       onEvent: opts.onEvent,
       onSnapshotRebuildStart: opts.onSnapshotRebuildStart,
+      withLock: createDbLock(opts.connectionString),
     },
   };
 }

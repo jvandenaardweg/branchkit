@@ -1,15 +1,33 @@
 # Contributing to Branchkit
 
-Branchkit is a database-branching tool for local Postgres, shipped as a macOS Electron
-app. This document covers building it from source, the repo layout, and the dev-only Docker
-CLI. For what the tool _does_ and how to use it, see the [README](README.md).
+Branchkit is a database-branching tool for local Postgres. The CLI is the main product; there
+is also a desktop app in beta. This document covers the repo layout, building from source and
+releasing. For what the tool _does_ and how to use it, see the [README](README.md).
+
+## Send a change
+
+- For a bug or a small fix, open a pull request right away. For a new feature or a larger
+  change, [open an issue](https://github.com/jvandenaardweg/branchkit/issues) first, so you
+  don't build something that doesn't fit.
+- Add a test that fails without your change, and run the [checks](#develop).
+- Give the pull request a [Conventional Commits](#releasing) title: it becomes a line in the
+  changelog.
+- Your contribution is released under the project's license, [AGPL-3.0-or-later](LICENSE).
+
+Found a security problem? Report it [in private](SECURITY.md).
 
 ## Repo layout
 
-Two workspaces (pnpm workspaces + Turborepo). The critical rule: **all naming and migration
-logic lives in `packages/core` and is imported by both the app and the CLI**, so they can
-never disagree on a database name or a promote-safety verdict.
+A pnpm + Turborepo monorepo. The critical rule: **all naming and migration logic lives in
+`packages/core` and is imported by both the CLI and the desktop app**, so they can never
+disagree on a database name or a migration verdict. The two never import each other.
 
+- **`apps/cli`** — the `branchkit` CLI. Uses only core and node.
+- **`apps/desktop`** — the desktop app (beta): Electron main + preload + React 19 renderer,
+  plus its own CLI, `branchkit-desktop`. Injects its Postgres connector and bundled
+  `pg_dump` / `pg_restore` runner into core, renders the live topology graph, and hosts the
+  menu-bar tray.
+- **`apps/www`** — the website.
 - **`packages/core`** — framework-agnostic source of truth:
   - `worktree-naming.ts` — the naming contract (`BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
     `slugifyBranch`, `defaultNamingForBase`, slug-collision detection).
@@ -20,23 +38,26 @@ never disagree on a database name or a promote-safety verdict.
   - `env-injection.ts` — writes `DATABASE_URL` (+ optional shadow) into a worktree's
     `.env.local`.
   - `promote-presentation.ts` — pure `MigrationStatus → label / tone / verdict`.
-- **`apps/desktop`** — the Electron app (main + preload + React 19 renderer). Injects its
-  Postgres connector and bundled `pg_dump` / `pg_restore` runner into core, renders the live
-  topology graph, and hosts the menu-bar tray.
+- **`packages/node`** — git, the Postgres connection, `pg_dump` handling and agent-hook
+  templates, shared by the CLI and the app. Never imports Electron.
+- **`packages/ui`** — the design system of the desktop app and the website.
 
 ## Prerequisites
 
 - Node ≥ 24 (`nvm use` reads `.nvmrc`)
 - pnpm
-- A local PostgreSQL server (point `DATABASE_URL` at it)
+- A local PostgreSQL server
+- Docker, for the integration tests that start a real Postgres
 
 ## Develop
 
 ```bash
 nvm use
 pnpm install
-cp .env.example .env      # point DATABASE_URL at your local Postgres
-pnpm desktop              # run the Electron app in dev (electron-vite dev)
+pnpm --filter=@branchkit/cli exec tsx src/index.ts tree --worktree <path>   # the CLI, from source
+
+cp .env.example .env      # desktop app only: point DATABASE_URL at your local Postgres
+pnpm desktop              # run the desktop app in dev (electron-vite dev)
 ```
 
 Checks:
@@ -45,7 +66,7 @@ Checks:
 pnpm type-check    # tsc --noEmit across workspaces
 pnpm lint          # oxlint --fix (ultracite presets)
 pnpm format        # oxfmt
-pnpm test          # vitest (packages/core and apps/desktop)
+pnpm test          # vitest (core, node, cli and desktop)
 ```
 
 Single test:
@@ -56,7 +77,12 @@ pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by 
 pnpm --filter=@branchkit/desktop exec vitest run src/main/actions.test.ts
 ```
 
-## Build & package the app
+## Build the CLI
+
+`pnpm --filter=@branchkit/cli bundle` writes `apps/cli/dist`, laid out like a release. To
+install from it, see the [CLI README](apps/cli/README.md#install).
+
+## Build & package the desktop app
 
 The app is built and packaged from `apps/desktop`, not via the Turbo `build` task:
 
@@ -81,31 +107,33 @@ Releases are automated end-to-end (see `.github/workflows/`):
   minor, `feat!:` / a `BREAKING CHANGE:` footer → major. `chore:` / `docs:` / `refactor:` /
   `test:` don't bump the version. A commit that doesn't move a version is fine — just keep the
   prefix.
+- Releases are those of the standalone CLI (`apps/cli`). Commits that only touch
+  `apps/desktop`, `apps/www` or `packages/ui` release nothing.
 - release-please maintains a rolling **release PR**; merging it tags `vX.Y.Z`, publishes a
-  GitHub Release whose body is the changelog, and triggers `release-build.yml` to sign,
-  notarize, and attach the macOS `.dmg` + `.zip` (+ `latest-mac.yml` for the in-app updater).
-- The tag, `apps/desktop/package.json` version, and the release assets stay in lock-step;
-  never hand-edit versions or delete a published release's `.zip` / `.blockmap` /
-  `latest-mac.yml` (the updater resolves "latest" from them).
+  GitHub Release whose body is the changelog, and triggers `release-cli.yml` to publish the
+  CLI (see [its README](apps/cli/README.md#releasing)). Never hand-edit the version.
+- **The desktop app (beta) has its own channel** and never touches the CLI's releases. To put
+  out a version, set it in `apps/desktop/package.json` on `main` (plain `X.Y.Z`), push the tag
+  `desktop-vX.Y.Z`, and run the **Release Desktop** workflow with that tag. It signs and builds
+  for macOS and Linux; with _publish_ on, it uploads everything to the one `desktop-beta`
+  prerelease, which people download from and the app updates from. It needs the five signing
+  secrets listed above. Leave _publish_ off for a trial build.
 
-## The CLI in development
+## The desktop app's own CLI
 
-The standalone `branchkit` CLI (the one the app installs onto your PATH) lives in
-`apps/desktop/src/cli/` and is the only CLI — the old Docker-based `worktree:db:*` scripts
-were retired once it reached full command parity. Run it from source with:
+`branchkit-desktop` lives in `apps/desktop/src/cli/`, ships inside the app and is what its
+agent hooks call. It is separate from the `branchkit` CLI in `apps/cli`. Run it from source
+with:
 
 ```bash
 pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 ```
 
-Docker is now needed only by the testcontainers-backed integration tests (auto-skipped
-when unavailable).
-
 ## Architecture invariants
 
 - **Never guess database names or reimplement migration logic in the app** — import from
   `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in the CLI and the app** via `assessMigrationStatus`,
+- **Promote is guarded identically in the desktop app and `branchkit-desktop`** via `assessMigrationStatus`,
   compared against the primary worktree.
 - **DB names are string-interpolated into SQL**, so every name must pass
   `assertSafeIdentifier` / originate from `slugifyBranch`, and destructive ops must refuse
@@ -114,9 +142,3 @@ when unavailable).
   datastore and no migrations for the tool itself.
 
 The full architecture notes and renderer/UI conventions live in [CLAUDE.md](CLAUDE.md).
-
-## History
-
-The tool started as an in-repo dev script and was reshaped into the standalone Electron app
-in `apps/desktop`. The migration handoff plan is preserved in
-[ELECTRON_APP_PLAN.md](ELECTRON_APP_PLAN.md) (historical).

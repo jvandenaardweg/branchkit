@@ -67,10 +67,10 @@ export function OrphansDetail({
             const highlighted = orphan.name === highlightedName;
             return (
               <Card
-                className={highlighted ? "ring-1 ring-border-selected" : undefined}
                 key={orphan.name}
                 // Callback ref: scrolls the clicked orphan's card into view when the pane opens.
                 ref={highlighted ? (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                selected={highlighted}
                 variant="inset"
               >
                 <div className="truncate font-mono text-foreground text-xs">{orphan.name}</div>

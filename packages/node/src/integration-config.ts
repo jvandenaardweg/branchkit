@@ -23,9 +23,9 @@ import {
   CLAUDE_CREATE_COMMAND,
   CLAUDE_REMOVE_COMMAND,
   CODEX_SETUP_COMMAND,
-  COMMAND_MARKER,
   CURSOR_SETUP_COMMAND,
   type IntegrationTool,
+  isOurCommand,
 } from "./integration-templates";
 
 export type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
@@ -39,6 +39,18 @@ function parseObject(content: string): Json | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Parse a config file about to be rewritten: absent/blank content is an empty
+ * object; anything unparseable (or not an object) is refused with a fix-by-hand error.
+ */
+function parseForEdit(content: string | null, file: string): Json {
+  const parsed = content === null || content.trim() === "" ? {} : parseObject(content);
+  if (!parsed) {
+    throw new Error(`${file} is not valid JSON — fix it by hand, then retry`);
+  }
+  return parsed;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +86,24 @@ function hookCommandsIn(settings: Json, event: string): string[] {
 }
 
 /**
+ * The event's matcher-entry array, creating `hooks` / `hooks[event]` when absent.
+ * Throws a fix-by-hand error when either exists with the wrong shape.
+ */
+function hookEntriesFor(config: Json, file: string, event: string): MatcherEntry[] {
+  config.hooks ??= {};
+  const hooks = config.hooks as Json;
+  if (typeof hooks !== "object" || Array.isArray(hooks)) {
+    throw new Error(`${file} has a non-object "hooks" key — fix it by hand, then retry`);
+  }
+  hooks[event] ??= [];
+  const entries = hooks[event] as unknown;
+  if (!Array.isArray(entries)) {
+    throw new Error(`${file} has a non-array hooks.${event} — fix it by hand, then retry`);
+  }
+  return entries as MatcherEntry[];
+}
+
+/**
  * Replace every branchkit-marked command in the event's matcher entries with the
  * current one (repairs stale shim paths in place, preserving the user's matcher
  * grouping). Returns whether anything of ours was found.
@@ -85,7 +115,7 @@ function replaceOurCommands(entries: MatcherEntry[], command: string): boolean {
       continue;
     }
     for (const item of entry.hooks as HookItem[]) {
-      if (typeof item?.command === "string" && item.command.includes(COMMAND_MARKER)) {
+      if (typeof item?.command === "string" && isOurCommand(item.command)) {
         item.command = command;
         replaced = true;
       }
@@ -113,9 +143,7 @@ function pruneOurCommands(config: Json, events: readonly string[]): void {
       if (!Array.isArray(entry?.hooks)) {
         return true;
       }
-      const remaining = entry.hooks.filter(
-        (item: HookItem) => !(typeof item?.command === "string" && item.command.includes(COMMAND_MARKER))
-      );
+      const remaining = entry.hooks.filter((item: HookItem) => !(typeof item?.command === "string" && isOurCommand(item.command)));
       entry.hooks = remaining;
       return remaining.length > 0;
     });
@@ -140,7 +168,7 @@ export function detectClaude(content: string | null): IntegrationState {
   if (!settings) {
     return "manual";
   }
-  const ours = CLAUDE_EVENTS.map((event) => hookCommandsIn(settings, event).filter((cmd) => cmd.includes(COMMAND_MARKER)));
+  const ours = CLAUDE_EVENTS.map((event) => hookCommandsIn(settings, event).filter(isOurCommand));
   if (ours.every((commands) => commands.length === 0)) {
     // A foreign WorktreeCreate hook REPLACES worktree creation — adding ours
     // alongside it means two competing `git worktree add`s. Hands off.
@@ -152,23 +180,11 @@ export function detectClaude(content: string | null): IntegrationState {
 
 /** Post-merge content. Throws for shapes detectClaude classifies as "manual". */
 export function mergeClaude(content: string | null): string {
-  const settings = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!settings) {
-    throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
-  }
-  settings.hooks ??= {};
-  const hooks = settings.hooks as Json;
-  if (typeof hooks !== "object" || Array.isArray(hooks)) {
-    throw new Error('.claude/settings.json has a non-object "hooks" key — fix it by hand, then retry');
-  }
+  const settings = parseForEdit(content, ".claude/settings.json");
   for (const event of CLAUDE_EVENTS) {
     const command = claudeCommandFor(event);
-    hooks[event] ??= [];
-    const entries = hooks[event] as unknown;
-    if (!Array.isArray(entries)) {
-      throw new Error(`.claude/settings.json has a non-array hooks.${event} — fix it by hand, then retry`);
-    }
-    if (!replaceOurCommands(entries as MatcherEntry[], command)) {
+    const entries = hookEntriesFor(settings, ".claude/settings.json", event);
+    if (!replaceOurCommands(entries, command)) {
       if (event === "WorktreeCreate" && hookCommandsIn(settings, event).length > 0) {
         throw new Error(
           ".claude/settings.json already has a WorktreeCreate hook — it replaces worktree creation, so two would conflict. Merge by hand."
@@ -186,10 +202,7 @@ export function mergeClaude(content: string | null): string {
  * behind; everything foreign stays verbatim. Throws only for unparseable JSON.
  */
 export function removeClaude(content: string | null): string {
-  const settings = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!settings) {
-    throw new Error(".claude/settings.json is not valid JSON — fix it by hand, then retry");
-  }
+  const settings = parseForEdit(content, ".claude/settings.json");
   pruneOurCommands(settings, CLAUDE_EVENTS);
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
@@ -212,7 +225,7 @@ export function detectCursor(content: string | null): IntegrationState {
     const value = config[key];
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   });
-  const ours = commands.filter((cmd) => cmd.includes(COMMAND_MARKER));
+  const ours = commands.filter(isOurCommand);
   if (ours.length === 0) {
     // Nothing of ours anywhere; if the key we'd write to is a script-path string,
     // we can't append a command — the user manages that script by hand.
@@ -223,17 +236,14 @@ export function detectCursor(content: string | null): IntegrationState {
 
 /** Post-merge content. Throws for shapes detectCursor classifies as "manual". */
 export function mergeCursor(content: string | null): string {
-  const config = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!config) {
-    throw new Error(".cursor/worktrees.json is not valid JSON — fix it by hand, then retry");
-  }
+  const config = parseForEdit(content, ".cursor/worktrees.json");
   const command = CURSOR_SETUP_COMMAND;
   let replaced = false;
   for (const key of CURSOR_KEYS) {
     const value = config[key];
     if (Array.isArray(value)) {
       for (let i = 0; i < value.length; i++) {
-        if (typeof value[i] === "string" && (value[i] as string).includes(COMMAND_MARKER)) {
+        if (typeof value[i] === "string" && isOurCommand(value[i] as string)) {
           value[i] = command;
           replaced = true;
         }
@@ -257,16 +267,13 @@ export function mergeCursor(content: string | null): string {
  * unparseable JSON.
  */
 export function removeCursor(content: string | null): string {
-  const config = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!config) {
-    throw new Error(".cursor/worktrees.json is not valid JSON — fix it by hand, then retry");
-  }
+  const config = parseForEdit(content, ".cursor/worktrees.json");
   for (const key of CURSOR_KEYS) {
     const value = config[key];
     if (!Array.isArray(value)) {
       continue;
     }
-    const kept = value.filter((item) => !(typeof item === "string" && item.includes(COMMAND_MARKER)));
+    const kept = value.filter((item) => !(typeof item === "string" && isOurCommand(item)));
     // undefined instead of delete (lint: no-dynamic-delete) — JSON.stringify omits it.
     config[key] = kept.length > 0 ? kept : undefined;
   }
@@ -287,7 +294,7 @@ export function detectCodex(content: string | null): IntegrationState {
   if (!config) {
     return "manual";
   }
-  const ours = hookCommandsIn(config, CODEX_EVENT).filter((cmd) => cmd.includes(COMMAND_MARKER));
+  const ours = hookCommandsIn(config, CODEX_EVENT).filter(isOurCommand);
   if (ours.length === 0) {
     // SessionStart hooks compose (all matching hooks run), so foreign hooks are
     // never a conflict — unlike Claude's WorktreeCreate.
@@ -298,21 +305,9 @@ export function detectCodex(content: string | null): IntegrationState {
 
 /** Post-merge content. Throws for shapes detectCodex classifies as "manual". */
 export function mergeCodex(content: string | null): string {
-  const config = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!config) {
-    throw new Error(".codex/hooks.json is not valid JSON — fix it by hand, then retry");
-  }
-  config.hooks ??= {};
-  const hooks = config.hooks as Json;
-  if (typeof hooks !== "object" || Array.isArray(hooks)) {
-    throw new Error('.codex/hooks.json has a non-object "hooks" key — fix it by hand, then retry');
-  }
-  hooks[CODEX_EVENT] ??= [];
-  const entries = hooks[CODEX_EVENT] as unknown;
-  if (!Array.isArray(entries)) {
-    throw new Error(`.codex/hooks.json has a non-array hooks.${CODEX_EVENT} — fix it by hand, then retry`);
-  }
-  if (!replaceOurCommands(entries as MatcherEntry[], CODEX_SETUP_COMMAND)) {
+  const config = parseForEdit(content, ".codex/hooks.json");
+  const entries = hookEntriesFor(config, ".codex/hooks.json", CODEX_EVENT);
+  if (!replaceOurCommands(entries, CODEX_SETUP_COMMAND)) {
     // No matcher: fire on every SessionStart source (startup, resume, clear, compact).
     // The command is idempotent, and a resumed session in a worktree whose DB was
     // swept must re-provision just like a cold start.
@@ -327,10 +322,7 @@ export function mergeCodex(content: string | null): string {
  * behind; everything foreign stays verbatim. Throws only for unparseable JSON.
  */
 export function removeCodex(content: string | null): string {
-  const config = content === null || content.trim() === "" ? {} : parseObject(content);
-  if (!config) {
-    throw new Error(".codex/hooks.json is not valid JSON — fix it by hand, then retry");
-  }
+  const config = parseForEdit(content, ".codex/hooks.json");
   pruneOurCommands(config, [CODEX_EVENT]);
   return `${JSON.stringify(config, null, 2)}\n`;
 }

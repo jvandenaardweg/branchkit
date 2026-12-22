@@ -52,14 +52,45 @@ export function basePendingMigrations(applied: string[] | null, defaultBranchOnD
   if (applied === null) {
     return [];
   }
-  const appliedSet = new Set(applied);
-  return defaultBranchOnDisk.filter((m) => !appliedSet.has(m));
+  return missingFrom(applied, defaultBranchOnDisk);
 }
 
-/** Migrations applied in base but missing from snapshot (snapshot is schema-behind). */
-export function migrationsBehind(baseApplied: string[], snapshotApplied: string[]): string[] {
-  const snapshot = new Set(snapshotApplied);
-  return baseApplied.filter((name) => !snapshot.has(name));
+/**
+ * The names in `expected` that are absent from `target`, in `expected`'s order — a
+ * plain set difference (`expected \ target`). Read it as "what's missing from
+ * `target`": `missingFrom(snapshotApplied, baseApplied)` is the base migrations the
+ * snapshot lacks (snapshot behind); swapping the args gives what it has extra (ahead).
+ */
+export function missingFrom(target: string[], expected: string[]): string[] {
+  const targetSet = new Set(target);
+  return expected.filter((name) => !targetSet.has(name));
+}
+
+/** A promote-blocking migration state, in the order {@link firstPromoteBlocker} checks them. */
+export type PromoteBlockerReason = "ahead" | "behind" | "behind_origin" | "pending";
+
+/**
+ * The first reason a promote is blocked, checked ahead → behind → behind-origin →
+ * pending, with that set's migration names; null when nothing blocks. The single
+ * source of the precedence that `assessMigrationStatus`'s `state`, the promote guard
+ * and the promote-safety presentation all follow.
+ */
+export function firstPromoteBlocker(
+  assessment: Pick<MigrationAssessment, "ahead" | "behind" | "behindOrigin" | "pending">
+): { migrations: string[]; reason: PromoteBlockerReason } | null {
+  if (assessment.ahead.length > 0) {
+    return { migrations: assessment.ahead, reason: "ahead" };
+  }
+  if (assessment.behind.length > 0) {
+    return { migrations: assessment.behind, reason: "behind" };
+  }
+  if (assessment.behindOrigin.length > 0) {
+    return { migrations: assessment.behindOrigin, reason: "behind_origin" };
+  }
+  if (assessment.pending.length > 0) {
+    return { migrations: assessment.pending, reason: "pending" };
+  }
+  return null;
 }
 
 const UNKNOWN_ASSESSMENT: MigrationAssessment = {
@@ -112,16 +143,7 @@ export function assessMigrationStatus({
   );
   const pending = worktreeOnDisk.filter((name) => !appliedSet.has(name));
 
-  let state: MigrationState = "in_sync";
-  if (ahead.length > 0) {
-    state = "ahead";
-  } else if (behind.length > 0) {
-    state = "behind";
-  } else if (behindOrigin.length > 0) {
-    state = "behind_origin";
-  } else if (pending.length > 0) {
-    state = "pending";
-  }
+  const blocker = firstPromoteBlocker({ ahead, behind, behindOrigin, pending });
 
   return {
     ahead,
@@ -129,7 +151,7 @@ export function assessMigrationStatus({
     behind,
     behindOrigin,
     pending,
-    promotable: ahead.length === 0 && behind.length === 0 && behindOrigin.length === 0 && pending.length === 0,
-    state,
+    promotable: blocker === null,
+    state: blocker?.reason ?? "in_sync",
   };
 }

@@ -7,7 +7,8 @@ import type { ReactNode, Ref } from "react";
  * shadcn (base-nova) card with an app-customized root — do NOT `shadcn add
  * --overwrite` blindly. The root swaps upstream's single look for the app's
  * variant/padding axes and keeps `as`/`legend` polymorphism (project-form
- * fieldsets). The header/title/… slots below are upstream.
+ * fieldsets), plus `selected` (selection ring), `elevated` (screen-shell drop shadow)
+ * and an `lg` padding. The header/title/… slots below are upstream.
  */
 
 const cardVariants = cva("text-card-foreground", {
@@ -20,8 +21,13 @@ const cardVariants = cva("text-card-foreground", {
     padding: {
       md: "p-4 [--card-spacing:--spacing(4)]",
       sm: "px-3 py-2 [--card-spacing:--spacing(3)]",
+      lg: "p-8 [--card-spacing:--spacing(8)]",
       none: "[--card-spacing:--spacing(4)]",
     },
+    /** Emphasis ring for the card the user picked elsewhere (e.g. a clicked dashboard row). */
+    selected: { true: "ring-1 ring-border-selected" },
+    /** Floating drop shadow for a screen-level shell over a backdrop (the setup wizard). */
+    elevated: { true: "shadow-[0_8px_50px_0] shadow-black/30" },
   },
   defaultVariants: {
     variant: "default",
@@ -29,25 +35,40 @@ const cardVariants = cva("text-card-foreground", {
   },
 });
 
+type CardVariantProps = VariantProps<typeof cardVariants>;
+
 /** Each variant's canonical padding; override with `padding` when a consumer needs less. */
 const VARIANT_PADDING = {
   default: "md",
   inset: "sm",
   shell: "none",
-} as const;
+} as const satisfies Record<NonNullable<CardVariantProps["variant"]>, NonNullable<CardVariantProps["padding"]>>;
 
-interface CardProps extends React.HTMLAttributes<HTMLElement>, Pick<VariantProps<typeof cardVariants>, "padding"> {
+interface CardProps extends React.HTMLAttributes<HTMLElement>, Pick<CardVariantProps, "padding"> {
+  elevated?: boolean;
+  selected?: boolean;
   as?: "div" | "fieldset" | "section";
   /** Renders a `<legend>` — use with `as="fieldset"`. */
   legend?: ReactNode;
   ref?: Ref<HTMLElement>;
-  variant?: "default" | "inset" | "shell";
+  variant?: keyof typeof VARIANT_PADDING;
 }
 
-function Card({ as: Tag = "div", children, className, legend, padding, ref, variant = "default", ...props }: CardProps) {
+function Card({
+  as: Tag = "div",
+  children,
+  className,
+  elevated = false,
+  legend,
+  padding,
+  ref,
+  selected = false,
+  variant = "default",
+  ...props
+}: CardProps) {
   return (
     <Tag
-      className={cn(cardVariants({ variant, padding: padding ?? VARIANT_PADDING[variant] }), className)}
+      className={cn(cardVariants({ variant, padding: padding ?? VARIANT_PADDING[variant], selected, elevated }), className)}
       data-slot="card"
       // The `as` union makes JSX demand an intersection of all three tags' ref types,
       // which no single Ref<T> satisfies — the public prop stays typed Ref<HTMLElement>.

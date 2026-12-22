@@ -1,8 +1,9 @@
-import { app, BrowserWindow } from "electron";
+import { app } from "electron";
 import type { AppUpdater } from "electron-updater";
 
 import { IPC, type UpdateStatus } from "../shared/api";
 import * as actionService from "./action-service";
+import { broadcastToWindows } from "./broadcast";
 import { handle } from "./ipc";
 import { getConfigStore } from "./store";
 
@@ -25,11 +26,7 @@ const statusListeners = new Set<(status: UpdateStatus) => void>();
 
 function broadcast(status: UpdateStatus): void {
   lastStatus = status;
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.updateStatus, status);
-    }
-  }
+  broadcastToWindows(IPC.updateStatus, status);
   for (const listener of statusListeners) {
     listener(status);
   }
@@ -118,7 +115,7 @@ function getUpdater(): Promise<AppUpdater> {
 }
 
 /**
- * Wire electron-updater against the GitHub Releases feed: a delayed check after launch
+ * Wire electron-updater against the desktop beta feed (`publish` in electron-builder.yml): a delayed check after launch
  * plus a periodic re-check, manual check/download/install channels, the auto-update
  * setting, and streamed status to the renderer + tray. Channels are registered in dev
  * too (unpackaged) — only the actual checks are skipped, so electron-updater itself is

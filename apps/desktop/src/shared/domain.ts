@@ -1,7 +1,8 @@
 /**
  * Shared domain types — the contract between the main process, the preload bridge,
- * and the renderer. No runtime imports here so it is safe to include from every
- * layer (including the browser renderer).
+ * and the renderer. Its only runtime code is renderer-safe (the re-exported
+ * provisioning default and the pure snapshotRebuildKind helper), so it is safe to
+ * include from every layer (including the browser renderer).
  */
 
 // ---------------------------------------------------------------------------
@@ -83,7 +84,7 @@ export interface RepoDirPick {
 export type { TestConnectionResult } from "@branchkit/node/pg-client";
 
 // ---------------------------------------------------------------------------
-// Topology (ported from apps/worktree-ui/lib/types.ts)
+// Topology
 // ---------------------------------------------------------------------------
 
 // Data-diff types are owned by @branchkit/core/data-diff (the engine runs in main,
@@ -111,6 +112,7 @@ import type {
   SqlStatement,
 } from "@branchkit/core/migration-sql";
 import type { CollationMismatch, MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
+import type { SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 // Naming/migration/provenance/drift types are owned by @branchkit/core so the read
 // side (this contract) can never drift from the write side (setDbComment / the naming
 // helpers / the migration assessment). Imported for local use and re-exported so every
@@ -137,6 +139,7 @@ export type {
   NamingSettings,
   RowDiff,
   RowDiffBucket,
+  SnapshotDataFreshness,
   SnapshotDrift,
   SqlSeverity,
   SqlStatement,
@@ -151,6 +154,8 @@ export interface BaseLikeNode {
   collationMismatch: CollationMismatch | null;
   connectionString: string;
   connections: number;
+  /** Snapshot only: whether base has rows written since the snapshot was taken; null for base. */
+  dataFreshness: SnapshotDataFreshness | null;
   drift: SnapshotDrift | null;
   exists: boolean;
   meta: DbMeta;
@@ -324,13 +329,6 @@ export interface ActionResult {
   code: 0 | 1;
   /** Failure message; present when code is 1. */
   error?: string;
-}
-
-/** Result of injecting a per-worktree connection string after a create. */
-export interface InjectionResult {
-  connectionString: string;
-  /** File that was written (file mode), if any. */
-  wroteFile?: string;
 }
 
 /**

@@ -4,7 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { DATA_DIFF_CANCELLED } from "@branchkit/core/data-diff";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { isBackupDbName } from "@branchkit/core/worktree-naming";
+import { isBackupDbName, isWorktreeCloneDbName } from "@branchkit/core/worktree-naming";
 import { backupBehindMain, listManagedDbs, setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import {
   getMainWorktreeRoot,
@@ -16,6 +16,7 @@ import {
 } from "@branchkit/node/git";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { createConnector, testConnection } from "@branchkit/node/pg-client";
+import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 import { BrowserWindow, clipboard, dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from "electron";
 
 import {
@@ -166,7 +167,7 @@ export function registerIpc(): void {
         adapter: buildMigrationAdapter(project.migration),
         connector: createConnector(project.baseConnectionString),
         getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
-        listWorktrees: () => listWorktrees(project.repoDir),
+        listWorktrees: () => listWorktreesWithTokens(project.repoDir),
         naming: project.naming,
       },
       worktreePath
@@ -181,7 +182,7 @@ export function registerIpc(): void {
     const project = requireProject(store, projectId);
     return {
       connector: createConnector(project.baseConnectionString),
-      listWorktrees: () => listWorktrees(project.repoDir),
+      listWorktrees: () => listWorktreesWithTokens(project.repoDir),
       naming: project.naming,
       projectId,
     };
@@ -226,14 +227,13 @@ export function registerIpc(): void {
       if (typeof payload?.worktreePath !== "string" || typeof payload.ref?.schema !== "string" || typeof payload.ref?.table !== "string") {
         throw new Error("worktreePath and table ref are required");
       }
-      return worktreeDataDiffRows(
-        dataDiffDeps(payload.projectId),
-        payload.worktreePath,
-        { schema: payload.ref.schema, table: payload.ref.table },
-        payload.bucket,
-        payload.offset,
-        payload.limit
-      );
+      return worktreeDataDiffRows(dataDiffDeps(payload.projectId), {
+        worktreePath: payload.worktreePath,
+        ref: { schema: payload.ref.schema, table: payload.ref.table },
+        bucket: payload.bucket,
+        offset: payload.offset,
+        limit: payload.limit,
+      });
     }
   );
 
@@ -257,7 +257,7 @@ export function registerIpc(): void {
   });
 
   // --- topology (main-process push model; the service owns the single poll) ---
-  handle(IPC.topologyGet, (_event, projectId: string) => topologyService.ensure(projectId));
+  handle(IPC.topologyGet, (_event, projectId: string) => topologyService.getAndWatch(projectId));
   handle(IPC.topologyRefresh, () => topologyService.refreshNow());
 
   // --- actions ---
@@ -336,7 +336,7 @@ export function registerIpc(): void {
   // cancel, and it must not be blocked by the one-action-at-a-time busy state.
   handle(IPC.dbSetProtected, async (_event, projectId: string, dbName: string, value: boolean) => {
     const project = requireProject(store, projectId);
-    if (typeof dbName !== "string" || !dbName.startsWith(project.naming.devDbPrefix)) {
+    if (typeof dbName !== "string" || !isWorktreeCloneDbName(dbName, project.naming)) {
       throw new Error(`refusing to change protection of "${dbName}" — not a worktree-clone database`);
     }
     await setWorktreeDbProtected(createConnector(project.baseConnectionString), project.naming, dbName, value === true);

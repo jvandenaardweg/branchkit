@@ -1,5 +1,8 @@
 # apps/desktop — Electron app (main + preload + React 19 renderer)
 
+**Beta.** The main product is the standalone CLI in `apps/cli` (`branchkit`); this app and its
+own CLI (`branchkit-desktop`) stay separate from it.
+
 Local, multi-project topology UI (React Flow). Config is stored via electron-store with
 the connection secret encrypted through `safeStorage`; the graph is derived live from
 git and Postgres catalogs. Runs locally only: IPC handlers trust the local renderer,
@@ -26,7 +29,8 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   (`graph.originFetch`); `git-watcher-service.ts` watches the active project's shared
   gitdir (recursive `fs.watch`, debounced) so external git activity — a terminal
   fetch/checkout/worktree add — refreshes the topology within ~300ms instead of the
-  next poll tick (it only observes: never runs git, never fetches; every failure
+  next poll tick (it only observes: beyond one read-only `rev-parse --git-common-dir` to locate the
+  gitdir it never runs git, never fetches; every failure
   degrades to poll-only); `migration-scan-cache.ts` caches immutable
   migration SQL scans across poll ticks; `migration-diff.ts` builds the on-demand full
   schema diff for one worktree.
@@ -48,11 +52,11 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   process-wide singleton) validating via core's `project-schema`; `repo-inspect.ts`
   (pure first-run inspection of a picked repo dir); `migration-factory.ts`.
 - **Zero-click provisioning**: `cli-config.ts` exports non-secret settings to
-  `<userData>/cli-projects.json` for the standalone CLI (**security-sensitive file**: a
+  `<userData>/cli-projects.json` for `branchkit-desktop` (**security-sensitive file**: a
   project's `injection.command` is later run via `sh -c`, so write access to it — or to
   `$BRANCHKIT_CONFIG` — is a code-execution boundary, like a repo's git hooks);
   `cli-install[-model].ts` writes
-  the `~/.local/bin/branchkit` shim; `integrations.ts` (over `@branchkit/node`'s
+  the `~/.local/bin/branchkit-desktop` shim; `integrations.ts` (over `@branchkit/node`'s
   `integration-templates` / `integration-config`) detects + merges hook config
   (`.claude/settings.json`, `.cursor/worktrees.json`, `.codex/hooks.json`) into the
   managed repo;
@@ -87,7 +91,7 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   the raw `$projectId` param — so edit/settings screens never repoint main's poll/tray.
   Promote-safety presentation comes from `@branchkit/core/promote-presentation`; do
   **not** re-derive it. UI conventions live in `.claude/rules/ui-conventions.md`.
-- `src/cli/` — the unified, Docker-free CLI (`ensure|create|drop|promote|status|removed|
+- `src/cli/` — `branchkit-desktop`, the app's own Docker-free CLI (`ensure|create|drop|promote|status|removed|
   list|refresh|backup [list|drop|restore]|orphans|sweep|hook|claude-create|claude-remove|
   codex-setup`),
   commander-based (`program.ts` routes; `commands-base.ts` holds the shared
@@ -96,8 +100,9 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   wrappers; `output.ts` renders),
   bundled to `resources/cli/branchkit.cjs` by `build:cli` (which injects the version),
   shipped in the app, and installed onto PATH via Settings → "Install command-line tool".
-  Destructive commands confirm on a TTY / take `--yes`; every command takes `--json`
-  (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
+  Destructive commands confirm on a TTY / take `--yes`; every command except the agent-hook
+  ones (`hook`, `claude-create`, `claude-remove`, `codex-setup`: fixed stdout contracts) takes
+  `--json` (stdout stays data-only, progress renders on stderr as a checklist when TTY); exit
   codes are 0 ok / 1 failed / 2 usage-or-guard-refusal. `status` and `promote` take
   `--fetch` (explicit foreground `git fetch origin` before resolving origin state;
   fetch failure = exit 1). It resolves the connection from

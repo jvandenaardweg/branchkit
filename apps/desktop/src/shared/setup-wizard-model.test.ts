@@ -4,7 +4,7 @@ import type { CliInstallStatus, IntegrationState, IntegrationStatus, Integration
 import { planWizardSteps } from "./setup-wizard-model";
 
 function cli(state: CliInstallStatus["state"]): CliInstallStatus {
-  return { installed: state === "installed", onPath: state === "installed", state, target: "~/.local/bin/branchkit" };
+  return { installed: state === "installed", onPath: state === "installed", state, target: "~/.local/bin/branchkit-desktop" };
 }
 
 function tool(toolName: IntegrationTool, state: IntegrationState, detected = false): IntegrationStatus {

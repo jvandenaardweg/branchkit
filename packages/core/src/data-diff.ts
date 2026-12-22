@@ -13,6 +13,8 @@
  * names are re-asserted here; table/column names come from the server's own
  * catalog but are still defensively quoted via {@link quoteIdent}.
  */
+import { DRIZZLE_MIGRATIONS_TABLE } from "./adapters/drizzle";
+import { PRISMA_MIGRATIONS_TABLE } from "./adapters/prisma";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
@@ -23,11 +25,11 @@ export const ROW_DIFF_CAP = 500_000;
 /** Max PKs kept per bucket for the drill-down (`truncated` marks the overflow). */
 export const PK_LIST_CAP = 5000;
 /**
- * Migration bookkeeping tables, excluded in any schema: their drift is the schema
+ * Migration bookkeeping tables (named by their adapters), excluded in any schema: their drift is the schema
  * diff's story (and promote is already guarded on it), so their rows would only
  * pollute the "base rows will be lost" headline.
  */
-export const EXCLUDED_TABLE_NAMES = new Set(["_prisma_migrations", "__drizzle_migrations"]);
+export const EXCLUDED_TABLE_NAMES = new Set([PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
 
 export const DATA_DIFF_CANCELLED = "data diff cancelled";
 

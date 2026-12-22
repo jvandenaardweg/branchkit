@@ -7,6 +7,13 @@ import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 
+/*
+ * shadcn (base-nova) input-group with app customizations — do NOT `shadcn add --overwrite`
+ * blindly; re-apply the marked blocks after diffing (`shadcn add input-group --diff`):
+ *   - `InputGroupButton` uses `text-foreground` so in-field actions read at full strength,
+ *     overriding the ghost variant's muted resting text.
+ */
+
 function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div

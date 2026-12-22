@@ -6,7 +6,9 @@ import { cva, type VariantProps } from "class-variance-authority";
 /*
  * shadcn (base-nova) badge with the app's tone system replacing the upstream
  * variant axis — do NOT `shadcn add --overwrite` blindly. Tones are status
- * colors (see globals.css); never use them for focus states.
+ * colors (see globals.css); never use them for focus states. Also adds an `sm`
+ * size (tiny cards) and a `focusable` prop (tab stop + neutral focus ring for
+ * badges that trigger a tooltip).
  */
 
 export type Tone = "amber" | "green" | "muted" | "purple" | "red";
@@ -36,7 +38,10 @@ const badgeVariants = cva("inline-flex w-fit shrink-0 items-center overflow-hidd
     size: {
       default: "gap-1 px-2 py-0.5 text-xs",
       count: "size-4 justify-center text-[10px] leading-none",
+      sm: "gap-1 px-1.5 py-px text-[10px]",
     },
+    /** A keyboard tab stop (tooltip triggers): neutral focus ring, never a status tone. */
+    focusable: { true: "outline-none focus-visible:ring-2 focus-visible:ring-ring" },
   },
   compoundVariants: [
     // A surface-3 chip melts into surface-3 rows (hover/selected); the inset ring keeps its shape.
@@ -52,12 +57,16 @@ function Badge({
   className,
   tone = "muted",
   size = "default",
+  focusable = false,
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
   return useRender({
     defaultTagName: "span",
-    props: mergeProps<"span">({ className: cn(badgeVariants({ tone, size }), className) }, props),
+    props: mergeProps<"span">(
+      { className: cn(badgeVariants({ tone, size, focusable }), className), tabIndex: focusable ? 0 : undefined },
+      props
+    ),
     render,
     state: {
       slot: "badge",

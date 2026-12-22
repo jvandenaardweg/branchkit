@@ -255,7 +255,7 @@ describe("uninstallCliShim", () => {
     writeFileSync(target, "#!/bin/sh\necho not ours\n");
 
     const status = uninstallCliShim();
-    expect(status.error).toContain("isn't a branchkit shim");
+    expect(status.error).toContain("isn't a branchkit-desktop shim");
     expect(existsSync(target)).toBe(true);
   });
 

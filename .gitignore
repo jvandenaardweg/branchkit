@@ -1,12 +1,11 @@
 node_modules/
-.next/
 dist/
 .turbo/
 out/
-# Cloudflare Wrangler local state (apps/www).
+# Cloudflare local state, types and build output (apps/www).
 .wrangler/
+.cloudflare/
 *.tsbuildinfo
-next-env.d.ts
 .env
 .env.*
 !.env.example
@@ -15,7 +14,6 @@ next-env.d.ts
 .dev.vars.*
 .DS_Store
 .claude/worktrees/
-.claude/skills/ui-ux-pro-max/scripts/__pycache__/
 # Build artifact of apps/desktop/scripts/build-cli.mjs.
 apps/desktop/resources/cli/
 # Vendored pg bundles. darwin-arm64 is committed as a DEV SEED so clones and fresh git
@@ -23,6 +21,7 @@ apps/desktop/resources/cli/
 # CI build re-vendors all platforms from scratch (the vendor script rm's the output dir).
 apps/desktop/resources/pg/*
 !apps/desktop/resources/pg/README.md
+!apps/desktop/resources/pg/licenses/
 !apps/desktop/resources/pg/darwin-arm64/
 # Vitest coverage reports.
 coverage/

@@ -1,0 +1,103 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, isLocalTargets, migrationToolName } from "./context";
+
+/** What buildContext accepts without --allow-remote: one server, and it is this machine. */
+const accepted = (url: string, env: Record<string, string | undefined> = {}): boolean => {
+  const targets = connectionTargets(url, env);
+  return targets !== null && targets.sameServer && isLocalTargets(targets);
+};
+
+describe("the base's connection string", () => {
+  it.each([
+    ['"postgres://localhost/app" # local', "postgres://localhost/app"],
+    ["postgres://localhost/app # local", "postgres://localhost/app"],
+    ["'postgres://localhost/app' ", "postgres://localhost/app"],
+    ["postgres://localhost/old\nDATABASE_URL=postgres://localhost/app\r", "postgres://localhost/app"],
+  ])("is read from an env file as a loader reads it: %j", (line, url) => {
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
+      expect(connectionCandidates({}, dir, null).filter((candidate) => candidate.source === "dotenv")).toEqual([{ source: "dotenv", url }]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("is refused when no database names can be derived from it", () => {
+    expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+  });
+});
+
+describe("detectMigration", () => {
+  const detectIn = async (...dirs: string[]) => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      for (const dir of dirs) {
+        mkdirSync(join(root, dir), { recursive: true });
+      }
+      return await detectMigration(root);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  };
+  const PRISMA_7 = "prisma/migrations/20260101000000_init";
+  const PRISMA_8 = "migrations/app/20260102T0900_init";
+
+  it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
+    const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
+    const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
+    expect(await detectIn(PRISMA_7)).toEqual(prisma7);
+    expect(await detectIn(PRISMA_8)).toEqual(prisma8);
+    expect(await detectIn(PRISMA_7, PRISMA_8)).toEqual({ ...prisma8, prisma7MigrationsPath: "prisma/migrations" });
+    expect([prisma7, prisma8, { type: "drizzle" } as const].map(migrationToolName)).toEqual(["Prisma", "Prisma 8", "Drizzle"]);
+  });
+});
+
+describe("the local-only guard", () => {
+  it.each([
+    "postgres://localhost/app",
+    "postgres://user:pw@LOCALHOST:5432/app",
+    "postgres://127.0.0.1:5433/app",
+    "postgres://[::1]:5432/app",
+    "postgres://%2Fvar%2Frun%2Fpostgresql/app",
+    "postgres:///app",
+  ])("accepts %s", (url) => {
+    expect(accepted(url)).toBe(true);
+  });
+
+  it.each([
+    "postgres://db.example.com/app",
+    "postgres://db.example.com,localhost/app",
+    "postgres://localhost,db.example.com/app",
+    "postgres://localhost/app?hostaddr=10.0.0.9",
+    "not a url",
+  ])("refuses %s", (url) => {
+    expect(accepted(url)).toBe(false);
+  });
+
+  // The driver dials the host/port PARAMETER, the pg tools the URL's own authority.
+  it.each([
+    ["SQL to the parameter's remote host", "postgres://localhost/app?host=db.example.com"],
+    ["dump/restore to the URL's remote host", "postgres://db.example.com/app?host=localhost"],
+    ["two local servers on different ports", "postgres://localhost:5432/app?port=6000"],
+    ["a socket for SQL but TCP for the tools", "postgres:///app?host=/var/run/postgresql"],
+  ])("refuses a string its two consumers read differently: %s", (_case, url) => {
+    expect(connectionTargets(url, {})?.sameServer).toBe(false);
+    expect(accepted(url)).toBe(false);
+  });
+
+  it("refuses when $PGHOST or $PGPORT would redirect only the driver", () => {
+    expect(accepted("postgres:///app", { PGHOST: "db.example.com" })).toBe(false);
+    expect(accepted("postgres://localhost/app", { PGPORT: "6000" })).toBe(false);
+    expect(accepted("postgres://localhost:6000/app", { PGPORT: "6000" })).toBe(true);
+  });
+
+  it("still reports every reachable host when the caller allows remote ones", () => {
+    expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
+  });
+});

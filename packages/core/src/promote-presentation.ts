@@ -8,7 +8,8 @@
  */
 import type { DataDiff } from "./data-diff";
 import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
-import type { MainCheckoutDrift, MigrationAssessment } from "./worktree-migrations";
+import type { SnapshotDataFreshness } from "./snapshot-freshness";
+import { firstPromoteBlocker, type MainCheckoutDrift, type MigrationAssessment } from "./worktree-migrations";
 
 export type StatusTone = "amber" | "green" | "muted" | "red";
 
@@ -35,7 +36,7 @@ export interface MigrationPillLabel {
 }
 
 /** True when every ahead migration is already committed on origin — the remedy is a pull, not a merge. */
-function aheadIsFullyMergedUpstream(migrations: MigrationStatus): boolean {
+export function aheadIsFullyMergedUpstream(migrations: MigrationStatus): boolean {
   return migrations.ahead.length > 0 && migrations.aheadMergedUpstream.length === migrations.ahead.length;
 }
 
@@ -169,7 +170,28 @@ export interface SnapshotDriftStatus {
   tone: StatusTone;
 }
 
-export function snapshotDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
+/**
+ * The snapshot's verdict against base. Schema drift (`drift`) wins: it is repaired
+ * automatically before the next clone. Otherwise, when base has rows written since the
+ * snapshot was taken (`data`, from snapshot-freshness), new clones will lack them until
+ * the snapshot is refreshed — reported even when schema drift is unknown (no adapter).
+ */
+export function snapshotDriftStatus(drift: SnapshotDrift | null, data: SnapshotDataFreshness | null = null): SnapshotDriftStatus {
+  const schema = schemaDriftStatus(drift);
+  if (data?.state === "stale" && (schema.inSync || !schema.known)) {
+    const rows = data.changedRows === 1 ? "~1 row" : `~${data.changedRows} rows`;
+    return {
+      inSync: false,
+      known: true,
+      short: "base has newer data",
+      summary: `base has newer data (${rows} written since the snapshot)`,
+      tone: "amber",
+    };
+  }
+  return schema;
+}
+
+function schemaDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
   if (!drift) {
     return { inSync: false, known: false, short: "drift unknown", summary: "drift vs base unknown", tone: "muted" };
   }
@@ -284,52 +306,54 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
   if (migrations.state === "unknown") {
     return { icon: "–", label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
   }
-  if (migrations.ahead.length > 0) {
-    if (aheadIsFullyMergedUpstream(migrations)) {
+  const blocker = firstPromoteBlocker(migrations);
+  if (blocker === null) {
+    return { icon: "✓", label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
+  }
+  const count = blocker.migrations.length;
+  switch (blocker.reason) {
+    case "ahead":
+      if (aheadIsFullyMergedUpstream(migrations)) {
+        return {
+          icon: "⛔",
+          label: `${count} merged upstream`,
+          safe: false,
+          title: `${count} migration(s) applied here are already on origin — pull the main checkout, then promote.`,
+          tone: "red",
+        };
+      }
       return {
         icon: "⛔",
-        label: `${migrations.ahead.length} merged upstream`,
+        label: `${count} ahead`,
         safe: false,
-        title: `${migrations.ahead.length} migration(s) applied here are already on origin — pull the main checkout, then promote.`,
+        title: `${count} migration(s) applied here but not on main — merge first.`,
         tone: "red",
       };
-    }
-    return {
-      icon: "⛔",
-      label: `${migrations.ahead.length} ahead`,
-      safe: false,
-      title: `${migrations.ahead.length} migration(s) applied here but not on main — merge first.`,
-      tone: "red",
-    };
+    case "behind":
+      return {
+        icon: "⛔",
+        label: `${count} missing`,
+        safe: false,
+        title: `${count} migration(s) on main missing from this worktree — promoting would regress the schema. Merge/rebase from main first.`,
+        tone: "red",
+      };
+    case "behind_origin":
+      return {
+        icon: "⛔",
+        label: `${count} behind origin`,
+        safe: false,
+        title: `${count} migration(s) committed on origin are missing from the main checkout — pull main first.`,
+        tone: "red",
+      };
+    default: // "pending"
+      return {
+        icon: "▲",
+        label: `${count} pending`,
+        safe: false,
+        title: `${count} migration(s) on disk not applied — apply migrations first.`,
+        tone: "amber",
+      };
   }
-  if (migrations.behind.length > 0) {
-    return {
-      icon: "⛔",
-      label: `${migrations.behind.length} missing`,
-      safe: false,
-      title: `${migrations.behind.length} migration(s) on main missing from this worktree — promoting would regress the schema. Merge/rebase from main first.`,
-      tone: "red",
-    };
-  }
-  if (migrations.behindOrigin.length > 0) {
-    return {
-      icon: "⛔",
-      label: `${migrations.behindOrigin.length} behind origin`,
-      safe: false,
-      title: `${migrations.behindOrigin.length} migration(s) committed on origin are missing from the main checkout — pull main first.`,
-      tone: "red",
-    };
-  }
-  if (migrations.pending.length > 0) {
-    return {
-      icon: "▲",
-      label: `${migrations.pending.length} pending`,
-      safe: false,
-      title: `${migrations.pending.length} migration(s) on disk not applied — apply migrations first.`,
-      tone: "amber",
-    };
-  }
-  return { icon: "✓", label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
 }
 
 /** A base-like DB's recorded collation version vs what the server's library actually provides (PG 15+). */
@@ -365,16 +389,7 @@ export function collationStatus(mismatch: CollationMismatch | null): { label: st
 
 /** The count of blocking migrations for a promote (ahead → behind → behind-origin → pending), or 0 if none. */
 export function blockingMigrationCount(migrations: MigrationStatus): number {
-  if (migrations.ahead.length > 0) {
-    return migrations.ahead.length;
-  }
-  if (migrations.behind.length > 0) {
-    return migrations.behind.length;
-  }
-  if (migrations.behindOrigin.length > 0) {
-    return migrations.behindOrigin.length;
-  }
-  return migrations.pending.length;
+  return firstPromoteBlocker(migrations)?.migrations.length ?? 0;
 }
 
 /**

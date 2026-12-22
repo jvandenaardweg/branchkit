@@ -1,0 +1,340 @@
+name: Release Desktop
+
+# Builds the desktop app (apps/desktop, beta) and puts it on its own release channel: one
+# GitHub prerelease, tagged `desktop-beta`, that keeps the installers of every version and the
+# feed files (latest-mac.yml, latest-linux.yml) the app's updater reads (`publish` in
+# electron-builder.yml). GitHub's "latest" release is always one of the CLI (release-cli.yml).
+
+on:
+  # By hand only, for a tag that is already pushed: see "Releasing" in CONTRIBUTING.md.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The desktop release tag to build (desktop-vX.Y.Z).
+        required: true
+        type: string
+      publish:
+        description: Put it on the beta channel. Off keeps the files on the workflow run only.
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-desktop
+  cancel-in-progress: false
+
+jobs:
+  # Intel mac pg bundles are vendored natively on the x64 runner (the vendor script
+  # runs unmodified there); build-mac consumes them alongside its own arm64 bundles.
+  # macos-15-intel is a free standard runner until Aug 2027.
+  vendor-pg-mac-x64:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      # Reject anything that isn't a desktop-vX.Y.Z tag before it reaches `ref:` below.
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing to build untrusted tag: $TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # Same guard as the build jobs: all three legs must build the exact tagged tree.
+      - name: Assert package version matches tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 16 + 18 clients
+        run: brew install postgresql@16 postgresql@18
+
+      # The vendor script has no package dependencies — no pnpm install needed here.
+      - name: Vendor darwin-x64 bundles (majors 16 + 18)
+        working-directory: apps/desktop
+        run: |
+          node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@16)/bin"
+          node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@18)/bin"
+
+      # Homebrew bottles inherit the runner OS's deployment target — surface the
+      # resulting macOS floor of the shipped tools so a jump is visible in the logs.
+      - name: Report bundle deployment targets
+        working-directory: apps/desktop
+        run: |
+          for f in resources/pg/darwin-*/*/bin/pg_dump; do
+            echo "$f:"
+            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E "platform|minos" || true
+          done
+
+      # Tarred: artifact zips drop the execute bits the bundled binaries need.
+      - name: Pack bundle artifact
+        working-directory: apps/desktop
+        run: tar -czf pg-darwin-x64.tgz -C resources/pg darwin-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pg-darwin-x64
+          path: apps/desktop/pg-darwin-x64.tgz
+          if-no-files-found: error
+          retention-days: 3
+
+  # ONE electron-builder invocation for both mac arches: separate arm64/x64 legs would
+  # each write their own latest-mac.yml and clobber the other's (electron-builder#5592);
+  # a single `--arm64 --x64` run merges both into one feed. The arm64 runner signs and
+  # notarizes both arches (codesign/notarytool are arch-agnostic).
+  build-mac:
+    needs: vendor-pg-mac-x64
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing to build untrusted tag: $TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          # Build the exact tagged tree, so package.json version == the tag.
+          ref: ${{ inputs.tag }}
+
+      # notarize: true SILENTLY skips when the APPLE_* creds are absent (good locally,
+      # unacceptable in CI). Hard-fail if any of the five signing secrets is empty.
+      # Mac-only: build-linux needs none of these.
+      - name: Require signing secrets
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing signing secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Guard against a version/tag mismatch (would publish assets under the wrong name).
+      - name: Assert package version matches tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 16 + 18 clients
+        run: brew install postgresql@16 postgresql@18
+
+      # The checkout carries the committed darwin-arm64 dev seed. The vendor script only
+      # rm's the per-major dir it writes, so drop the whole darwin tree first — a
+      # committed major that CI no longer vendors must fail the bundle assert below,
+      # not silently ship stale.
+      - name: Remove the committed pg seed
+        working-directory: apps/desktop
+        run: rm -rf resources/pg/darwin-*
+
+      - name: Vendor darwin-arm64 bundles (majors 16 + 18)
+        working-directory: apps/desktop
+        run: |
+          node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@16)/bin"
+          node scripts/vendor-pg-binaries.mjs --from "$(brew --prefix postgresql@18)/bin"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pg-darwin-x64
+          path: apps/desktop
+
+      - name: Unpack darwin-x64 bundles
+        working-directory: apps/desktop
+        run: tar -xzf pg-darwin-x64.tgz -C resources/pg && rm pg-darwin-x64.tgz
+
+      - name: Assert all four mac bundles exist
+        working-directory: apps/desktop
+        run: |
+          for dir in darwin-arm64 darwin-x64; do
+            for major in 16 18; do
+              test -x "resources/pg/$dir/$major/bin/pg_dump" || {
+                echo "::error::missing pg bundle: $dir/$major"; exit 1; }
+            done
+          done
+
+      # Same floor report as the x64 vendor job, here covering both mac arches.
+      - name: Report bundle deployment targets
+        working-directory: apps/desktop
+        run: |
+          for f in resources/pg/darwin-*/*/bin/pg_dump; do
+            echo "$f:"
+            otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -E "platform|minos" || true
+          done
+
+      # Build core/ui (the desktop dependency graph) before packaging.
+      - name: Build dependencies
+        run: pnpm turbo run build --filter=@branchkit/desktop...
+
+      # Signs, notarizes and writes the MERGED latest-mac.yml (arm64 + x64 entries).
+      - name: Package (arm64 + x64, one invocation)
+        # `--` forwards the flags to the script's trailing electron-builder unambiguously.
+        run: pnpm --filter=@branchkit/desktop dist -- --publish never --mac --arm64 --x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-dist
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+            apps/desktop/dist/*.blockmap
+            apps/desktop/dist/latest-mac.yml
+          if-no-files-found: error
+
+  # The ubuntu:22.04 container pins the glibc floor (2.35) for the vendored pg binaries
+  # regardless of what ubuntu-latest resolves to. No Apple secrets, no signing gate.
+  build-linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    steps:
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing to build untrusted tag: $TAG"
+            exit 1
+          fi
+
+      - name: Install system prerequisites
+        run: |
+          apt-get update
+          apt-get install -y curl ca-certificates gnupg git patchelf xz-utils file
+
+      - name: Install PostgreSQL 16 + 18 clients (PGDG, jammy)
+        run: |
+          install -d /usr/share/postgresql-common/pgdg
+          curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt jammy-pgdg main" > /etc/apt/sources.list.d/pgdg.list
+          apt-get update
+          apt-get install -y postgresql-client-16 postgresql-client-18
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Assert package version matches tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [[ "desktop-v$version" != "$TAG" ]]; then
+            echo "::error::apps/desktop version $version != tag $TAG"
+            exit 1
+          fi
+
+      - name: Vendor linux-x64 bundles (majors 16 + 18)
+        working-directory: apps/desktop
+        run: |
+          node scripts/vendor-pg-binaries.mjs --from /usr/lib/postgresql/16/bin
+          node scripts/vendor-pg-binaries.mjs --from /usr/lib/postgresql/18/bin
+
+      - name: Assert both linux bundles exist
+        working-directory: apps/desktop
+        run: |
+          for major in 16 18; do
+            test -x "resources/pg/linux-x64/$major/bin/pg_dump" || {
+              echo "::error::missing pg bundle: linux-x64/$major"; exit 1; }
+          done
+
+      - name: Build dependencies
+        run: pnpm turbo run build --filter=@branchkit/desktop...
+
+      - name: Package (AppImage)
+        run: pnpm --filter=@branchkit/desktop dist -- --publish never --linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: |
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/latest-linux.yml
+          if-no-files-found: error
+
+  # Runs only when both builds are done, so every platform gets a version at the same time.
+  publish:
+    needs: [build-mac, build-linux]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-dist"
+          path: dist
+          merge-multiple: true
+
+      # A prerelease that is never "latest": the CLI's installer and updates follow "latest".
+      - name: Create the beta channel, the first time
+        run: |
+          gh release view desktop-beta > /dev/null 2>&1 || gh release create desktop-beta \
+            --prerelease --latest=false --target "$GITHUB_SHA" --title "Desktop app (beta)" \
+            --notes "Installers of the Branchkit desktop app, which is in beta. The main way to use Branchkit is its CLI: see the README."
+
+      # The feed files last: until they are up, the app keeps seeing the version before.
+      - name: Upload
+        run: |
+          gh release upload desktop-beta --clobber dist/*.dmg dist/*.zip dist/*.blockmap dist/*.AppImage
+          gh release upload desktop-beta --clobber dist/latest-mac.yml dist/latest-linux.yml

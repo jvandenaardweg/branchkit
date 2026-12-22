@@ -1,0 +1,32 @@
+name: Bug
+description: Something doesn't work the way it should
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: The command you ran, what it printed, and what you expected. Take passwords out of connection strings.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Your setup
+      description: The output of `branchkit config`. It never prints the connection string.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "`branchkit --version`, `node --version`, your operating system, and whether Postgres runs in Docker"
+    validations:
+      required: true
+  - type: dropdown
+    id: product
+    attributes:
+      label: Where
+      options:
+        - The CLI
+        - The desktop app (beta)
+    validations:
+      required: true

@@ -26,11 +26,11 @@ import { EmptyState } from "@branchkit/ui/components/empty-state";
 import { Input } from "@branchkit/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@branchkit/ui/components/input-group";
 import { Label } from "@branchkit/ui/components/label";
-import { Field } from "@branchkit/ui/components/labeled-field";
+import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
-import { Select } from "@branchkit/ui/components/select-simple";
+import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { Separator } from "@branchkit/ui/components/separator";
 import { Spinner } from "@branchkit/ui/components/spinner";
 import { Switch } from "@branchkit/ui/components/switch";
@@ -121,6 +121,7 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <TooltipSection />
       <ToastSection />
       <ConfirmDialogSection />
+      <ConfirmDialogDefaultToneSection />
       <DialogSection />
       <SwatchSection />
     </Page>
@@ -168,6 +169,34 @@ function ButtonsSection() {
           </Button>
         </div>
       ))}
+      <p className="text-muted-foreground text-xs">app pairings — floating + size="pill", nav + size="row", reveal + inline</p>
+      <div className="relative h-16 overflow-hidden rounded-lg border border-border bg-card">
+        <Button className="absolute bottom-2 left-1/2 -translate-x-1/2" size="pill" variant="floating">
+          <ChevronDownIcon className="size-3.5" />
+          New lines
+        </Button>
+      </div>
+      <div className="flex w-60 flex-col gap-1">
+        <Button aria-current="page" className="w-full" size="row" variant="nav">
+          <SettingsIcon className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium">nav row (aria-current=page)</span>
+        </Button>
+        <Button className="w-full" size="row" variant="nav">
+          <TagIcon className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium">nav row</span>
+        </Button>
+      </div>
+      <div className="flex min-w-0 items-center gap-3">
+        <Button className="block min-w-0 shrink overflow-hidden text-ellipsis text-left" dir="rtl" inline size="xs" variant="reveal">
+          <bdi>/Users/you/Projects/app/worktrees/feature-branch</bdi>
+        </Button>
+        <span className="text-muted-foreground text-xs">
+          Running text with an{" "}
+          <Button inline size="sm" variant="link">
+            inline link
+          </Button>
+        </span>
+      </div>
     </Card>
   );
 }
@@ -250,6 +279,22 @@ function BadgesSection() {
         ))}
         <span className="text-muted-foreground text-xs">size="count" — fixed 16px circle for a single number/glyph</span>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {BADGE_TONES.map((tone) => (
+          <Badge key={tone} size="sm" tone={tone}>
+            {tone}
+          </Badge>
+        ))}
+        <span className="text-muted-foreground text-xs">size="sm" — tiny chip for small cards (e.g. "Detected")</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Tooltip content="focusable badges are tooltip triggers reachable by keyboard">
+          <Badge focusable tone="amber">
+            focusable
+          </Badge>
+        </Tooltip>
+        <span className="text-muted-foreground text-xs">focusable — tab stop + neutral focus ring</span>
+      </div>
       <div className="flex items-center gap-3">
         {BADGE_TONES.map((tone) => (
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs" key={tone}>
@@ -277,6 +322,13 @@ function BadgesSection() {
         <Button size="sm" variant="ghost">
           Ghost
         </Button>
+      </Notice>
+      <Notice className="flex flex-col gap-3" outline size="panel" tone="red">
+        <h2 className="font-medium text-red text-sm">Outline red notice (size="panel")</h2>
+        <p className="text-muted-foreground text-xs">Toned border only, no fill or token re-scoping — the settings danger zone.</p>
+      </Notice>
+      <Notice flush size="lg" tone="amber">
+        Flush amber notice (lg) — edge-to-edge strip under a header (square corners, bottom border only).
       </Notice>
       <Alert>
         <AlertTitle>Raw Alert (default)</AlertTitle>
@@ -495,30 +547,30 @@ function FormSection() {
     <Card>
       <SectionTitle>Input + Field</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
-        <Field hint="The description sits between the label and the control. Inputs are mono by default." label="Field with hint">
+        <LabeledField hint="The description sits between the label and the control. Inputs are mono by default." label="Field with hint">
           <Input onChange={(e) => setValue(e.target.value)} placeholder="postgres://…" value={value} />
-        </Field>
-        <Field error="This value is not valid." label="Field with error">
+        </LabeledField>
+        <LabeledField error="This value is not valid." label="Field with error">
           <Input defaultValue="bad value" />
-        </Field>
-        <Field label="Disabled">
+        </LabeledField>
+        <LabeledField label="Disabled">
           <Input disabled placeholder="derived elsewhere" />
-        </Field>
-        <Field hint="mono={false} for prose values." label="Prose input">
+        </LabeledField>
+        <LabeledField hint="mono={false} for prose values." label="Prose input">
           <Input mono={false} placeholder="My App" />
-        </Field>
+        </LabeledField>
       </div>
-      <Field hint="InputGroup: bare input + adjacent button under one border." label="Input group">
+      <LabeledField hint="InputGroup: bare input + adjacent button under one border." label="Input group">
         <InputGroup>
           <InputGroupInput readOnly value="postgres://postgres@localhost:5432/app_dev" />
           <InputGroupAddon align="inline-end">
             <InputGroupButton>copy</InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
-      </Field>
-      <Field hint="Multi-line prose; border-only focus like Input." label="Textarea">
+      </LabeledField>
+      <LabeledField hint="Multi-line prose; border-only focus like Input." label="Textarea">
         <Textarea placeholder="Notes…" />
-      </Field>
+      </LabeledField>
       <div className="flex items-center gap-2">
         <Label htmlFor="gallery-raw-label">Raw Label</Label>
         <Checkbox id="gallery-raw-label" />
@@ -591,8 +643,8 @@ function SelectSection() {
     <Card>
       <SectionTitle>Select</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
-        <Field hint="Keyboard: arrows, Enter, typeahead." label="Default variant">
-          <Select
+        <LabeledField hint="Keyboard: arrows, Enter, typeahead." label="Default variant">
+          <SimpleSelect
             onValueChange={setAdapter}
             options={[
               { label: "Prisma", value: "prisma" },
@@ -600,11 +652,11 @@ function SelectSection() {
             ]}
             value={adapter}
           />
-        </Field>
-        <Field hint="Inline variant inside a labeled shell." label="Inline variant">
+        </LabeledField>
+        <LabeledField hint="Inline variant inside a labeled shell." label="Inline variant">
           <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
             <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
-            <Select
+            <SimpleSelect
               mono={false}
               onValueChange={setInline}
               options={[
@@ -616,7 +668,7 @@ function SelectSection() {
               variant="inline"
             />
           </div>
-        </Field>
+        </LabeledField>
       </div>
     </Card>
   );
@@ -912,6 +964,12 @@ function CardsSection() {
       <Card className="p-4" variant="shell">
         <p className="text-muted-foreground text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
       </Card>
+      <Card selected variant="inset">
+        <p className="text-muted-foreground text-xs">selected — emphasis ring for the card picked elsewhere.</p>
+      </Card>
+      <Card elevated padding="lg" variant="shell">
+        <p className="text-muted-foreground text-xs">elevated + padding="lg" — the setup wizard's floating shell.</p>
+      </Card>
     </Card>
   );
 }
@@ -1095,8 +1153,34 @@ function ConfirmDialogSection() {
   );
 }
 
+function ConfirmDialogDefaultToneSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <SectionTitle>ConfirmDialog (tone default)</SectionTitle>
+      <p className="text-faint text-xs">
+        Primary confirm for reversible, no-data actions (e.g. prune stale worktrees); cancelLabel renames the dismiss button.
+      </p>
+      <Button onClick={() => setOpen(true)} variant="outline">
+        Default tone
+      </Button>
+      <ConfirmDialog
+        cancelLabel="Close"
+        confirmLabel="Prune stale"
+        description="Touches no files and no databases."
+        onConfirm={() => setOpen(false)}
+        onOpenChange={setOpen}
+        open={open}
+        title="Prune stale worktrees?"
+        tone="default"
+      />
+    </Card>
+  );
+}
+
 function DialogSection() {
   const [open, setOpen] = useState(false);
+  const [compactOpen, setCompactOpen] = useState(false);
   return (
     <Card>
       <SectionTitle>Dialog (plain, informational)</SectionTitle>
@@ -1114,6 +1198,20 @@ function DialogSection() {
             <DialogDescription>Read-only content; Esc or a click outside closes it.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
+            <DialogClose>Close</DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Button onClick={() => setCompactOpen(true)} variant="outline">
+        Open compact dialog
+      </Button>
+      <Dialog onOpenChange={setCompactOpen} open={compactOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle size="sm">Compact title (size="sm")</DialogTitle>
+            <DialogDescription>The footer below uses variant="inline": flush, left-aligned, no muted band.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter variant="inline">
             <DialogClose>Close</DialogClose>
           </DialogFooter>
         </DialogContent>

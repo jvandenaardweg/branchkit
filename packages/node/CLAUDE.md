@@ -1,8 +1,8 @@
 # packages/node — electron-free Node infrastructure
 
-Shared by the Electron main process and the standalone CLI, which must never import
-from `apps/desktop/src/main`. **This package must stay electron-free** — it is bundled
-into the standalone CLI (`build:cli`) and its smoke run fails on any electron leak; an
+Shared by the Electron main process, the app's own CLI (`branchkit-desktop`) and the
+standalone CLI (`apps/cli`). Neither CLI may import from `apps/desktop/src/main`. **This package must stay electron-free** — it is bundled
+into both CLIs (`bundle`, `build:cli`) and its smoke run fails on any electron leak; an
 oxlint override also forbids `electron` imports here. Core stays free of the `pg`
 runtime dependency; this package is where pg-composing infra lives.
 
@@ -20,17 +20,28 @@ runtime dependency; this package is where pg-composing infra lives.
   identical state everywhere. It never fetches itself; freshness comes from the
   per-project opt-in background fetch, the app's Fetch now action, or the CLI's
   explicit `--fetch` — all via `fetchOrigin`.
-- `pg-client.ts` — node-postgres `PgConnector` implementations (polling connector,
+- `pg-client.ts` — node-postgres `PgConnector` implementations (`createConnector`, `createPooledConnector`,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
   electron path resolution stays in `main/pg-tools.ts`).
+- `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
+  postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.
 - `migration-factory.ts` — `buildMigrationAdapter(settings)` mapping migration settings
   onto core's adapters.
 - `integration-templates.ts` / `integration-config.ts` — agent-hook config templates +
   detect/merge logic (`.claude/settings.json`, `.cursor/worktrees.json`,
   `.codex/hooks.json`); owns `IntegrationTool`.
+- `worktree-db-name.ts` — branch resolution shared by the app's actions and the desktop
+  CLI (refuses detached HEAD with one shared error).
+- `worktree-link.ts` — git/catalog side of core's worktree-link: reads/writes the token
+  file, `liveWorktreeTokens` (from `<common>/worktrees/*`, no git per worktree),
+  `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches, local branches),
+  `worktreeLinkState`, `linkedDbFor`, `resolveWorktreeDb`, `listedWorktreeDb` (read-only,
+  for the app's diffs). A token write that fails (read-only admin dir) degrades to unlinked.
+- `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
+  (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,
   `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
 - `testing/with-platform.ts` — test helper overriding `process.platform`.

@@ -46,6 +46,9 @@ class FakeAdapter implements MigrationAdapter {
     this.guardsPromote = guardsPromote;
     this.sqlByKey = sqlByKey;
   }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
   }
@@ -88,7 +91,6 @@ function deps(
         ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?"))
         : Promise.resolve(databases),
     listWorktrees: () => Promise.resolve(worktrees),
-    getMainWorktreeRoot: () => Promise.resolve("/repo"),
     getDefaultBranchRef: () => Promise.resolve(null),
     getLastFetchAt: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
@@ -110,6 +112,66 @@ beforeEach(() => {
 });
 
 describe("buildTopology", () => {
+  it("follows a worktree's link to its database after a branch rename, and orphans a dead link", async () => {
+    const row = (name: string, comment: Record<string, string> | null): CatalogDb => ({
+      actualCollversion: null,
+      comment: comment ? JSON.stringify(comment) : null,
+      connections: 0,
+      name,
+      recordedCollversion: null,
+      sizeBytes: 1,
+    });
+    const databases: CatalogDb[] = [
+      row("app_dev", null),
+      row("app_snap", null),
+      row("app_dev_wt_jordy_abc", { worktreeBranch: "jordy/abc", worktreePath: "/repo/wt-a", worktreeToken: "wt_aaaaaaaaaaaa" }),
+      row("app_dev_wt_gone", { worktreeToken: "wt_deaddeaddead" }),
+    ];
+    const worktrees = [
+      { branch: "main", head: "aaa", isMain: true, path: "/repo", token: null },
+      { branch: "jordy/eng-42", head: "bbb", isMain: false, path: "/repo/wt-a", token: "wt_aaaaaaaaaaaa" },
+    ];
+
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+
+    expect(graph.worktrees.map((wt) => [wt.branch, wt.dbName, wt.dbExists])).toEqual([["jordy/eng-42", "app_dev_wt_jordy_abc", true]]);
+    expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_gone"]);
+  });
+
+  it("gives a worktree no database when its derived name is another live worktree's (slug collision)", async () => {
+    const row = (name: string, comment: Record<string, string> | null): CatalogDb => ({
+      actualCollversion: null,
+      comment: comment ? JSON.stringify(comment) : null,
+      connections: 0,
+      name,
+      recordedCollversion: null,
+      sizeBytes: 1,
+    });
+    const databases = [
+      row("app_dev", null),
+      row("app_snap", null),
+      row("app_dev_wt_feat_x", { worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
+    ];
+    const worktrees = [
+      { branch: "feat/x", head: "a", isMain: false, path: "/repo/a", token: "wt_aaaaaaaaaaaa" },
+      { branch: "feat-x", head: "b", isMain: false, path: "/repo/b", token: "wt_bbbbbbbbbbbb" },
+    ];
+
+    const graph = await buildTopology(
+      deps({
+        adapter: new FakeAdapter({}, {}),
+        databases,
+        listLocalBranches: () => Promise.resolve(new Set(["feat/x", "feat-x"])),
+        worktrees,
+      })
+    );
+
+    expect(graph.worktrees.map((wt) => [wt.path, wt.dbName])).toEqual([
+      ["/repo/a", "app_dev_wt_feat_x"],
+      ["/repo/b", ""],
+    ]);
+  });
+
   it("assembles base, snapshot, backups, and worktree nodes when reachable", async () => {
     const databases: CatalogDb[] = [
       {
@@ -468,6 +530,26 @@ describe("buildTopology", () => {
     expect(graph.worktrees[0].migrations.aheadMergedUpstream).toEqual(["20260630000000_feature"]);
   });
 
+  it("reports base rows written since the snapshot on the snapshot node only", async () => {
+    const snapshotAt = "2026-06-01T00:00:00Z";
+    const databases: CatalogDb[] = [
+      { name: "app_dev", sizeBytes: 1, comment: null, connections: 1, recordedCollversion: null, actualCollversion: null, writes: "150" },
+      {
+        name: "app_snap",
+        sizeBytes: 1,
+        comment: JSON.stringify({ baseWrites: "100", snapshotAt }),
+        connections: 0,
+        recordedCollversion: null,
+        actualCollversion: null,
+        writes: "0",
+      },
+    ];
+    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
+
+    expect(graph.snapshot?.dataFreshness).toEqual({ changedRows: 50, snapshotAt, state: "stale" });
+    expect(graph.base?.dataFreshness).toBeNull();
+  });
+
   it("flags a collation version mismatch on base and snapshot when recorded and actual differ", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },
@@ -537,6 +619,7 @@ describe("buildTopology migrationDiffCounts", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve(["m1"]),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: () => null,
       readMigrationSql: () => Promise.resolve(null),

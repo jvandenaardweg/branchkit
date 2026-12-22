@@ -6,28 +6,33 @@
  */
 import { resolve } from "node:path";
 
-import type { OnEvent } from "@branchkit/core/pg-ports";
 import { findOrphanDbNames, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
   listManagedDbs,
-  listWorktreeDbs,
+  listWorktreeDbsWithMeta,
   readDbMetas,
   refreshSnapshot,
   restoreBackupDb,
   sweepOrphanDbs,
 } from "@branchkit/core/worktree-ops";
 
-import { assertPgToolsAvailable, type CommandDeps, confirmOrAbort, DEFAULT_DEPS, type Print, worktreeRecords } from "./commands-base";
+import {
+  assertPgToolsAvailable,
+  type CommandArgs,
+  type CommandDeps,
+  confirmOrAbort,
+  contextFor,
+  DEFAULT_DEPS,
+  type Print,
+  worktreeRecords,
+} from "./commands-base";
 import type { CliContext } from "./context";
 
 /** Args shared by every project-targeted command. */
-export interface ServerCommandArgs {
-  json: boolean;
-  onEvent?: OnEvent;
+export interface ServerCommandArgs extends CommandArgs {
   repo?: string;
-  url?: string;
 }
 
 async function projectContext(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; startDir: string }> {
@@ -76,11 +81,14 @@ export async function runBackupList(args: ServerCommandArgs, deps: CommandDeps =
 
 /** Drop one backup database. Core refuses anything that isn't backup-named. */
 export async function runBackupDrop(
-  args: ServerCommandArgs & { name: string },
+  args: ServerCommandArgs & { name: string; yes: boolean },
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
   const { cli } = await projectContext(args, deps);
+  if (!(await confirmOrAbort(deps, `This permanently DROPS the backup database "${args.name}".`, args.yes))) {
+    return;
+  }
   await dropBackupDb(cli.ctx, args.name);
   print(args.json ? JSON.stringify({ dropped: args.name }) : `dropped backup ${args.name}`);
 }
@@ -94,7 +102,7 @@ export async function runBackupRestore(
   const { cli } = await projectContext(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${args.name}" (the current base is preserved as a new backup first).`;
-  if (!(await confirmOrAbort(deps, print, prompt, args.yes))) {
+  if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
   await restoreBackupDb(cli.ctx, args.name, cli.mainWorktreeRoot);
@@ -107,10 +115,19 @@ async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promi
   // record is the primary root, so the context doesn't run a second listing.
   const startDir = resolve(args.repo ?? process.cwd());
   const records = await worktreeRecords(deps, startDir);
-  const cli = await deps.buildCliContext(startDir, args.url, args.onEvent, records[0] ? { mainWorktreeRoot: records[0].path } : undefined);
-  const names = await listWorktreeDbs(cli.ctx.connector, cli.entry.naming);
+  const cli = await contextFor(deps, startDir, records[0]?.path, args);
+  const [dbs, { context }] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
   const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
-  return { cli, orphans: findOrphanDbNames(names, branches, cli.entry.naming) };
+  const links = { liveTokens: new Set(context.liveWorktrees.keys()), metas: dbs.map((db) => [db.name, db.meta] as const) };
+  return {
+    cli,
+    orphans: findOrphanDbNames(
+      dbs.map((db) => db.name),
+      branches,
+      cli.entry.naming,
+      links
+    ),
+  };
 }
 
 export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
@@ -147,7 +164,7 @@ export async function runSweep(
       print(name);
     }
   }
-  if (!(await confirmOrAbort(deps, print, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
+  if (!(await confirmOrAbort(deps, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
     return;
   }
   const result = await sweepOrphanDbs(cli.ctx, orphans);

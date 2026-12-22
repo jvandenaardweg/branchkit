@@ -73,7 +73,7 @@ export function uninstallCliShim(): CliInstallStatus {
   if (parseShimCliPath(content) === null) {
     return {
       ...getCliInstallStatus(),
-      error: `Left ${target} in place — it isn't a branchkit shim. Remove it manually if you meant to.`,
+      error: `Left ${target} in place — it isn't a branchkit-desktop shim. Remove it manually if you meant to.`,
     };
   }
   try {

@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // behavior is covered by its own tests).
 const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
-  createPollingConnector: vi.fn(),
+  createDbLock: vi.fn(),
+  createPooledConnector: vi.fn(),
   databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
@@ -14,7 +15,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
 vi.mock("./pg-client", () => ({
-  createPollingConnector: mocks.createPollingConnector,
+  createDbLock: mocks.createDbLock,
+  createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
@@ -27,7 +29,7 @@ const CONNECTOR = { connector: true } as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.createPollingConnector.mockReturnValue(CONNECTOR);
+  mocks.createPooledConnector.mockReturnValue(CONNECTOR);
   mocks.buildMigrationAdapter.mockReturnValue({ adapter: true });
   mocks.serverMajorVersion.mockResolvedValue(16);
   mocks.runnerDumpRestore.mockResolvedValue(undefined);
@@ -44,7 +46,9 @@ describe("createLazyPgToolRunner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith(CONNECTOR);
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, signal, 16, {
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
+      serverMajor: 16,
+      signal,
       sourceSizeBytes: expect.any(Function),
     });
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
@@ -71,7 +75,7 @@ describe("createLazyPgToolRunner", () => {
     await tools.dumpRestore("a", "b", () => {});
 
     mocks.databaseSizeBytes.mockResolvedValue(42);
-    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][4] as {
+    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][2] as {
       sourceSizeBytes: (db: string) => Promise<number | null>;
     };
     await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
@@ -91,9 +95,11 @@ describe("createWorktreeOpsContext", () => {
 
   it("assembles the connector, lazy tools, naming, adapter and event sink into one context", async () => {
     const onSnapshotRebuildStart = () => {};
+    const withLock = () => {};
+    mocks.createDbLock.mockReturnValue(withLock);
     const { connector, ctx } = createWorktreeOpsContext({ ...OPTS, onSnapshotRebuildStart });
 
-    expect(mocks.createPollingConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
+    expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, OPTS.pool);
     expect(connector).toBe(CONNECTOR);
     expect(ctx.connector).toBe(CONNECTOR);
     expect(ctx.naming).toBe(OPTS.naming);
@@ -101,10 +107,13 @@ describe("createWorktreeOpsContext", () => {
     expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(OPTS.migration);
     expect(ctx.onEvent).toBe(OPTS.onEvent);
     expect(ctx.onSnapshotRebuildStart).toBe(onSnapshotRebuildStart);
+    expect(mocks.createDbLock).toHaveBeenCalledWith(CONNECTION);
+    expect(ctx.withLock).toBe(withLock);
 
     // The tools are the lazy runner over this same connector and root.
     await ctx.tools.dumpRestore("a", "b", () => {});
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, undefined, 16, {
+    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
+      serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
   });

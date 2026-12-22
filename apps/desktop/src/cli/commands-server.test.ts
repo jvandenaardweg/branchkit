@@ -14,7 +14,7 @@ describe("runRefresh", () => {
 
     await runRefresh({ json: false }, deps, print);
 
-    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap" }]);
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
     expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
     expect(lines).toEqual(["snapshot ready: app_snap"]);
   });
@@ -99,12 +99,27 @@ describe("runBackupDrop", () => {
     pg.dbs.add("app_dev_bak_20260101000000");
     const { print, lines } = collectPrint();
 
-    await runBackupDrop({ json: false, name: "app_dev_bak_20260101000000" }, deps, print);
+    await runBackupDrop({ json: false, name: "app_dev_bak_20260101000000", yes: false }, deps, print);
     expect(pg.dbs.has("app_dev_bak_20260101000000")).toBe(false);
     expect(lines).toEqual(["dropped backup app_dev_bak_20260101000000"]);
 
-    await expect(runBackupDrop({ json: false, name: "app_wt_feature_foo" }, deps, () => {})).rejects.toThrow(/not a backup database/);
-    await expect(runBackupDrop({ json: false, name: "app_dev" }, deps, () => {})).rejects.toThrow(/not a backup database/);
+    await expect(runBackupDrop({ json: false, name: "app_wt_feature_foo", yes: true }, deps, () => {})).rejects.toThrow(
+      /not a backup database/
+    );
+    await expect(runBackupDrop({ json: false, name: "app_dev", yes: true }, deps, () => {})).rejects.toThrow(/not a backup database/);
+  });
+
+  it("confirms before dropping and leaves the backup on decline", async () => {
+    const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+    seedServer(pg);
+    pg.dbs.add("app_dev_bak_20260101000000");
+    const { print, lines } = collectPrint();
+
+    await runBackupDrop({ json: false, name: "app_dev_bak_20260101000000", yes: false }, deps, print);
+
+    expect(calls).toContainEqual(["confirm", expect.stringContaining('DROPS the backup database "app_dev_bak_20260101000000"'), false]);
+    expect(pg.dbs.has("app_dev_bak_20260101000000")).toBe(true);
+    expect(lines).toEqual([]); // "aborted." goes to stderr, never stdout
   });
 });
 
@@ -131,7 +146,7 @@ describe("runBackupRestore", () => {
     declined.pg.dbs.add("app_dev_bak_20260101000000");
     const aborted = collectPrint();
     await runBackupRestore({ json: false, name: "app_dev_bak_20260101000000", yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines).toEqual(["aborted."]);
+    expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.applied.get("app_dev")).toBeUndefined(); // untouched
 
     const { deps, pg } = fakeDeps();
@@ -206,7 +221,7 @@ describe("runSweep", () => {
     seedWorktreeDb(declined.pg, "app_wt_gone");
     const aborted = collectPrint();
     await runSweep({ json: false, yes: false }, declined.deps, aborted.print);
-    expect(aborted.lines[aborted.lines.length - 1]).toBe("aborted.");
+    expect(aborted.lines).not.toContain("aborted.");
     expect(declined.pg.dbs.has("app_wt_gone")).toBe(true);
 
     const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
@@ -224,7 +239,7 @@ describe("json edge paths", () => {
     seedServer(dropCase.pg);
     dropCase.pg.dbs.add("app_dev_bak_20260101000000");
     const dropOut = collectPrint();
-    await runBackupDrop({ json: true, name: "app_dev_bak_20260101000000" }, dropCase.deps, dropOut.print);
+    await runBackupDrop({ json: true, name: "app_dev_bak_20260101000000", yes: true }, dropCase.deps, dropOut.print);
     expect(JSON.parse(dropOut.lines[0])).toEqual({ dropped: "app_dev_bak_20260101000000" });
 
     const sweepCase = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });

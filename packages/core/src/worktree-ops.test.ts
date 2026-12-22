@@ -6,7 +6,7 @@ import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
 import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
-import type { NamingConfig } from "./worktree-naming";
+import { defaultNamingForBase, devDbNameForBranch, type NamingConfig } from "./worktree-naming";
 import {
   assertNamingSafe,
   backupBase,
@@ -16,6 +16,7 @@ import {
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  linkWorktreeDb,
   listManagedDbs,
   listWorktreeDbsWithMeta,
   listWorktreeDbs,
@@ -52,6 +53,9 @@ class FakeAdapter implements MigrationAdapter {
   constructor(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
     this.onDisk = onDisk;
     this.appliedByDb = appliedByDb;
+  }
+  hasMigrationsSource(): Promise<boolean> {
+    return Promise.resolve(true);
   }
   listOnDiskMigrations(dir: string): Promise<string[]> {
     return Promise.resolve(this.onDisk[dir] ?? []);
@@ -92,6 +96,34 @@ describe("listWorktreeDbs", () => {
 });
 
 describe("createWorktreeDb", () => {
+  it("refuses the bare dev prefix an empty branch slug derives, before any clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    const bare = devDbNameForBranch("ñ/é", NAMING);
+    expect(bare).toBe("app_dev_wt_");
+
+    await expect(createWorktreeDb(ctx, bare)).rejects.toSatisfy(isRefusalError);
+    await expect(ensureWorktreeDb(ctx, bare)).rejects.toThrow(/no letters or digits/);
+    expect(pg.dbs.has(bare)).toBe(false);
+  });
+
+  it("refuses a branch-derived name that lands in the backup namespace", async () => {
+    // Base ending in `_dev` puts `<base>_bak_` inside the dev prefix `<stem>_dev_`.
+    const naming = defaultNamingForBase("myapp_dev");
+    const pg = new FakePg();
+    pg.dbs.add("myapp_dev");
+    pg.dbs.add(naming.snapshotDbName);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = naming;
+    const dbName = devDbNameForBranch("bak/20260101000000", naming);
+    expect(dbName).toBe("myapp_dev_bak_20260101000000");
+
+    await expect(ensureWorktreeDb(ctx, dbName)).rejects.toThrow(/reserved for promote backups/);
+    expect(pg.dbs.has(dbName)).toBe(false);
+  });
+
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
@@ -120,7 +152,7 @@ describe("createWorktreeDb", () => {
 
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
-    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap" });
+    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap_next" });
     expect(logText(events)).toMatch(/snapshot drifted/);
     // Clone should carry the refreshed (m1,m2) history.
     expect(pg.applied.get("app_dev_wt_x")).toEqual(["m1", "m2"]);
@@ -135,7 +167,7 @@ describe("createWorktreeDb", () => {
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.dbs.has("app_snap")).toBe(true);
-    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap" });
+    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap_next" });
     expect(logText(events)).toMatch(/snapshot "app_snap" missing/);
   });
 
@@ -179,6 +211,132 @@ describe("ensureWorktreeDb", () => {
     await ensureWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+  });
+
+  it("records the worktree link on a fresh clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ clonedFrom: "app_snap", ...LINK });
+  });
+
+  it("links an existing database without touching its data", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", worktreeRemovedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", ...LINK });
+    expect(pg.sqlLog.some((s) => s.includes("TEMPLATE"))).toBe(false);
+  });
+});
+
+describe("the snapshot lock", () => {
+  it("keeps the database another process created while this one waited, and says that it waited", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+    const keys: string[] = [];
+    ctx.withLock = (key, fn, onWait) => {
+      keys.push(key);
+      onWait();
+      pg.dbs.add("app_snap");
+      pg.dbs.add("app_dev_wt_x");
+      return fn();
+    };
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(keys).toEqual(["branchkit:app_snap"]);
+    expect(pg.dumps).toEqual([]);
+    expect(pg.sqlLog.some((s) => s.startsWith("DROP") || s.includes("TEMPLATE"))).toBe(false);
+    expect(events.filter((event) => event.step === "wait-snapshot").map((event) => event.type)).toEqual(["step:start", "step:done"]);
+  });
+
+  it("is taken once by an operation that also rebuilds the snapshot", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+    let held = false;
+    ctx.withLock = async (_key, fn) => {
+      expect(held).toBe(false);
+      held = true;
+      const result = await fn();
+      held = false;
+      return result;
+    };
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+    await refreshSnapshot(ctx);
+    pg.dbs.add("app_dev_bak_20260101000000");
+    await restoreBackupDb(ctx, "app_dev_bak_20260101000000", "/main");
+
+    expect(held || events.some((event) => event.step === "wait-snapshot")).toBe(false);
+  });
+});
+
+const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeToken: "wt_aaaaaaaaaaaa" };
+
+describe("createWorktreeDb link", () => {
+  it("keeps the worktree link across a re-clone", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject(LINK);
+  });
+
+  it("keeps a detached worktree's link (no branch)", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.comments.get("app_dev_wt_x")).not.toHaveProperty("worktreeBranch");
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
+  });
+});
+
+describe("linkWorktreeDb", () => {
+  it("skips the write when the link is current", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await linkWorktreeDb(ctx, "app_dev_wt_x", LINK);
+
+    expect(pg.sqlLog.some((s) => s.startsWith("COMMENT"))).toBe(false);
+  });
+
+  it("drops a stale branch when re-linked detached", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { ...LINK, protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+
+    await linkWorktreeDb(ctx, "app_dev_wt_x", { worktreePath: "/w/feat", worktreeToken: LINK.worktreeToken });
+
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({
+      protectedAt: "2026-01-01T00:00:00.000Z",
+      worktreePath: "/w/feat",
+      worktreeToken: LINK.worktreeToken,
+    });
   });
 });
 
@@ -343,6 +501,20 @@ describe("parseDbMeta", () => {
 });
 
 describe("setWorktreeDbProtected", () => {
+  it("writes provenance as an E'' literal so quotes and backslashes round-trip", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    const tricky = String.raw`it's a \path\ "quoted"`;
+    pg.comments.set("app_dev_wt_x", { clonedFrom: tricky });
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
+
+    const sql = pg.sqlLog.find((s) => s.startsWith("COMMENT ON DATABASE"));
+    expect(sql).toContain(" IS E'");
+    expect(sql).toContain("it''s");
+    expect((await readDbMeta(pg, "app_dev_wt_x")).clonedFrom).toBe(tricky);
+  });
+
   it("merges the pin into existing provenance and unpin removes only the pin", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
@@ -478,6 +650,14 @@ describe("listManagedDbs", () => {
     // A non-pin comment and no comment both read as unpinned.
     expect(managed.find((d) => d.name === "app_dev_wt_x_shadow")?.pinned).toBe(false);
     expect(managed.find((d) => d.name === "app_snap")?.pinned).toBe(false);
+  });
+
+  it("includes a staging copy an interrupted snapshot refresh left behind", async () => {
+    const pg = new FakePg();
+    for (const n of ["app_dev", "app_snap", "app_snap_next"]) {
+      pg.dbs.add(n);
+    }
+    expect((await listManagedDbs(pg, NAMING)).map((d) => d.name)).toEqual(["app_snap", "app_snap_next"]);
   });
 });
 
@@ -619,8 +799,91 @@ describe("refreshSnapshot", () => {
     await refreshSnapshot(ctx);
 
     expect(pg.dbs.has("app_snap")).toBe(true);
-    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap" });
+    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap_next" });
     expect(pg.comments.get("app_snap")).toHaveProperty("snapshotAt");
+  });
+
+  it("is rebuilt before a clone when it was taken of another base that derives the same name", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.comments.set("app_snap", { clonedFrom: "app" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+    expect(pg.comments.get("app_snap")).toMatchObject({ clonedFrom: "app_dev" });
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_y");
+    expect(pg.dumps).toHaveLength(1);
+  });
+
+  it("is kept when it does not say which base it was taken of, as one made before that was recorded", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.dumps).toEqual([]);
+  });
+
+  it("builds into a staging database and swaps it in, leaving no staging database behind", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.applied.set("app_dev", ["m1", "m2"]);
+    pg.applied.set("app_snap", ["m1"]);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await refreshSnapshot(ctx);
+
+    expect(pg.dbs.has("app_snap_next")).toBe(false);
+    expect(pg.applied.get("app_snap")).toEqual(["m1", "m2"]);
+    const drop = pg.sqlLog.findIndex((s) => s.startsWith('DROP DATABASE IF EXISTS "app_snap" '));
+    const rename = pg.sqlLog.indexOf('ALTER DATABASE "app_snap_next" RENAME TO "app_snap";');
+    expect(drop).toBeGreaterThan(-1);
+    expect(rename).toBeGreaterThan(drop);
+  });
+
+  it("keeps the current snapshot when the copy fails", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
+    pg.dumpRestore = () => Promise.reject(new Error("pg_restore exited with code 1"));
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    let started = false;
+    ctx.onSnapshotRebuildStart = () => {
+      started = true;
+    };
+
+    await expect(refreshSnapshot(ctx)).rejects.toThrow(/pg_restore/);
+
+    expect(pg.dbs.has("app_snap")).toBe(true);
+    expect(pg.comments.get("app_snap")).toEqual({ snapshotAt: "2026-01-01T00:00:00.000Z" });
+    expect(started).toBe(false);
+  });
+
+  it("stamps base's row-write counter, read before the copy", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.writes.set("app_dev", 1234n);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await refreshSnapshot(ctx);
+
+    expect(pg.comments.get("app_snap")).toMatchObject({ baseWrites: "1234" });
+  });
+
+  it("refuses when the staging name would collide with the dev prefix", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    ctx.naming = { ...NAMING, devDbPrefix: "app_n", snapshotDbName: "app" };
+
+    await expect(refreshSnapshot(ctx)).rejects.toThrow(/staging name "app_next" collides/);
   });
 });
 
@@ -673,6 +936,17 @@ describe("dropBackupDb", () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     await expect(dropBackupDb(ctx, "app_dev_wt_x")).rejects.toThrow(/not a backup database/);
+  });
+
+  it("refuses a pinned backup and leaves it in place", async () => {
+    const pg = new FakePg();
+    const name = "app_dev_bak_20260101000000";
+    pg.dbs.add(name);
+    pg.comments.set(name, { protectedAt: "2026-01-01T00:00:00.000Z" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropBackupDb(ctx, name)).rejects.toThrow(/protected \(pinned\)/);
+    expect(pg.dbs.has(name)).toBe(true);
   });
 
   it("drops a valid backup database", async () => {
@@ -859,6 +1133,7 @@ describe("backupBehindMain", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.reject(new Error("disk read failed")),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),
@@ -971,6 +1246,18 @@ describe("promoteWorktreeDb — guard", () => {
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/nothing to promote/);
   });
 
+  it("refuses when the main checkout's migrations source is missing, instead of assessing [] as in sync", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({}, { app_dev_wt_x: [] });
+    adapter.hasMigrationsSource = () => Promise.resolve(false);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/no readable migrations/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
+    expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
+  });
+
   it("throws when the source's applied migrations cannot be read", async () => {
     const pg = new FakePg();
     seed(pg);
@@ -979,11 +1266,30 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/could not read applied migrations from "app_dev_wt_x"/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toSatisfy(isRefusalError);
   });
 });
 
 describe("promoteWorktreeDb — success", () => {
   const paths = { source: "app_dev_wt_x", worktreePath: "/wt", mainWorktreePath: "/main" };
+
+  it("re-checks the guard after the preservation backup and refuses if the source drifted meanwhile", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.applied.set("app_dev", ["m1"]);
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
+    // Second read (the re-check) sees a migration applied to the source mid-promote.
+    let reads = 0;
+    adapter.listAppliedMigrations = () => Promise.resolve(++reads === 1 ? ["m1"] : ["m1", "m2"]);
+    const { ctx } = makeCtx(pg, adapter);
+
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
+    expect(reads).toBe(2);
+    expect(pg.dumps).toEqual([]); // base never replaced
+    expect(pg.dbs.has("app_dev")).toBe(true);
+  });
 
   it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass source -> base", async () => {
     const pg = new FakePg();
@@ -1002,7 +1308,7 @@ describe("promoteWorktreeDb — success", () => {
     // The only dump/restore is source -> base; backup + snapshot are TEMPLATE clones of base.
     expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_dev" }]);
     expect(pg.sqlLog.some((s) => s.includes(`CREATE DATABASE "${backup}" TEMPLATE "app_dev"`))).toBe(true);
-    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap" TEMPLATE "app_dev"'))).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev"'))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
     // assertPromoteSafe passes [worktreePath, mainWorktreePath] as journalDirs for the source.
     expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/wt", "/main"]);
@@ -1089,6 +1395,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
       migrateCommand: null,
       migrationsRelativePath: null,
       listOnDiskMigrations: () => Promise.resolve([]),
+      hasMigrationsSource: () => Promise.resolve(true),
       listMigrationsOnRef: () => Promise.resolve([]),
       migrationsDir: (d) => d,
       readMigrationSql: () => Promise.resolve(null),

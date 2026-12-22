@@ -21,7 +21,7 @@ debugging (nothing consumes it programmatically).
 Bundled majors: **16** (servers <= 16) and **18** (servers 17-18).
 
 **Every shipped bundle is vendored in CI at release time
-(`.github/workflows/release-build.yml`)** — uniform provenance and automatic
+(`.github/workflows/release-desktop.yml`)** — uniform provenance and automatic
 openssl/krb5 CVE pickup on every release. The `darwin-arm64` tree is additionally
 **committed as a dev seed** so clones and fresh git worktrees can run
 refresh/backup/promote without setup; it never ships — the mac release leg deletes the
@@ -57,5 +57,20 @@ workflow prints each bundle's `LC_BUILD_VERSION minos` for inspection). Users on
 older macOS than that floor keep create/drop/list/topology but get a clear bundled-tool
 error from refresh/backup/promote.
 
-The source PostgreSQL install can be removed afterwards. PostgreSQL's license permits
-redistribution.
+The source PostgreSQL install can be removed afterwards.
+
+## Licenses
+
+The bundles contain unmodified builds of other projects (only their library paths are
+rewritten). Their license texts are in [`licenses/`](licenses), which also ships in the app:
+
+| Files | Project | License |
+|---|---|---|
+| `pg_dump`, `pg_restore`, `libpq` | [PostgreSQL](https://www.postgresql.org/ftp/source/) | PostgreSQL License |
+| `libcrypto`, `libssl` | [OpenSSL](https://github.com/openssl/openssl) | Apache-2.0 |
+| `libkrb5`, `libk5crypto`, `libkrb5support`, `libgssapi_krb5`, `libcom_err` | [MIT Kerberos](https://kerberos.org/dist/) | MIT and others, see the text |
+| `liblz4` | [LZ4](https://github.com/lz4/lz4) | BSD-2-Clause |
+| `libzstd` | [Zstandard](https://github.com/facebook/zstd) | BSD-3-Clause |
+| `libintl` | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | LGPL-2.1-or-later |
+
+A Linux bundle can hold more libraries than these: check its `lib/` before a release.

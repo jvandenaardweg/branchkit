@@ -1,9 +1,10 @@
 import { ToggleGroup, ToggleGroupItem } from "@branchkit/ui/components/toggle-group";
+import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ReactNode } from "react";
 
 interface SegmentedControlProps<T extends string> {
-  /** Label/hint wiring (from a Field/SettingRow) — the root is a non-labelable group, so name it via aria-labelledby. */
+  /** Label/hint wiring (from a LabeledField/SettingRow) — the root is a non-labelable group, so name it via aria-labelledby. */
   "aria-describedby"?: string;
   "aria-labelledby"?: string;
   className?: string;
@@ -11,7 +12,7 @@ interface SegmentedControlProps<T extends string> {
   /** Rendered inside the shell before the options (e.g. a "Show" label cell). */
   leading?: ReactNode;
   onValueChange: (value: T) => void;
-  options: ReadonlyArray<{ label: ReactNode; value: T }>;
+  options: ReadonlyArray<ControlOption<T, ReactNode>>;
   value: T;
 }
 

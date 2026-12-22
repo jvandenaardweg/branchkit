@@ -23,6 +23,7 @@ import { cn } from "@branchkit/ui/lib/utils";
 import type { MigrationStatus } from "@shared/domain";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
+import { plural } from "../lib/plural";
 import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
 export type { MainCheckoutDriftStatus, PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
@@ -122,7 +123,7 @@ export function RoleBadge({ info, label, tone }: { info: string; label: string; 
   // Focusable so keyboard users can open the explanation (Base UI tooltips open on focus).
   return (
     <Tooltip content={info}>
-      <Badge className="self-start outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} tone={tone}>
+      <Badge className="self-start" focusable tone={tone}>
         {label}
         <InfoIcon className="size-3 opacity-70" />
       </Badge>
@@ -148,7 +149,7 @@ export function WorktreeStatusDot({ dbExists }: { dbExists: boolean }) {
 
 /** Human label for the active connection count, e.g. "12 connections active". */
 export function connectionsActiveLabel(count: number): string {
-  return `${count} connection${count === 1 ? "" : "s"} active`;
+  return `${count} connection${plural(count)} active`;
 }
 
 /**
@@ -176,7 +177,7 @@ export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migra
   return (
     <Tooltip content={safety.title}>
       {/* The "N ahead" status drops its icon — it reads as noise beside the count; the red tone already carries the severity. */}
-      <Badge className="outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} tone={safety.tone}>
+      <Badge focusable tone={safety.tone}>
         {migrations.ahead.length > 0 ? null : <StatusToneIcon className="size-3" state={migrations.state} tone={safety.tone} />}
         {safety.label}
       </Badge>
@@ -198,13 +199,7 @@ export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migr
   // focusable so the same explanation opens on keyboard focus.
   return (
     <Tooltip content={safety.title}>
-      <Badge
-        aria-label={safety.title}
-        className="outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        size="count"
-        tabIndex={0}
-        tone={safety.tone}
-      >
+      <Badge aria-label={safety.title} focusable size="count" tone={safety.tone}>
         {count}
       </Badge>
     </Tooltip>

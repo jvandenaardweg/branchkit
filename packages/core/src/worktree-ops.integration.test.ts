@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
+import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -146,6 +147,31 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
   );
 
   it(
+    "refreshSnapshot swaps the new copy in and records base's writes, so later writes read as stale",
+    async () => {
+      const { ctx } = makeCtx();
+      // Statistics reach pg_stat_database when the writing backend flushes them (at
+      // the latest when it exits) — wait for them rather than race them.
+      const settle = async (predicate: () => Promise<boolean>): Promise<void> => {
+        for (let i = 0; i < 50 && !(await predicate()); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      };
+      await settle(async () => Number(await readDbWriteCount(connector, "itest_base")) >= 3);
+      await refreshSnapshot(ctx);
+      await refreshSnapshot(ctx); // over an existing snapshot: drop + rename
+      expect(await dbExists("itest_snap_next")).toBe(false);
+      expect(await widgetCount("itest_snap")).toBe(3);
+      expect(await readSnapshotDataFreshness(connector, NAMING)).toMatchObject({ state: "fresh" });
+
+      await run("itest_base", "INSERT INTO widget VALUES (4), (5);");
+      await settle(async () => (await readSnapshotDataFreshness(connector, NAMING))?.state === "stale");
+      expect(await readSnapshotDataFreshness(connector, NAMING)).toMatchObject({ changedRows: 2, state: "stale" });
+    },
+    TIMEOUT
+  );
+
+  it(
     "createWorktreeDb clones the snapshot's data and stamps provenance",
     async () => {
       const { ctx } = makeCtx();
@@ -216,6 +242,9 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       expect(await widgetCount("itest_snap")).toBe(5);
       expect(await readDbMeta(connector, "itest_base")).toMatchObject({ promotedFrom: "itest_dev_promote" });
       expect(await readDbMeta(connector, "itest_dev_promote")).toHaveProperty("lastPromotedAt");
+      // The restore's own writes into base must not make the new snapshot read as stale.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(await readSnapshotDataFreshness(connector, NAMING)).toMatchObject({ state: "fresh" });
     },
     TIMEOUT
   );

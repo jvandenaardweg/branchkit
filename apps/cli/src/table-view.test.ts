@@ -1,0 +1,113 @@
+import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+
+import { buildTree, type RenderOptions, snapshotSync, tableView, type TreeDb } from "./tree";
+
+const naming = defaultNamingForBase("shop_development");
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+const ago = (hours: number): string => new Date(NOW - hours * 3_600_000).toISOString();
+const GB = 1024 ** 3;
+
+const dbs = buildTree({
+  catalog: [
+    { meta: {}, name: "shop_development", sizeBytes: 2.4 * GB },
+    { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: 2 * GB },
+    { meta: { clonedAt: ago(14 * 24), clonedFrom: "shop_snapshot" }, name: "shop_dev_me_5f6376", sizeBytes: 2.4 * GB },
+    {
+      meta: { clonedAt: ago(21 * 24), clonedFrom: "shop_snapshot" },
+      name: "shop_dev_feat_report_data",
+      sizeBytes: 1.8 * GB,
+    },
+  ],
+  checkpoints: [],
+  currentDb: "shop_development",
+  naming,
+  worktrees: [
+    { branch: "main", isMain: true, path: "/Users/me/Projects/shop" },
+    { branch: "me/5f6376", isMain: false, path: "/Users/me/.grok/build-desktop/worktrees/shop/5f6376" },
+  ],
+});
+const branch = dbs.find((db) => db.name === "shop_dev_me_5f6376");
+if (branch) {
+  branch.migrations = {
+    ...assessMigrationStatus({ applied: ["a", "b"], dbExists: true, mainOnDisk: ["a"], worktreeOnDisk: ["a", "b"] }),
+    guarded: true,
+  };
+}
+
+const options: RenderOptions = {
+  color: false,
+  columns: 100,
+  home: "/Users/me",
+  naming,
+  now: NOW,
+  project: "shop",
+  server: "localhost:5432",
+};
+
+describe("tableView", () => {
+  it("still fits a chain of forks deeper than the name column on a narrow terminal", () => {
+    const names = Array.from({ length: 14 }, (_, index) => `shop_dev_${index}`);
+    const chain = buildTree({
+      catalog: [
+        { meta: {}, name: "shop_development", sizeBytes: GB },
+        { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: GB },
+        ...names.map((name, index) => ({ meta: { clonedFrom: names[index - 1] ?? "shop_snapshot" }, name, sizeBytes: GB })),
+      ],
+      checkpoints: [],
+      currentDb: null,
+      naming,
+      worktrees: [],
+    });
+    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(16);
+  });
+
+  it("lines every row up under the column titles, with the worktree last", () => {
+    const view = tableView(dbs, options);
+    const columnAt = (title: string): number => view.columns.indexOf(title);
+
+    expect(view.columns.split(/\s{2,}/)).toEqual(["DATABASE", "SIZE", "AGE", "STATUS", "WORKTREE"]);
+    const rows = view.rows.map((row) => row.text);
+    for (const row of rows) {
+      expect(row.slice(columnAt("WORKTREE") - 2, columnAt("WORKTREE"))).toBe("  ");
+    }
+    // Where you are is the interactive gutter's ⌂, not a status.
+    expect(rows[0]).not.toContain("here");
+    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
+    expect(rows[3].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
+    expect(rows[2].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
+  });
+
+  it("cuts the worktree path, never the status, to fit the terminal", () => {
+    const rows = tableView(dbs, options).rows.map((row) => row.text);
+
+    for (const row of rows) {
+      expect(row.length).toBeLessThanOrEqual(100);
+    }
+    expect(rows[2]).toContain("▲ 1 not on main");
+    expect(rows[2]).toContain("…");
+  });
+});
+
+describe("snapshotSync", () => {
+  const snapshot = dbs.find((db) => db.role === "snapshot") as TreeDb;
+  const sync = (fields: Partial<TreeDb>): string | undefined => snapshotSync({ ...snapshot, ...fields })?.text;
+
+  it("says whether the snapshot matches base: schema first, then data written since", () => {
+    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
+      "✓ in sync"
+    );
+    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
+      "▲ base has newer data (~42 rows)"
+    );
+    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 2 } })).toBe(
+      "▲ 2 behind base"
+    );
+  });
+
+  it("counts current data as in sync when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
+    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ in sync");
+    expect(sync({ freshness: null, snapshotDrift: null })).toBeUndefined();
+  });
+});

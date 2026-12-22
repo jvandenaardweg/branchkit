@@ -2,7 +2,9 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
-import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, migrationsBehind } from "@branchkit/core/worktree-migrations";
+import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import { assignWorktreeDbs } from "@branchkit/core/worktree-link";
+import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findOrphanDbNames,
@@ -22,6 +24,7 @@ import type {
   MainCheckoutStatus,
   MigrationStatus,
   OrphanNode,
+  SnapshotDataFreshness,
   SnapshotDrift,
   TopologyGraph,
   WorktreeNode,
@@ -37,12 +40,14 @@ export interface TopologyDeps {
   getDefaultBranchRef(worktreePath: string): Promise<string | null>;
   /** FETCH_HEAD mtime (epoch ms) — how fresh the origin-tracking state is; null when never fetched. */
   getLastFetchAt(repoDir: string): Promise<number | null>;
-  getMainWorktreeRoot(): Promise<string>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
   listDatabases(): Promise<CatalogDb[]>;
   /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
-  listWorktrees(): Promise<WorktreeInfo[]>;
+  /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
+  listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
+  /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
+  listLocalBranches?: () => Promise<Set<string> | undefined>;
   naming: NamingConfig;
   /** Read a file's content on a git ref (for hash-based adapters reading a committed migration journal). */
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
@@ -72,19 +77,23 @@ async function snapshotDrift(
     return null;
   }
   return {
-    ahead: migrationsBehind(snapshotApplied, baseApplied).length,
-    behind: migrationsBehind(baseApplied, snapshotApplied).length,
+    ahead: missingFrom(baseApplied, snapshotApplied).length,
+    behind: missingFrom(snapshotApplied, baseApplied).length,
   };
+}
+
+interface MigrationStatusInput {
+  dbExists: boolean;
+  dbName: string;
+  journalDirs: readonly string[] | undefined;
+  mainOnDisk: string[];
+  originMigrations: string[] | undefined;
+  worktreeOnDisk: string[];
 }
 
 async function migrationStatusFor(
   deps: TopologyDeps,
-  dbExists: boolean,
-  dbName: string,
-  mainOnDisk: string[],
-  worktreeOnDisk: string[],
-  journalDirs: readonly string[] | undefined,
-  originMigrations: string[] | undefined
+  { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }: MigrationStatusInput
 ): Promise<MigrationStatus> {
   const applied = dbExists ? await deps.adapter.listAppliedMigrations(deps.connector, dbName, journalDirs) : null;
   const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, originMigrations, worktreeOnDisk });
@@ -131,15 +140,24 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   let error: string | undefined;
   // Stage 1: the two independent data sources — the Postgres catalog and git's
   // worktree list — with the same per-source degradation as before.
-  const [databases, worktrees] = await Promise.all([
+  const [databases, worktrees, localBranches] = await Promise.all([
     deps.listDatabases().catch((err) => {
       reachable = false;
       error = err instanceof Error ? err.message : "Postgres is unreachable";
       return [] as CatalogDb[];
     }),
     deps.listWorktrees().catch(() => [] as WorktreeInfo[]),
+    deps.listLocalBranches?.().catch(() => undefined),
   ]);
   const byName = new Map(databases.map((db) => [db.name, db]));
+  // Which database each worktree has: the one linked to it (so a renamed branch keeps
+  // its database), else the one its branch derives — core's rule, as the CLIs apply it.
+  const listed = worktrees.map((wt) => ({ ...wt, token: "token" in wt ? (wt.token ?? null) : null }));
+  const metas = databases.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name }));
+  const dbByWorktreePath = new Map(
+    [...assignWorktreeDbs(listed, metas, deps.naming, localBranches)].map(([dbName, wt]) => [wt.path, dbName])
+  );
+  const liveTokens = new Set(listed.flatMap((wt) => (wt.token === null ? [] : [wt.token])));
 
   const baseDb = byName.get(baseDbName);
   const snapshotDb = byName.get(snapshotDbName);
@@ -193,10 +211,11 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       ? { defaultBranch: baseRef, drift: mainCheckoutDrift(mainOnDisk, defaultBranchMigrations), lastFetchedAt }
       : null;
 
-  const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null): BaseLikeNode => ({
+  const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null, dataFreshness: SnapshotDataFreshness | null): BaseLikeNode => ({
     collationMismatch: detectCollationMismatch(db.recordedCollversion, db.actualCollversion),
     connectionString: deps.connectionStringForDb(db.name),
     connections: db.connections,
+    dataFreshness,
     drift: nodeDrift,
     exists: true,
     meta: parseDbMeta(db.comment),
@@ -204,8 +223,10 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     sizeLabel: formatSize(db.sizeBytes),
   });
 
-  const base = baseDb ? makeBaseLike(baseDb, null) : null;
-  const snapshot = snapshotDb ? makeBaseLike(snapshotDb, drift) : null;
+  const base = baseDb ? makeBaseLike(baseDb, null, null) : null;
+  const snapshot = snapshotDb
+    ? makeBaseLike(snapshotDb, drift, snapshotDataFreshness(parseDbMeta(snapshotDb.comment), baseDb?.writes ?? null))
+    : null;
 
   // Deliberately no per-backup migration lookups here: backups accumulate without
   // bound, so anything per-backup would open one connection each on EVERY poll tick.
@@ -230,7 +251,8 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const orphans: OrphanNode[] = findOrphanDbNames(
     databases.map((db) => db.name),
     claimedBranches,
-    deps.naming
+    deps.naming,
+    { liveTokens, metas: metas.map((db) => [db.name, db.meta] as const) }
   ).map((name) => {
     const db = byName.get(name) as CatalogDb;
     return {
@@ -249,13 +271,15 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
 
   const worktreeNodes: WorktreeNode[] = await Promise.all(
     linkedWorktrees.map(async (wt): Promise<WorktreeNode> => {
-      const dbName = wt.branch ? devDbNameForBranch(wt.branch, deps.naming) : "";
+      // No database yet: the name it would get — unless another worktree holds that name (none).
+      const derived = wt.branch ? devDbNameForBranch(wt.branch, deps.naming) : "";
+      const dbName = dbByWorktreePath.get(wt.path) ?? (byName.has(derived) ? "" : derived);
       const db = dbName ? byName.get(dbName) : undefined;
       const dbExists = Boolean(db);
       const worktreeOnDisk = await deps.adapter.listOnDiskMigrations(wt.path);
       const journalDirs = mainWorktree ? [wt.path, mainWorktree.path] : [wt.path];
       const [migrations, gitInfo] = await Promise.all([
-        migrationStatusFor(deps, dbExists, dbName, mainOnDisk, worktreeOnDisk, journalDirs, originMigrations),
+        migrationStatusFor(deps, { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
       const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);

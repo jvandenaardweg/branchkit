@@ -8,6 +8,10 @@ import type * as React from "react";
  * Mirrors the alert-dialog part structure/styling but keeps Base UI Dialog's
  * light-dismiss (Esc + outside click) and dialog role. Confirmations stay on
  * AlertDialog/ConfirmDialog (rule 8).
+ *
+ * App customizations — do NOT `shadcn add --overwrite` blindly:
+ *   - DialogFooter `variant="inline"`: a flush, start-aligned button row (no muted band).
+ *   - DialogTitle `size="sm"`: the app's compact dialog title (text-sm).
  */
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -71,11 +75,13 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
+function DialogFooter({ className, variant = "default", ...props }: React.ComponentProps<"div"> & { variant?: "default" | "inline" }) {
   return (
     <div
       className={cn(
         "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 group-data-[size=sm]/dialog-content:grid group-data-[size=sm]/dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
+        // App: inline footer — buttons sit in the content flow, left-aligned, without the band.
+        variant === "inline" && "mx-0 mb-0 justify-start border-0 bg-transparent p-0 pt-1 sm:justify-start",
         className
       )}
       data-slot="dialog-footer"
@@ -84,8 +90,18 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("font-medium text-base", className)} data-slot="dialog-title" {...props} />;
+function DialogTitle({
+  className,
+  size = "default",
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title> & { size?: "default" | "sm" }) {
+  return (
+    <DialogPrimitive.Title
+      className={cn("font-medium text-base", size === "sm" && "text-sm", className)}
+      data-slot="dialog-title"
+      {...props}
+    />
+  );
 }
 
 function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {

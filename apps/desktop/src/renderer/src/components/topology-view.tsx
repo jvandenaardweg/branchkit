@@ -27,7 +27,7 @@ import { ActivityLogContext, TopologyViewContext, type TopologyViewContextValue,
 import { useToast } from "./ui/toast";
 
 /**
- * Fire-and-forget pin toggle shared by the header's orphans popover and the detail pane.
+ * Fire-and-forget pin toggle for the overview's orphans card and the detail pane.
  * Main re-polls and pushes a fresh graph after the write, so success lands via the normal
  * topology update — but a FAILURE must not be silent: the user believes the database is
  * protected while a later sweep would still drop it.

@@ -156,7 +156,7 @@ describe("topology-service", () => {
     expect(h.state.broadcasts).toEqual([]);
   });
 
-  it("coalesces an ensure() with an in-flight poll into a single build", async () => {
+  it("coalesces an getAndWatch() with an in-flight poll into a single build", async () => {
     let builds = 0;
     const d = deferred<TopologyGraph>();
     const h = makeService({
@@ -169,7 +169,7 @@ describe("topology-service", () => {
 
     h.svc.start();
     await flush(); // poll's build is now in flight
-    const ensured = h.svc.ensure("p1"); // e.g. the renderer's topology:get on mount/switch
+    const ensured = h.svc.getAndWatch("p1"); // e.g. the renderer's topology:get on mount/switch
     await flush();
     expect(builds).toBe(1);
 
@@ -460,16 +460,16 @@ describe("subscribeActiveProject", () => {
     expect(seen).toEqual(["p2"]);
   });
 
-  it("fires when ensure() repoints internally, but not for the already-active project", async () => {
+  it("fires when getAndWatch() repoints internally, but not for the already-active project", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
     h.svc.start();
     await flush();
     const seen: Array<string | null> = [];
     h.svc.subscribeActiveProject((id) => seen.push(id));
 
-    await h.svc.ensure("p3");
+    await h.svc.getAndWatch("p3");
     expect(seen).toEqual(["p3"]);
-    await h.svc.ensure("p3");
+    await h.svc.getAndWatch("p3");
     expect(seen).toEqual(["p3"]);
   });
 
@@ -500,6 +500,7 @@ describe("withCachedApplied", () => {
       },
       listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
       listOnDiskMigrations: () => Promise.resolve(["on-disk"]),
+      hasMigrationsSource: () => Promise.resolve(true),
       migrationsDir: (dir) => `${dir}/prisma/migrations`,
       readMigrationSql: () => Promise.resolve("SELECT 1;"),
     };

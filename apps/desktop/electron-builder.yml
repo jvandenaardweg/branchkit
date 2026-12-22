@@ -32,12 +32,14 @@ mac:
   notarize: true
   # Bundled pg_dump / pg_restore for exactly the arch being built (the ${arch} macro
   # keeps a darwin-x64 tree out of the arm64 artifact and vice versa). Vendored in CI
-  # (release-build.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
+  # (release-desktop.yml) / by a local `pnpm vendor:pg`; darwin-arm64 is additionally
   # committed as a dev seed, but releases always re-vendor over it.
   extraResources:
     - from: resources/pg/darwin-${arch}
       to: pg/darwin-${arch}
       filter: ["**/*"]
+    - from: resources/pg/licenses
+      to: pg/licenses
   # No arch pins: a local `dist` builds the host arch; CI passes `--arm64 --x64` in ONE
   # electron-builder invocation so latest-mac.yml carries both arches (separate legs
   # would clobber each other's feed — electron-builder#5592). Zip must stay alongside
@@ -53,6 +55,8 @@ linux:
     - from: resources/pg/linux-${arch}
       to: pg/linux-${arch}
       filter: ["**/*"]
+    - from: resources/pg/licenses
+      to: pg/licenses
   # AppImage only: the Linux format with first-class electron-updater auto-update
   # (latest-linux.yml).
   target:
@@ -76,12 +80,9 @@ electronFuses:
   # electron-builder skips signing, and the fuse flip otherwise leaves a broken
   # ad-hoc signature (SIGKILL at launch). A real signing step later re-signs anyway.
   resetAdHocDarwinSignature: true
-# electron-updater feed (GitHub Releases).
+# electron-updater feed: the fixed `desktop-beta` prerelease, which release-desktop.yml
+# uploads to. Not the github provider: that follows the repository's "latest" release, which
+# is always one of the CLI.
 publish:
-  provider: github
-  owner: jvandenaardweg
-  repo: pg-worktrees
-  # releaseType: release (not the default `draft`): release-please already publishes the
-  # release, and electron-publish REFUSES to upload to a published release when it expects
-  # a draft ("existing type not compatible with publishing type").
-  releaseType: release
+  provider: generic
+  url: https://github.com/jvandenaardweg/branchkit/releases/download/desktop-beta

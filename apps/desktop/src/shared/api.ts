@@ -211,7 +211,7 @@ export type UpdateStatus =
   | { state: "downloaded"; version: string; releaseNotes: string | null }
   | { state: "error"; message: string };
 
-/** Install state of the `branchkit` PATH shim (the disk is the source of truth). */
+/** Install state of the `branchkit-desktop` PATH shim (the disk is the source of truth). */
 export interface CliInstallStatus {
   /** Present when an install attempt failed; human-readable with a manual fallback. */
   error?: string;
@@ -224,7 +224,7 @@ export interface CliInstallStatus {
    * (or is foreign) — reinstalling overwrites it.
    */
   state: "installed" | "not-installed" | "stale" | "unavailable";
-  /** Absolute shim path (~/.local/bin/branchkit). */
+  /** Absolute shim path (~/.local/bin/branchkit-desktop). */
   target: string;
 }
 
@@ -337,10 +337,10 @@ export interface Api {
    */
   cancelAction(runId: string): void;
   cli: {
-    /** Write (or repair) the ~/.local/bin/branchkit shim; returns the fresh status. */
+    /** Write (or repair) the ~/.local/bin/branchkit-desktop shim; returns the fresh status. */
     install(): Promise<CliInstallStatus>;
     status(): Promise<CliInstallStatus>;
-    /** Remove the ~/.local/bin/branchkit shim (a foreign file is left in place); returns the fresh status. */
+    /** Remove the ~/.local/bin/branchkit-desktop shim (a foreign file is left in place); returns the fresh status. */
     uninstall(): Promise<CliInstallStatus>;
   };
   /**

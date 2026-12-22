@@ -8,7 +8,18 @@ import type { PgConnector } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
 export interface DbMeta {
+  /**
+   * On the snapshot: base's cumulative row-write counter (pg_stat_database
+   * inserted + updated + deleted) read just before the snapshot was copied, so
+   * later writes to base can be detected without reading base itself.
+   */
+  baseWrites?: string;
+  /** On a checkpoint database: its label (the slug the user saved it under). */
+  checkpointName?: string;
+  /** On a checkpoint database: the worktree DB it is a save point of. */
+  checkpointOf?: string;
   clonedAt?: string;
+  /** The database this one was copied from; on the snapshot, the base it was taken of. */
   clonedFrom?: string;
   /**
    * On a worktree DB: when it was last promoted into base. Unlike base's
@@ -25,13 +36,25 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
+  /** On a worktree DB: the branch its worktree had when the link was last written. */
+  worktreeBranch?: string;
+  /** On a worktree DB: its worktree's root directory when the link was last written. */
+  worktreePath?: string;
   /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
   worktreeRemovedAt?: string;
+  /**
+   * On a worktree DB: the token of the worktree it belongs to — the link that survives
+   * branch renames and worktree moves (see worktree-link.ts).
+   */
+  worktreeToken?: string;
 }
 
 /** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
  * anything else so a foreign comment can't inject unexpected types readers trust. */
 const DB_META_KEYS = [
+  "baseWrites",
+  "checkpointName",
+  "checkpointOf",
   "clonedAt",
   "clonedFrom",
   "lastPromotedAt",
@@ -42,7 +65,10 @@ const DB_META_KEYS = [
   "restoredFrom",
   "shadowOf",
   "snapshotAt",
+  "worktreeBranch",
+  "worktreePath",
   "worktreeRemovedAt",
+  "worktreeToken",
 ] as const satisfies readonly (keyof DbMeta)[];
 
 /** Copy only the known DbMeta keys whose value is a string. Provenance is read back as
@@ -84,8 +110,10 @@ export function parseDbMeta(comment: string | null): DbMeta {
  */
 export async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta): Promise<void> {
   assertSafeIdentifier("database name", dbName);
-  const json = JSON.stringify(meta).replace(/'/g, "''");
-  await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS '${json}';`));
+  // An E'' literal escapes backslashes itself, so the JSON (whose escapes are
+  // backslashes) round-trips whatever the server's standard_conforming_strings is.
+  const literal = JSON.stringify(meta).replace(/\\/g, "\\\\").replace(/'/g, "''");
+  await connector.withClient("postgres", (client) => client.query(`COMMENT ON DATABASE "${dbName}" IS E'${literal}';`));
 }
 
 /** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */

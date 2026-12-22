@@ -13,8 +13,9 @@ import { gitCommonDir, invalidateRepoStateCaches } from "@branchkit/node/git";
  * and for platforms/filesystems where watching fails — every error path here degrades
  * to poll-only, never to a crash.
  *
- * Invariants: the watcher only receives fs events — it never runs git (no lock
- * contention) and never fetches ("never fetch implicitly" holds; it merely OBSERVES the
+ * Invariants: the watcher only receives fs events — apart from one read-only
+ * `git rev-parse --git-common-dir` to locate the gitdir when arming, it never runs git
+ * (no lock contention) and never fetches ("never fetch implicitly" holds; it merely OBSERVES the
  * user's fetch). The app's own git activity also lands here; that needs no suppression
  * because refreshNow coalesces concurrent triggers and unchanged graphs never push.
  * Factory-over-ports like topology/fetch-service so debounce and re-arm logic are

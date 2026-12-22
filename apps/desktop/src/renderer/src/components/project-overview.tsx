@@ -153,7 +153,7 @@ function SnapshotOverviewCard({
   const now = useNow();
   const snapshot = graph.snapshot;
   const rebuilding = graph.snapshotState?.status === "rebuilding";
-  const drift = snapshotDriftStatus(snapshot?.drift ?? null);
+  const drift = snapshotDriftStatus(snapshot?.drift ?? null, snapshot?.dataFreshness ?? null);
   return (
     <Card variant="inset">
       <NodeCardHeader label="Snapshot" name={snapshot?.name ?? naming.snapshotDbName} onOpen={() => onSelect("snapshot")} />

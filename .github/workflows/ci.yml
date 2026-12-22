@@ -58,6 +58,28 @@ jobs:
       - name: Test (with coverage thresholds)
         run: pnpm turbo run test:coverage --cache-dir=.turbo
 
+      # The CLI has no coverage thresholds, so the step above skips it. Its end-to-end
+      # suite skips itself without pg_dump, which must not pass for a green run here.
+      - name: Test the CLI
+        run: |
+          pg_dump --version
+          pnpm --filter=@branchkit/cli test
+
+      - name: Bundle the CLI and install it
+        env:
+          BRANCHKIT_INSTALL_URL: file://${{ github.workspace }}/apps/cli/dist
+        run: |
+          pnpm --filter=@branchkit/cli bundle
+          HOME="$RUNNER_TEMP/home" sh apps/cli/dist/latest/download/install.sh
+
+      # The lowest version install.sh accepts. The bundle script starts the CLI it built.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bundle and start the CLI on Node 22
+        run: node apps/cli/scripts/bundle.mjs
+
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
   # script / electron-builder regressions long before a release build.

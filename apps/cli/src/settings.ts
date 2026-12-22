@@ -1,0 +1,107 @@
+/**
+ * What `branchkit init` saves: one file in the repo's SHARED git directory, so every
+ * worktree reads the same settings and the connection string (password included) can
+ * never be committed. Optional — without it everything is resolved as in ./context.
+ */
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, posix, relative } from "node:path";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
+import { connectionStringSchema, injectionSchema } from "@branchkit/core/project-schema";
+import { gitCommonDir } from "@branchkit/node/git";
+
+export interface CliSettings {
+  /** Set when setup was run with --allow-remote for this very connection string. */
+  allowRemote?: boolean;
+  injection: InjectionSettings;
+  /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
+  pgBinDir?: string;
+  /** The base database's connection string. */
+  url: string;
+}
+
+const SETTINGS_FILENAME = "branchkit.json";
+
+/**
+ * The settings file as a person is shown it: `.git/branchkit.json` in the main checkout, where that
+ * path leads to it. A linked worktree's `.git` is a file, so there it is the whole path.
+ */
+export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrimary: boolean): string {
+  const inside = relative(mainWorktreeRoot, path);
+  return !inPrimary || inside.startsWith("..") || isAbsolute(inside) ? path : inside;
+}
+
+export async function settingsPath(repoDir: string): Promise<string> {
+  const commonDir = await gitCommonDir(repoDir);
+  if (commonDir === null) {
+    throw new RefusalError(
+      `${repoDir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
+    );
+  }
+  return join(commonDir, SETTINGS_FILENAME);
+}
+
+/** The saved settings, or null when setup never ran. A file that no longer validates is refused, never half-used. */
+export function readSettings(path: string): CliSettings | null {
+  if (!existsSync(path)) {
+    return null;
+  }
+  const invalid = (reason: string): RefusalError =>
+    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`);
+  let parsed: Partial<CliSettings>;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CliSettings>;
+  } catch {
+    throw invalid("not JSON");
+  }
+  const url = connectionStringSchema.safeParse(parsed?.url);
+  if (!(url.success && url.data)) {
+    throw invalid(url.success ? "no connection string" : url.error.issues[0].message);
+  }
+  const injection = injectionSchema.safeParse(parsed.injection);
+  // Only file injection is ever saved here: command mode would run a shell string from this file.
+  if (!injection.success || injection.data.mode !== "file") {
+    throw invalid(injection.success ? "unsupported env settings" : injection.error.issues[0].message);
+  }
+  return {
+    allowRemote: parsed.allowRemote === true ? true : undefined,
+    injection: injection.data,
+    pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
+    url: url.data,
+  };
+}
+
+/** Save atomically, readable by the user alone: the connection string carries a password. */
+export function writeSettings(path: string, settings: CliSettings): void {
+  const staging = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(staging, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+    chmodSync(staging, 0o600);
+    renameSync(staging, path);
+  } finally {
+    rmSync(staging, { force: true });
+  }
+}
+
+/** Injection settings for an env file and variable; `file` null means "whichever env file the worktree has". */
+export function injectionFor(file: string | null, key: string): InjectionSettings {
+  return file === null
+    ? { ...DEFAULT_INJECTION, key }
+    : {
+        autoDetect: false,
+        format: basename(file) === ".envrc" ? "shell" : "dotenv",
+        key,
+        mode: "file",
+        targetFile: file && posix.normalize(file),
+      };
+}
+
+/** Why `file`/`key` can't be used, or null when they can. */
+export function injectionProblem(file: string | null, key: string): string | null {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+    return `"${key}" is not a valid variable name`;
+  }
+  const result = injectionSchema.safeParse(injectionFor(file, key));
+  return result.success ? null : result.error.issues[0].message;
+}

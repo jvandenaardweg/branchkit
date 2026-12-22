@@ -1,0 +1,500 @@
+/**
+ * Matching by value, not by name: find every setting in a checkout's env files that leads
+ * to this project's databases, whatever the variable is called, and point it at another
+ * one. Covers URLs (`DIRECT_URL`, `jdbc:postgresql://…`) and separate parts (`PGDATABASE`,
+ * `DB_NAME` beside a `DB_HOST`), in every package of a monorepo. A setting that names
+ * another database (`shop_test`) or another server is never touched.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
+
+import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
+import type { InjectionSettings } from "@branchkit/core/injection-settings";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+
+/** One `KEY=value` line of an env file. */
+interface Entry {
+  end: number;
+  key: string;
+  line: number;
+  start: number;
+  value: string;
+}
+
+/** A setting that leads to one of the project's databases. */
+export interface EnvRef extends Entry {
+  /** The database it names. */
+  database: string;
+  /** The env file, relative to the checkout. */
+  file: string;
+}
+
+/** Which settings count as "this project": its server, and its base and branch databases. */
+export interface Family {
+  host: string;
+  naming: NamingConfig;
+  port: number;
+}
+
+export function familyOf(connectionString: string, naming: NamingConfig): Family {
+  const { host, port } = pgConnectionParams(connectionString);
+  return { host: normalHost(decodeURIComponent(host)), naming, port };
+}
+
+export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+/** One spelling for this machine; a URL that names no host means it too. */
+export const normalHost = (host: string): string =>
+  host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase();
+
+/** The base, or any branch database: a copied or older env file can name another branch's. */
+export const isProjectDb = (naming: NamingConfig, database: string): boolean =>
+  database === naming.baseDbName || database.startsWith(naming.devDbPrefix);
+
+// scheme (1), credentials, host:port (2), database (3)
+const PG_URL = /^((?:jdbc:)?postgres(?:ql)?(?:\+\w+)?:\/\/(?:[^/?#]*@)?)([^/?#@]*)\/([^/?#]+)/i;
+const HOST_PARAMETER = /[?&](?:host|hostaddr|port|dbname)=/i;
+const NAME_KEY = /^(.*?)(?:PGDATABASE|(?:PG_|POSTGRES_)?(?:DATABASE|DB)_NAME|DB_DATABASE|POSTGRES_(?:DB|DATABASE)|PG_(?:DB|DATABASE))$/i;
+
+/** Whether a URL says in full which database it leads to: no variable or parameter decides the server or the name. */
+function namesDatabase(value: string): boolean {
+  const match = value.match(PG_URL);
+  return match !== null && !`${match[2]}${match[3]}`.includes("$") && !HOST_PARAMETER.test(value);
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The project database a URL leads to, or null. */
+function urlDatabase(value: string, family: Family): string | null {
+  const match = value.match(PG_URL);
+  // Host/port/dbname parameters override the URL itself, differently per client: not ours to judge.
+  if (!match || HOST_PARAMETER.test(value)) {
+    return null;
+  }
+  const at = match[2].match(/^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/);
+  const database = safeDecode(match[3]);
+  const sameServer = at !== null && normalHost(safeDecode(at[1])) === family.host && (Number(at[2]) || 5432) === family.port;
+  return sameServer && isProjectDb(family.naming, database) ? database : null;
+}
+
+/**
+ * The project database `key=value` names, or null. A bare name only counts in a variable
+ * that holds a database name, and only while the host and port beside it are ours.
+ */
+export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
+  const fromUrl = urlDatabase(value, family);
+  const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
+  if (fromUrl !== null || prefix === undefined || !isProjectDb(family.naming, value)) {
+    return fromUrl;
+  }
+  for (const [name, sibling] of siblings) {
+    const part = name.toUpperCase().match(/^(.*?)(?:PG|POSTGRES_|PG_|DB_|DATABASE_)(HOST|PORT)$/);
+    if (part?.[1] === prefix && (part[2] === "HOST" ? normalHost(sibling) !== family.host : Number(sibling) !== family.port)) {
+      return null;
+    }
+  }
+  return value;
+}
+
+/** `value` leading to `database` instead, everything else in it (credentials, parameters) kept. */
+export function redirected(value: string, database: string): string {
+  return PG_URL.test(value)
+    ? value.replace(PG_URL, (_all, head: string, server: string) => `${head}${server}/${encodeURIComponent(database)}`)
+    : database;
+}
+
+function parseEntries(text: string): Entry[] {
+  const entries: Entry[] = [];
+  for (const [line, content] of text.split("\n").entries()) {
+    const head = content.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=[ \t]*/);
+    if (head) {
+      const rest = content.slice(head[0].length);
+      const quoted = rest.match(/^(["'`])(.*?)\1/);
+      const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/, "").trimEnd();
+      const start = head[0].length + (quoted ? 1 : 0);
+      entries.push({ end: start + value.length, key: head[1], line, start, value });
+    }
+  }
+  return entries;
+}
+
+const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "out", "target", "vendor", "venv", "coverage"]);
+const MAX_DEPTH = 4;
+
+/** Every env file of a checkout, relative to it, shallowest first. Templates (`.env.example`) and other checkouts inside it are left out. */
+export function envFiles(root: string): string[] {
+  const files: string[] = [];
+  let level = [root];
+  for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const dir of level) {
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => a.name.localeCompare(b.name));
+      } catch {
+        continue;
+      }
+      if (dir !== root && entries.some((entry) => entry.name === ".git")) {
+        continue;
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          if (!(entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name))) {
+            next.push(join(dir, entry.name));
+          }
+        } else if (/^\.env(?:rc|\..+)?$/.test(entry.name) && !/\.(?:example|sample|template|dist|defaults?|bak|vault)$/.test(entry.name)) {
+          files.push(relative(root, join(dir, entry.name)));
+        }
+      }
+    }
+    level = next;
+  }
+  return files;
+}
+
+function readText(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** What the env file at `path` sets `key` to (the last line wins, as in every loader); null when it does not, or to nothing. */
+export const readEnvValue = (path: string, key: string): string | null =>
+  parseEntries(readText(path)).findLast((entry) => entry.key === key)?.value || null;
+
+interface FileScan {
+  /** Every key the file sets, whatever it points at. */
+  keys: Map<string, string>;
+  refs: EnvRef[];
+}
+
+function scanText(file: string, text: string, family: Family): FileScan {
+  const entries = parseEntries(text);
+  const keys = new Map(entries.map((entry) => [entry.key, entry.value]));
+  const refs = entries.flatMap((entry) => {
+    const database = databaseOf(entry.key, entry.value, keys, family);
+    return database === null ? [] : [{ ...entry, database, file }];
+  });
+  return { keys, refs };
+}
+
+export function scanEnvFiles(root: string, family: Family): Map<string, FileScan> {
+  return new Map(envFiles(root).map((file) => [file, scanText(file, readText(join(root, file)), family)]));
+}
+
+/** The project database that `spot` leads to in the worktree at `root`; null when it leads elsewhere, or is not set. */
+export function spotDatabase(root: string, spot: EnvSpot, family: Family): string | null {
+  const { keys } = scanText(spot.file, readText(join(root, spot.file)), family);
+  const value = keys.get(spot.key);
+  return value === undefined ? null : databaseOf(spot.key, value, keys, family);
+}
+
+/** Every setting of a checkout that leads to one of the project's databases. */
+export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
+  [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
+
+/** True for a file that only applies to a test or production run. */
+const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
+
+/** Where a setting that can't be changed in place is overridden: the configured file at the root, `.env.local` in a package. */
+function overrideFile(root: string, dir: string, injection: InjectionSettings): { format: "dotenv" | "shell"; targetFile: string } {
+  if (dir === ".") {
+    return injection.autoDetect || !injection.targetFile
+      ? detectInjectionTarget(root)
+      : { format: injection.format ?? "dotenv", targetFile: injection.targetFile };
+  }
+  return { format: "dotenv", targetFile: join(dir, ".env.local") };
+}
+
+/** A place the configured variable is written: an env file, relative to the worktree, and the variable in it. */
+export interface EnvSpot {
+  file: string;
+  key: string;
+}
+
+/** Where `injection` puts a worktree's connection string. */
+export function envSpot(root: string, injection: InjectionSettings): EnvSpot {
+  return { file: overrideFile(root, ".", injection).targetFile, key: injection.key ?? "DATABASE_URL" };
+}
+
+/** Why the connection string can't be written to `file`, or null when it can. */
+export function envSpotProblem(root: string, file: string): string | null {
+  return (
+    envFileProblem(root, file) ?? (existsSync(dirname(join(root, file))) ? null : `the folder of ${file} does not exist in this worktree`)
+  );
+}
+
+/** Whether two paths in a worktree name one file, however they are spelled (`./.env.local`, or other capitals on macOS). */
+function isSameFile(root: string, a: string, b: string): boolean {
+  if (join(root, a) === join(root, b)) {
+    return true;
+  }
+  const [one, other] = [a, b].map((file) => statSync(join(root, file), { throwIfNoEntry: false }));
+  return one !== undefined && other !== undefined && one.ino === other.ino && one.dev === other.dev;
+}
+
+/** Whether `spot` leads to one of the project's databases in the worktree at `root`. */
+const leadsToProject = (root: string, spot: EnvSpot, family: Family): boolean =>
+  scanText(spot.file, readText(join(root, spot.file)), family).refs.some((ref) => ref.key === spot.key);
+
+/**
+ * After the setup switched from `from` to `to`: whether the worktree's line at `from` is left over, so
+ * that nothing is lost once `to` holds the connection string. A line that leads elsewhere is the
+ * user's own, a file git tracks is never edited, and a variable that another env file of the worktree
+ * or the primary checkout still sets is an override `new` would write back.
+ */
+export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRoot: string; root: string; to: EnvSpot }): boolean {
+  const { family, from, mainWorktreeRoot, root, to } = opts;
+  if (
+    (from.key === to.key && isSameFile(root, from.file, to.file)) ||
+    !leadsToProject(root, from, family) ||
+    envFileProblem(root, from.file) !== null
+  ) {
+    return false;
+  }
+  return (
+    from.key === to.key ||
+    !(
+      findEnvRefs(mainWorktreeRoot, family).some((ref) => ref.key === from.key) ||
+      findEnvRefs(root, family).some((ref) => ref.key === from.key && ref.file !== from.file)
+    )
+  );
+}
+
+/**
+ * Take the line that sets `spot` to one of the project's databases out of its file; every other
+ * byte stays, and a file with nothing else in it is removed. Only once `keep` leads there too, so the worktree never ends up without one. Returns
+ * whether a line was removed.
+ */
+export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, family: Family): boolean {
+  if (!leadsToProject(root, keep, family)) {
+    return false;
+  }
+  const path = join(root, spot.file);
+  const text = readText(path);
+  const gone = new Set(scanText(spot.file, text, family).refs.flatMap((ref) => (ref.key === spot.key ? [ref.line] : [])));
+  if (gone.size === 0) {
+    return false;
+  }
+  const rest = text
+    .split("\n")
+    .filter((_line, index) => !gone.has(index))
+    .join("\n");
+  // A file that held nothing else goes with its line: left empty, it would still be picked as the worktree's env file.
+  if (rest.trim() === "") {
+    rmSync(path);
+  } else {
+    writeFileSync(path, rest);
+  }
+  return true;
+}
+
+export function isIgnored(root: string, file: string): boolean {
+  try {
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface RedirectResult {
+  /** Settings changed, or overridden in another file, by file. */
+  changed: Array<{ file: string; keys: string[] }>;
+  /** Settings left as they are in a file that may not be changed; `overriddenIn` is the file that overrides them, null when none safely could. */
+  left: Array<{ file: string; key: string; overriddenIn: string | null; reason: string }>;
+}
+
+/**
+ * Point every setting of the worktree at `database`. Files are changed in place where
+ * that is safe; a setting in a file git tracks, or one only the primary checkout's
+ * (ignored, so not checked out) env files have, is overridden in an ignored env file
+ * beside it.
+ */
+export function redirectEnvFiles(opts: {
+  database: string;
+  family: Family;
+  injection: InjectionSettings;
+  mainWorktreeRoot: string;
+  worktreePath: string;
+}): RedirectResult {
+  const { database, family, injection, mainWorktreeRoot, worktreePath: root } = opts;
+  const changed = new Map<string, Set<string>>();
+  const left: RedirectResult["left"] = [];
+  const note = (file: string, key: string): void => void changed.set(file, (changed.get(file) ?? new Set()).add(key));
+  const scans = scanEnvFiles(root, family);
+  const overrides: Array<{ dir: string; reason: string | null; ref: EnvRef }> = [];
+
+  for (const [file, { refs }] of scans) {
+    const wrong = refs.filter((ref) => ref.database !== database);
+    const problem = wrong.length === 0 ? null : envFileProblem(root, file);
+    if (problem !== null) {
+      overrides.push(...wrong.filter((ref) => !isOtherMode(ref.file)).map((ref) => ({ dir: dirname(file), reason: problem, ref })));
+    } else if (wrong.length > 0) {
+      const path = join(root, file);
+      const text = readText(path);
+      const lines = text.split("\n");
+      for (const ref of scanText(file, text, family).refs.filter((entry) => entry.database !== database)) {
+        const line = lines[ref.line];
+        lines[ref.line] = line.slice(0, ref.start) + redirected(ref.value, database) + line.slice(ref.end);
+        note(file, ref.key);
+      }
+      writeFileSync(path, lines.join("\n"));
+    }
+  }
+
+  if (mainWorktreeRoot !== root) {
+    for (const ref of findEnvRefs(mainWorktreeRoot, family)) {
+      const dir = dirname(ref.file);
+      const known = [...scans].some(([file, scan]) => dirname(file) === dir && scan.keys.has(ref.key));
+      if (!(known || isOtherMode(ref.file)) && existsSync(join(root, dir))) {
+        overrides.push({ dir, reason: null, ref });
+      }
+    }
+  }
+
+  for (const { dir, reason, ref } of overrides) {
+    const { format, targetFile } = overrideFile(root, dir, injection);
+    const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
+    if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
+      // Overridden already, by the user and with a database that is not the project's: theirs to keep.
+      continue;
+    }
+    const writable = envFileProblem(root, targetFile) === null && (dir === "." || isIgnored(root, targetFile));
+    const done = there === database;
+    if (writable && !done) {
+      setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);
+      note(targetFile, ref.key);
+    }
+    if (reason !== null || !(writable || done)) {
+      left.push({
+        file: ref.file,
+        key: ref.key,
+        overriddenIn: writable || done ? targetFile : null,
+        reason: reason ?? `${targetFile} is not ignored by git`,
+      });
+    }
+  }
+  return { changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })), left };
+}
+
+/** The files a command started in `cwd` can read, nearest directory first; within one, the file that wins in most loaders first. */
+function filesFrom(root: string, cwd: string, files: string[]): string[] {
+  const rank = (file: string): number => {
+    const index = [".envrc", ".env.development.local", ".env.local", ".env.development", ".env"].indexOf(basename(file));
+    return index === -1 ? 9 : index;
+  };
+  const from = relative(root, cwd);
+  const above = files.filter((file) => {
+    const dir = dirname(file);
+    return dir === "." || from === dir || from.startsWith(dir + sep);
+  });
+  const depth = (file: string): number => file.split(sep).length;
+  return above.filter((file) => !isOtherMode(file)).toSorted((a, b) => depth(b) - depth(a) || rank(a) - rank(b));
+}
+
+export interface RunEnv {
+  /** Variables to set, so that they lead to the branch database. */
+  env: Record<string, string>;
+  /** The setting of the configured variable that is left alone: the package the command runs in has its own, for another database. */
+  kept: { file: string; key: string } | null;
+  /** Settings this overrides although they name another database, e.g. in `.env.test`. */
+  overridden: Array<{ file: string; key: string }>;
+}
+
+/**
+ * The variables a command in `cwd` needs to reach `database`: those already in its
+ * environment that lead to the project, those its env files would set, and the
+ * configured one, unless the package it runs in sets that to another database. A package's
+ * own variable is left to its own env file when another package gives the same name a
+ * different meaning.
+ */
+export function envFor(opts: {
+  cwd: string;
+  database: string;
+  environment: Record<string, string | undefined>;
+  family: Family;
+  key: string;
+  mainWorktreeRoot: string;
+  url: string;
+  worktreePath: string;
+}): RunEnv {
+  const { database, family, worktreePath: root } = opts;
+  // The worktree's own files, plus the primary checkout's for what an ignored file would have set.
+  const scans = scanEnvFiles(root, family);
+  for (const [file, scan] of scanEnvFiles(opts.mainWorktreeRoot, family)) {
+    if (!scans.has(file)) {
+      scans.set(file, scan);
+    }
+  }
+  // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
+  const credentials = opts.url.match(/\/\/([^/?#]*@)?/)?.[0] ?? "//";
+  const leadTo = (value: string): string => {
+    const url = redirected(value, database);
+    return PG_URL.test(value) ? url.replace(/\/\/[^/?#]*\$\{[^/?#]*@/, () => credentials) : url;
+  };
+  const env = new Map<string, string>();
+  const near = filesFrom(root, opts.cwd, [...scans.keys()]);
+  const decided = new Set<string>();
+  const overridden: RunEnv["overridden"] = [];
+  let kept: RunEnv["kept"] = null;
+  for (const file of near) {
+    const scan = scans.get(file);
+    for (const key of scan?.keys.keys() ?? []) {
+      const ref = scan?.refs.find((entry) => entry.key === key);
+      if (!decided.has(key) && ref) {
+        env.set(key, leadTo(ref.value));
+      } else if (!(decided.has(key) || ref) && key === opts.key && PG_URL.test(scan?.keys.get(key) ?? "")) {
+        // The checkout's own env file is where the setup belongs, so only a package's counts as a choice.
+        if (dirname(file) !== "." && namesDatabase(scan?.keys.get(key) ?? "")) {
+          kept = { file, key };
+        } else {
+          overridden.push({ file, key });
+        }
+      }
+      decided.add(key);
+    }
+  }
+  // Deeper packages, for a command at the root that starts them all.
+  const deeper = [...scans].filter(([file]) => !(near.includes(file) || isOtherMode(file)));
+  for (const ref of deeper.flatMap(([, scan]) => scan.refs)) {
+    const unanimous = deeper.every(([, scan]) => !scan.keys.has(ref.key) || scan.refs.some((entry) => entry.key === ref.key));
+    if (unanimous && !decided.has(ref.key)) {
+      env.set(ref.key, leadTo(ref.value));
+    }
+  }
+  // What is already in the environment wins over env files in every loader, so it decides.
+  const current = new Map(Object.entries(opts.environment).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  for (const [key, value] of current) {
+    if (databaseOf(key, value, current, family) === null) {
+      env.delete(key);
+    } else {
+      env.set(key, redirected(value, database));
+    }
+  }
+  // Already in the environment, it beats the package's file whatever this does: then it leads to the branch.
+  if (kept !== null && env.has(opts.key)) {
+    overridden.push(kept);
+    kept = null;
+  }
+  if (kept === null) {
+    env.set(opts.key, env.get(opts.key) ?? opts.url);
+  }
+  for (const [file, scan] of scans) {
+    for (const [key, value] of scan.keys) {
+      if (env.has(key) && isOtherMode(file) && PG_URL.test(value) && !scan.refs.some((ref) => ref.key === key)) {
+        overridden.push({ file, key });
+      }
+    }
+  }
+  return { env: Object.fromEntries(env), kept, overridden };
+}

@@ -1,0 +1,360 @@
+# The Branchkit CLI
+
+Database branching for local Postgres with **no desktop app**: no account, no required
+config, no bundled binaries. This is the main way to use Branchkit, by hand and with AI
+agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
+so both derive the same database names.
+
+```bash
+branchkit init                   # optional: guided setup, once per repo
+cd ~/code/shop-checkout          # any git worktree of your repo
+branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit checkpoint save before-migration
+branchkit checkpoint restore before-migration
+branchkit new --from feature/checkout   # in another worktree: fork that branch's data
+branchkit tree                   # what exists, what came from what, and where it is
+branchkit reset                  # fresh clone of the snapshot
+branchkit rm                     # drop the database and its checkpoints
+```
+
+| Verb | What it does | Destructive |
+|---|---|---|
+| `init` | Guided setup: base database, env file, variable, first snapshot. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). | no |
+| `use-base` | Keep this worktree on the shared base, and remember that. | no |
+| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
+| `env` | Print those variables for a shell. | no |
+| `check` | Ask Postgres which database the apps running in this worktree really use. | no |
+| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
+| `checkpoint save <name>` | Save point of this database, kept beside it. | no |
+| `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
+| `checkpoint rm <name>` | Drop a save point. | yes |
+| `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
+| `reset` | Replace this database with a fresh clone of the snapshot. | yes |
+| `rm` | Drop this database and its checkpoints. | yes |
+| `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
+| `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
+| `update` | Install the newest Branchkit and show what changed. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
+
+## Setup
+
+`branchkit init` looks for the base database, migrations, env file and pg tools, shows
+what it found in one summary, and saves it on Enter. A first run starts by saying what
+Branchkit does; a repo that is set up shows its current setup. `e` changes something first: the
+base from a list of the server's databases (or a URL), the env file, the variable name, the
+folder of the pg tools, and whether a remote host is allowed. Switching to another base says
+which databases of the old one stay behind on the server, unlisted.
+A URL that names no database lists the ones on that server. Branchkit's own copies are
+never a base, and `postgres` only when your app keeps its tables there.
+A connection that fails says why and can't be saved; neither can an env file git tracks,
+since the URL carries a password. For an env file git would pick up, it offers to add a
+line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
+have their URL where it was written before: it offers to move it, which writes the new line
+in each worktree first and then removes the old one (and a file that held nothing else).
+It asks at the switch only, so a no leaves the old lines to you.
+A variable that another env file still sets is left, since `new` would write it back, and so
+is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
+offers to install them with Homebrew or to use a folder you name. Then it builds the first
+snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
+that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
+tree opens on the first worktree that still has to choose, where `n` gives it its database: that
+is the whole first run. While there is no branch database yet, the tree says how to get one.
+
+The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
+worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
+`init` again to change it, or delete the file to go back to detection. Every other verb works
+without it.
+
+Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
+`--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
+saving when something can't be used. It never edits a worktree's env file: after a switch
+of env file or variable it names the lines that stay, on stderr: `new` in a worktree writes
+the new line, and the old one is yours to remove.
+
+## Interactive view
+
+Run **`branchkit`** with no verb on a terminal to get `tree` as a full-screen view you
+move through (↑/↓ or j/k) and act on. The footer lists the keys the selected row offers:
+
+| Row | Keys |
+|---|---|
+| base | `c` copy its connection string · `b` back up |
+| snapshot | `r` refresh from base |
+| backup | `r` restore over base · `d` drop |
+| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `p` pin/unpin · `d` drop (with its checkpoints) |
+| checkpoint | `r` roll its database back to it · `d` drop |
+| worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
+| any other row | `n` create this worktree's database, while it has none |
+
+A panel under the tree shows the selected row in full: a database's connection string
+(password included — these are local dev databases), its worktree, whether that
+worktree's env file points at it, where it came from, its migration state and
+checkpoints. Actions run in the background, their progress in one fixed place under
+the shortcuts — a line per running action: the current step, a progress bar for
+dump/restore copies and the elapsed time, with the outcome below — while you keep moving around,
+copying and acting on other databases — only the actions that would touch a database the
+running one holds are locked (dimmed) until it finishes. `q` does not quit while
+an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
+
+`e` writes the same file `new` does: the one saved by `init`, else the worktree's `.env.development.local`,
+`.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
+plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
+falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
+destructive key asks `[y/N]` first. `?` lists the view's own keys, `ctrl+r` reads the
+databases again after something else changed them, `Esc` backs out of a question, and
+`q` quits. Off a terminal, or with `--json`, bare `branchkit`
+prints the plain `tree`, so scripts and agents see no change.
+
+## Optional, and your choice
+
+A worktree gets its own database when you say so. Often you only find out halfway that a
+branch needs one, so nothing creates it in advance, and `branchkit new` works at any moment.
+Until you choose, `run` asks on a terminal: its own database, the shared base from now on, or
+"Not now", where the cursor starts: the base this once, and the same question next time.
+Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
+which is what an agent sees. `branchkit use-base` is the
+other answer: the worktree stays on the shared base, its settings lead there, and nothing
+asks again. That choice lives in the worktree's git admin directory, so it goes with the
+worktree, and `new` replaces it. After `rm` the question is open again.
+
+## Fitting your setup
+
+**Settings are matched by value, not by name.** `new` looks through the env files of the
+worktree, packages included, for everything that leads to the base (or to another branch
+database) and points all of it at the worktree's database: URLs under any name, and
+separate parts such as `PGDATABASE` or `DB_NAME`. Credentials, parameters, quotes and
+comments stay. Another database (`shop_test`) or another server is never touched, and
+neither is a file outside the worktree:
+
+- A file **git tracks** is not written, because the URL holds a password. The setting is
+  overridden in `.env.local` beside it.
+- A file that is a **link out of the worktree** is not written: it is usually the primary
+  checkout's own `.env`. It is overridden the same way.
+
+An override only helps an app that reads `.env.local`. Plain `dotenv`, which Prisma 7
+recommends, reads only `.env`. `new` says when that can matter, and `run` settles it:
+
+```bash
+branchkit run -- npm run dev              # real variables win over env files
+branchkit run -- npx prisma migrate dev   # Prisma 7; on Prisma 8: npx prisma db migrate
+infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goes last
+eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
+```
+
+`run` passes the exit code on and, in the primary checkout, starts the command unchanged,
+so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
+
+**`check` proves it.** It reads the server's own list of connections and finds the process
+behind each one, so it does not matter which language or loader the app uses. It exits 0
+only when this worktree's apps are on this worktree's database; `--wait 30` gives an app
+time to start.
+
+```text
+✗ this worktree uses shop_development, not shop_dev_feature — run `branchkit new` and restart the app, …
+  node (pid 49807)  1 connection  shop_development
+```
+
+A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
+**reset** goes back to the snapshot of base.
+
+The snapshot is a cache of base. Its schema is kept in step automatically: a clone
+refreshes it first when base's migrations differ. Its data is not, because a refresh is
+a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base has rows
+written since the snapshot was taken (read from Postgres' own write statistics, without
+touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
+copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
+
+Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
+Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
+codes: 0 ok, 1 failed, 2 usage error or guard refusal.
+
+```text
+shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
+
+● shop_development                        412 MB  base · main · ~/code/shop
+├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago
+└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago
+   ├─ ● shop_dev_feature_checkout         428 MB  feature/checkout · ~/code/shop-checkout  ✓ in sync
+   │  ├─ ◆ before_migration               428 MB  checkpoint · 14m ago
+   │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix              ▲ 1 not on main  ← here
+   └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago            orphan
+```
+
+`tree` uses the same migration verdicts as the desktop app. A fork whose source was
+dropped moves up under the snapshot, marked `forked from …`. Colour is for terminals
+only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
+
+Two guards keep a zero-config tool from surprising you (both exit 2):
+
+- **The primary checkout has no branch database.** It works on the base, so `new` and
+  `reset` refuse there — branch databases belong to worktrees.
+- **Local Postgres only.** A connection string whose host is not this machine is
+  refused; `--allow-remote`, or a yes in `init`'s change menu, accepts one (a container's service name, a dev VM). The
+  host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
+  (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
+  servers is always refused.
+
+A worktree finds its database by a **link**, not by its branch name alone: `new` writes
+a random token into the worktree's own git admin directory (`.git/worktrees/<id>/branchkit-id`)
+and the same token into the database's provenance. A branch rename or a `git worktree move`
+keeps the database (`new` says so: "its branch was renamed from …"), while switching the
+worktree to another branch that still exists gives that branch its own database; removing the worktree
+deletes the token, which is how `tree` knows the database is an orphan. Databases made before
+links existed are picked up by their branch-derived name and linked on the next `new`. A
+worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
+named after its directory. During a rebase a worktree keeps the database of the branch being
+rebased; on any other detached HEAD, one that has databases of several branches is refused.
+
+## Install
+
+```bash
+curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes
+```
+
+Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one file,
+verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
+`~/.local/bin/branchkit` to it. `--yes` also installs the agent skill and adds
+`~/.local/bin` to `PATH`; without it the installer prints those two steps instead. It
+never replaces a `branchkit` it did not install, such as the one an early build of the desktop
+app put there; that one is now called `branchkit-desktop`.
+
+To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
+`BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
+
+The command runs on the Node that is active in the current folder. Where a project uses one
+older than 20, it says so and stops: use a newer one for that command, e.g.
+`nvm exec 22 branchkit new`.
+
+### pg_dump and pg_restore
+
+Building the snapshot, a refresh and a backup copy a database with `pg_dump` and `pg_restore`
+on your machine, also when Postgres itself runs in Docker. The server's own major version always
+works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
+versions can be installed side by side; Branchkit picks the right one.
+
+- **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
+- **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
+  that version, add PostgreSQL's own repository first:
+
+  ```bash
+  sudo apt install postgresql-common ca-certificates
+  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+  ```
+
+- **Anywhere else**: name the folder with the tools in `init`, or set `BRANCHKIT_PG_DIR` to a
+  folder that holds them as `16/bin/pg_dump`.
+
+### Updating
+
+`branchkit update` installs the newest version and says what changed. In the interactive
+view, `v` does the same when there is a newer one: it shows the changes and asks first.
+The download has to match its checksum and start once before it replaces the installed
+file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
+is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
+left to whatever did.
+
+To know about a new version, Branchkit asks for one small file (`latest.json`) at most once a
+day, in the background, and sends nothing about you or your project. It then ends a command
+with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI and
+`branchkit run` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
+
+### Uninstall
+
+Drop what Branchkit made first: `branchkit rm` in each worktree, and leftovers from the
+interactive view. Then, with your own names, remove the snapshot and the files:
+
+```bash
+psql -d postgres -c 'DROP DATABASE shop_snapshot'
+rm .git/branchkit.json                     # in the primary checkout of each repo
+rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
+rm -r ~/.claude/skills/branchkit
+rm -f ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+```
+
+What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
+`~/.claude/settings.json` and the note in `AGENTS.md` or `CLAUDE.md`. So does the `PATH` line that
+`--yes` put in your shell's startup file.
+
+### Releasing
+
+Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
+attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
+(the version, its checksum and its notes). The version is the CLI's: commits that only touch
+the desktop app, its UI package or the website release nothing.
+
+## Agent skill
+
+`branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
+"a branched database, or the shared one?" once the work turns out to touch the database,
+checkpoint before a risky change, restore when it goes wrong, and what each refusal
+means. An agent decides by itself when to load a skill, so it can miss the question; `run`
+refusing is the second chance. `init` offers to install it, and with it to let Claude Code
+run `new`, `use-base`, `env`, `check`, `ls`, `tree` and `checkpoint ls` without asking,
+bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
+`--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
+command, and everything that drops or replaces data. It then offers a
+short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
+so they ask about the database even when they skip the skill. Both files are committed, so
+the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that
+imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
+that directory into Codex's and OpenCode's skill directories when those tools are
+installed. The skill is baked into the bundle, so it always matches the installed CLI.
+
+Or hand the whole setup to your agent:
+
+```text
+Install the branchkit CLI with
+`curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
+then run `branchkit skill` and follow it whenever work touches the database.
+```
+
+## How it resolves everything
+
+- **Repo** — git, from the worktree.
+- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`, or else its
+  `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
+  names a branch database is passed over.
+  The database in that URL is the base.
+- **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
+  Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
+  matching the server's major. Snapshot builds, refreshes and backups need them.
+
+## Run it
+
+```bash
+pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>
+pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + real git worktrees
+pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
+```
+
+## Known limits
+
+- **Checkpoints and forks disconnect the source database's clients** for the instant of
+  the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
+  reconnects mid-copy makes Postgres refuse; nothing changes, retry.
+- **A failed restore can leave the database missing.** Restore drops the database, then
+  copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
+  intact, only the database's provenance (`clonedFrom`) is lost.
+- **A repo used without worktrees gets nothing.** The primary checkout always works on
+  the base, even when it has a feature branch checked out.
+- **Orphans can only be dropped from the interactive view.** `rm` acts on a worktree's
+  database, and an orphan has no worktree: select it in bare `branchkit` and press `d`.
+- **The desktop app does not know about checkpoints.** They sit outside its catalog
+  patterns, so it never lists or sweeps them — and never cleans them up either: dropping
+  a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
+- **The server's client tools must be installed.** Newer tools can't restore into an older
+  server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
+  without tools of the server's major the commands that dump refuse up front with the fix.
+  The interactive view warns on start and installs them with Homebrew on `i`.
+- **`check` sees open connections only**, so a quick migration command can slip past it;
+  start those with `run`. It needs `lsof`, and can't trace unix sockets or apps that run in
+  containers. When Postgres itself runs in a container, the server does not see which
+  local process a connection belongs to: with several databases in use, `check` can only
+  tell for apps started with `run`, and says so otherwise.
+- **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that
+  names another database. In a package whose own env file sets the variable to another
+  database, `run` leaves it alone and says so.
+- **Not here yet**: `promote`, `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
+  naming, shadow DB, expiry (`--delete-after`). The desktop app's own CLI, `branchkit-desktop`, has most of these.

@@ -2,10 +2,14 @@
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
-import type { OnEvent, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import { escapeLikePrefix } from "@branchkit/core/db-catalog";
+import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
+
+import { pgConnectionParams } from "./pg-connection-url";
+import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 export interface TestConnectionResult {
   /** Whether the role can CREATE DATABASE. */
@@ -22,7 +26,6 @@ export interface TestConnectionResult {
   /** Non-blocking compatibility warning (e.g. server newer than the bundled pg tools). */
   warning?: string;
 }
-import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 
 /** A raw row from the Postgres catalog query. */
 export interface CatalogDb {
@@ -34,6 +37,12 @@ export interface CatalogDb {
   /** Collation version stamped at CREATE DATABASE time (datcollversion); null on PG < 15. */
   recordedCollversion: string | null;
   sizeBytes: number;
+  /**
+   * Cumulative rows written (pg_stat_database inserted + updated + deleted) as a
+   * decimal string; null when the database has no statistics row. Feeds
+   * snapshotDataFreshness (@branchkit/core/snapshot-freshness).
+   */
+  writes?: string | null;
 }
 
 /** Connection-level error codes meaning "Postgres isn't reachable" (vs a query problem). */
@@ -46,12 +55,12 @@ function isUnreachableError(error: unknown): boolean {
 }
 
 function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
-  const url = new URL(connectionString);
+  const { host, password, port, user } = pgConnectionParams(connectionString);
   return {
-    host: url.hostname || "localhost",
-    port: Number(url.port) || 5432,
-    user: decodeURIComponent(url.username) || "postgres",
-    password: decodeURIComponent(url.password),
+    host,
+    port,
+    user,
+    password,
     database,
     connectionTimeoutMillis: 4000,
     // Long-running clones (CREATE DATABASE ... TEMPLATE) must not be cut off, so
@@ -68,16 +77,19 @@ export function connectionStringForDb(connectionString: string, database: string
 }
 
 export interface ConnectorOptions {
-  /**
-   * Pool option (createPollingConnector only): let the process exit while the
-   * maintenance connection idles — for the CLI, whose invocation must not be
-   * held open by a parked connection.
-   */
-  allowExitOnIdle?: boolean;
-  /** Pool option (createPollingConnector only): idle teardown; default 30s. */
-  idleTimeoutMillis?: number;
   /** Per-query timeout in ms; omit for unbounded (clone/restore SQL). */
   queryTimeoutMs?: number;
+}
+
+/** {@link createPooledConnector}'s options: the per-call ones plus the maintenance-pool tuning. */
+export interface PooledConnectorOptions extends ConnectorOptions {
+  /**
+   * Let the process exit while the maintenance connection idles — for the CLI,
+   * whose invocation must not be held open by a parked connection.
+   */
+  allowExitOnIdle?: boolean;
+  /** Idle teardown; default 30s. */
+  idleTimeoutMillis?: number;
 }
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
@@ -112,6 +124,36 @@ export function createConnector(connectionString: string, options: ConnectorOpti
   };
 }
 
+/**
+ * A {@link DbLock} over a Postgres advisory lock. It lives on a connection of its own,
+ * opened per lock: the maintenance pool has one connection, which `fn` needs. Ending the
+ * connection releases the lock, so a killed process never leaves it behind.
+ */
+export function createDbLock(connectionString: string): DbLock {
+  return async (key, fn, onWait) => {
+    const client = new Client({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
+    // Losing this idle connection must not crash the process; `fn` then finishes unlocked.
+    client.on("error", () => {});
+    try {
+      try {
+        await client.connect();
+        const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
+        if (!rows[0].locked) {
+          onWait();
+          await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
+        }
+      } catch (error) {
+        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+      }
+      return await fn();
+    } finally {
+      await client.end().catch(() => {
+        // ignore teardown errors (e.g. connect never succeeded)
+      });
+    }
+  };
+}
+
 /** A {@link PgConnector} that also owns disposable resources (an idle pooled connection). */
 export interface DisposableConnector extends PgConnector {
   end(): Promise<void>;
@@ -143,7 +185,7 @@ export function isConnectionDropped(error: unknown): boolean {
  * runs), whose maintenance-DB micro-steps would otherwise each pay a fresh
  * connect/auth cycle.
  */
-export function createPollingConnector(connectionString: string, options: ConnectorOptions = {}): DisposableConnector {
+export function createPooledConnector(connectionString: string, options: PooledConnectorOptions = {}): DisposableConnector {
   const pool = new Pool({
     ...clientConfigFor(connectionString, "postgres", options.queryTimeoutMs),
     max: 1,
@@ -186,6 +228,12 @@ export function createPollingConnector(connectionString: string, options: Connec
   };
 }
 
+/** The server's `server_version_num` (e.g. 160002); NaN when the server returns none. */
+async function queryServerVersionNum(client: SqlClient): Promise<number> {
+  const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+  return Number(rows[0]?.server_version_num);
+}
+
 /**
  * The server's Postgres major version, used to pick the matching bundled pg tools.
  * Null when the probe fails (unreachable server) — the action itself will then
@@ -194,8 +242,9 @@ export function createPollingConnector(connectionString: string, options: Connec
 export async function serverMajorVersion(connector: PgConnector): Promise<number | null> {
   try {
     return await connector.withClient("postgres", async (client) => {
-      const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
-      return majorFromVersionNum(Number(rows[0].server_version_num));
+      const versionNum = await queryServerVersionNum(client);
+      // No version row reads as a failed probe (null), not a NaN major.
+      return Number.isNaN(versionNum) ? null : majorFromVersionNum(versionNum);
     });
   } catch {
     return null;
@@ -215,14 +264,6 @@ export async function databaseSizeBytes(connector: PgConnector, dbName: string):
   } catch {
     return null;
   }
-}
-
-/**
- * Escape LIKE wildcards (backslash first — it's the escape char) so a prefix matches
- * literally. Same escaping as the precedent in worktree-ops.ts listWorktreeDbs.
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/_/g, "\\_").replace(/%/g, "\\%");
 }
 
 /**
@@ -246,12 +287,7 @@ const SERVER_VERSION_TTL_MS = 5 * 60_000;
 export async function listDatabases(connector: PgConnector, naming?: NamingConfig): Promise<CatalogDb[]> {
   const filter = naming ? `AND (d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\')` : "";
   const values = naming
-    ? [
-        naming.baseDbName,
-        naming.snapshotDbName,
-        `${escapeLikePattern(naming.devDbPrefix)}%`,
-        `${escapeLikePattern(backupDbPrefix(naming))}%`,
-      ]
+    ? [naming.baseDbName, naming.snapshotDbName, `${escapeLikePrefix(naming.devDbPrefix)}%`, `${escapeLikePrefix(backupDbPrefix(naming))}%`]
     : undefined;
   return connector.withClient("postgres", async (client) => {
     // datcollversion / pg_database_collation_actual_version() exist only on PG 15+.
@@ -261,8 +297,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     const cached = serverVersionNumCache.get(connector);
     let versionNum = cached && Date.now() - cached.at < SERVER_VERSION_TTL_MS ? cached.value : null;
     if (versionNum === null) {
-      const { rows: versionRows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
-      versionNum = Number(versionRows[0]?.server_version_num);
+      versionNum = await queryServerVersionNum(client);
       serverVersionNumCache.set(connector, { at: Date.now(), value: versionNum });
     }
     const collationColumns =
@@ -276,13 +311,15 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       name: string;
       recorded_collversion: string | null;
       size_bytes: string;
+      writes: string | null;
     }>(
       `SELECT
          d.datname AS name,
          pg_database_size(d.datname) AS size_bytes,
          shobj_description(d.oid, 'pg_database') AS comment,
          ${collationColumns}
-         (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections
+         (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections,
+         (SELECT (s.tup_inserted + s.tup_updated + s.tup_deleted)::text FROM pg_stat_database s WHERE s.datid = d.oid) AS writes
        FROM pg_database d
        WHERE d.datistemplate = false AND d.datallowconn = true ${filter}
        ORDER BY d.datname;`,
@@ -295,6 +332,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       name: row.name,
       recordedCollversion: row.recorded_collversion ?? null,
       sizeBytes: Number(row.size_bytes),
+      writes: row.writes ?? null,
     }));
   });
 }
@@ -313,7 +351,7 @@ export async function testConnection(connectionString: string, availableToolMajo
   try {
     return await connector.withClient("postgres", async (client) => {
       const version = await client.query<{ server_version: string }>("SHOW server_version;");
-      const versionNum = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+      const versionNum = await queryServerVersionNum(client);
       const role = await client.query<{ rolcreatedb: boolean; rolsuper: boolean }>(
         "SELECT rolcreatedb, rolsuper FROM pg_roles WHERE rolname = current_user;"
       );
@@ -321,7 +359,7 @@ export async function testConnection(connectionString: string, availableToolMajo
       const canCreateDatabase = Boolean(role.rows[0]?.rolcreatedb || role.rows[0]?.rolsuper);
       const isSuperuser = Boolean(role.rows[0]?.rolsuper);
       const serverVersion = version.rows[0]?.server_version;
-      const serverMajor = majorFromVersionNum(Number(versionNum.rows[0]?.server_version_num));
+      const serverMajor = majorFromVersionNum(versionNum);
       let error: string | undefined;
       if (!dbName) {
         error = "the connection string has no database name — it becomes the base database";
@@ -360,6 +398,3 @@ export async function testConnection(connectionString: string, availableToolMajo
     return { ok: false, error: error instanceof Error ? error.message : "connection failed" };
   }
 }
-
-/** Explicit re-export so callers can build tool runners with the same OnEvent type. */
-export type { OnEvent };

@@ -166,6 +166,13 @@ describe("cursor — merge", () => {
     expect(merged["setup-worktree"]).toBeUndefined();
   });
 
+  it("leaves a command of the standalone CLI alone", () => {
+    const standalone = '"$HOME/.local/bin/branchkit" new --json';
+    const merged = mergeCursor(JSON.stringify({ "setup-worktree": [standalone] }));
+    expect(JSON.parse(merged)["setup-worktree"]).toEqual([standalone, CURSOR_SETUP_COMMAND]);
+    expect(JSON.parse(removeCursor(merged) ?? "{}")["setup-worktree"]).toEqual([standalone]);
+  });
+
   it("is idempotent", () => {
     const once = mergeCursor(null);
     expect(mergeCursor(once)).toBe(once);
