@@ -248,9 +248,7 @@ h1 span { display: block; }
 /* ---------- Phones ---------- */
 .btn:active { background: #d5d4cb; } .btn.line:active { background: #2a2a28; }
 .row a { padding-block: 11px; }                          /* a 44px target; padding on inline text moves nothing */
-.on-phone { display: none; }
 @media (min-width: 601px) { .install wbr { display: none; } }
-@media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) { .on-desk { display: none; } .btn.on-phone { display: inline-flex; } }
 @media (max-width: 600px) {
   .pre { display: none; }
   .ag-db .name { font-size: 14px; letter-spacing: -.03em; padding: 0 4px; white-space: normal; }

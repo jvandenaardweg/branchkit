@@ -1,4 +1,4 @@
-import { INSTALL, PROMPT, SITE, SKILL_INSTALL } from "./commands";
+import { INSTALL, PROMPT, SKILL_INSTALL } from "./commands";
 import { threshold } from "./printer";
 import { $, ratio } from "./scenes";
 import type { Stage } from "./scenes";
@@ -7,7 +7,6 @@ const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
   install: { text: INSTALL, title: "Install command copied.", next: "Run it in your terminal." },
   skill: { text: SKILL_INSTALL, title: "Command copied.", next: "Run it in your terminal." },
-  link: { text: SITE, title: "Link copied.", next: "Send it to your computer and open it there." },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -179,26 +178,8 @@ export function startCopy({ reduced, signal }: Stage, makeRoom: (el: HTMLElement
     }, 12_000);
   };
 
-  /** On phones: the share menu. False where there is none, so the link is copied instead. */
-  const share = async () => {
-    if (!navigator.share) {
-      return false;
-    }
-    close();
-    try {
-      await navigator.share({ title: "Branchkit", url: SITE });
-      return true;
-    } catch (error) {
-      // Closing the menu does nothing.
-      return error instanceof DOMException && error.name === "AbortError";
-    }
-  };
-
   const copy = async (button: HTMLElement) => {
     const kind = button.dataset.copy as CopyKind;
-    if (kind === "link" && (await share())) {
-      return;
-    }
     const host = button.closest<HTMLElement>(".duo, .install, .row, .top");
     if (!host) {
       return;
