@@ -13,8 +13,11 @@ import { isMac } from "../lib/platform";
 export function useWorktreeHotkeys(rows: Array<{ path: string }>, onSelect: (path: string) => void): void {
   const rowsRef = useRef(rows);
   const onSelectRef = useRef(onSelect);
-  rowsRef.current = rows;
-  onSelectRef.current = onSelect;
+
+  useEffect(() => {
+    rowsRef.current = rows;
+    onSelectRef.current = onSelect;
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
