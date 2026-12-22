@@ -215,6 +215,8 @@ h1 span { display: block; }
 .btn.line { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px #6d6d67; } @media (hover: hover) { .btn.line:hover { background: #1d1d1b; } }
 @media (max-width: 999px) { .hero { min-height: 720px; padding-bottom: 270px; } }
 @media (max-width: 600px) { .hero { min-height: 740px; padding-bottom: 250px; } }
+/* Just above the picture, whose height follows from the width: 40.2vw is 1.2 times the radius in hero-picture.ts. */
+@media (max-width: 600px) { .hero .motion { bottom: calc(40.2vw + 1px); } }
 .duo { display: flex; gap: 12px; margin-top: 36px; } .duo .btn { min-width: 250px; min-height: 60px; padding: 0 28px; font-size: 19px; letter-spacing: -.01em; }
 .hero .agent-line { margin-top: 24px; text-wrap: balance; }
 .agent-line ul { display: flex; justify-content: center; gap: 20px; margin-bottom: 6px; } .agent-line li { display: grid; place-items: center; width: 32px; height: 32px; }
@@ -248,9 +250,7 @@ h1 span { display: block; }
 /* ---------- Phones ---------- */
 .btn:active { background: #d5d4cb; } .btn.line:active { background: #2a2a28; }
 .row a { padding-block: 11px; }                          /* a 44px target; padding on inline text moves nothing */
-.on-phone { display: none; }
 @media (min-width: 601px) { .install wbr { display: none; } }
-@media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) { .on-desk { display: none; } .btn.on-phone { display: inline-flex; } }
 @media (max-width: 600px) {
   .pre { display: none; }
   .ag-db .name { font-size: 14px; letter-spacing: -.03em; padding: 0 4px; white-space: normal; }
