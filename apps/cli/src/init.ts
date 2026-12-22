@@ -20,6 +20,7 @@ import { type DbMeta, parseDbMeta, refreshSnapshot } from "@branchkit/core/workt
 import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
+import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "./agents";
 import { type Globals, type Io, loadTree, pointWorktreeAt, progress } from "./commands";
 import {
   assertBaseUrl,
@@ -964,20 +965,70 @@ function toolsFolderProblem(dir: string, serverMajor: number | null): string | n
   return issue === null ? null : `Those are version ${majorOfTool(join(found, "pg_dump"))}, and the server is ${serverMajor}.`;
 }
 
-/** Offer the agent skill, unless this version of it is installed. Returns the installed file. */
-async function offerSkill(screen: Screen): Promise<string | null> {
-  if (skillInstalled()) {
-    return null;
+/** What was set up for coding agents. */
+interface AgentSetup {
+  allowedIn: string | null;
+  noteIn: string[];
+  skill: string | null;
+}
+
+/**
+ * Offer the agent skill, with the commands agents may run without asking, unless both are in place;
+ * then the note in the project's agent instructions, unless it is there.
+ */
+async function offerAgentSetup(setup: Setup, screen: Screen): Promise<AgentSetup> {
+  const done: AgentSetup = { allowedIn: null, noteIn: [], skill: null };
+  if (!(skillInstalled() && commandsAllowed())) {
+    const picked = await screen.choose<"all" | "skill" | "skip">(
+      "Do you use an AI coding agent?",
+      ["The Branchkit skill tells it to ask you before its work touches the database:", "a branched database, or the shared one?"],
+      [
+        {
+          label: "Install the skill and allow its safe commands",
+          note: `in every repo, Claude Code may run ${SAFE_COMMANDS.join(", ")} without asking`,
+          value: "all",
+        },
+        { label: "Install the skill only", note: "for Claude Code, and Codex and OpenCode if you have them", value: "skill" },
+        { label: "Skip", note: "`branchkit skill install` does it later", value: "skip" },
+      ]
+    );
+    if (picked === "all" || picked === "skill") {
+      done.skill = installSkill().path;
+    }
+    if (picked === "all") {
+      try {
+        done.allowedIn = allowCommands();
+      } catch {
+        // Settings it can't read are left as they are; the commands just ask.
+      }
+    }
+    if (picked !== "all" && picked !== "skill") {
+      return done;
+    }
   }
-  const install = await screen.choose(
-    "Do you use an AI coding agent?",
-    ["The Branchkit skill tells it to ask you before its work touches the database:", "a branched database, or the shared one?"],
-    [
-      { label: "Install the skill", note: "for Claude Code, and Codex and OpenCode if you have them", value: true },
-      { label: "Skip", note: "`branchkit skill install` does it later", value: false },
-    ]
-  );
-  return install ? installSkill().path : null;
+  const targets = noteTargets(setup.worktreePath);
+  if (targets.length > 0) {
+    const files = targets.map((target) => target.file).join(" and ");
+    const add = await screen.choose(
+      `Add a note to ${files}?`,
+      [
+        "Agents read it in every session, so they ask about the database even without the skill.",
+        "It is a file you commit, so your team gets it too.",
+      ],
+      [
+        {
+          label: "Yes, add it",
+          note: targets.some((target) => target.create) ? `creates ${files}` : "seven lines at the end",
+          value: true,
+        },
+        { label: "No", value: false },
+      ]
+    );
+    if (add) {
+      done.noteIn = writeNote(setup.worktreePath);
+    }
+  }
+  return done;
 }
 
 /**
@@ -1050,11 +1101,11 @@ async function guidedInit(
   opts: InitOptions,
   io: Io,
   terminal: Terminal
-): Promise<{ built: boolean; ignoredIn: string | null; moved: Moved | null; outcome: InitOutcome; skill: string | null }> {
+): Promise<{ agents: AgentSetup | null; built: boolean; ignoredIn: string | null; moved: Moved | null; outcome: InitOutcome }> {
   const screen = new Screen(terminal);
   let ignoredIn: string | null;
   let moved: Moved | null;
-  let skill: string | null;
+  let agents: AgentSetup;
   let toolsReady: boolean;
   terminal.enter();
   try {
@@ -1062,7 +1113,7 @@ async function guidedInit(
     if (outcome !== "saved") {
       screen.keep();
       io.err(setup.hasSaved ? "nothing changed" : "nothing saved — run `branchkit init` to set this repo up");
-      return { built: false, ignoredIn: null, moved: null, outcome, skill: null };
+      return { agents: null, built: false, ignoredIn: null, moved: null, outcome };
     }
     // The summary stays on screen with its answer, and where that went, in place of the question.
     const accepted = {
@@ -1077,7 +1128,7 @@ async function guidedInit(
     screen.keep();
     ignoredIn = await offerIgnore(setup, screen);
     moved = await offerMove(setup, screen);
-    skill = await offerSkill(screen);
+    agents = await offerAgentSetup(setup, screen);
     toolsReady = await fixTools(setup, terminal, screen);
     screen.draw([""]);
   } finally {
@@ -1087,7 +1138,7 @@ async function guidedInit(
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
-  return { built, ignoredIn, moved, outcome: "saved", skill };
+  return { agents, built, ignoredIn, moved, outcome: "saved" };
 }
 
 function snapshotFailed(error: unknown): never {
@@ -1102,7 +1153,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   const setup = await Setup.open(globals, opts);
   let built = false;
   let ignoredIn: string | null = null;
-  let skill: string | null = null;
+  let agents: AgentSetup | null = null;
   let left: string | null = null;
   let moved: Moved | null = null;
   const guided = Boolean(io.interactive && !globals.json && !globals.yes);
@@ -1111,7 +1162,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     if (done.outcome !== "saved") {
       return done.outcome;
     }
-    ({ built, ignoredIn, moved, skill } = done);
+    ({ agents, built, ignoredIn, moved } = done);
   } else {
     if (setup.draft.base === null) {
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database");
@@ -1156,7 +1207,9 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
           `Left behind, of ${dbNameFromConnectionString(setup.savedUrl ?? "")}: ${left}. They stay on the server, but Branchkit no longer lists them.`,
         ]
       : []),
-    ...(skill ? [`Installed the agent skill, ${skill}`] : []),
+    ...(agents?.skill ? [`Installed the agent skill, ${agents.skill}`] : []),
+    ...(agents?.allowedIn ? [`Claude Code may run the safe branchkit commands without asking, by rules in ${agents.allowedIn}`] : []),
+    ...(agents?.noteIn.length ? [`Added the database note to ${agents.noteIn.join(" and ")} — commit it to share it with your team`] : []),
     ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
     ...(moved && moved.moved > 0 ? [`Moved the database URL of ${plural(moved.moved, "worktree")} to ${moved.to}`] : []),
     ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
