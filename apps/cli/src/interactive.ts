@@ -64,9 +64,12 @@ import {
   startActivity,
   toolsIssueText,
   touchedBy,
+  updateLines,
 } from "./interactive-model";
 import type { ToolsIssue } from "./pg-tools";
 import { rowLabel, tableView, tilde, type TreeDb } from "./tree";
+import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "./update";
+import { VERSION } from "./version";
 
 /** One keypress, as node:readline reports it; `resize` is synthesized when the terminal changes size. */
 export interface Key {
@@ -294,8 +297,17 @@ interface Job {
   usesTools: boolean;
 }
 
+/** How the view finds and installs a newer Branchkit; replaced in tests. */
+export interface Updates {
+  available(): Promise<Release | null>;
+  install(release: Release): Promise<string[]>;
+  latest(): Promise<Release>;
+}
+
+const UPDATES: Updates = { available: () => availableUpdate(), install: (release) => installRelease(release), latest: () => fetchLatest() };
+
 /** The interactive loop over an open context; returns when the user quits, with the actions still running. Exported for tests. */
-export async function interact(context: CliContext, terminal: Terminal, opening?: string): Promise<Job[]> {
+export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
   let tree = await loadTree(context);
   let rows: TreeDb[] = [];
   let selected = 0;
@@ -338,7 +350,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     ...(toolsIssue?.install ? [{ id: "install-tools" as const, key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
   ];
 
-  let helpOpen = false;
+  /** A page in place of the tree, until a key closes it. */
+  let page: (() => string[]) | null = null;
+  let update: string | null = null;
 
   let loads = 0;
   let landed = 0;
@@ -358,9 +372,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       // An action that outlives the view: the screen is the shell's again.
       return;
     }
-    // A running action redraws on its own: the help stays up until a key closes it.
-    if (helpOpen) {
-      const lines = helpLines(terminal.color, terminal.columns()).slice(0, terminal.rows());
+    // A running action redraws on its own: the page stays up until a key closes it.
+    if (page) {
+      const lines = page().slice(0, terminal.rows());
       terminal.write(`\u001B[H${lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
       return;
     }
@@ -408,6 +422,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         here: rows.findIndex((row) => row.current),
         selected,
         top,
+        update,
         width: terminal.columns(),
       },
       terminal.rows()
@@ -547,6 +562,57 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
   };
 
+  /** Show a page until the next key, and return that key. */
+  const showPage = async (lines: () => string[]): Promise<Key> => {
+    page = lines;
+    let key: Key;
+    do {
+      draw();
+      key = await terminal.readKey();
+    } while (key.name === "resize");
+    page = null;
+    return key;
+  };
+
+  /** v: show what a newer Branchkit brings, and install it on a yes. */
+  const offerUpdate = async (): Promise<void> => {
+    prompt = { kind: "status", text: "looking up what changed…", tone: "info" };
+    draw();
+    let release: Release;
+    try {
+      // Asked again: the version offered can be a day old, and so can its checksum.
+      release = await updates.latest();
+    } catch (error) {
+      prompt = { kind: "status", text: failureText(error, startActivity("", 0)), tone: "error" };
+      return;
+    }
+    const changes = plainNotes(release.notes);
+    const key = await showPage(() =>
+      updateLines({ notes: changes, version: release.version }, VERSION, terminal.color, terminal.columns(), terminal.rows())
+    );
+    if (key.name !== "y") {
+      prompt = { kind: "status", text: "not updated", tone: "info" };
+      return;
+    }
+    update = null;
+    prompt = null;
+    background(
+      `update to ${release.version}`,
+      // It swaps one file at the very end: quitting before that leaves the installed version as it was.
+      { touched: [], usesTools: true },
+      async () => {
+        try {
+          const notes = await updates.install(release);
+          return [`updated to ${release.version} — quit and start branchkit again to use it`, ...notes].join(" — ");
+        } catch (error) {
+          update = release.version;
+          throw error;
+        }
+      },
+      () => Promise.resolve()
+    );
+  };
+
   const run = async (action: Action, db: TreeDb): Promise<void> => {
     if (action.locked) {
       prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
@@ -585,6 +651,17 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     selectedName = rows[selected]?.name ?? null;
   };
 
+  // Not waited for: the view opens at once and the offer appears when the answer is in.
+  void updates
+    .available()
+    .then((release) => {
+      update = release?.version ?? null;
+      if (update !== null) {
+        draw();
+      }
+    })
+    .catch(() => undefined);
+
   try {
     for (;;) {
       draw();
@@ -597,13 +674,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         prompt = { kind: "status", text: "still running — wait for it to finish, or press ctrl+c to quit anyway", tone: "error" };
         continue;
       }
-      const page = Math.max(1, terminal.rows() - 6);
+      const pageRows = Math.max(1, terminal.rows() - 6);
       if (key.sequence === "?") {
-        helpOpen = true;
-        do {
-          draw();
-        } while ((await terminal.readKey()).name === "resize");
-        helpOpen = false;
+        await showPage(() => helpLines(terminal.color, terminal.columns()));
+      } else if (key.name === "v" && !key.ctrl && update !== null) {
+        await offerUpdate();
       } else if (key.ctrl && key.name === "r") {
         // What other terminals, the desktop app or psql changed since this view last looked.
         // Not waited for: behind a running clone it takes as long as that does, and keys must keep working.
@@ -622,9 +697,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       } else if (key.name === "down" || key.name === "j") {
         move(selected + 1);
       } else if (key.name === "pageup") {
-        move(selected - page);
+        move(selected - pageRows);
       } else if (key.name === "pagedown") {
-        move(selected + page);
+        move(selected + pageRows);
       } else if (key.name === "home") {
         move(0);
       } else if (key.name === "end") {

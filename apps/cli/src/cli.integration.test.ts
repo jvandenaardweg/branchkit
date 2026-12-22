@@ -765,6 +765,49 @@ suite("standalone CLI against a real Postgres", () => {
     expect(frames.at(-1)).not.toContain("install pg 16 tools");
   }, 60_000);
 
+  it("interactive: offers a newer Branchkit, shows what changed, and installs it on v then y", async () => {
+    const press = (name: string): Key => ({ name, sequence: name });
+    const keys = [press("v"), press("n"), press("v"), press("y"), press("v"), press("y")];
+    const frames: string[] = [];
+    const terminal: Terminal = {
+      color: false,
+      columns: () => 120,
+      copy: () => Promise.resolve("tool"),
+      enter: () => undefined,
+      leave: () => undefined,
+      readKey: async () => {
+        while (frames.at(-1)?.includes("running:") || !frames.some((frame) => frame.includes("update to 9.0.0"))) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return keys.shift() ?? { name: "q" };
+      },
+      rows: () => 40,
+      write: (text) => frames.push(text),
+    };
+    const release = { notes: "### Features\n\n* one new thing", sha256: "", version: "9.0.0" };
+    const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
+    clearGitCaches();
+    const context = await buildContext({ worktree: hotfix }, () => undefined);
+    try {
+      await interact(context, terminal, undefined, {
+        available: () => Promise.resolve(release),
+        install,
+        latest: () => Promise.resolve(release),
+      });
+    } finally {
+      await context.dispose();
+    }
+
+    expect(keys).toEqual([]);
+    expect(frames.some((frame) => frame.includes("- one new thing") && frame.includes("Install it now? [y/N]"))).toBe(true);
+    expect(frames.some((frame) => frame.includes("not updated"))).toBe(true);
+    // A failed update is offered again.
+    expect(frames.some((frame) => frame.includes("error: no connection") && frame.includes("update to 9.0.0"))).toBe(true);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(frames.at(-1)).toContain("updated to 9.0.0");
+    expect(frames.at(-1)).not.toContain("update to 9.0.0");
+  }, 60_000);
+
   it("a branch database in $DATABASE_URL is passed over for the primary checkout's env file", async () => {
     // What a shell that loaded the worktree's .env.local hands the next invocation.
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
