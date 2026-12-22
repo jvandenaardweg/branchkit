@@ -2,17 +2,31 @@
 
 ## 0.1.0 (2026-12-22)
 
+The first public release of the Branchkit CLI: git-style database branching for your local Postgres, made for working with AI agents.
 
-### Features
+### Branches
 
-* **cli:** install the agent skill for github copilot and antigravity too ([#8](https://github.com/jvandenaardweg/branchkit/issues/8)) ([d020731](https://github.com/jvandenaardweg/branchkit/commit/d02073122e1dcf82d80d65fd0bbe5f19f6da4ce9))
-* **cli:** install with one short line from branchkit.dev ([#9](https://github.com/jvandenaardweg/branchkit/issues/9)) ([eb72e2d](https://github.com/jvandenaardweg/branchkit/commit/eb72e2d44e77a9b6ad08fe787d694f6c3e049e01))
-* **cli:** let init allow safe commands for agents and add a database note ([abbf8bc](https://github.com/jvandenaardweg/branchkit/commit/abbf8bce4177f34d8c4df286ea342061dee54080))
-* **cli:** show migration status for prisma 8 projects ([#4](https://github.com/jvandenaardweg/branchkit/issues/4)) ([adb9f54](https://github.com/jvandenaardweg/branchkit/commit/adb9f5428eebc36cc1b05ccfa72db41788d045b7))
-* **cli:** tell about a new version and install it with branchkit update ([2539673](https://github.com/jvandenaardweg/branchkit/commit/2539673fc2ce2980111edd5810d9a6370ec9984d))
+- `branchkit new` gives a git worktree its own copy of your development database, data included, and writes the connection string into its env file.
+- `branchkit new --from <branch>` starts from another branch's database instead.
+- `branchkit use-base` keeps a worktree on the shared database.
+- `branchkit rm` drops a branch's database when you are done.
 
+### Save points
 
-### Bug Fixes
+- `branchkit checkpoint` saves a database before a risky change and restores it afterwards.
+- `branchkit reset` replaces a branch's database with a fresh copy.
 
-* **cli:** say what to install when node or pg_dump doesn't fit ([7e4d484](https://github.com/jvandenaardweg/branchkit/commit/7e4d48413ed94c3abc9d81f9c2339adbebc7ed5a))
-* **core:** let parallel branchkit runs take turns on the snapshot ([e430cd0](https://github.com/jvandenaardweg/branchkit/commit/e430cd05bdcfa62972e46c283a07c6692b5564e6))
+### Overview
+
+- `branchkit` shows every database, where it came from, and how its Prisma or Drizzle migrations compare with your main branch. Prisma 8 is included.
+- `branchkit check` asks Postgres which database your running app uses.
+
+### AI agents
+
+- An agent skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot makes the agent ask "a branched database, or the shared one?" before it changes data.
+- `branchkit run` starts a command on the right database. It refuses to run for an agent until that question has an answer.
+- Commands give their results as JSON with `--json`.
+
+### Requirements
+
+macOS or Linux, Node 22 or newer, PostgreSQL 13 or newer, and the `pg_dump` and `pg_restore` of your server's version. `branchkit update` installs new versions.
