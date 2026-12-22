@@ -25,6 +25,7 @@ import {
   type Scope,
   startActivity,
   touchedBy,
+  updateLines,
 } from "./interactive-model";
 import { buildTree, type TreeDb } from "./tree";
 
@@ -589,5 +590,18 @@ describe("toolsIssueText", () => {
     expect(toolsIssueText({ ...issue, install: null, installed: [] })).toBe(
       "Postgres 16 client tools missing (none installed) — refresh and backup can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
+  });
+});
+
+describe("updateLines", () => {
+  const release = { notes: Array.from({ length: 30 }, (_, index) => `- change ${index}`), version: "0.4.0" };
+
+  it("keeps the question on screen, whatever the length of the notes", () => {
+    const lines = updateLines(release, "0.3.1", false, 80, 10);
+    expect(lines).toHaveLength(10);
+    expect(lines[0]).toBe(" Branchkit 0.4.0  (you have 0.3.1)");
+    expect(lines.at(-3)).toBe(" …");
+    expect(lines.at(-1)).toBe(" Install it now? [y/N]");
+    expect(updateLines({ notes: [], version: "0.4.0" }, "0.3.1", false, 80, 10).at(-1)).toBe(" Install it now? [y/N]");
   });
 });

@@ -54,6 +54,7 @@ await build({
   external: ["pg-native"],
   banner: { js: "#!/usr/bin/env node" },
   define: {
+    __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
     __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
     __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
   },

@@ -33,6 +33,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `rm` | Drop this database and its checkpoints. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
+| `update` | Install the newest Branchkit and show what changed. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
 ## Setup
@@ -219,6 +220,20 @@ never replaces a `branchkit` it did not install — see Known limits.
 > **Not live yet.** This works once the repository is public and has a release. Until then,
 > build and install from a checkout: `pnpm --filter=@branchkit/cli bundle`, then
 > `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
+
+### Updating
+
+`branchkit update` installs the newest version and says what changed. In the interactive
+view, `v` does the same when there is a newer one: it shows the changes and asks first.
+The download has to match its checksum and start once before it replaces the installed
+file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
+is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
+left to whatever did.
+
+To know about a new version, Branchkit asks for one small file (`latest.json`) at most once a
+day, in the background, and sends nothing about you or your project. It then ends a command
+with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI and
+`branchkit run` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
 
 ### Releasing
 

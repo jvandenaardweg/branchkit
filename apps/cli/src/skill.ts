@@ -17,7 +17,7 @@ export function skillMarkdown(): string {
     : readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8");
 }
 
-const skillPath = (home: string): string => join(home, ".claude", "skills", "branchkit", "SKILL.md");
+export const skillPath = (home: string): string => join(home, ".claude", "skills", "branchkit", "SKILL.md");
 
 /** Whether the installed skill is this CLI's own version of it. */
 export function skillInstalled(home: string = homedir()): boolean {

@@ -12,12 +12,9 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
+import { VERSION } from "./version";
 
 type Commands = typeof import("./commands");
-
-// Injected by scripts/bundle.mjs (esbuild define) in the shipped bundle; dev runs show "dev".
-declare const __BRANCHKIT_VERSION__: string | undefined;
-const VERSION = typeof __BRANCHKIT_VERSION__ === "string" ? __BRANCHKIT_VERSION__ : "dev";
 
 /** The command `run` started ended with this code; it has said why itself. */
 class CommandExitError extends Error {
@@ -248,10 +245,36 @@ export function buildProgram(io: Io): Command {
       io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
     });
 
+  program
+    .command("update")
+    .description("install the newest Branchkit, and show what changed")
+    .helpGroup("Setup:")
+    .action(async (_opts: unknown, command: Command) => {
+      const { fetchLatest, installRelease, isNewer, plainNotes } = await import("./update");
+      const release = await fetchLatest();
+      const updated = isNewer(release.version, VERSION);
+      const notes = updated ? await installRelease(release) : [];
+      if (command.optsWithGlobals<Globals>().json) {
+        io.out(JSON.stringify({ from: VERSION, notes, to: updated ? release.version : VERSION, updated }));
+        return;
+      }
+      io.out(
+        updated
+          ? [`updated branchkit ${VERSION} to ${release.version}`, ...plainNotes(release.notes).map((line) => `  ${line}`), ...notes].join(
+              "\n"
+            )
+          : `branchkit ${VERSION} is the newest version`
+      );
+    });
+
+  program.command("check-for-update", { hidden: true }).action(async () => {
+    await (await import("./update")).check();
+  });
+
   const unknownVerb = (typed: string): never => {
     const meant = nearestVerb(
       typed,
-      program.commands.map((command) => command.name())
+      program.commands.map((command) => command.name()).filter((name) => name !== "check-for-update")
     );
     return program.error(
       `error: unknown command '${typed}'${meant === null ? "" : ` — did you mean \`${meant}\`?`} (\`branchkit help\` lists the commands)`,
@@ -310,13 +333,33 @@ function runsWithoutDashes(argv: string[]): boolean {
   return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
 }
 
+/** Verbs that end without the update line: the view shows it itself, and what `run` started had the last word. */
+const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "run", "update"]);
+
+/** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
+async function noticeUpdate(program: Command, io: Io): Promise<void> {
+  if (!io.interactive || program.opts<Globals>().json || WITHOUT_NOTICE.has(program.args[0])) {
+    return;
+  }
+  try {
+    const notice = (await import("./update")).updateNotice();
+    if (notice !== null) {
+      io.err(`\n${notice}`);
+    }
+  } catch {
+    // The command has succeeded: nothing about an update may turn that into a failure.
+  }
+}
+
 /** Run one invocation; never rejects — every outcome is an exit code. */
 export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
   try {
     if (runsWithoutDashes(argv)) {
       throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
     }
-    await buildProgram(io).parseAsync(argv, { from: "user" });
+    const program = buildProgram(io);
+    await program.parseAsync(argv, { from: "user" });
+    await noticeUpdate(program, io);
     return 0;
   } catch (error) {
     if (error instanceof CommanderError) {

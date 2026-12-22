@@ -427,6 +427,29 @@ export function emptyHint(dbs: TreeDb[]): string[] {
       ];
 }
 
+/** The page `v` opens: what the new version brings, and whether to install it now. */
+export function updateLines(
+  release: { notes: string[]; version: string },
+  current: string,
+  color: boolean,
+  width: number,
+  height: number
+): string[] {
+  const paint = painter(color);
+  const room = Math.max(20, lineWidth(width) - 2);
+  const notes = release.notes.flatMap((line) => wrap(line, room));
+  // Title, blank, notes, blank, question.
+  const fits = Math.max(0, height - 4);
+  const shown = notes.length > fits ? [...notes.slice(0, Math.max(0, fits - 1)), "…"] : notes;
+  return [
+    paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`),
+    "",
+    ...shown,
+    "",
+    `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`,
+  ].map((line) => clip(` ${line}`, lineWidth(width)));
+}
+
 export interface Frame {
   /** Lines the shortcuts always take: the most any row needs at this width, so the panel never moves with the selection. */
   actionRows?: number;
@@ -450,6 +473,8 @@ export interface Frame {
   selected: number;
   /** The first row shown; the caller keeps it, so the view scrolls only when it has to. */
   top: number;
+  /** A newer Branchkit to offer among the view's own keys. */
+  update?: string | null;
   /** The terminal's width, for the panel's rules. */
   width: number;
 }
@@ -469,6 +494,7 @@ export function helpLines(color: boolean, width: number): string[] {
     ["PgUp PgDn", "move a page"],
     ["Home End", "the first and the last row"],
     ["ctrl+r", "reload: read the databases again"],
+    ["v", "install a newer Branchkit, when there is one"],
     ["?", "this help"],
     ["q", "quit (ctrl+c also while an action runs)"],
   ];
@@ -551,8 +577,9 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
   });
   // The view's own keys keep to one line: on a narrow terminal the ones the help page also lists go, never `q quit`.
-  let moves = MOVE_HELP;
-  for (const dropped of ["ctrl+r", "↑↓"]) {
+  // The update goes last: it is offered again after every command.
+  let moves = frame.update ? [...MOVE_HELP, { key: "v", label: `update to ${frame.update}` }] : MOVE_HELP;
+  for (const dropped of ["ctrl+r", "↑↓", "v"]) {
     if (foldActions(moves, frame.width).length > 1) {
       moves = moves.filter((entry) => entry.key !== dropped);
     }
