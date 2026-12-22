@@ -86,11 +86,8 @@ function Hero() {
         </p>
         <div className="duo">
           <CopyButton kind="prompt">Copy the prompt</CopyButton>
-          <CopyButton kind="install" className="line on-desk">
+          <CopyButton kind="install" className="line">
             Copy install command
-          </CopyButton>
-          <CopyButton kind="link" className="line on-phone">
-            Send to my computer
           </CopyButton>
         </div>
         <div className="agent-line">
