@@ -1,18 +1,12 @@
 #!/bin/sh
-# Installs the Branchkit command line tool in your home folder. It never uses sudo.
+# Installs Branchkit in your home folder. No sudo.
 #
-#   curl -fsSL https://branchkit.dev/install.sh | sh
+#   1. Downloads one file from GitHub and verifies its checksum
+#   2. Links it as ~/.local/bin/branchkit
+#   3. Adds a skill for your AI agents
+#   4. Adds ~/.local/bin to your PATH
 #
-# What it does, in this order:
-#   1. Downloads one file, branchkit.cjs, from Branchkit's releases on GitHub, and
-#      stops if its checksum is not the one below.
-#   2. Saves it in ~/.local/share/branchkit and links ~/.local/bin/branchkit to it.
-#   3. Adds a skill for AI coding agents: a text file in ~/.claude/skills/branchkit,
-#      linked from ~/.agents/skills, and from Codex and OpenCode if you have them.
-#   4. Adds ~/.local/bin to PATH in your shell's startup file, if it isn't on PATH yet.
-#
-# Steps 1 and 2 only:  curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
-# How to undo it all:  https://github.com/jvandenaardweg/branchkit/tree/main/apps/cli#uninstall
+# Uninstall: https://github.com/jvandenaardweg/branchkit/tree/main/apps/cli#uninstall
 set -eu
 
 # The one version this copy installs. In the repository these two are blanks, which
@@ -62,6 +56,7 @@ checksum() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
 }
 
+# Adds one line to your shell's startup file, unless the folder is on PATH already.
 add_to_path() {
   case ":$PATH:" in *":$BIN_DIR:"*) return ;; esac
 
@@ -101,6 +96,7 @@ main() {
   if [ "${1:-}" = --cli-only ]; then
     echo "Left for you: add $BIN_DIR to your PATH, and run \`branchkit skill install\` for your AI agents."
   else
+    # A text file in ~/.claude/skills, linked from ~/.agents/skills, and from Codex and OpenCode if you have them.
     "$FILE" skill install
     add_to_path
   fi
