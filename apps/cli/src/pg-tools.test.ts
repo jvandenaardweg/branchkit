@@ -57,6 +57,11 @@ describe("toolsIssue", () => {
     expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
     expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
   });
+
+  it("says what to install, with or without Homebrew", () => {
+    expect(toolsIssue([], 16, true)?.message).toContain("Install them with `brew install postgresql@16`, or set");
+    expect(toolsIssue([], 16, false)?.message).toContain("Install them (on Debian and Ubuntu: `postgresql-client-16`), or set");
+  });
 });
 
 describe("the tools on PATH", () => {

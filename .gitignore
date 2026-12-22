@@ -23,6 +23,7 @@ apps/desktop/resources/cli/
 # CI build re-vendors all platforms from scratch (the vendor script rm's the output dir).
 apps/desktop/resources/pg/*
 !apps/desktop/resources/pg/README.md
+!apps/desktop/resources/pg/licenses/
 !apps/desktop/resources/pg/darwin-arm64/
 # Vitest coverage reports.
 coverage/

@@ -219,9 +219,31 @@ verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and lin
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
 
-> **Not live yet.** This works once the repository is public and has a release. Until then,
-> build and install from a checkout: `pnpm --filter=@branchkit/cli bundle`, then
-> `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
+To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
+`BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
+
+The command runs on the Node that is active in the current folder. Where a project uses one
+older than 20, it says so and stops: use a newer one for that command, e.g.
+`nvm exec 22 branchkit new`.
+
+### pg_dump and pg_restore
+
+Building the snapshot, a refresh and a backup copy a database with `pg_dump` and `pg_restore`
+on your machine, also when Postgres itself runs in Docker. The server's own major version always
+works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
+versions can be installed side by side; Branchkit picks the right one.
+
+- **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
+- **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
+  that version, add PostgreSQL's own repository first:
+
+  ```bash
+  sudo apt install postgresql-common ca-certificates
+  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+  ```
+
+- **Anywhere else**: name the folder with the tools in `init`, or set `BRANCHKIT_PG_DIR` to a
+  folder that holds them as `16/bin/pg_dump`.
 
 ### Updating
 
@@ -236,6 +258,23 @@ To know about a new version, Branchkit asks for one small file (`latest.json`) a
 day, in the background, and sends nothing about you or your project. It then ends a command
 with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI and
 `branchkit run` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
+
+### Uninstall
+
+Drop what Branchkit made first: `branchkit rm` in each worktree, and leftovers from the
+interactive view. Then, with your own names, remove the snapshot and the files:
+
+```bash
+psql -d postgres -c 'DROP DATABASE shop_snapshot'
+rm .git/branchkit.json                     # in the primary checkout of each repo
+rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
+rm -r ~/.claude/skills/branchkit
+rm -f ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+```
+
+What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
+`~/.claude/settings.json` and the note in `AGENTS.md` or `CLAUDE.md`. So does the `PATH` line that
+`--yes` put in your shell's startup file.
 
 ### Releasing
 

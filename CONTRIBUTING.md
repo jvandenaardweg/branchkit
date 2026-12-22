@@ -4,6 +4,18 @@ Branchkit is a database-branching tool for local Postgres. The CLI is the main p
 is also a desktop app in beta. This document covers the repo layout, building from source and
 releasing. For what the tool _does_ and how to use it, see the [README](README.md).
 
+## Send a change
+
+- For a bug or a small fix, open a pull request right away. For a new feature or a larger
+  change, [open an issue](https://github.com/jvandenaardweg/branchkit/issues) first, so you
+  don't build something that doesn't fit.
+- Add a test that fails without your change, and run the [checks](#develop).
+- Give the pull request a [Conventional Commits](#releasing) title: it becomes a line in the
+  changelog.
+- Your contribution is released under the project's license, [AGPL-3.0-or-later](LICENSE).
+
+Found a security problem? Report it [in private](SECURITY.md).
+
 ## Repo layout
 
 A pnpm + Turborepo monorepo. The critical rule: **all naming and migration logic lives in
