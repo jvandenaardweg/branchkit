@@ -133,12 +133,14 @@ Follow these when committing:
   lowercase description, imperative mood, no trailing period, ≤ ~72 chars. Body (the *why*)
   after a blank line; footers (`BREAKING CHANGE:`, `Refs:`) last.
 - **Choose the type by user impact, not by which files changed.** Releasing + shown in the
-  changelog: `feat` (minor bump), `fix`/`perf`/`revert`/`deps` (patch). Housekeeping — **no
+  changelog: `feat` (minor bump), `fix`/`perf`/`revert` (patch). Housekeeping — **no
   release, hidden from the changelog**: `docs`, `style`, `refactor`, `test`, `build`, `ci`,
-  `chore`. Never bury a user-facing change under `chore`/`refactor` — it ships invisibly.
+  `chore`, `deps` (use `fix(deps)` when users need the update). Never bury a user-facing
+  change under `chore`/`refactor` — it ships invisibly.
 - **Breaking changes**: add `!` after the type (`feat!:`) **and** a `BREAKING CHANGE: <what
-  broke + migration>` footer. ⚠️ We're pre-1.0 with default bump rules, so a breaking commit
-  jumps straight to `1.0.0` — **flag it and confirm with the user before committing `!`.**
+  broke + migration>` footer. While the version is 0.x that is a minor bump, like a `feat`
+  (`bump-minor-pre-major`); from `1.0.0` on it is a major one. **Flag it and confirm with the
+  user before committing `!`.** Going to `1.0.0` is a separate decision, made with `Release-As`.
 - **One logical change per commit** — the subject becomes a changelog line, so it must stand
   alone (no "wip", "address review", or feature+refactor bundled together).
 - **Scope is cosmetic here** (single package): use `cli`/`desktop`/`core`/`ui`/`release`/`deps` for
