@@ -62,6 +62,7 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
   let start = 0;
   let auto = !reduced;
   let shown = "";
+  let wired = "";
   /** On phones the databases stand next to the branches instead of under them. */
   let beside = false;
 
@@ -90,6 +91,7 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
     box,
     reduced ? 6 : 0,
     () => {
+      wired = "";
       for (const side of sides) {
         const w = side.el.clientWidth;
         const h = side.el.clientHeight;
@@ -131,6 +133,11 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
         angle: -0.62,
         sweep: [0, 1, 2].map((i) => (i === who && c > 0.95 && c < 2.6 ? ((c - 1) / 1.4) * 1.3 - 0.1 : -9)),
       });
+      const lines = `${act}/${sent}/${spread}/${c < 2.2}`;
+      if (lines === wired) {
+        return;
+      }
+      wired = lines;
       for (const side of sides) {
         const { ctx } = side.wires;
         side.wires.clear();
@@ -181,6 +188,7 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
   let before = 0;
   let turn = 0;
   let loop = 0;
+  let wired = "";
 
   const next = () => {
     turn = (turn + 1) % names.length;
@@ -198,6 +206,7 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
     pic,
     0,
     () => {
+      wired = "";
       const w = pic.clientWidth;
       const h = pic.clientHeight;
       const a = solidIn(baseEl, pic);
@@ -231,13 +240,20 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
       const sweep = (side: number) => [goal === side && beat > 0.9 ? (beat - 1) * 1.1 - 0.1 : -9, -9, -9];
       base.draw({ ink: 0, dim: 0.82 + 0.18 * (1 - on), angle: -0.62, sweep: sweep(0) });
       own.draw({ ink: 3, dim: on, angle: -0.62, sweep: sweep(1) });
+      // From 1.6 on, the comet and its tail are past the end of the line.
+      const comes = Math.min(beat * 1.2, 1.6);
+      const lines = `${goal}/${on}/${comes}`;
+      if (lines === wired) {
+        return;
+      }
+      wired = lines;
       wires.clear();
       dotted(wires.ctx, toBase, "#4b4b47", 1.2);
       dotted(wires.ctx, toOwn, "#4b4b47", 1.2);
       dotted(wires.ctx, toBase, "#f1f0ea", (f) => (f <= 1 - on ? 2 : 0));
       dotted(wires.ctx, toOwn, "#fff3b0", (f) => (f <= on ? 2 : 0));
       if (!reduced) {
-        dotted(wires.ctx, goal ? toOwn : toBase, "#ffffff", (f) => comet(f, beat * 1.2));
+        dotted(wires.ctx, goal ? toOwn : toBase, "#ffffff", (f) => comet(f, comes));
       }
     }
   );

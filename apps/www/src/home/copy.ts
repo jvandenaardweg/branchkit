@@ -38,7 +38,7 @@ async function copyText(text: string) {
   }
 }
 
-type Cell = [x: number, y: number, at: number];
+type Cell = [x: number, y: number, at: number, shown: string | null];
 const CELL = 4;
 
 /** Paints a canvas of cells over `el` for `length` ms. `at` says when a cell changes, `colour` what it shows. */
@@ -63,18 +63,22 @@ function play(
   const cells: Cell[] = [];
   for (let j = 0; j * CELL < h; j++) {
     for (let i = 0; i * CELL < w; i++) {
-      cells.push([i * CELL, j * CELL, at(i * CELL, j * CELL, threshold(i, j) / 256)]);
+      cells.push([i * CELL, j * CELL, at(i * CELL, j * CELL, threshold(i, j) / 256), null]);
     }
   }
   const begin = performance.now();
   const frame = (now: number) => {
     const t = now - begin;
-    ctx.clearRect(0, 0, w, h);
-    for (const [x, y, when] of cells) {
+    for (const cell of cells) {
+      const [x, y, when, shown] = cell;
       const fill = colour(t, when);
-      if (fill) {
-        ctx.fillStyle = fill;
-        ctx.fillRect(x, y, CELL, CELL);
+      if (fill !== shown) {
+        cell[3] = fill;
+        ctx.clearRect(x, y, CELL, CELL);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(x, y, CELL, CELL);
+        }
       }
     }
     if (t < length && el.isConnected) {
