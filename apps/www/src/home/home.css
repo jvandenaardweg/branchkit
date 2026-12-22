@@ -12,7 +12,7 @@
   --yellow: #fff3b0;
   --coral: #ef6a5a;         /* only the damage */
   --sans: "Host Grotesk Variable", system-ui, sans-serif;
-  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --gutter: max(40px, calc((100vw - 1240px) / 2));
 }
 @media (max-width: 860px) { :root { --gutter: 24px; } }
@@ -226,7 +226,8 @@ h1 span { display: block; }
 .hero .agent-line { margin-top: 18px; text-wrap: balance; }
 @media (max-width: 600px) { .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .duo .btn { width: 100%; min-height: 56px; font-size: 18px; } }
 .top.ready .btn, .top.ready .gh { transition: opacity .2s, visibility .2s, translate .25s, background-color .15s, color .15s; }
-.top.at-top .btn { opacity: 0; visibility: hidden; } .top.at-top .gh { translate: var(--away, 0) 0; }
+/* 170px is the button's width and gap; start.ts measures it once the script runs. */
+.top.at-top .btn { opacity: 0; visibility: hidden; } .top.at-top .gh { translate: var(--away, 170px) 0; }
 
 /* ---------- What was copied, under the button that copied it ---------- */
 .duo, .install, .row { position: relative; }
@@ -276,6 +277,8 @@ h1 span { display: block; }
   .ag-pic { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ag-db .db { --s: min(132px, 92%); } .ag-db .name { overflow-wrap: anywhere; } .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; }
 }
 @media (max-width: 280px) { .gh span { display: none; } }
+/* Where the longest result takes two lines, every card keeps room for two, so the page below doesn't move. */
+@media (max-width: 359px), (min-width: 1000px) and (max-width: 1079px) { .ac-out { min-height: 2.7em; } }
 /* ---------- Closing a copy panel ---------- */
 .said-head { padding-right: 32px; }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
