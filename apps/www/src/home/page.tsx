@@ -1,8 +1,8 @@
-import { Fragment, useEffect } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { REPO } from "./commands";
+import { REPO, SITE } from "./commands";
 import type { CopyKind } from "./copy";
 import { startHome } from "./start";
 
@@ -14,8 +14,6 @@ const BRANCHES = [
   { prefix: "fix/", name: "search", action: "runs its seed" },
   { prefix: "feature/", name: "invoices", action: "resets the database" },
 ];
-/** The install address, in the pieces it may break into on a phone. */
-const DOWNLOAD_PARTS = ["https://", "github.com/", "jvandenaardweg/", "branchkit/", "releases/", "latest/", "download"];
 
 function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
   return (
@@ -280,23 +278,8 @@ function Install() {
       <div className="install">
         <code>
           <span className="sigil">$ </span>
-          <span className="cut">
-            curl <span className="stay">-fsSL</span>{" "}
-            {DOWNLOAD_PARTS.map((part, i) => (
-              <Fragment key={part}>
-                {i ? <wbr /> : null}
-                {part}
-              </Fragment>
-            ))}
-          </span>
-          <span className="tail">
-            /<wbr />
-            install.sh
-          </span>
-          <span className="flags">
-            {" "}
-            | <span className="stay">sh -s -- --yes</span>
-          </span>
+          curl <span className="stay">-fsSL</span> {SITE}/<wbr />
+          install.sh <span className="stay">| sh</span>
         </code>
         <CopyButton kind="install">Copy install command</CopyButton>
       </div>

@@ -53,10 +53,8 @@ h2 span { color: var(--quiet); }
 h1 span { display: block; }
 .lede { margin-top: 22px; max-width: 37em; font-size: 18px; color: var(--quiet); text-wrap: balance; }
 .install { display: flex; align-items: center; margin-top: 32px; width: min(700px, 100%); padding: 5px; background: var(--ground); border: 1px solid #3a3a37; border-radius: 3px; text-align: left; }
-.install code { flex: 1; min-width: 0; display: flex; padding: 0 14px; font-size: 14.5px; white-space: pre; }
-.install .sigil { flex: none; color: var(--quiet); user-select: none; }
-.install .cut { min-width: 0; max-width: calc(round(down, 100% - 30.3ch, 1ch) + .25ch); overflow: hidden; text-overflow: ellipsis; }
-.install .tail, .install .flags { flex: none; }
+.install code { flex: 1; min-width: 0; padding: 0 14px; font-size: 14.5px; white-space: pre; }
+.install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; min-height: 46px; }
 .agent-line { margin-top: 10px; color: var(--quiet); }
 .motion { position: absolute; right: 8px; bottom: 8px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: #7d7c76; }
@@ -107,6 +105,7 @@ h1 span { display: block; }
 @media (min-width: 1000px) and (max-width: 1239px) { .name { font-size: 13px; }
   .steps li { padding-inline: 22px; } .steps code { font-size: 16px; }
 }
+@media (max-width: 760px) { .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px; } }
 @media (max-width: 720px) {
   .hero { height: 720px; } .hero-in { padding-top: 72px; }
   h1 { font-size: clamp(34px, 5.7vw, 42px); }
@@ -116,7 +115,7 @@ h1 span { display: block; }
   body { font-size: 16.5px; }
   .top { padding: 0 16px; } .top .btn { display: none; } .top .gh { padding: 0; }
   .hero { height: 740px; } .hero-in { padding-top: 52px; } .lede { font-size: 17px; margin-top: 18px; }
-  .install { flex-direction: column; align-items: stretch; margin-top: 28px; } .install code { flex: none; padding: 13px 10px 14px; font-size: 14px; }
+  .install { margin-top: 28px; } .install code { font-size: 14px; }
   .sec-head { padding: 96px 12px 56px; } #problem { padding-bottom: 104px; }
   .sec-head { padding: 0 8px 40px; } .steps li { grid-template-columns: 1fr; padding: 24px 20px; } .steps p { margin-top: 8px; }
   .close { padding: 84px 16px 124px; } .close .needs { padding: 0 8px; }
@@ -246,7 +245,6 @@ h1 span { display: block; }
 @media (max-width: 600px) {
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .row .said { left: 20px; right: 20px; width: auto; }
   .steps code { white-space: normal; }
-  .install code { flex-wrap: wrap; } .install .cut { max-width: calc(round(down, 100% - 13.3ch, 1ch) + .25ch); } .install .flags { flex: 0 0 100%; padding-left: 1ch; }
 }
 .said { padding: 16px 20px 18px; background: var(--raised); border: 1px solid #3a3a37; border-radius: 3px; }
 .said canvas { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; }
@@ -265,7 +263,7 @@ h1 span { display: block; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
   .top .btn { display: inline-flex; position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; } .top .said { right: 16px; }
   /* The whole install command, over as many lines as it needs. */
-  .install code { display: block; padding: 13px 10px 14px 28px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .cut { max-width: none; overflow: visible; } .install .flags { padding: 0; } .install .stay { white-space: nowrap; }
+  .install code { padding: 13px 10px 14px 28px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; }
   .row code { white-space: nowrap; }
 }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
