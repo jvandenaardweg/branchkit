@@ -61,7 +61,7 @@ export function useProjectFromParams(projectId: string): ProjectSummary | undefi
 
 /**
  * The shared "open this project" handoff, fired from the wizard's Done step: reload the
- * list so `_topology`'s lookup finds the new project, then land on its topology. The
+ * list so the project route's lookup finds the new project, then land on its topology. The
  * wizard already started (and owns) the first snapshot build, so navigation is plain —
  * no `?fresh` handoff, and the topology no longer auto-refreshes on mount.
  */

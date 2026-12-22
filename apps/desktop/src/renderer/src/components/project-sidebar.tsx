@@ -1,7 +1,7 @@
 import { Button } from "@branchkit/ui/components/button";
 import { cn } from "@branchkit/ui/lib/utils";
 import type { ProjectSummary } from "@shared/domain";
-import { useMemo } from "react";
+import { Fragment, type ReactNode, useMemo } from "react";
 
 import { useProjectsContext } from "../hooks/projects-context";
 import { useProjectAvatar } from "../hooks/use-project-avatar";
@@ -11,6 +11,8 @@ import { LayersIcon, PlusIcon, SettingsIcon } from "./icons";
 
 interface ProjectSidebarProps {
   activeId: string | null;
+  /** Rendered directly under the active project's row (the worktree list); absent on non-topology screens. */
+  activeProjectChildren?: ReactNode;
   /** Which non-project screen is open (settings/gallery), so its footer button shows as active. */
   activeScreen: "gallery" | "settings" | null;
   onAdd: () => void;
@@ -26,6 +28,7 @@ interface ProjectSidebarProps {
 export function ProjectSidebar({
   projects,
   activeId,
+  activeProjectChildren,
   activeScreen,
   width,
   onSelect,
@@ -44,42 +47,45 @@ export function ProjectSidebar({
         <h2 className="px-2 pt-0 pb-2.5 text-faint text-xs">Projects</h2>
         <div className="flex flex-col gap-1">
           {projects.map((project) => (
-            <div className="group relative flex items-center" key={project.id}>
-              <button
-                aria-current={project.id === activeId ? "page" : undefined}
-                className={cn(
-                  // pr-9 while the gear is revealed, so long names truncate short of it instead of underneath it.
-                  "relative flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring group-focus-within:pr-9 group-hover:pr-9",
-                  // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
-                  // active project never looks merely hovered.
-                  project.id === activeId
-                    ? "bg-surface-3 text-foreground"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                )}
-                onClick={() => onSelect(project.id)}
-                title={project.name}
-                type="button"
-              >
-                <ProjectAvatar project={project} />
-                <div className="min-w-0 flex-1 truncate font-medium">{project.name}</div>
-              </button>
-              <Button
-                aria-label={`${project.name} settings`}
-                // Centered via auto-margins (inset-y-0 + my-auto), NOT a transform: the Button's
-                // own `active:translate-y-px` press nudge would otherwise replace a centering
-                // transform and drop the button ~14px out from under the cursor, eating the click.
-                className="app-no-drag absolute inset-y-0 right-1 my-auto opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onEdit(project);
-                }}
-                size="sm"
-                square
-                variant="ghost"
-              >
-                <SettingsIcon />
-              </Button>
-            </div>
+            <Fragment key={project.id}>
+              <div className="group relative flex items-center">
+                <button
+                  aria-current={project.id === activeId ? "page" : undefined}
+                  className={cn(
+                    // pr-9 while the gear is revealed, so long names truncate short of it instead of underneath it.
+                    "relative flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring group-focus-within:pr-9 group-hover:pr-9",
+                    // Selected reads brighter than the hover fill (surface-3 vs surface-2), so the
+                    // active project never looks merely hovered.
+                    project.id === activeId
+                      ? "bg-surface-3 text-foreground"
+                      : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                  )}
+                  onClick={() => onSelect(project.id)}
+                  title={project.name}
+                  type="button"
+                >
+                  <ProjectAvatar project={project} />
+                  <div className="min-w-0 flex-1 truncate font-medium">{project.name}</div>
+                </button>
+                <Button
+                  aria-label={`${project.name} settings`}
+                  // Centered via auto-margins (inset-y-0 + my-auto), NOT a transform: the Button's
+                  // own `active:translate-y-px` press nudge would otherwise replace a centering
+                  // transform and drop the button ~14px out from under the cursor, eating the click.
+                  className="app-no-drag absolute inset-y-0 right-1 my-auto opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEdit(project);
+                  }}
+                  size="sm"
+                  square
+                  variant="ghost"
+                >
+                  <SettingsIcon />
+                </Button>
+              </div>
+              {project.id === activeId ? activeProjectChildren : null}
+            </Fragment>
           ))}
         </div>
       </div>

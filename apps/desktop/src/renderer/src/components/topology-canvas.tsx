@@ -18,6 +18,7 @@ import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "
 
 import { useNow } from "../hooks/use-now";
 import { relativeTimeFromIso } from "../lib/relative-time";
+import type { SelectionId } from "../lib/selection";
 import { FitViewIcon, RefreshIcon, ZoomInIcon, ZoomOutIcon } from "./icons";
 import { BaseNode } from "./nodes/base-node";
 import type { FlowNode, SummaryNodeData } from "./nodes/node-data";
@@ -49,7 +50,7 @@ const nodeTypes = {
   summary: SummaryNode,
 };
 
-export type SelectionId = string | null;
+export type { SelectionId };
 
 interface TopologyCanvasProps {
   /** Naming-derived base DB name — the node's title while the DB is absent mid-promote. */
