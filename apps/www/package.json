@@ -8,9 +8,10 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite dev",
-    "build": "cf build && node scripts/og-image.mjs",
+    "build": "cf build",
     "preview": "vite preview",
-    "deploy": "pnpm run build && cf deploy --prebuilt",
+    "deploy": "cf build && cf deploy --prebuilt",
+    "og-image": "cf build && node scripts/og-image.mjs",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",

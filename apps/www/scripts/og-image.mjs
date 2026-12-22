@@ -1,5 +1,5 @@
-// Make the image that link previews show, og.png: a picture of the built page's own header. Part of
-// `pnpm build`, so the image always matches the page. Needs Google Chrome, which GitHub's runners have.
+// Make the image that link previews show, og.png: a picture of the built page's own header. Run
+// `pnpm og-image` after changing the header, and commit the new image. Needs Google Chrome.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,7 +20,7 @@ const STYLE = `
   .lede { max-width: 34em !important; font-size: 25px !important; }
 `;
 
-// Chrome's software renderer gives the same picture on a Mac and on a server without a graphics card.
+// Chrome's software renderer gives the same picture on every computer.
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
@@ -40,8 +40,8 @@ try {
   if (errors.length) {
     throw new Error(`The page has errors, so og.png was not made: ${errors.join(" ")}`);
   }
-  await page.screenshot({ path: join(ASSETS, "og.png") });
-  console.log("Made og.png from the page");
+  await page.screenshot({ path: join(import.meta.dirname, "../public/og.png") });
+  console.log("Made public/og.png from the page");
 } finally {
   await browser.close();
 }
