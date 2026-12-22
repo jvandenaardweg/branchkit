@@ -658,34 +658,36 @@ async function assertPromoteSafe(
  */
 async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta: DbMeta): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
-  let why: string;
-  try {
-    const { syncPoint } = meta;
-    if (syncPoint === undefined) {
-      throw new Error("the snapshot has no record of where base stood");
-    }
-    await step(ctx, "sync-snapshot", `update ${snapshotDbName} from ${baseDbName} (changed rows)`, async () => {
-      // Before the sync, for the reason in rebuildSnapshotStep.
-      const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
-      const next = await sync.update(baseDbName, snapshotDbName, syncPoint);
-      // Only now: until this is written the older point stands, which only means more rows to compare.
-      await setDbComment(ctx.connector, snapshotDbName, {
-        ...meta,
-        baseWrites: baseWrites ?? undefined,
-        snapshotAt: nowIso(),
-        syncPoint: next,
-      });
-    });
+  const { syncPoint } = meta;
+  const why =
+    syncPoint === undefined
+      ? "the snapshot has no record of where base stood"
+      : await step(ctx, "sync-snapshot", `update ${snapshotDbName} from ${baseDbName} (changed rows)`, async () => {
+          try {
+            // Before the sync, for the reason in rebuildSnapshotStep.
+            const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
+            const next = await sync.update(baseDbName, snapshotDbName, syncPoint);
+            // Only now: until this is written the older point stands, which only means more rows to compare.
+            await setDbComment(ctx.connector, snapshotDbName, {
+              ...meta,
+              baseWrites: baseWrites ?? undefined,
+              snapshotAt: nowIso(),
+              syncPoint: next,
+            });
+            return null;
+          } catch (error) {
+            return errorText(error).split("\n")[0];
+          }
+        });
+  if (why === null) {
     return;
-  } catch (error) {
-    why = errorText(error).split("\n")[0];
   }
   try {
     await refreshSnapshotLocked(ctx, why);
   } catch (error) {
     warn(
       ctx,
-      `could not update ${snapshotDbName}: ${errorText(error)}. Using it as it is, with ${baseDbName}'s data from ${meta.snapshotAt ?? "an unknown time"}`
+      `could not update ${snapshotDbName}, so it is used as it is, with ${baseDbName}'s data from ${meta.snapshotAt ?? "an unknown time"}: ${errorText(error)}`
     );
   }
 }

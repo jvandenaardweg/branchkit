@@ -260,7 +260,9 @@ async function copySequences(base: Client, snapshot: Client): Promise<void> {
 async function updateOnce(base: Client, snapshot: Client, since: Point, readSchema: () => Promise<string>): Promise<Point> {
   await snapshot.query("BEGIN");
   // Triggers and foreign keys stay quiet: base has done their work already. Refused, before anything slow, without a superuser.
-  await snapshot.query("SET LOCAL session_replication_role = replica");
+  await snapshot.query("SET LOCAL session_replication_role = replica").catch(() => {
+    throw new Error("copying only the changed rows needs a superuser");
+  });
   await snapshot.query("SET LOCAL synchronous_commit = off");
 
   const { rows: before } = await base.query<Table>(tablesSql(() => "false"));

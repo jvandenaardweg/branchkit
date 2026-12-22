@@ -1406,6 +1406,8 @@ describe("a clone with a snapshotSync", () => {
     expect(pg.sqlLog.some((s) => s.includes("pg_terminate_backend") && s.includes("'app_dev'"))).toBe(false);
     expect(pg.dumps).toEqual([]);
     expect(logText(events)).toContain("refresh app_snap from app_dev (full copy: base's schema changed)");
+    // The refused sync is over too, or a progress line would go back to it once the copy is done.
+    expect(events.filter((e) => e.type === "step:done").map((e) => e.step)).toEqual(["sync-snapshot", "refresh-snapshot", "clone-db"]);
     expect(pg.comments.get("app_snap")).toMatchObject({ clonedFrom: "app_dev", syncPoint: "point-3" });
   });
 
@@ -1440,7 +1442,7 @@ describe("a clone with a snapshotSync", () => {
     ctx.tools = { dumpRestore: () => Promise.reject(new Error("pg_dump not found")) };
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
-    expect(logText(events)).toMatch(/warning: could not update app_snap: pg_dump not found\. Using it as it is, .* from 2026-01-01/);
+    expect(logText(events)).toMatch(/warning: could not update app_snap, so it is used as it is, .* from 2026-01-01.*: pg_dump not found/);
     expect(pg.comments.get("app_snap")?.syncPoint).toBe("point-1");
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
   });

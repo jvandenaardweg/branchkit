@@ -254,7 +254,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     const url = new URL(uriFor(BASE));
     url.username = "plain";
     url.password = "plain";
-    await expect(sync(url.toString()).update(BASE, SNAPSHOT, point)).rejects.toThrow(/session_replication_role/);
+    await expect(sync(url.toString()).update(BASE, SNAPSHOT, point)).rejects.toThrow("needs a superuser");
   }, 60_000);
 
   it("gives up on a lock that stays, and works in a database without tables", async () => {

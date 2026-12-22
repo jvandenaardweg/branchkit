@@ -171,9 +171,9 @@ takes 3 to 8 seconds in all, and about 15 after rows were deleted from its large
 When that can't be done, Branchkit makes a full copy and says why, for example after a
 migration on base, or when more than a third of the data changed. With nothing connected to
 base that is a copy of its files, which takes seconds. Otherwise it is a `pg_dump | pg_restore`,
-which takes a minute or two at 5 GB. The new copy is built beside the snapshot and swapped in,
-so a failed one leaves the old snapshot intact, and the branch database then gets that one, with
-a warning.
+which takes 40 seconds to 2 minutes at 5 GB. The new copy is built beside the snapshot and
+swapped in, so a failed one leaves the old snapshot intact, and the branch database then gets
+that one, with a warning.
 
 Copying only the changed rows needs a superuser, which the default role of a Homebrew or
 Docker Postgres is. With another role every `new` and `reset` makes a full copy.
