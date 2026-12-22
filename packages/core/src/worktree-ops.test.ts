@@ -237,6 +237,50 @@ describe("ensureWorktreeDb", () => {
   });
 });
 
+describe("the snapshot lock", () => {
+  it("keeps the database another process created while this one waited, and says that it waited", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+    const keys: string[] = [];
+    ctx.withLock = (key, fn, onWait) => {
+      keys.push(key);
+      onWait();
+      pg.dbs.add("app_snap");
+      pg.dbs.add("app_dev_wt_x");
+      return fn();
+    };
+
+    await ensureWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(keys).toEqual(["branchkit:app_snap"]);
+    expect(pg.dumps).toEqual([]);
+    expect(pg.sqlLog.some((s) => s.startsWith("DROP") || s.includes("TEMPLATE"))).toBe(false);
+    expect(events.filter((event) => event.step === "wait-snapshot").map((event) => event.type)).toEqual(["step:start", "step:done"]);
+  });
+
+  it("is taken once by an operation that also rebuilds the snapshot", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+    let held = false;
+    ctx.withLock = async (_key, fn) => {
+      expect(held).toBe(false);
+      held = true;
+      const result = await fn();
+      held = false;
+      return result;
+    };
+
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+    await refreshSnapshot(ctx);
+    pg.dbs.add("app_dev_bak_20260101000000");
+    await restoreBackupDb(ctx, "app_dev_bak_20260101000000", "/main");
+
+    expect(held || events.some((event) => event.step === "wait-snapshot")).toBe(false);
+  });
+});
+
 const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeToken: "wt_aaaaaaaaaaaa" };
 
 describe("createWorktreeDb link", () => {

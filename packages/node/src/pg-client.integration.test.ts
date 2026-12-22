@@ -15,7 +15,7 @@ import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-nami
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
+import { createConnector, createDbLock, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
 
 function hasDocker(): boolean {
   try {
@@ -134,4 +134,55 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
     },
     TIMEOUT
   );
+
+  it(
+    "createDbLock makes a second holder wait, and releases the lock when the first fails",
+    async () => {
+      const events: string[] = [];
+      const gate = Promise.withResolvers<undefined>();
+      const entered = Promise.withResolvers<undefined>();
+      const first = createDbLock(baseUri)(
+        "snapshot",
+        async () => {
+          events.push("first");
+          entered.resolve(undefined);
+          await gate.promise;
+          throw new Error("first failed");
+        },
+        () => events.push("first waited")
+      );
+      await entered.promise;
+      const waiting = Promise.withResolvers<undefined>();
+      const second = createDbLock(baseUri)(
+        "snapshot",
+        () => Promise.resolve(events.push("second")),
+        () => {
+          events.push("second waits");
+          waiting.resolve(undefined);
+        }
+      );
+      await waiting.promise;
+      await createDbLock(baseUri)(
+        "another",
+        () => Promise.resolve(events.push("another")),
+        () => events.push("another waited")
+      );
+      gate.resolve(undefined);
+
+      await expect(first).rejects.toThrow("first failed");
+      await second;
+      expect(events).toEqual(["first", "second waits", "another", "second"]);
+    },
+    TIMEOUT
+  );
+
+  it("createDbLock says plainly when the server is not running", async () => {
+    await expect(
+      createDbLock("postgres://u:p@127.0.0.1:1/base")(
+        "snapshot",
+        () => Promise.resolve(),
+        () => undefined
+      )
+    ).rejects.toThrow("is the database running?");
+  });
 });

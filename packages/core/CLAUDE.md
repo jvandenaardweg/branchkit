@@ -15,6 +15,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   prefix alone (no provenance check), so it only ever runs behind the delete-project
   confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
+  Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
+  advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
+  the unlocked functions (`refreshSnapshotLocked`), never the exported ones.
   Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
   `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
   worktree DB, used by the standalone CLI only. Checkpoint databases are named

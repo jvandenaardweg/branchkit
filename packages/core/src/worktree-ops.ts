@@ -15,7 +15,7 @@ import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs } from "./db-catalog";
 import { type DbMeta, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
-import type { OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
+import type { DbLock, OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { readDbWriteCount } from "./snapshot-freshness";
 import { hasWorktreeLink, type WorktreeLink } from "./worktree-link";
 import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
@@ -64,6 +64,8 @@ export interface WorktreeOpsContext {
    */
   onSnapshotRebuildStart?: () => void;
   tools: PgToolRunner;
+  /** Serializes work on the snapshot across processes; without it (tests) nothing is locked. */
+  withLock?: DbLock;
 }
 
 /**
@@ -97,6 +99,33 @@ async function step<T>(ctx: WorktreeOpsContext, id: string, label: string, fn: (
   const result = await fn();
   ctx.onEvent({ type: "step:done", step: id, data: label });
   return result;
+}
+
+/**
+ * Everything that builds, replaces or clones the snapshot runs in here, one process at a
+ * time: parallel agents each run `new`, and without this they all rebuild a missing
+ * snapshot in the same staging database. Keyed by the snapshot, which two bases can
+ * share. Not reentrant, so the functions called inside must be the unlocked ones.
+ */
+async function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>): Promise<T> {
+  if (!ctx.withLock) {
+    return fn();
+  }
+  const waiting = { data: `wait for another branchkit to finish with ${ctx.naming.snapshotDbName}`, step: "wait-snapshot" };
+  let waited = false;
+  return ctx.withLock(
+    `branchkit:${ctx.naming.snapshotDbName}`,
+    () => {
+      if (waited) {
+        ctx.onEvent({ type: "step:done", ...waiting });
+      }
+      return fn();
+    },
+    () => {
+      waited = true;
+      ctx.onEvent({ type: "step:start", ...waiting });
+    }
+  );
 }
 
 function nowIso(): string {
@@ -208,6 +237,11 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
 
 export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   assertNamingSafe(ctx.naming);
+  await withSnapshotLock(ctx, () => refreshSnapshotLocked(ctx));
+}
+
+/** {@link refreshSnapshot} for callers that hold the snapshot lock. */
+async function refreshSnapshotLocked(ctx: WorktreeOpsContext): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
@@ -375,11 +409,13 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
   }
 
   // TEMPLATE, not dump: a backup is idle, and TEMPLATE never destroys its source.
-  await replaceBaseAndSnapshot(ctx, name, {
-    baseMeta: { restoredFrom: name, restoredAt: nowIso() },
-    cloneBase: "template",
-    opLabel: "restore",
-  });
+  await withSnapshotLock(ctx, () =>
+    replaceBaseAndSnapshot(ctx, name, {
+      baseMeta: { restoredFrom: name, restoredAt: nowIso() },
+      cloneBase: "template",
+      opLabel: "restore",
+    })
+  );
 }
 
 /**
@@ -557,7 +593,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   const existing = await databasesExist(ctx.connector, [snapshotDbName, baseDbName]);
   if (!existing.has(snapshotDbName)) {
     log(ctx, `snapshot "${snapshotDbName}" missing — building it first`);
-    await refreshSnapshot(ctx);
+    await refreshSnapshotLocked(ctx);
     return;
   }
   if (!existing.has(baseDbName)) {
@@ -567,7 +603,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   const { clonedFrom } = await readDbMeta(ctx.connector, snapshotDbName);
   if (clonedFrom !== undefined && clonedFrom !== baseDbName) {
     log(ctx, `snapshot "${snapshotDbName}" is a copy of ${clonedFrom}, not ${baseDbName} — rebuilding it first`);
-    await refreshSnapshot(ctx);
+    await refreshSnapshotLocked(ctx);
     return;
   }
   if (!ctx.migrations.guardsPromote) {
@@ -592,7 +628,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
         ctx,
         `snapshot drifted from base (${behind.length} behind, ${ahead.length} ahead) — refreshing before clone:\n${[...behind, ...ahead].join("\n")}`
       );
-      await refreshSnapshot(ctx);
+      await refreshSnapshotLocked(ctx);
     }
   } catch {
     warn(ctx, "could not compare base/snapshot migrations — using snapshot as-is (refresh if needed)");
@@ -627,7 +663,7 @@ function existingLink({ worktreeBranch, worktreePath, worktreeToken }: DbMeta): 
   return worktreeBranch === undefined ? { worktreePath, worktreeToken } : { worktreeBranch, worktreePath, worktreeToken };
 }
 
-/** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). */
+/** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */
 async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("database name", dbName);
@@ -648,7 +684,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
 
 /** Destructive: always drops and re-clones from snapshot. `link` ties the new database to its worktree. */
 export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
-  await cloneFromSnapshot(ctx, dbName, link);
+  await withSnapshotLock(ctx, () => cloneFromSnapshot(ctx, dbName, link));
 }
 
 /**
@@ -658,14 +694,25 @@ export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string, 
 export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
-  if (await databaseExists(ctx.connector, dbName)) {
+  const keepExisting = async (): Promise<boolean> => {
+    if (!(await databaseExists(ctx.connector, dbName))) {
+      return false;
+    }
     log(ctx, `${dbName} already exists — skipping clone to preserve branch-local data`);
     if (link) {
       await linkWorktreeDb(ctx, dbName, link);
     }
+    return true;
+  };
+  if (await keepExisting()) {
     return;
   }
-  await cloneFromSnapshot(ctx, dbName, link);
+  await withSnapshotLock(ctx, async () => {
+    // Asked again: another process may have created it while this one waited, and a clone would drop it.
+    if (!(await keepExisting())) {
+      await cloneFromSnapshot(ctx, dbName, link);
+    }
+  });
 }
 
 /**
@@ -810,14 +857,16 @@ export async function promoteWorktreeDb(
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.
-  await replaceBaseAndSnapshot(ctx, source, {
-    baseMeta: { promotedFrom: source, promotedAt: nowIso() },
-    cloneBase: "dump",
-    opLabel: "promote",
-    // The preservation backup takes a moment; migrations applied to the source (or a
-    // main-checkout change) during it must not be promoted unguarded.
-    recheck: guard,
-  });
+  await withSnapshotLock(ctx, () =>
+    replaceBaseAndSnapshot(ctx, source, {
+      baseMeta: { promotedFrom: source, promotedAt: nowIso() },
+      cloneBase: "dump",
+      opLabel: "promote",
+      // The preservation backup takes a moment; migrations applied to the source (or a
+      // main-checkout change) during it must not be promoted unguarded.
+      recheck: guard,
+    })
+  );
 
   // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
   // clonedAt/protectedAt survive. Base's promotedFrom is overwritten by the next

@@ -3,7 +3,7 @@
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
-import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
+import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientConfig, Pool } from "pg";
@@ -121,6 +121,36 @@ export function createConnector(connectionString: string, options: ConnectorOpti
         });
       }
     },
+  };
+}
+
+/**
+ * A {@link DbLock} over a Postgres advisory lock. It lives on a connection of its own,
+ * opened per lock: the maintenance pool has one connection, which `fn` needs. Ending the
+ * connection releases the lock, so a killed process never leaves it behind.
+ */
+export function createDbLock(connectionString: string): DbLock {
+  return async (key, fn, onWait) => {
+    const client = new Client({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
+    // Losing this idle connection must not crash the process; `fn` then finishes unlocked.
+    client.on("error", () => {});
+    try {
+      try {
+        await client.connect();
+        const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
+        if (!rows[0].locked) {
+          onWait();
+          await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
+        }
+      } catch (error) {
+        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+      }
+      return await fn();
+    } finally {
+      await client.end().catch(() => {
+        // ignore teardown errors (e.g. connect never succeeded)
+      });
+    }
   };
 }
 

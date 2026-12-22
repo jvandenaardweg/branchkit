@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@branchkit/node/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktreeRoot }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
 vi.mock("@branchkit/node/pg-client", () => ({
+  createDbLock: vi.fn(),
   connectionStringForDb: mocks.connectionStringForDb,
   createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,

@@ -45,3 +45,10 @@ export interface PgConnector {
 export interface PgToolRunner {
   dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void>;
 }
+
+/**
+ * Runs `fn` while holding a server-wide lock named `key`, so separate branchkit
+ * processes take turns. `onWait` fires once when another holder is in the way.
+ * Not reentrant: `fn` must never take the same lock again.
+ */
+export type DbLock = <T>(key: string, fn: () => Promise<T>, onWait: () => void) => Promise<T>;
