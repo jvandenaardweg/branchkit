@@ -1,10 +1,16 @@
 import { cn } from "@branchkit/ui/lib/utils";
-import { createFileRoute, Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { createFileRoute, Outlet, useLocation, useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ProjectSidebar } from "../components/project-sidebar";
+import { SidebarWorktreeList } from "../components/sidebar-worktrees";
 import { useProjectsContext } from "../hooks/projects-context";
+import { TopologyDataProvider, useTopologyData } from "../hooks/topology-data-context";
 import { usePersistedNumber } from "../hooks/use-persisted-number";
+import { useWorktreeHotkeys } from "../hooks/use-worktree-hotkeys";
+import { isMac } from "../lib/platform";
+import { parseSelectionParam, searchForSelection, selectionWorktreePath, worktreeSelectionId } from "../lib/selection";
+import { type SidebarWorktreeItem, sidebarWorktreeItems } from "../lib/sidebar-worktrees";
 
 const SIDEBAR_MIN = 180;
 const SIDEBAR_MAX = 420;
@@ -16,6 +22,28 @@ export const Route = createFileRoute("/_shell")({
 
 /** The sidebar shell: project switcher + resizable divider, with the active screen in the main pane. */
 function Shell() {
+  const { projects } = useProjectsContext();
+
+  // INVARIANT (poll repoint): the provider's projectId comes from the topology layout
+  // MATCH, not the raw `$projectId` param — the edit route also carries the param, and
+  // feeding it here would repoint main's single poll + tray to a non-active project
+  // the moment its settings screen opens. Resolving against the project list also
+  // keeps a stale deep-link id from reaching `topology.get`.
+  const topologyMatch = useMatch({ from: "/_shell/projects/$projectId/", shouldThrow: false });
+  const topologyProjectId = (topologyMatch && projects.find((p) => p.id === topologyMatch.params.projectId)?.id) ?? null;
+
+  // The provider renders no DOM, and ShellBody (not Shell) reads it — the split exists
+  // so the sidebar's worktree rows can consume the hoisted graph.
+  return (
+    <TopologyDataProvider projectId={topologyProjectId}>
+      <ShellBody topologyProjectId={topologyProjectId} />
+    </TopologyDataProvider>
+  );
+}
+
+const NO_HOTKEY_ROWS: SidebarWorktreeItem[] = [];
+
+function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) {
   const navigate = useNavigate();
   const { projects } = useProjectsContext();
   // The highlighted project follows the URL; on non-project screens (settings/gallery) nothing is active.
@@ -23,6 +51,29 @@ function Shell() {
   // Footer buttons mirror the same current-location treatment as project rows.
   const pathname = useLocation({ select: (location) => location.pathname });
   const activeScreen = pathname === "/settings" ? ("settings" as const) : pathname === "/gallery" ? ("gallery" as const) : null;
+
+  // The active project's worktree rows: one computed, ordered array feeding BOTH the
+  // sidebar list and the ⌘1–9 hotkeys, so the shortcut numbers can't diverge from the
+  // rendered rows. `sel` arrives loose (strict:false) — always funnel it through the validator.
+  const { graph } = useTopologyData();
+  const rawSel = useSearch({ strict: false, select: (search) => (search as { sel?: unknown }).sel });
+  const selectedPath = selectionWorktreePath(parseSelectionParam(rawSel) ?? null);
+  const worktreeItems = useMemo(() => (graph ? sidebarWorktreeItems(graph, { isMac }) : null), [graph]);
+  const onSelectWorktree = useCallback(
+    (path: string) => {
+      if (!topologyProjectId) {
+        return;
+      }
+      navigate({
+        to: "/projects/$projectId",
+        params: { projectId: topologyProjectId },
+        replace: true,
+        search: (prev) => searchForSelection(prev, worktreeSelectionId(path)),
+      });
+    },
+    [navigate, topologyProjectId]
+  );
+  useWorktreeHotkeys(worktreeItems ?? NO_HOTKEY_ROWS, onSelectWorktree);
 
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
     min: SIDEBAR_MIN,
@@ -71,9 +122,16 @@ function Shell() {
   };
 
   return (
+    // The sidebar resize seam manipulates `shellRef.firstElementChild`, which must
+    // stay the <ProjectSidebar> aside.
     <div className={cn("relative flex h-full bg-background text-foreground", dragging && "select-none")} ref={shellRef}>
       <ProjectSidebar
         activeId={activeId}
+        activeProjectChildren={
+          topologyProjectId ? (
+            <SidebarWorktreeList items={worktreeItems} onSelect={onSelectWorktree} selectedPath={selectedPath} />
+          ) : undefined
+        }
         activeScreen={activeScreen}
         onAdd={() => navigate({ to: "/add" })}
         onEdit={(project) =>

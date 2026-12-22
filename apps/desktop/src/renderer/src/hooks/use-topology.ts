@@ -17,7 +17,20 @@ interface TopologyState {
 export function useTopology(projectId: string | null): TopologyState {
   const [graph, setGraph] = useState<TopologyGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(projectId !== null);
+
+  // Hoisted above the per-project routes (TopologyDataProvider), the hook would keep
+  // serving the PREVIOUS project's graph for the in-flight window after a switch.
+  // Reset synchronously during render (React's adjust-state-during-render pattern —
+  // setState only inside the changed branch) so no frame ever pairs project B with
+  // project A's graph: the graph drives destructive actions.
+  const [lastProjectId, setLastProjectId] = useState(projectId);
+  if (projectId !== lastProjectId) {
+    setLastProjectId(projectId);
+    setGraph(null);
+    setError(null);
+    setLoading(projectId !== null);
+  }
 
   const refresh = useCallback(async () => {
     if (!projectId) {
