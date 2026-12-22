@@ -1,8 +1,10 @@
 #!/bin/sh
 # Install the standalone branchkit CLI: one Node bundle, checksum-verified.
 #
-#   curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh                # the CLI only, then prints next steps
-#   curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes    # also: agent skill + PATH line
+#   curl -fsSL https://branchkit.dev/install.sh | sh                     # the CLI, the agent skill and a PATH line
+#   curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only    # the CLI only, then prints next steps
+#
+# That address redirects to this file in the latest GitHub release (apps/www/public/_redirects).
 #
 # Layout: the bundle lives at $XDG_DATA_HOME/branchkit/branchkit.cjs and
 # $BRANCHKIT_BIN_DIR/branchkit is a symlink to it. That symlink is how a later run
@@ -77,11 +79,13 @@ rc_file() {
 }
 
 main() {
-  yes=0
+  cli_only=0
   for arg in "$@"; do
     case "$arg" in
-      -y | --yes) yes=1 ;;
-      *) fail "unknown option: $arg (the only option is --yes)" ;;
+      --cli-only) cli_only=1 ;;
+      # What it asked for is the default now.
+      -y | --yes) ;;
+      *) fail "unknown option: $arg (the only option is --cli-only)" ;;
     esac
   done
 
@@ -120,7 +124,7 @@ main() {
     *) path_line="export PATH=\"$BIN_DIR:\$PATH\"" ;;
   esac
 
-  if [ "$yes" -eq 1 ]; then
+  if [ "$cli_only" -eq 0 ]; then
     # Through the new bundle's own path: `branchkit` on PATH may be another tool, or absent.
     "$TARGET" skill install
     if [ "$on_path" -eq 0 ]; then
@@ -135,7 +139,7 @@ main() {
     fi
   else
     say ""
-    say "Next steps (or re-run with --yes to do them for you):"
+    say "Next steps (or re-run without --cli-only to do them for you):"
     [ "$on_path" -eq 1 ] || say "  $path_line        # add to $(rc_file)"
     say "  branchkit skill install        # teach Claude Code, Codex and OpenCode the CLI"
   fi

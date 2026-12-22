@@ -209,13 +209,13 @@ rebased; on any other detached HEAD, one that has databases of several branches 
 ## Install
 
 ```bash
-curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes
+curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
 Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one file,
 verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
-`~/.local/bin/branchkit` to it. `--yes` also installs the agent skill and adds
-`~/.local/bin` to `PATH`; without it the installer prints those two steps instead. It
+`~/.local/bin/branchkit` to it. It also installs the agent skill and adds `~/.local/bin` to
+`PATH`; with `| sh -s -- --cli-only` it prints those two steps instead. It
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
 
@@ -274,13 +274,14 @@ rm -f ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
 
 What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
 `~/.claude/settings.json` and the note in `AGENTS.md` or `CLAUDE.md`. So does the `PATH` line that
-`--yes` put in your shell's startup file.
+the installer put in your shell's startup file.
 
 ### Releasing
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
 attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum and its notes). The version is the CLI's: commits that only touch
+(the version, its checksum and its notes). `https://branchkit.dev/install.sh` redirects to the
+latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
 ## Agent skill
@@ -305,7 +306,7 @@ Or hand the whole setup to your agent:
 
 ```text
 Install the branchkit CLI with
-`curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
+`curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
 ```
 
