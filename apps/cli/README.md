@@ -216,10 +216,16 @@ verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and lin
 `~/.local/bin` to `PATH`; without it the installer prints those two steps instead. It
 never replaces a `branchkit` it did not install — see Known limits.
 
-> **Not live yet.** No release publishes `install.sh`, `branchkit.cjs` and
-> `branchkit.cjs.sha256` so far. Until one does, build and install from a checkout:
-> `pnpm --filter=@branchkit/cli bundle`, then
-> `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/install.sh`.
+> **Not live yet.** This works once the repository is public and has a release. Until then,
+> build and install from a checkout: `pnpm --filter=@branchkit/cli bundle`, then
+> `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
+
+### Releasing
+
+Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
+attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
+(the version, its checksum and its notes). The version is the CLI's: commits that only touch
+the desktop app, its UI package or the website release nothing.
 
 ## Agent skill
 
@@ -256,7 +262,7 @@ then run `branchkit skill` and follow it whenever work touches the database.
 ```bash
 pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>
 pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + real git worktrees
-pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-tested
+pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
 ```
 
 ## Known limits
@@ -293,5 +299,4 @@ pnpm --filter=@branchkit/cli bundle      # dist/branchkit.cjs + .sha256, smoke-t
   names another database. In a package whose own env file sets the variable to another
   database, `run` leaves it alone and says so.
 - **Not here yet**: `promote`, `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
-  naming, shadow DB, expiry (`--delete-after`), a published release for
-  the installer. The desktop-bundled CLI still owns the first five.
+  naming, shadow DB, expiry (`--delete-after`). The desktop-bundled CLI still owns the first five.

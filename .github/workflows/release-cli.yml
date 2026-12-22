@@ -1,0 +1,102 @@
+name: Release CLI
+
+# Builds the standalone CLI (apps/cli) for a release and attaches it to that GitHub Release,
+# where install.sh and `branchkit update` download it. Only people with access to the
+# repository can download it while the repository is private.
+#
+# They follow GitHub's "latest" release, so it must always be one of the CLI: anything else
+# released here (the desktop app) has to be a prerelease or made with --latest=false.
+
+on:
+  # Called by release-please after it cuts a release (see release-please.yml).
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to build (vX.Y.Z).
+        required: true
+        type: string
+  # Publish a tag again. An older tag becomes the current version for new installs;
+  # nobody is moved back to it by `branchkit update`.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to build (vX.Y.Z).
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-cli
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Reject anything that isn't a vX.Y.Z tag before it reaches `ref:` below.
+      - name: Validate inputs
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing to build untrusted tag: $TAG"
+            exit 1
+          fi
+
+      # A prerelease is never "latest": until the files are up, everybody keeps getting the
+      # version before this one.
+      - name: Hold the release back
+        run: gh release edit "$TAG" --prerelease
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Assert package version matches tag
+        run: |
+          version="$(node -p "require('./apps/cli/package.json').version")"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::apps/cli version v$version != tag $TAG"
+            exit 1
+          fi
+
+      - name: Bundle
+        env:
+          BRANCHKIT_NOTES_FILE: ${{ runner.temp }}/notes.md
+        run: |
+          gh release view "$TAG" --json body --jq .body > "$BRANCHKIT_NOTES_FILE"
+          pnpm --filter=@branchkit/cli bundle
+
+      - name: Install it once from the files to be published
+        env:
+          BRANCHKIT_INSTALL_URL: file://${{ github.workspace }}/apps/cli/dist
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          sh apps/cli/dist/latest/download/install.sh
+          test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
+
+      - name: Upload
+        run: |
+          gh release upload "$TAG" --clobber "apps/cli/dist/download/$TAG/branchkit.cjs" apps/cli/dist/latest/download/install.sh apps/cli/dist/latest/download/latest.json
+          gh release edit "$TAG" --prerelease=false --latest
+
+      - name: Install it the way the public does
+        if: ${{ !github.event.repository.private }}
+        run: |
+          export HOME="$RUNNER_TEMP/public"
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/latest/download/install.sh" | sh
+          test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
