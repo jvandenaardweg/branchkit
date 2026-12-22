@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/jvandenaardweg/branchkit/compare/v0.1.0...v0.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **cli:** make the install script shorter and list what it changes ([#14](https://github.com/jvandenaardweg/branchkit/issues/14)) ([5958d1e](https://github.com/jvandenaardweg/branchkit/commit/5958d1e5043253c7f75e09e52d69d7d78cb9076c))
+
 ## 0.1.0 (2026-12-22)
 
 The first public release of the Branchkit CLI: git-style database branching for your local Postgres, made for working with AI agents.
