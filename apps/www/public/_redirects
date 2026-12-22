@@ -1,0 +1,2 @@
+# The install line in the READMEs and on the homepage. 302: the target can change.
+/install.sh https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh 302
