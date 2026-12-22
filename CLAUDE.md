@@ -60,7 +60,8 @@ pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by 
 
 Run the CLI from source with
 `pnpm --filter=@branchkit/cli exec tsx src/index.ts <cmd> --worktree <path>`; `bundle` builds
-what gets released.
+what gets released: one file that also carries the licenses of the npm packages in it, so a
+dependency without a license fails the build. It must run on Node 22 (CI checks that).
 
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
 not via the turbo `build` task.

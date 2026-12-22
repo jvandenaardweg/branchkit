@@ -47,11 +47,13 @@ curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/
 ```
 
 You need macOS or Linux, Node 22+, a local PostgreSQL server (13+) with a role that can
-`CREATE DATABASE`, and the `pg_dump`/`pg_restore` of that server's version. `--yes` also
-installs the [agent skill](#use-it-with-your-ai-agent) and adds `~/.local/bin` to your `PATH`.
+`CREATE DATABASE`, and the
+[`pg_dump`/`pg_restore` of that server's version](apps/cli/README.md#pg_dump-and-pg_restore),
+also when Postgres runs in Docker. `--yes` also installs the
+[agent skill](#use-it-with-your-ai-agent) and adds `~/.local/bin` to your `PATH`.
 
-> **Not live yet.** This works once the repository is public and has a release. Until then,
-> [install from a checkout](apps/cli/README.md#install).
+`branchkit update` installs a new version. To remove Branchkit, see
+[Uninstall](apps/cli/README.md#uninstall).
 
 ## Quick start
 
@@ -65,6 +67,18 @@ branchkit checkpoint save before-seed   # a save point
 branchkit checkpoint restore before-seed
 branchkit                               # see every database and act on it
 branchkit rm                            # drop the database when you are done
+```
+
+`branchkit` shows what exists and where each database came from:
+
+```text
+shop  ·  localhost:5432  ·  PostgreSQL 18  ·  5 databases, 1 checkpoint  ·  2.4 GB
+
+● shop_development                 412 MB  base · main · ~/code/shop
+└─ ◌ shop_snapshot                 412 MB  snapshot · refreshed 2h ago
+   └─ ● shop_dev_feature_checkout  428 MB  feature/checkout · ~/code/shop-checkout  ✓ in sync         ← here
+      ├─ ◆ before_seed             428 MB  checkpoint · 14m ago
+      └─ ● shop_dev_hotfix         428 MB  hotfix · ~/code/shop-hotfix              ▲ 1 not on main
 ```
 
 - **A database per worktree, when you want one.** Nothing is created until you say so, and
@@ -191,7 +205,8 @@ The [CLI reference](apps/cli/README.md#known-limits) has the full list.
 
 Building from source and the repo layout live in [CONTRIBUTING.md](CONTRIBUTING.md).
 Bugs and feature requests go through
-[GitHub issues](https://github.com/jvandenaardweg/branchkit/issues).
+[GitHub issues](https://github.com/jvandenaardweg/branchkit/issues). Report a security
+problem [in private](SECURITY.md).
 
 ## License
 
@@ -201,6 +216,9 @@ The source code is licensed under the **GNU Affero General Public License v3.0 o
 ([AGPL-3.0-or-later](LICENSE)). You may use, modify, and redistribute it — including
 commercially — but any distributed or network-served derivative must also be released
 under the AGPL and make its complete source available.
+
+The CLI you install is one file. It names the version's source at its start and has the
+licenses of the packages in it at its end.
 
 The **Branchkit** name, logo, and branding are **not** covered by that license. See
 [TRADEMARK.md](TRADEMARK.md) — in short, forks must ship under a different name.

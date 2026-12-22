@@ -4,31 +4,31 @@ import { describe, expect, it } from "vitest";
 
 import { buildTree, type RenderOptions, snapshotSync, tableView, type TreeDb } from "./tree";
 
-const naming = defaultNamingForBase("acme_development");
+const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const ago = (hours: number): string => new Date(NOW - hours * 3_600_000).toISOString();
 const GB = 1024 ** 3;
 
 const dbs = buildTree({
   catalog: [
-    { meta: {}, name: "acme_development", sizeBytes: 2.4 * GB },
-    { meta: { snapshotAt: ago(2) }, name: "acme_snapshot", sizeBytes: 2 * GB },
-    { meta: { clonedAt: ago(14 * 24), clonedFrom: "acme_snapshot" }, name: "acme_dev_me_5f6376", sizeBytes: 2.4 * GB },
+    { meta: {}, name: "shop_development", sizeBytes: 2.4 * GB },
+    { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: 2 * GB },
+    { meta: { clonedAt: ago(14 * 24), clonedFrom: "shop_snapshot" }, name: "shop_dev_me_5f6376", sizeBytes: 2.4 * GB },
     {
-      meta: { clonedAt: ago(21 * 24), clonedFrom: "acme_snapshot" },
-      name: "acme_dev_feat_report_data",
+      meta: { clonedAt: ago(21 * 24), clonedFrom: "shop_snapshot" },
+      name: "shop_dev_feat_report_data",
       sizeBytes: 1.8 * GB,
     },
   ],
   checkpoints: [],
-  currentDb: "acme_development",
+  currentDb: "shop_development",
   naming,
   worktrees: [
-    { branch: "main", isMain: true, path: "/Users/me/Projects/acme" },
-    { branch: "me/5f6376", isMain: false, path: "/Users/me/.grok/build-desktop/worktrees/acme/5f6376" },
+    { branch: "main", isMain: true, path: "/Users/me/Projects/shop" },
+    { branch: "me/5f6376", isMain: false, path: "/Users/me/.grok/build-desktop/worktrees/shop/5f6376" },
   ],
 });
-const branch = dbs.find((db) => db.name === "acme_dev_me_5f6376");
+const branch = dbs.find((db) => db.name === "shop_dev_me_5f6376");
 if (branch) {
   branch.migrations = {
     ...assessMigrationStatus({ applied: ["a", "b"], dbExists: true, mainOnDisk: ["a"], worktreeOnDisk: ["a", "b"] }),
@@ -42,18 +42,18 @@ const options: RenderOptions = {
   home: "/Users/me",
   naming,
   now: NOW,
-  project: "acme",
+  project: "shop",
   server: "localhost:5432",
 };
 
 describe("tableView", () => {
   it("still fits a chain of forks deeper than the name column on a narrow terminal", () => {
-    const names = Array.from({ length: 14 }, (_, index) => `acme_dev_${index}`);
+    const names = Array.from({ length: 14 }, (_, index) => `shop_dev_${index}`);
     const chain = buildTree({
       catalog: [
-        { meta: {}, name: "acme_development", sizeBytes: GB },
-        { meta: { snapshotAt: ago(2) }, name: "acme_snapshot", sizeBytes: GB },
-        ...names.map((name, index) => ({ meta: { clonedFrom: names[index - 1] ?? "acme_snapshot" }, name, sizeBytes: GB })),
+        { meta: {}, name: "shop_development", sizeBytes: GB },
+        { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: GB },
+        ...names.map((name, index) => ({ meta: { clonedFrom: names[index - 1] ?? "shop_snapshot" }, name, sizeBytes: GB })),
       ],
       checkpoints: [],
       currentDb: null,

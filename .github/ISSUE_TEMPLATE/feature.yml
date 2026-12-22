@@ -1,0 +1,14 @@
+name: Feature request
+description: Something Branchkit can't do yet
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation you run into, and what you do about it now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea

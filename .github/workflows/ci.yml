@@ -72,6 +72,14 @@ jobs:
           pnpm --filter=@branchkit/cli bundle
           HOME="$RUNNER_TEMP/home" sh apps/cli/dist/latest/download/install.sh
 
+      # The lowest version install.sh accepts. The bundle script starts the CLI it built.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bundle and start the CLI on Node 22
+        run: node apps/cli/scripts/bundle.mjs
+
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
   # script / electron-builder regressions long before a release build.

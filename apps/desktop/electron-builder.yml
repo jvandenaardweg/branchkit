@@ -38,6 +38,8 @@ mac:
     - from: resources/pg/darwin-${arch}
       to: pg/darwin-${arch}
       filter: ["**/*"]
+    - from: resources/pg/licenses
+      to: pg/licenses
   # No arch pins: a local `dist` builds the host arch; CI passes `--arm64 --x64` in ONE
   # electron-builder invocation so latest-mac.yml carries both arches (separate legs
   # would clobber each other's feed — electron-builder#5592). Zip must stay alongside
@@ -53,6 +55,8 @@ linux:
     - from: resources/pg/linux-${arch}
       to: pg/linux-${arch}
       filter: ["**/*"]
+    - from: resources/pg/licenses
+      to: pg/licenses
   # AppImage only: the Linux format with first-class electron-updater auto-update
   # (latest-linux.yml).
   target:

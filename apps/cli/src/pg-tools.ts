@@ -159,7 +159,7 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   return {
     install,
     installed,
-    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and ${why}. Install them${install ? ` with \`${install}\`` : ""}, or set BRANCHKIT_PG_DIR`,
+    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and ${why}. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
     serverMajor,
   };
 }
