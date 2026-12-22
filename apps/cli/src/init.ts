@@ -28,6 +28,7 @@ import {
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
+  migrationToolName,
   isBranchNameOf,
   isDerivedDb,
   locateRepo,
@@ -534,10 +535,7 @@ class Setup {
       envFileNote: checked.note,
       envFileProblem: checked.problem,
       envKey,
-      migrations:
-        migration.type === "none"
-          ? null
-          : { path: migration.migrationsPath ?? "", tool: migration.type === "prisma" ? "Prisma" : "Drizzle" },
+      migrations: migration.type === "none" ? null : { path: migration.migrationsPath ?? "", tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
     };

@@ -98,6 +98,9 @@ export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema
 /** Default Prisma migrations location relative to a worktree root (re-exported by the prisma adapter). */
 export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
 
+/** Default Prisma 8 migrations location relative to a worktree root: the application's own, beside those of extensions. */
+export const DEFAULT_PRISMA_8_MIGRATIONS_PATH = "migrations/app";
+
 /** Default Drizzle migrations location relative to a worktree root (re-exported by the drizzle adapter). */
 export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
 
@@ -114,6 +117,10 @@ export const migrationSchema = z.discriminatedUnion("type", [
     type: z.literal("prisma"),
     migrateStrategy: prismaMigrateStrategySchema.optional(),
     migrationsPath: migrationsPathSchema,
+    /** With `version: 8`: where the project's Prisma 7 migrations still are, when it was upgraded. */
+    prisma7MigrationsPath: migrationsPathSchema,
+    /** Set for Prisma 8, which stores and records migrations in another way. Absent means 7 or older. */
+    version: z.literal(8).optional(),
   }),
   z.object({
     type: z.literal("drizzle"),
