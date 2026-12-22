@@ -61,7 +61,7 @@ It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
-snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
+snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
 is the whole first run. While there is no branch database yet, the tree says how to get one.
@@ -165,14 +165,15 @@ A **checkpoint** rolls one database back; a **fork** starts a new one from a sib
 
 The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
 branch database has base's rows as they are at that moment. Only the rows that changed are
-copied, while your app stays connected to base and keeps writing. On a 5 GB database that
-takes 1 to 4 seconds, and about 10 after rows were deleted from its largest table.
+copied, while your app stays connected to base and keeps writing. On a 5 GB database `new`
+takes 3 to 8 seconds in all, and about 15 after rows were deleted from its largest table.
 
 When that can't be done, Branchkit makes a full copy and says why, for example after a
 migration on base, or when more than a third of the data changed. With nothing connected to
-base that is a copy of its files: seconds. Otherwise it is a `pg_dump | pg_restore`: half a
-minute or more at 5 GB. The new copy is built beside the snapshot and swapped in, so a failed
-one leaves the old snapshot intact, and the branch database then gets that one, with a warning.
+base that is a copy of its files, which takes seconds. Otherwise it is a `pg_dump | pg_restore`,
+which takes a minute or two at 5 GB. The new copy is built beside the snapshot and swapped in,
+so a failed one leaves the old snapshot intact, and the branch database then gets that one, with
+a warning.
 
 Copying only the changed rows needs a superuser, which the default role of a Homebrew or
 Docker Postgres is. With another role every `new` and `reset` makes a full copy.
@@ -368,7 +369,7 @@ flowchart LR
         c3["shop_dev_…"]
     end
 
-    base -- "pg_dump → pg_restore<br/>(live-safe copy)" --> snap
+    base -- "changed rows only<br/>(base stays in use)" --> snap
     snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
     snap ==> c2
     snap ==> c3
@@ -378,7 +379,8 @@ flowchart LR
   `pg_dump`/`pg_restore` per branch. It is near-instant, most of all on copy-on-write
   filesystems like APFS, ZFS and Btrfs.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
-  dev server is always attached to base, so the snapshot is kept idle for exactly this.
+  dev server is always attached to base, so the snapshot is kept idle for exactly this, and
+  every clone brings it up to date first.
 - **Provenance lives in the databases**, as a JSON `COMMENT ON DATABASE`. There is no datastore:
   what you see is read live from git and Postgres.
 
