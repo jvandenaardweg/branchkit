@@ -188,7 +188,7 @@ h1 span { display: block; }
 .ac-split { display: grid; grid-template-columns: 1fr 1fr; margin-top: -1px; }
 .ac-side { --pad: 28px; display: flex; flex-direction: column; padding: 32px var(--pad) 34px; text-align: center; }
 .ac-side > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.ac-side > :not(canvas, .motion) { position: relative; }
+.ac-side > :not(canvas) { position: relative; }
 .ac-side.own { margin-left: -1px; background: var(--green); border-color: var(--green); }
 .ac-side h3 { margin-top: 4px; font-size: clamp(25px, 2.2vw, 31px); line-height: 1.16; letter-spacing: -.024em; }
 .ac-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
@@ -202,20 +202,13 @@ h1 span { display: block; }
 .ac-dbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: center; height: 224px; margin-top: 78px; }
 .ac-bad .ac-dbs { grid-template-columns: 1fr; } .ac-bad .db { --s: 250px; } .own .db { --s: min(158px, 100%); }
 .ac-end { margin-top: 26px; font-size: 18px; color: var(--quiet); text-wrap: balance; } .own .ac-end { color: #fff; }
-.own .motion { color: #a9dcc0; } @media (hover: hover) { .own .motion:hover { color: #fff; } }
+.ac { position: relative; } .ac .motion { right: 9px; bottom: 9px; color: #a9dcc0; } @media (hover: hover) { .ac .motion:hover { color: #fff; } }
 @media (min-width: 1000px) and (max-width: 1239px) { .ac-side { --pad: 16px; } .ac-cards, .ac-dbs { gap: 8px; } .ac-card .name { font-size: 13px; } .ac-out { font-size: 16px; } }
-/* Below 1000px the two sides stay next to each other: the branches stack, in the same order on both. */
+/* Below 1000px the two sides stay next to each other: the branches stack, in the same order on both. On phones the sides stack too, see "Comparison on phones". */
 @media (max-width: 999px) {
   .ac-side { --pad: 20px; padding-block: 28px 30px; } .ac-cards { grid-template-columns: 1fr; gap: 8px; margin-top: 22px; }
   .ac-card { display: grid; grid-template-columns: 24px 1fr; column-gap: 12px; align-items: center; padding: 11px 12px 12px; text-align: left; } .ac-card svg { width: 24px; height: 24px; margin: 0; grid-row: 1 / 3; } .ac-out { margin-top: 1px; }
   .ac-dbs { height: 178px; margin-top: 26px; gap: 8px; } .ac-bad .db { --s: 190px; } .ac-end { margin-top: 20px; } .ac-side .wires { display: none; }
-}
-@media (max-width: 600px) {
-  .ac-bar button { min-height: 92px; padding: 10px 3px; } .ac-bar .name { font-size: 12.5px; letter-spacing: -.055em; line-height: 1.25; } .ac-bar b { font-size: 15.500px; line-height: 1.22; margin-top: 5px; text-wrap: balance; }
-  .ac-side { --pad: 8px; padding-block: 20px 22px; } .ac-side h3 { font-size: 19px; } .ac-cards { margin-top: 16px; }
-  .ac-card { display: block; padding: 9px 10px 10px; } .ac-card svg { display: none; } .ac-card .name { font-size: 12px; letter-spacing: -.045em; } .ac-out { font-size: 15.500px; }
-  .ac-dbs { height: 112px; margin-top: 18px; gap: 5px; } .ac-bad .db { --s: 120px; } .ac-end { font-size: 15.500px; line-height: 1.4; margin-top: 14px; padding: 0 4px 22px; }
-  .ac .motion { right: 0; bottom: -2px; }
 }
 /* ---------- The agent prompt, at the top ---------- */
 .hero { height: auto; min-height: 764px; padding-bottom: 292px; }
@@ -258,9 +251,7 @@ h1 span { display: block; }
 @media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) { .on-desk { display: none; } .btn.on-phone { display: inline-flex; } p.on-phone { display: block; } }
 @media (max-width: 600px) {
   .pre { display: none; }
-  .ac-bar .name, .ac-card .name { font-size: 14px; letter-spacing: -.02em; } .ag-db .name { font-size: 14px; letter-spacing: -.03em; padding: 0 4px; white-space: normal; }
-  .ac-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; } .ac-card svg { display: block; width: 16px; height: 16px; grid-row: 1; stroke-width: 2; } .ac-out { grid-column: 1 / -1; margin-top: 4px; }
-  .ac-cards { grid-template-columns: minmax(0, 1fr); }
+  .ag-db .name { font-size: 14px; letter-spacing: -.03em; padding: 0 4px; white-space: normal; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
   .top .btn { display: inline-flex; position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; } .top .said { right: 16px; }
   /* The whole install command, over as many lines as it needs. */
@@ -270,15 +261,12 @@ h1 span { display: block; }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {
   .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; }
-  .ac-bar { grid-template-columns: minmax(0, 1fr); } .ac-bar button { min-height: 60px; border-left: 0; } .ac-bar button + button { border-top: 1px solid var(--line); }
-  .side-tag { width: min-content; margin-inline: auto; }   /* two lines on both sides, so the cards stay level */
   .row code { white-space: normal; } .duo .btn, .install .btn, .row .btn { min-width: 0; padding: 8px 10px; white-space: normal; line-height: 1.2; }
-  .ac-card { display: block; } .ac-card svg { display: none; } .ac-bad .db { --s: min(120px, 100%); }
   .ag-pic { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ag-db .db { --s: min(132px, 92%); } .ag-db .name { overflow-wrap: anywhere; } .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; }
 }
 @media (max-width: 280px) { .gh span { display: none; } }
 /* Where the longest result takes two lines, every card keeps room for two, so the page below doesn't move. */
-@media (max-width: 359px), (min-width: 1000px) and (max-width: 1079px) { .ac-out { min-height: 2.7em; } }
+@media (min-width: 1000px) and (max-width: 1079px) { .ac-out { min-height: 2.7em; } }
 /* ---------- Closing a copy panel ---------- */
 .said-head { padding-right: 32px; }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
@@ -302,6 +290,36 @@ h1 span { display: block; }
 .ac-bar button[aria-pressed=true] { background: #2f2f2c; color: var(--ink); }
 .ac-bar .over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: inherit; background: var(--ink); color: #111110; clip-path: inset(0 calc(100% - var(--go, 0) * 100%) 0 0); }
 .ac-bar button[aria-pressed=false] .over { display: none; }
+/* ---------- Comparison on phones: both sides at full width, one under the other ---------- */
+.say { display: contents; }
+@media (max-width: 600px) {
+  #h-problem { font-size: clamp(22px, 6.7vw, 29px); }   /* leaves room between the title and the rails */
+  /* One line says what happens. Each button is a third of the bar, with its own line that fills. */
+  .ac-bar { height: 66px; }
+  .ac-bar button { position: static; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; padding: 0; border: 0; }
+  .ac-bar button[aria-pressed] { background: none; }
+  .ac-bar button::before { content: ""; order: 1; height: 3px; background: #3a3a37; }
+  .ac-bar .over { position: relative; inset: auto; order: 2; height: 3px; margin-top: -3px; padding: 0; } .ac-bar .over > * { display: none; }
+  .ac-bar button + button::before, .ac-bar button + button .over { margin-left: 3px; }
+  .ac-bar .say { position: absolute; inset: 0 0 3px; display: flex; align-items: baseline; justify-content: center; gap: .5em; line-height: 62px; pointer-events: none; }
+  .ac-bar button[aria-pressed=false] .say { opacity: 0; }
+  .ac-bar .name { font-size: clamp(12.5px, 3.95vw, 15.5px); line-height: inherit; letter-spacing: -.03em; } .ac-bar b { margin: 0; font-size: clamp(14.5px, 4.6vw, 18px); line-height: inherit; }
+  .ac .motion { top: 11px; right: 3px; bottom: auto; color: #7d7c76; }
+  /* The databases stand next to the branches. Every row has a fixed height, so a new result moves nothing. */
+  .ac-split { grid-template-columns: minmax(0, 1fr); }
+  .ac-side { display: grid; grid-template-columns: min(122px, 29vw) minmax(0, 1fr); column-gap: min(38px, 8.5vw); padding: 22px 20px 20px; text-align: left; } .ac-side.own { margin: -1px 0 0; }
+  .side-tag, .ac-side h3 { grid-column: 1 / -1; } .ac-side h3 { margin-top: 2px; font-size: 24px; }
+  .ac-dbs { grid-area: 3 / 1; height: auto; margin-top: 14px; gap: 0; } .own .ac-dbs { grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 1fr); } .ac-bad .db { --s: 100%; } .own .db { --s: min(60px, 100%); }
+  .ac-cards { grid-area: 3 / 2; grid-auto-rows: 60px; gap: 0; margin-top: 14px; }
+  .ac-side .ac-card { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0; border: 0; background: none; } .ac-card svg, .ac-end { display: none; }
+  .ac-card .name { font-size: 15px; line-height: 1.35; } .ac-out { margin: 0; font-size: clamp(15.5px, 4.8vw, 19px); line-height: 1.3; white-space: nowrap; }
+  .ac-side .wires { display: block; }
+}
+/* Very narrow, or zoomed in: the action and every result take two lines. */
+@media (max-width: 319px) {
+  .ac-bar .say { flex-direction: column; align-items: center; gap: 0; line-height: 1.35; }
+  .ac-cards { grid-auto-rows: 80px; } .ac-out { white-space: normal; }
+}
 /* A dark edge, so the green bar stands out when the panel opens over the green half of the comparison. */
 .top .said { box-shadow: 0 0 0 6px #0f0f0e; }
 /* ---------- Agents, one column: the question, the picture, then the two answers right under it ---------- */

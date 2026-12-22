@@ -113,8 +113,10 @@ function Problem() {
         <div className="cell ac-bar" role="group" aria-label="What one branch does">
           {BRANCHES.map(({ prefix, name, action }, i) => (
             <button key={name} type="button" aria-pressed={i === 0}>
-              <BranchName prefix={prefix} name={name} />
-              <b>{action}</b>
+              <span className="say">
+                <BranchName prefix={prefix} name={name} />
+                <b>{action}</b>
+              </span>
               {/* The same words in reverse, uncovered from left to right while the action plays. */}
               <span className="over" aria-hidden="true">
                 <BranchName prefix={prefix} name={name} />
@@ -147,9 +149,9 @@ function Problem() {
               <i className="db" />
             </div>
             <p className="ac-end">Each one works on its own copy. The others carry on.</p>
-            <PauseButton />
           </div>
         </div>
+        <PauseButton />
       </div>
     </section>
   );
