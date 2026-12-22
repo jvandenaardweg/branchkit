@@ -81,12 +81,13 @@ Releases are automated end-to-end (see `.github/workflows/`):
   minor, `feat!:` / a `BREAKING CHANGE:` footer → major. `chore:` / `docs:` / `refactor:` /
   `test:` don't bump the version. A commit that doesn't move a version is fine — just keep the
   prefix.
+- Releases are those of the standalone CLI (`apps/cli`). Commits that only touch
+  `apps/desktop`, `apps/www` or `packages/ui` release nothing.
 - release-please maintains a rolling **release PR**; merging it tags `vX.Y.Z`, publishes a
-  GitHub Release whose body is the changelog, and triggers `release-build.yml` to sign,
-  notarize, and attach the macOS `.dmg` + `.zip` (+ `latest-mac.yml` for the in-app updater).
-- The tag, `apps/desktop/package.json` version, and the release assets stay in lock-step;
-  never hand-edit versions or delete a published release's `.zip` / `.blockmap` /
-  `latest-mac.yml` (the updater resolves "latest" from them).
+  GitHub Release whose body is the changelog, and triggers `release-cli.yml` to publish the
+  CLI (see [its README](apps/cli/README.md#releasing)). Never hand-edit the version.
+- The desktop app has not launched and has no version of its own yet. `release-build.yml`
+  still signs and packages it, but nothing starts it.
 
 ## The CLI in development
 

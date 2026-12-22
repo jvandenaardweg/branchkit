@@ -1,9 +1,20 @@
 #!/usr/bin/env node
 /**
- * Bundle the standalone CLI into ONE file, dist/branchkit.cjs, plus its sha256 — the
- * two release assets install.sh downloads. The bundle needs only `node` on PATH: pg is
- * bundled in, and the agent skill (skill/SKILL.md) is baked in so `branchkit skill
- * install` always writes the skill that matches the binary.
+ * Bundle the standalone CLI into ONE file and lay dist/ out like GitHub's release
+ * downloads, so an install or update can be tried from it:
+ *
+ *   latest/download/install.sh           the installer
+ *   latest/download/latest.json          version + sha256 of the current release, and its notes
+ *   download/v<version>/branchkit.cjs    the CLI
+ *
+ * latest.json names the version whose file its checksum belongs to, so an install never
+ * pairs one version's checksum with another version's file.
+ *
+ * The bundle needs only `node` on PATH: pg is bundled in, and the agent skill
+ * (skill/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
+ * matches the binary.
+ *
+ * BRANCHKIT_NOTES_FILE: Markdown release notes for latest.json. Optional.
  *
  * CJS like the desktop CLI bundle: pg is CommonJS, and `pg-native` stays external
  * (pg requires it inside a try/catch, so absence is fine).
@@ -20,8 +31,17 @@ import { build } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const outfile = join(root, "dist", "branchkit.cjs");
-mkdirSync(dirname(outfile), { recursive: true });
+const dist = join(root, "dist");
+const latest = join(dist, "latest", "download");
+const outfile = join(dist, "download", `v${pkg.version}`, "branchkit.cjs");
+rmSync(dist, { force: true, recursive: true });
+
+// Installed copies look here for updates: keep the address working if the repository moves.
+const RELEASES_URL = "https://github.com/jvandenaardweg/branchkit/releases";
+const installer = readFileSync(join(root, "install.sh"), "utf8");
+if (!installer.includes(`:-${RELEASES_URL}}`)) {
+  throw new Error(`install.sh does not download from ${RELEASES_URL}`);
+}
 
 await build({
   entryPoints: [join(root, "src", "index.ts")],
@@ -47,7 +67,11 @@ await build({
 });
 chmodSync(outfile, 0o755);
 const sha256 = createHash("sha256").update(readFileSync(outfile)).digest("hex");
-writeFileSync(`${outfile}.sha256`, `${sha256}  branchkit.cjs\n`);
+const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
+// One field per line, version and sha256 first: install.sh reads them with sed.
+mkdirSync(latest, { recursive: true });
+writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, notes }, null, 2)}\n`);
+copyFileSync(join(root, "install.sh"), join(latest, "install.sh"));
 
 // Smoke, from a copy in an empty directory so nothing resolves from this workspace's
 // node_modules: the version and the embedded skill, then a command that forces the

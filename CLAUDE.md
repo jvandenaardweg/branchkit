@@ -108,7 +108,8 @@ template to have zero active connections and the dev server is always connected 
 ## Commit conventions
 
 Commits on `main` are the release contract: **release-please parses every commit subject**
-to derive the next version + `CHANGELOG.md`, and a lefthook `commit-msg` hook runs
+to derive the standalone CLI's next version + `CHANGELOG.md` (commits that only touch
+`apps/desktop`, `apps/www` or `packages/ui` release nothing), and a lefthook `commit-msg` hook runs
 **commitlint** (`@commitlint/config-conventional`) so a non-conforming subject can't land.
 Follow these when committing:
 

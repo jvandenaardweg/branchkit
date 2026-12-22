@@ -11,10 +11,18 @@
       "extra-files": [
         {
           "type": "json",
-          "path": "apps/desktop/package.json",
+          "path": "apps/cli/package.json",
           "jsonpath": "$.version"
         }
+      ],
+      "component": "cli",
+      "initial-version": "0.1.0",
+      "exclude-paths": [
+        "apps/desktop",
+        "apps/www",
+        "packages/ui"
       ]
     }
-  }
+  },
+  "bootstrap-sha": "c19bec38800f1cefea709dd6064297fcc5f04ba7"
 }

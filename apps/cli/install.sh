@@ -1,21 +1,22 @@
 #!/bin/sh
 # Install the standalone branchkit CLI: one Node bundle, checksum-verified.
 #
-#   curl -fsSL <release-url>/install.sh | sh                # the CLI only, then prints next steps
-#   curl -fsSL <release-url>/install.sh | sh -s -- --yes    # also: agent skill + PATH line
+#   curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh                # the CLI only, then prints next steps
+#   curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes    # also: agent skill + PATH line
 #
 # Layout: the bundle lives at $XDG_DATA_HOME/branchkit/branchkit.cjs and
 # $BRANCHKIT_BIN_DIR/branchkit is a symlink to it. That symlink is how a later run
 # recognises its own install — anything else named `branchkit` there (such as the
 # Branchkit desktop app's command-line tool) is never replaced.
 #
-# Environment: BRANCHKIT_INSTALL_URL (where branchkit.cjs + branchkit.cjs.sha256 are
-# served; file:// works), BRANCHKIT_BIN_DIR (default ~/.local/bin).
+# Environment: BRANCHKIT_INSTALL_URL (in place of the address below; file:// works),
+# BRANCHKIT_BIN_DIR (default ~/.local/bin).
 set -eu
 
 # Keep in step with `target` in scripts/bundle.mjs.
 MIN_NODE_MAJOR=22
-BASE_URL="${BRANCHKIT_INSTALL_URL:-https://github.com/jvandenaardweg/branchkit/releases/latest/download}"
+# Keep in step with RELEASES_URL in scripts/bundle.mjs, which checks it.
+BASE_URL="${BRANCHKIT_INSTALL_URL:-https://github.com/jvandenaardweg/branchkit/releases}"
 BIN_DIR="${BRANCHKIT_BIN_DIR:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/branchkit"
 BIN="$BIN_DIR/branchkit"
@@ -45,6 +46,11 @@ sha256_of() {
   else
     fail "sha256sum or shasum is required to verify the download"
   fi
+}
+
+# A string field of latest.json, which has one field per line.
+field() {
+  sed -n "s/^  \"$1\": \"\([0-9A-Za-z.-]*\)\",\{0,1\}\$/\1/p" "$2" | head -n 1
 }
 
 # The shell startup file a PATH line belongs in, by login shell.
@@ -92,12 +98,14 @@ main() {
 
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  say "Downloading branchkit from $BASE_URL"
-  fetch "$BASE_URL/branchkit.cjs" "$tmp/branchkit.cjs"
-  fetch "$BASE_URL/branchkit.cjs.sha256" "$tmp/branchkit.cjs.sha256"
-  expected=$(cut -d ' ' -f 1 <"$tmp/branchkit.cjs.sha256")
+  fetch "$BASE_URL/latest/download/latest.json" "$tmp/latest.json"
+  version=$(field version "$tmp/latest.json")
+  expected=$(field sha256 "$tmp/latest.json")
+  [ -n "$version" ] && [ -n "$expected" ] || fail "$BASE_URL/latest/download/latest.json is not a Branchkit release file. Nothing was installed."
+  say "Downloading branchkit $version from $BASE_URL"
+  fetch "$BASE_URL/download/v$version/branchkit.cjs" "$tmp/branchkit.cjs"
   actual=$(sha256_of "$tmp/branchkit.cjs")
-  [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "checksum mismatch — expected ${expected:-<empty>}, got $actual. Nothing was installed."
+  [ "$expected" = "$actual" ] || fail "checksum mismatch — expected $expected, got $actual. Nothing was installed."
 
   mkdir -p "$DATA_DIR" "$BIN_DIR"
   chmod 755 "$tmp/branchkit.cjs"
