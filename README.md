@@ -44,14 +44,15 @@ over.
 ## Install
 
 ```bash
-curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes
+curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
 You need macOS or Linux, Node 22+, a local PostgreSQL server (13+) with a role that can
 `CREATE DATABASE`, and the
 [`pg_dump`/`pg_restore` of that server's version](apps/cli/README.md#pg_dump-and-pg_restore),
-also when Postgres runs in Docker. `--yes` also installs the
-[agent skill](#use-it-with-your-ai-agent) and adds `~/.local/bin` to your `PATH`.
+also when Postgres runs in Docker. The script also installs the
+[agent skill](#use-it-with-your-ai-agent) and adds `~/.local/bin` to your `PATH`; for the CLI
+alone, end the line with `| sh -s -- --cli-only`.
 
 `branchkit update` installs a new version. To remove Branchkit, see
 [Uninstall](apps/cli/README.md#uninstall).
@@ -109,7 +110,7 @@ Or hand the whole setup to your agent:
 
 ```text
 Install the branchkit CLI with
-`curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh | sh -s -- --yes`,
+`curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
 ```
 
