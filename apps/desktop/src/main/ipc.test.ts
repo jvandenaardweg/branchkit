@@ -460,14 +460,14 @@ describe("dialogPickDirectory", () => {
 });
 
 describe("clipboardWriteText", () => {
-  it("returns false for a non-string payload", () => {
-    expect(call(IPC.clipboardWriteText, 123)).toBe(false);
+  it("returns false for a non-string payload", async () => {
+    expect(await call(IPC.clipboardWriteText, 123)).toBe(false);
     expect(h.clipboardWrite).not.toHaveBeenCalled();
   });
 
-  it("writes and confirms a string payload", () => {
-    h.clipboardRead.mockReturnValue("copy me");
-    expect(call(IPC.clipboardWriteText, "copy me")).toBe(true);
+  it("writes and confirms a string payload", async () => {
+    h.clipboardRead.mockResolvedValue("copy me");
+    expect(await call(IPC.clipboardWriteText, "copy me")).toBe(true);
     expect(h.clipboardWrite).toHaveBeenCalledWith("copy me");
   });
 });

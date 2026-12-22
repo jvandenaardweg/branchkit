@@ -4,8 +4,8 @@
   "private": true,
   "description": "Non-published fixture: a minimal real Drizzle project whose `drizzle-kit migrate` output the Drizzle adapter is conformance-tested against.",
   "devDependencies": {
-    "drizzle-kit": "0.31.10",
-    "drizzle-orm": "0.45.2",
-    "pg": "8.22.0"
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
   }
 }

@@ -302,13 +302,13 @@ export function registerIpc(): void {
   });
 
   // --- clipboard ---
-  handle(IPC.clipboardWriteText, (_event, text: string): boolean => {
+  handle(IPC.clipboardWriteText, async (_event, text: string): Promise<boolean> => {
     if (typeof text !== "string") {
       return false;
     }
-    clipboard.writeText(text);
+    await clipboard.writeText(text);
     // Confirm the write landed so the renderer only shows "copied ✓" when it did.
-    return clipboard.readText() === text;
+    return (await clipboard.readText()) === text;
   });
 
   // --- reveal / prune ---
