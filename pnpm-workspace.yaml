@@ -19,3 +19,18 @@ allowBuilds:
   # workerd is the Cloudflare Workers runtime binary used by apps/www's Cloudflare Vite
   # plugin (vite build/preview) and wrangler; its install script links the platform binary.
   workerd: true
+
+# Fixed versions of indirect dependencies whose own parent still asks for a vulnerable one.
+# Remove a line once `pnpm why` shows the parent asks for the fixed version itself.
+overrides:
+  # electron-builder (packages the desktop app)
+  "minimatch@9 || 10": ^11.0.8
+  "plist@3": ^5.0.1
+  "tar@7": ^8.0.2
+  # electron-updater (ships in the desktop app)
+  "semver@~7.7.3": ^7.8.6
+  # Prisma and Drizzle, in tests/fixtures only
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
+  "@prisma/config>deepmerge-ts": ^8.0.0
+  "@prisma/config>effect": ^3.22.1
+  mysql2: ^3.25.0

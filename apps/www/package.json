@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Marketing landing page for Branchkit (TanStack Start, statically prerendered, deployed to Cloudflare Workers).",
-  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "author": "Jordy van den Aardweg",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite dev",

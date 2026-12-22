@@ -5,6 +5,11 @@ config, no bundled binaries. This is the main way to use Branchkit, by hand and 
 agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
 so both derive the same database names.
 
+[Setup](#setup) • [Interactive view](#interactive-view) • [Env files and `run`](#fitting-your-setup) •
+[Install, update, uninstall](#install) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
+[Migrations](#migrations) • [Compared with other tools](#compared-with-other-tools) •
+[Known limits](#known-limits)
+
 ```bash
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
@@ -219,12 +224,23 @@ rebased; on any other detached HEAD, one that has databases of several branches 
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one file,
+Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. [The script](install.sh) downloads one file,
 verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
 `~/.local/bin/branchkit` to it. It also installs the agent skill and adds `~/.local/bin` to
-`PATH`; with `| sh -s -- --cli-only` it prints those two steps instead. It
+`PATH`; with `| sh -s -- --cli-only` it leaves those two steps to you. It never uses sudo, and
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
+
+To read exactly what you run, download it first:
+
+```bash
+curl -fsSL https://branchkit.dev/install.sh -o install.sh
+less install.sh
+sh install.sh
+```
+
+The checksum is in the script itself, so it catches a damaged or incomplete download. Both files
+come from the same GitHub release, so it can't tell you whether that release can be trusted.
 
 To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
 `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
@@ -232,6 +248,9 @@ To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`,
 The command runs on the Node that is active in the current folder. Where a project uses one
 older than 20, it says so and stops: use a newer one for that command, e.g.
 `nvm exec 22 branchkit new`.
+
+The installed file names its version's source at its start and has the licenses of the packages in
+it at its end.
 
 ### pg_dump and pg_restore
 
@@ -290,7 +309,8 @@ the installer put in your shell's startup file.
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
 attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum and its notes). `https://branchkit.dev/install.sh` redirects to the
+(the version, its checksum and its notes). The bundle script writes the version and checksum into
+`install.sh`. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
@@ -321,6 +341,75 @@ Install the branchkit CLI with
 then run `branchkit skill` and follow it whenever work touches the database.
 ```
 
+## How it works
+
+All databases live on one local Postgres server, and their names derive from your base database:
+
+| Role | Name pattern | Purpose |
+|---|---|---|
+| **base** | `shop_development` | Your live dev database. Only restoring a backup, or a promote in the desktop app, replaces it. |
+| **snapshot** | `shop_snapshot` | Idle copy of base; exists only to be cloned. |
+| **branch database** | `shop_dev_<branch-slug>` | A worktree's own live database. |
+| **backup** | `shop_development_bak_<timestamp>` | Safety copy of base. |
+| **checkpoint** | `ckpt_<database>_<name>` | A save point of a branch database. |
+
+Branch names are slugified and truncated to Postgres's 63-character limit; slug collisions are
+detected, not silently overwritten.
+
+```mermaid
+flowchart LR
+    base["base<br/>live dev DB"]
+    snap["snapshot<br/>idle · zero connections"]
+
+    subgraph worktrees [branch databases]
+        direction TB
+        c1["shop_dev_feature"]
+        c2["shop_dev_hotfix"]
+        c3["shop_dev_…"]
+    end
+
+    base -- "pg_dump → pg_restore<br/>(live-safe copy)" --> snap
+    snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
+    snap ==> c2
+    snap ==> c3
+```
+
+- **Cloning is a template copy**: `CREATE DATABASE … TEMPLATE snapshot`, not a
+  `pg_dump`/`pg_restore` per branch. It is near-instant, most of all on copy-on-write
+  filesystems like APFS, ZFS and Btrfs.
+- **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
+  dev server is always attached to base, so the snapshot is kept idle for exactly this.
+- **Provenance lives in the databases**, as a JSON `COMMENT ON DATABASE`. There is no datastore:
+  what you see is read live from git and Postgres.
+
+## Migrations
+
+Branchkit never diffs schemas or writes DDL, and it never runs your ORM's migrations for you.
+Prisma (7 and 8, also a project that is moving between them) and Drizzle are detected
+automatically: `branchkit tree` then shows for each branch database whether its migrations are in
+sync with your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
+branching without that status.
+
+On a shared database, one branch's migrations change the schema and the migration history for every
+other branch. Prisma 7 then reports **drift** and wants a **reset**, which wipes your local data.
+Prisma 8 has no reset, but won't migrate until the other branch's changes are undone, with the data
+in them.
+
+> **Note:** your Prisma datasource or `drizzle.config.ts` must read the connection from env (e.g.
+> `process.env.DATABASE_URL`). A hardcoded URL bypasses the connection Branchkit sets.
+
+## Compared with other tools
+
+| Capability | Cloud branching (Neon, Supabase, PlanetScale) | Local schema-snapshot tools | **Branchkit** |
+|---|---|---|---|
+| Instant branch **with real data** | ✓ copy-on-write | ⚠️ schema-only or empty | ✓ template clone of real data |
+| Parallel live DBs, one per worktree | ✓ per-branch endpoint | ⚠️ one working DB reset in place | ✓ a live DB per worktree, at once |
+| ORM-owned migrations, no invented DDL | ⚠️ often diff-and-generate | ✗ schema-diff / DDL-gen | ✓ your ORM's migrations stay in charge |
+| Plain local Postgres, no special infra | ✗ account + managed service | ⚠️ storage/container layer | ✓ native `CREATE DATABASE`, no Docker |
+
+Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
+[open an issue](https://github.com/jvandenaardweg/branchkit/issues).
+
 ## How it resolves everything
 
 - **Repo** — git, from the worktree.
@@ -343,6 +432,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 
 ## Known limits
 
+- **Local development only**, on macOS and Linux, with PostgreSQL 13 or newer and a role that can
+  `CREATE DATABASE`. It is not for production.
 - **Checkpoints and forks disconnect the source database's clients** for the instant of
   the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
   reconnects mid-copy makes Postgres refuse; nothing changes, retry.

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Branchkit's electron-free Node infrastructure (git porcelain, node-postgres connector, bundled pg-tools runner, migration adapter factory, integration hook templates) shared by the Electron main process and the standalone CLI.",
-  "author": "Jordy van den Aardweg <jordyvandenaardweg@gmail.com>",
+  "author": "Jordy van den Aardweg",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
