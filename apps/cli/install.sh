@@ -137,7 +137,7 @@ main() {
     say ""
     say "Next steps (or re-run with --yes to do them for you):"
     [ "$on_path" -eq 1 ] || say "  $path_line        # add to $(rc_file)"
-    say "  branchkit skill install        # teach Claude Code, Codex and OpenCode the CLI"
+    say "  branchkit skill install        # teach your AI coding agents the CLI"
   fi
 
   command -v pg_dump >/dev/null 2>&1 || say "Note: pg_dump and pg_restore must be on PATH, in the same major version as your Postgres server."

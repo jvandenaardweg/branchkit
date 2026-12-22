@@ -269,7 +269,7 @@ psql -d postgres -c 'DROP DATABASE shop_snapshot'
 rm .git/branchkit.json                     # in the primary checkout of each repo
 rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
 rm -r ~/.claude/skills/branchkit
-rm -f ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+rm -f ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
 ```
 
 What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
@@ -298,8 +298,9 @@ short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in ev
 so they ask about the database even when they skip the skill. Both files are committed, so
 the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that
 imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
-that directory into Codex's and OpenCode's skill directories when those tools are
-installed. The skill is baked into the bundle, so it always matches the installed CLI.
+that directory into `~/.agents/skills/`, which Codex, OpenCode, Grok Build, Antigravity and
+GitHub Copilot read, and into Codex's and OpenCode's own skill directories when those tools
+are installed. The skill is baked into the bundle, so it always matches the installed CLI.
 
 Or hand the whole setup to your agent:
 
