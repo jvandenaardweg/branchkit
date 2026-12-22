@@ -171,10 +171,8 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
 
   const next = () => {
     turn = (turn + 1) % names.length;
-    // An agent without a logo gets the first icon, the picture's own.
-    const shown = icons.find((icon) => icon.dataset.agent === names[turn]) ?? icons[0];
-    for (const icon of icons) {
-      icon.classList.toggle("on", icon === shown);
+    for (const [i, icon] of icons.entries()) {
+      icon.classList.toggle("on", i === turn);
     }
     who.classList.add("swap");
     setTimeout(() => {

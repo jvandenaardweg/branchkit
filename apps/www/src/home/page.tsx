@@ -245,13 +245,11 @@ function Agents() {
                   <path d="m5 7 5 5-5 5M12.5 17H19" />
                 </svg>
               </i>
-              {AGENTS.map(({ name, logo, width, height }) =>
-                logo ? (
-                  <i key={name} className="ag-one" data-agent={name}>
-                    <img src={logo} alt="" width={width} height={height} />
-                  </i>
-                ) : null
-              )}
+              {AGENTS.map(({ name, logo, width, height }) => (
+                <i key={name} className="ag-one">
+                  <img src={logo} alt="" width={width} height={height} />
+                </i>
+              ))}
             </i>
             <span className="ag-who">your agent</span>
           </div>

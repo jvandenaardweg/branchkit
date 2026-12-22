@@ -12,7 +12,6 @@ The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, a
 draws the pictures and handles the buttons once the page has loaded. The picture under the title
 is `hero-picture.ts` alone, so it can be replaced without touching the rest.
 
-Agent logos only show on the live site once their owner allows it; `agents.ts` has a switch for each.
 `public/og.png`, the image in link previews, is a picture of the header: remake it when that changes.
 
 ## Develop
