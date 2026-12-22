@@ -30,9 +30,13 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
   the snapshot records base's `pg_stat_database` row-write counter (`baseWrites`) when
   it is built, and `snapshotDataFreshness` compares it with base's current one (no
-  connection to base). Advisory only — schema drift is repaired before every clone, data
-  is refreshed only on request (`--fresh`, the app's Refresh). A refresh builds into
-  `<snapshot>_next` and swaps it in, so a failed one keeps the old snapshot.
+  connection to base). Advisory only, for `tree` and the app: the counter lags some seconds.
+  What a clone gets is decided by `syncSnapshotBeforeClone` in `worktree-ops.ts`. With a
+  `snapshotSync` in the context (the standalone CLI) it copies base's changed rows into the
+  snapshot, else makes a full copy: base's files while nobody is connected, else a dump.
+  Without one (the app) it repairs schema drift only, and data is refreshed on request.
+  A refresh builds into `<snapshot>_next` and swaps it in, so a failed one keeps the old
+  snapshot.
 - `worktree-link.ts` — which database belongs to which worktree: a random token in the
   worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
   `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`

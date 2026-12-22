@@ -22,6 +22,7 @@ import { type DbMeta, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@
 import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
@@ -296,6 +297,7 @@ export async function buildContext(
     onEvent,
     // allowExitOnIdle: a parked maintenance connection must not hold the process open.
     pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
+    snapshotSync: createSnapshotSync,
     // A getter: tools are only resolved (and PATH probed) by commands that dump/restore.
     // Tools that can't serve this server are refused before anything is copied, with the
     // fix in the message, instead of a bare "pg_restore exited with code 1" at the end.

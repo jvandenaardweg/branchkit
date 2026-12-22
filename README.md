@@ -146,7 +146,7 @@ flowchart LR
         c3["example_dev_…"]
     end
 
-    base -- "pg_dump → pg_restore<br/>(live-safe copy)" --> snap
+    base -- "changed rows only<br/>(base stays in use)" --> snap
     snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
     snap ==> c2
     snap ==> c3
@@ -157,7 +157,8 @@ flowchart LR
   `pg_dump`/`pg_restore` per branch.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**.
   Your dev server is always attached to base, so the snapshot is kept idle for exactly
-  this, and refreshed first when base's migrations have changed.
+  this. `new` and `reset` first copy the rows that changed in base into it, or everything
+  when they can't, for example after a migration.
 - **Provenance lives in the databases** — a JSON `COMMENT ON DATABASE` per DB. No
   datastore, no migrations for the tool itself; what you see is read live from git and
   Postgres.

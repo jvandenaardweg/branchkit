@@ -29,7 +29,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
-| `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
+| `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
@@ -158,12 +158,19 @@ time to start.
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
-The snapshot is a cache of base. Its schema is kept in step automatically: a clone
-refreshes it first when base's migrations differ. Its data is not, because a refresh is
-a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base has rows
-written since the snapshot was taken (read from Postgres' own write statistics, without
-touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
-copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
+The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
+branch database has base's rows as they are at that moment. Only the rows that changed are
+copied, while your app stays connected to base and keeps writing. On a 5 GB database that
+takes 1 to 4 seconds, and about 10 after rows were deleted from its largest table.
+
+When that can't be done, Branchkit makes a full copy and says why, for example after a
+migration on base, or when more than a third of the data changed. With nothing connected to
+base that is a copy of its files: seconds. Otherwise it is a `pg_dump | pg_restore`: half a
+minute or more at 5 GB. The new copy is built beside the snapshot and swapped in, so a failed
+one leaves the old snapshot intact, and the branch database then gets that one, with a warning.
+
+Copying only the changed rows needs a superuser, which the default role of a Homebrew or
+Docker Postgres is. With another role every `new` and `reset` makes a full copy.
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
@@ -232,6 +239,9 @@ Building the snapshot, a refresh and a backup copy a database with `pg_dump` and
 on your machine, also when Postgres itself runs in Docker. The server's own major version always
 works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
 versions can be installed side by side; Branchkit picks the right one.
+
+`new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
+snapshot. Without the tools they still work, with a warning that the data can be older.
 
 - **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
 - **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have

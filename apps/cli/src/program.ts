@@ -132,7 +132,7 @@ export function buildProgram(io: Io): Command {
     .command("new")
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
-    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
 
   program
@@ -198,7 +198,7 @@ export function buildProgram(io: Io): Command {
     .commandsGroup("Destructive:")
     .command("reset")
     .description("replace this worktree's database with a fresh clone (destructive)")
-    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean }]>((cmds, globals, opts) => cmds.runReset(globals, io, opts)));
 
   program

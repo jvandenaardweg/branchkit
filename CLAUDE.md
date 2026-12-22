@@ -84,7 +84,7 @@ tests.
 | Role | Name pattern | Purpose |
 |---|---|---|
 | base | `app_development` | Authoritative live dev DB; source of truth for data. |
-| snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. |
+| snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. The CLI brings it up to date before every clone. |
 | worktree | `app_dev_<branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
 | backup | `app_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
 

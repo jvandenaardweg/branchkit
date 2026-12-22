@@ -25,6 +25,10 @@ runtime dependency; this package is where pg-composing infra lives.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
   electron path resolution stays in `main/pg-tools.ts`).
+- `snapshot-sync.ts` — core's `SnapshotSync`: finds the rows of base that changed since the
+  snapshot was taken by their transaction id (`xmin`) and copies only those; its header says
+  how and why that is exact. It refuses what it can't do right, and core makes a full copy.
+  Only `apps/cli` passes it to the factory, so the app doesn't bundle `pg-copy-streams`.
 - `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
   postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.
@@ -46,5 +50,5 @@ runtime dependency; this package is where pg-composing infra lives.
   `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
 - `testing/with-platform.ts` — test helper overriding `process.platform`.
 
-Tests are co-located `*.test.ts`; `pg-client.integration.test.ts` runs against a real
+Tests are co-located `*.test.ts`; `*.integration.test.ts` runs against a real
 Postgres via testcontainers (auto-skipped when Docker is unavailable).
