@@ -31,10 +31,11 @@ Parallel AI coding agents made a daily problem out of an old annoyance: Claude C
 Cursor, and Codex give every agent its own worktree — and every worktree still points
 at the **same** local Postgres. The same goes for your own feature branch and hotfix.
 
-- One branch runs `prisma migrate dev` or `drizzle-kit migrate`, and the shared schema
-  and migration history change for everyone.
-- Another branch sees **drift**, and the ORM's way out is a **reset** — wiping the
-  local data and seed you built by hand.
+- One branch runs its Prisma or Drizzle migrations, and the shared schema and migration
+  history change for everyone.
+- Another branch then no longer matches the database. Prisma 7 reports **drift** and wants
+  a **reset**, which wipes the local data you built by hand. Prisma 8 has no reset, but
+  won't migrate until the other branch's changes are undone, with the data in them.
 - A half-applied migration strands every branch at once.
 
 Code branches in a second. Your database shouldn't be the one blob every branch fights
@@ -62,7 +63,7 @@ branchkit init                          # once per repo: find the base database,
 git worktree add ../shop-checkout -b feature/checkout
 cd ../shop-checkout
 branchkit new                           # this worktree's own database, wired into its env file
-branchkit run -- npx prisma migrate dev # run anything against it
+branchkit run -- npm run dev            # run your app, or any command, on it
 branchkit checkpoint save before-seed   # a save point
 branchkit checkpoint restore before-seed
 branchkit                               # see every database and act on it
@@ -161,11 +162,11 @@ flowchart LR
 
 ## Migrations
 
-Branchkit **never diffs schemas or writes DDL**, and it never runs `prisma migrate` or
-`drizzle-kit migrate` for you. Prisma and Drizzle projects are detected automatically:
-`branchkit tree` then shows for each branch database whether its migrations are in sync with
-your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
-branching without that status.
+Branchkit **never diffs schemas or writes DDL**, and it never runs your ORM's migrations
+for you. Prisma (7 and 8, also a project that is moving between them) and Drizzle are
+detected automatically: `branchkit tree` then shows for each branch database whether its
+migrations are in sync with your primary checkout, ahead of it, behind it, or not applied
+yet. Any other stack gets branching without that status.
 
 > **Note:** your Prisma datasource / `drizzle.config.ts` must read the connection from
 > env (e.g. `process.env.DATABASE_URL`). A hardcoded URL bypasses the connection

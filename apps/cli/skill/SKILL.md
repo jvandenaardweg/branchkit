@@ -45,9 +45,10 @@ its own database later on.
    `DATABASE_URL` in the worktree's `.env.local`, or another local env file it already has (or the
    variable and file the repo's saved setup names; `envFile` in the JSON is the file written).
 2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
-   migrate dev`). It works whichever env file the app reads; without it, an app that reads
-   only `.env` can still be on the base. Once the app runs, `branchkit check --json` proves
-   it: done when `state` is `ok`. On `wrong`, stop the app before it writes to the base.
+   migrate dev`, or on Prisma 8 `run -- npx prisma db migrate`). It works whichever env
+   file the app reads; without it, an app that reads only `.env` can still be on the base.
+   Once the app runs, `branchkit check --json` proves it: done when `state` is `ok`. On
+   `wrong`, stop the app before it writes to the base.
 3. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
    `DELETE`: `branchkit checkpoint save <name>`. Done when it exits 0. Only a branched
    database has checkpoints, not the shared base.

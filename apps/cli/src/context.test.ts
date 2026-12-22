@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { assertBaseUrl, connectionCandidates, connectionTargets, isLocalTargets } from "./context";
+import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, isLocalTargets, migrationToolName } from "./context";
 
 /** What buildContext accepts without --allow-remote: one server, and it is this machine. */
 const accepted = (url: string, env: Record<string, string | undefined> = {}): boolean => {
@@ -30,6 +30,31 @@ describe("the base's connection string", () => {
 
   it("is refused when no database names can be derived from it", () => {
     expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+  });
+});
+
+describe("detectMigration", () => {
+  const detectIn = async (...dirs: string[]) => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      for (const dir of dirs) {
+        mkdirSync(join(root, dir), { recursive: true });
+      }
+      return await detectMigration(root);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  };
+  const PRISMA_7 = "prisma/migrations/20260101000000_init";
+  const PRISMA_8 = "migrations/app/20260102T0900_init";
+
+  it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
+    const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
+    const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
+    expect(await detectIn(PRISMA_7)).toEqual(prisma7);
+    expect(await detectIn(PRISMA_8)).toEqual(prisma8);
+    expect(await detectIn(PRISMA_7, PRISMA_8)).toEqual({ ...prisma8, prisma7MigrationsPath: "prisma/migrations" });
+    expect([prisma7, prisma8, { type: "drizzle" } as const].map(migrationToolName)).toEqual(["Prisma", "Prisma 8", "Drizzle"]);
   });
 });
 

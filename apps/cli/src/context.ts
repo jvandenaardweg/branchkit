@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
+import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { RefusalError } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
@@ -139,11 +140,26 @@ export async function locateRepo(dir: string): Promise<RepoPlace> {
 
 export async function detectMigration(repoDir: string): Promise<MigrationSettings> {
   const memo = memoizeListDirEntries(readDirEntries);
-  const [prisma, drizzle] = await Promise.all([findPrismaMigrationsPath(repoDir, memo), findDrizzleMigrationsPath(repoDir, memo)]);
+  const [prisma8, prisma, drizzle] = await Promise.all([
+    findPrisma8MigrationsPath(repoDir, memo),
+    findPrismaMigrationsPath(repoDir, memo),
+    findDrizzleMigrationsPath(repoDir, memo),
+  ]);
+  if (prisma8) {
+    return { migrationsPath: prisma8, prisma7MigrationsPath: prisma ?? undefined, type: "prisma", version: 8 };
+  }
   if (prisma) {
     return { migrationsPath: prisma, type: "prisma" };
   }
   return drizzle ? { migrationsPath: drizzle, type: "drizzle" } : { type: "none" };
+}
+
+/** What `config` and `init` call the migration tool. */
+export function migrationToolName(migration: Exclude<MigrationSettings, { type: "none" }>): string {
+  if (migration.type === "drizzle") {
+    return "Drizzle";
+  }
+  return migration.version === 8 ? "Prisma 8" : "Prisma";
 }
 
 /** A connection string this invocation could use, and where it came from. */

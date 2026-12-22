@@ -137,7 +137,7 @@ recommends, reads only `.env`. `new` says when that can matter, and `run` settle
 
 ```bash
 branchkit run -- npm run dev              # real variables win over env files
-branchkit run -- npx prisma migrate dev
+branchkit run -- npx prisma migrate dev   # Prisma 7; on Prisma 8: npx prisma db migrate
 infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goes last
 eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
 ```

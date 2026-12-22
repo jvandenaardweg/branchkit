@@ -17,6 +17,7 @@ import {
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
+  migrationToolName,
   isPrimaryCheckout,
   locateRepo,
   namingFor,
@@ -116,9 +117,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
     migrations:
-      migration.type === "none"
-        ? null
-        : { path: migration.migrationsPath ?? "", source: "detected", value: migration.type === "prisma" ? "Prisma" : "Drizzle" },
+      migration.type === "none" ? null : { path: migration.migrationsPath ?? "", source: "detected", value: migrationToolName(migration) },
     pgTools: {
       source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : "found",
       value: installedToolMajors(saved?.pgBinDir),
