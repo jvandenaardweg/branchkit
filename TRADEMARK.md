@@ -41,4 +41,4 @@ the original author, so a competing or closed rebrand cannot masquerade as the r
 ## Questions / permission requests
 
 To request permission for a use not covered above, contact
-**Jordy van den Aardweg — jordyvandenaardweg@gmail.com**.
+[Jordy van den Aardweg](https://github.com/jvandenaardweg) on GitHub.
