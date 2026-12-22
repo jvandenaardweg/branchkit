@@ -1,153 +1,113 @@
 #!/bin/sh
-# Install the standalone branchkit CLI: one Node bundle, checksum-verified.
+# Installs the Branchkit command line tool in your home folder. It never uses sudo.
 #
-#   curl -fsSL https://branchkit.dev/install.sh | sh                     # the CLI, the agent skill and a PATH line
-#   curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only    # the CLI only, then prints next steps
+#   curl -fsSL https://branchkit.dev/install.sh | sh
 #
-# That address redirects to this file in the latest GitHub release (apps/www/public/_redirects).
+# What it does, in this order:
+#   1. Downloads one file, branchkit.cjs, from Branchkit's releases on GitHub, and
+#      stops if its checksum is not the one below.
+#   2. Saves it in ~/.local/share/branchkit and links ~/.local/bin/branchkit to it.
+#   3. Adds a skill for AI coding agents: a text file in ~/.claude/skills/branchkit,
+#      linked from ~/.agents/skills, and from Codex and OpenCode if you have them.
+#   4. Adds ~/.local/bin to PATH in your shell's startup file, if it isn't on PATH yet.
 #
-# Layout: the bundle lives at $XDG_DATA_HOME/branchkit/branchkit.cjs and
-# $BRANCHKIT_BIN_DIR/branchkit is a symlink to it. That symlink is how a later run
-# recognises its own install — anything else named `branchkit` there (such as the
-# command-line tool of an early Branchkit desktop app) is never replaced.
-#
-# Environment: BRANCHKIT_INSTALL_URL (in place of the address below; file:// works),
-# BRANCHKIT_BIN_DIR (default ~/.local/bin).
+# Steps 1 and 2 only:  curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
+# How to undo it all:  https://github.com/jvandenaardweg/branchkit/tree/main/apps/cli#uninstall
 set -eu
 
-# Keep in step with `target` in scripts/bundle.mjs.
-MIN_NODE_MAJOR=22
-# Keep in step with RELEASES_URL in scripts/bundle.mjs, which checks it.
-BASE_URL="${BRANCHKIT_INSTALL_URL:-https://github.com/jvandenaardweg/branchkit/releases}"
-BIN_DIR="${BRANCHKIT_BIN_DIR:-$HOME/.local/bin}"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/branchkit"
-BIN="$BIN_DIR/branchkit"
-TARGET="$DATA_DIR/branchkit.cjs"
+# The one version this copy installs. In the repository these two are blanks, which
+# scripts/bundle.mjs fills in for each release.
+VERSION="__VERSION__"
+SHA256="__SHA256__"
 
-say() { printf '%s\n' "$*"; }
+# You can set BRANCHKIT_BIN_DIR to put the command in another folder. BRANCHKIT_INSTALL_URL is for testing.
+RELEASES="${BRANCHKIT_INSTALL_URL:-https://github.com/jvandenaardweg/branchkit/releases}"
+FILE="${XDG_DATA_HOME:-$HOME/.local/share}/branchkit/branchkit.cjs"
+BIN_DIR="${BRANCHKIT_BIN_DIR:-$HOME/.local/bin}"
+COMMAND="$BIN_DIR/branchkit"
+
 fail() {
-  printf 'branchkit install: %s\n' "$*" >&2
+  echo "branchkit install: $*" >&2
   exit 1
 }
 
-fetch() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$1" -o "$2"
-  elif command -v wget >/dev/null 2>&1; then
-    wget -q "$1" -O "$2"
-  else
-    fail "curl or wget is required"
+check_computer() {
+  node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
+  [ "$node_major" -ge 22 ] || fail "Node.js 22 or newer is required (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
+
+  # Never replace a `branchkit` that this script did not put there.
+  if [ -e "$COMMAND" ] || [ -L "$COMMAND" ]; then
+    [ "$(readlink "$COMMAND")" = "$FILE" ] ||
+      fail "$COMMAND already exists and is not from this script, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR."
   fi
 }
 
-sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d ' ' -f 1
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | cut -d ' ' -f 1
-  else
-    fail "sha256sum or shasum is required to verify the download"
-  fi
+install_command() {
+  url="$RELEASES/download/v$VERSION/branchkit.cjs"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+
+  echo "Downloading $url"
+  curl -fsSL "$url" -o "$tmp/branchkit.cjs" || fail "the download failed, so nothing was changed."
+  [ "$(checksum "$tmp/branchkit.cjs")" = "$SHA256" ] || fail "the download does not match its checksum, so nothing was changed."
+
+  mkdir -p "$(dirname "$FILE")" "$BIN_DIR"
+  chmod 755 "$tmp/branchkit.cjs"
+  mv "$tmp/branchkit.cjs" "$FILE"
+  ln -sf "$FILE" "$COMMAND"
+  echo "Installed branchkit $VERSION at $COMMAND"
 }
 
-# A string field of latest.json, which has one field per line.
-field() {
-  sed -n "s/^  \"$1\": \"\([0-9A-Za-z.-]*\)\",\{0,1\}\$/\1/p" "$2" | head -n 1
+checksum() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
 }
 
-# The shell startup file a PATH line belongs in, by login shell.
-rc_file() {
+add_to_path() {
+  case ":$PATH:" in *":$BIN_DIR:"*) return ;; esac
+
+  line="export PATH=\"$BIN_DIR:\$PATH\""
   case "${SHELL:-}" in
-    */zsh) say "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    */zsh) startup_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     */bash)
-      # macOS opens login shells, which read the first of these and never .bashrc.
+      startup_file="$HOME/.bashrc"
+      # On macOS, bash reads .bash_profile instead, or .profile when there is none.
       if [ "$(uname -s)" = Darwin ]; then
-        for rc in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-          if [ -f "$rc" ]; then
-            say "$rc"
-            return
-          fi
-        done
-        say "$HOME/.bash_profile"
-      else
-        say "$HOME/.bashrc"
+        startup_file="$HOME/.bash_profile"
+        [ -f "$startup_file" ] || startup_file="$HOME/.profile"
       fi
       ;;
-    */fish) say "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish" ;;
-    *) say "$HOME/.profile" ;;
+    */fish)
+      startup_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+      line="fish_add_path \"$BIN_DIR\""
+      ;;
+    *) startup_file="$HOME/.profile" ;;
   esac
+
+  if ! grep -qsF "$line" "$startup_file"; then
+    mkdir -p "$(dirname "$startup_file")"
+    printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"
+  fi
+  echo "$BIN_DIR is added to PATH in $startup_file. Open a new terminal to use it."
 }
 
 main() {
-  cli_only=0
-  for arg in "$@"; do
-    case "$arg" in
-      --cli-only) cli_only=1 ;;
-      # What it asked for is the default now.
-      -y | --yes) ;;
-      *) fail "unknown option: $arg (the only option is --cli-only)" ;;
-    esac
-  done
-
-  command -v node >/dev/null 2>&1 || fail "Node.js $MIN_NODE_MAJOR or newer is required (https://nodejs.org) — node is not on PATH"
-  node_major=$(node -p 'process.versions.node.split(".")[0]')
-  [ "$node_major" -ge "$MIN_NODE_MAJOR" ] || fail "Node.js $MIN_NODE_MAJOR or newer is required — found $(node --version)"
-
-  # Never replace a `branchkit` this installer did not put there.
-  if [ -e "$BIN" ] || [ -L "$BIN" ]; then
-    if [ ! -L "$BIN" ] || [ "$(readlink "$BIN")" != "$TARGET" ]; then
-      fail "$BIN already exists and was not installed by this script (an early build of the Branchkit desktop app put its command-line tool there; that one is now called branchkit-desktop). Nothing was changed. To install beside it, choose another directory on your PATH: BRANCHKIT_BIN_DIR=<dir>"
-    fi
-  fi
-
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  fetch "$BASE_URL/latest/download/latest.json" "$tmp/latest.json"
-  version=$(field version "$tmp/latest.json")
-  expected=$(field sha256 "$tmp/latest.json")
-  [ -n "$version" ] && [ -n "$expected" ] || fail "$BASE_URL/latest/download/latest.json is not a Branchkit release file. Nothing was installed."
-  say "Downloading branchkit $version from $BASE_URL"
-  fetch "$BASE_URL/download/v$version/branchkit.cjs" "$tmp/branchkit.cjs"
-  actual=$(sha256_of "$tmp/branchkit.cjs")
-  [ "$expected" = "$actual" ] || fail "checksum mismatch — expected $expected, got $actual. Nothing was installed."
-
-  mkdir -p "$DATA_DIR" "$BIN_DIR"
-  chmod 755 "$tmp/branchkit.cjs"
-  mv "$tmp/branchkit.cjs" "$TARGET"
-  ln -sf "$TARGET" "$BIN"
-  say "Installed branchkit $("$TARGET" --version) at $BIN"
-
-  on_path=0
-  case ":$PATH:" in *":$BIN_DIR:"*) on_path=1 ;; esac
-  case "${SHELL:-}" in
-    */fish) path_line="fish_add_path \"$BIN_DIR\"" ;;
-    *) path_line="export PATH=\"$BIN_DIR:\$PATH\"" ;;
+  case "${1:-}" in
+    "" | --cli-only) ;;
+    *) fail "unknown option: $1 (the only option is --cli-only)" ;;
   esac
 
-  if [ "$cli_only" -eq 0 ]; then
-    # Through the new bundle's own path: `branchkit` on PATH may be another tool, or absent.
-    "$TARGET" skill install
-    if [ "$on_path" -eq 0 ]; then
-      rc=$(rc_file)
-      if [ -f "$rc" ] && grep -qF "$path_line" "$rc"; then
-        say "$BIN_DIR is already added to PATH in $rc — open a new shell"
-      else
-        mkdir -p "$(dirname "$rc")"
-        printf '\n# branchkit\n%s\n' "$path_line" >>"$rc"
-        say "Added $BIN_DIR to PATH in $rc — open a new shell"
-      fi
-    fi
+  check_computer
+  install_command
+  if [ "${1:-}" = --cli-only ]; then
+    echo "Left for you: add $BIN_DIR to your PATH, and run \`branchkit skill install\` for your AI agents."
   else
-    say ""
-    say "Next steps (or re-run without --cli-only to do them for you):"
-    [ "$on_path" -eq 1 ] || say "  $path_line        # add to $(rc_file)"
-    say "  branchkit skill install        # teach your AI coding agents the CLI"
+    "$FILE" skill install
+    add_to_path
   fi
 
-  command -v pg_dump >/dev/null 2>&1 || say "Note: pg_dump and pg_restore must be on PATH, in the same major version as your Postgres server."
-  say ""
-  say "Then, inside a git worktree of your project:  branchkit new"
+  command -v pg_dump >/dev/null || echo "Branchkit also needs pg_dump and pg_restore, in the same version as your Postgres server."
+  echo "Next, in your project: branchkit init"
 }
 
-# Everything runs from main, called on the last line: a download cut off mid-file runs nothing.
+# On the last line, so a download that stops halfway runs nothing.
 main "$@"

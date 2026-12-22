@@ -217,12 +217,23 @@ rebased; on any other detached HEAD, one that has databases of several branches 
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. The installer downloads one file,
+Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. [The script](install.sh) downloads one file,
 verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
 `~/.local/bin/branchkit` to it. It also installs the agent skill and adds `~/.local/bin` to
-`PATH`; with `| sh -s -- --cli-only` it prints those two steps instead. It
+`PATH`; with `| sh -s -- --cli-only` it leaves those two steps to you. It never uses sudo, and
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
+
+To read exactly what you run, download it first:
+
+```bash
+curl -fsSL https://branchkit.dev/install.sh -o install.sh
+less install.sh
+sh install.sh
+```
+
+The checksum is in the script itself, so it catches a damaged or incomplete download. Both files
+come from the same GitHub release, so it can't tell you whether that release can be trusted.
 
 To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
 `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
@@ -288,7 +299,8 @@ the installer put in your shell's startup file.
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
 attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum and its notes). `https://branchkit.dev/install.sh` redirects to the
+(the version, its checksum and its notes). The bundle script writes the version and checksum into
+`install.sh`. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
