@@ -58,17 +58,6 @@ function Section({ id, title, sub, children }: { id: string; title: ReactNode; s
   );
 }
 
-/** `branchkit` is quiet, so what comes after it stands out. The $ in front of a title is only in home.css: the title itself is just the command. */
-function Command({ children }: { children: string }) {
-  const [name, ...rest] = children.split(" ");
-  return (
-    <code className="command">
-      <span>{name}</span>
-      {` ${rest.join(" ")}`}
-    </code>
-  );
-}
-
 /** A picture with a command under it. */
 function Card({ picture, command, children }: { picture: ReactNode; command: string; children: ReactNode }) {
   return (
@@ -76,7 +65,7 @@ function Card({ picture, command, children }: { picture: ReactNode; command: str
       {picture}
       <div>
         <h3>
-          <Command>{command}</Command>
+          <code>{command}</code>
         </h3>
         <p>{children}</p>
       </div>
@@ -241,8 +230,8 @@ function Keep() {
       </ul>
       <div className="cell row">
         <p>
-          <b>Want to keep all of it?</b> <Command>branchkit promote</Command> makes the branch’s copy your dev database. The old one is kept
-          as a backup.
+          <b>Want to keep all of it?</b> <code>branchkit promote</code> makes the branch’s copy your dev database. The old one is kept as a
+          backup.
         </p>
       </div>
     </Section>
