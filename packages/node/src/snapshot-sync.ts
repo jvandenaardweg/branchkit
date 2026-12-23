@@ -70,6 +70,9 @@ const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_sn
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
   FROM pg_control_system() s, pg_database d WHERE d.datname = current_database()`;
 
+const START_POINT_SQL =
+  "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
+
 /** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
 const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
   ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
@@ -234,37 +237,53 @@ export function assertSyncable(tables: Table[], changed: Changed[]): void {
   }
 }
 
-/** Sets the snapshot's sequences to where base's are. */
-async function copySequences(base: Client, snapshot: Client): Promise<void> {
-  const { rows: sequences } = await base.query<{ name: string }>(
+interface Sequence {
+  called: boolean;
+  name: string;
+  value: string;
+}
+
+async function readSequences(client: Client): Promise<Sequence[]> {
+  const { rows: sequences } = await client.query<{ name: string }>(
     "SELECT format('%I.%I', schemaname, sequencename) AS name FROM pg_sequences"
   );
   if (sequences.length === 0) {
+    return [];
+  }
+  const { rows } = await client.query<Sequence>(
+    `${sequences
+      .map(({ name }) => `SELECT ${escapeLiteral(name)} AS name, last_value::text AS value, is_called AS called FROM ${name}`)
+      .join(" UNION ALL ")} ORDER BY name`
+  );
+  return rows;
+}
+
+/** Sets the snapshot's sequences to where base's are. */
+async function copySequences(base: Client, snapshot: Client): Promise<void> {
+  const rows = await readSequences(base);
+  if (rows.length === 0) {
     return;
   }
-  const { rows } = await base.query<{ called: boolean; name: string; value: string }>(
-    sequences
-      .map(({ name }) => `SELECT ${escapeLiteral(name)} AS name, last_value::text AS value, is_called AS called FROM ${name}`)
-      .join(" UNION ALL ")
-  );
   await snapshot.query(
     "SELECT setval(name::regclass, value, called) FROM unnest($1::text[], $2::bigint[], $3::bool[]) AS s(name, value, called)",
     [rows.map((row) => row.name), rows.map((row) => row.value), rows.map((row) => row.called)]
   );
 }
 
-/**
- * One attempt, on open connections. Base's tables are locked before its view of the data is
- * fixed: a TRUNCATE between the two would make a table look empty that is not.
- */
-async function updateOnce(base: Client, snapshot: Client, since: Point, readSchema: () => Promise<string>): Promise<Point> {
-  await snapshot.query("BEGIN");
-  // Triggers and foreign keys stay quiet: base has done their work already. Refused, before anything slow, without a superuser.
-  await snapshot.query("SET LOCAL session_replication_role = replica").catch(() => {
-    throw new Error("copying only the changed rows needs a superuser");
-  });
-  await snapshot.query("SET LOCAL synchronous_commit = off");
+interface View {
+  /** SQL that is true for a row of `t` written since the point. */
+  isFresh: string;
+  /** Where base stands in this view. */
+  now: Point;
+  tables: Table[];
+}
 
+/**
+ * One consistent view of base, in a transaction it leaves open. The tables are locked before the
+ * view is fixed: a TRUNCATE between the two would make a table look empty that is not. Refuses
+ * when `since` says nothing about base any more.
+ */
+async function viewBase(base: Client, since: Point, readSchema: () => Promise<string>): Promise<View> {
   const { rows: before } = await base.query<Table>(tablesSql(() => "false"));
   await base.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const lockable = before.filter((table) => table.kind === "table").map((table) => `ONLY ${table.name}`);
@@ -286,7 +305,19 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
     throw new Error("base's schema changed");
   }
 
-  const isFresh = freshSql("t.xmin", since.xid, next);
+  return { isFresh: freshSql("t.xmin", since.xid, next), now: { database: now.database, schema, xid: BigInt(now.xid) }, tables };
+}
+
+/** One attempt, on open connections. */
+async function updateOnce(base: Client, snapshot: Client, since: Point, readSchema: () => Promise<string>): Promise<Point> {
+  await snapshot.query("BEGIN");
+  // Triggers and foreign keys stay quiet: base has done their work already. Refused, before anything slow, without a superuser.
+  await snapshot.query("SET LOCAL session_replication_role = replica").catch(() => {
+    throw new Error("copying only the changed rows needs a superuser");
+  });
+  await snapshot.query("SET LOCAL synchronous_commit = off");
+
+  const { isFresh, now, tables } = await viewBase(base, since, readSchema);
   const changed = await changedTables(base, snapshot, tables, isFresh);
   assertSyncable(tables, changed);
 
@@ -301,7 +332,22 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
   }
   await copySequences(base, snapshot);
   await snapshot.query("COMMIT");
-  return { database: now.database, schema, xid: BigInt(now.xid) };
+  return now;
+}
+
+/** Whether the snapshot still equals base: its sequences first, which most new rows move, then table by table. Null at the first difference. */
+async function checkOnce(base: Client, snapshot: Client, since: Point, readSchema: () => Promise<string>): Promise<Point | null> {
+  const { isFresh, now, tables } = await viewBase(base, since, readSchema);
+  const [inBase, here] = await Promise.all([readSequences(base), readSequences(snapshot)]);
+  if (JSON.stringify(inBase) !== JSON.stringify(here)) {
+    return null;
+  }
+  for (const table of tables) {
+    if ((await changedTables(base, snapshot, [table], isFresh)).length > 0) {
+      return null;
+    }
+  }
+  return now;
 }
 
 /** Postgres gave up waiting for a lock, for us or for pg_dump. */
@@ -323,26 +369,42 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
     }
   }
   const readSchema = async (db: string): Promise<string> => schemaHash(await dumpSchema(db));
+  /** `compare` base with the snapshot, on open connections to both. Tried again when base was busy. */
+  async function withBoth<T>(
+    fromDb: string,
+    toDb: string,
+    point: string,
+    compare: (base: Client, snapshot: Client, since: Point, readSchema: () => Promise<string>) => Promise<T>
+  ): Promise<T> {
+    const since = parsePoint(point);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await withDatabase(fromDb, (base) =>
+          withDatabase(toDb, (snapshot) => compare(base, snapshot, since, () => readSchema(fromDb)))
+        );
+      } catch (error) {
+        if (attempt === ATTEMPTS || !isBusy(error)) {
+          throw error;
+        }
+      }
+    }
+  }
 
   return {
     readPoint: async (db) => {
       const { database, xid } = await withDatabase(db, (client) => queryRow<{ database: string; xid: string }>(client, POINT_SQL));
       return formatPoint({ database, schema: await readSchema(db), xid: BigInt(xid) });
     },
-    update: async (fromDb, toDb, point) => {
-      const since = parsePoint(point);
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const next = await withDatabase(fromDb, (base) =>
-            withDatabase(toDb, (snapshot) => updateOnce(base, snapshot, since, () => readSchema(fromDb)))
-          );
-          return formatPoint(next);
-        } catch (error) {
-          if (attempt === ATTEMPTS || !isBusy(error)) {
-            throw error;
-          }
-        }
-      }
+    // Transaction ids are the server's, so any database can tell.
+    readStartPoint: () =>
+      withDatabase("postgres", async (client) => {
+        const { server, xid } = await queryRow<{ server: string; xid: string }>(client, START_POINT_SQL);
+        return `${server}/${xid}`;
+      }),
+    check: async (fromDb, toDb, point) => {
+      const now = await withBoth(fromDb, toDb, point, checkOnce);
+      return now && formatPoint(now);
     },
+    update: async (fromDb, toDb, point) => formatPoint(await withBoth(fromDb, toDb, point, updateOnce)),
   };
 }

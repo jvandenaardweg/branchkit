@@ -94,6 +94,7 @@ describe("the database views with wide characters in a path", () => {
     now: 0,
     project: "ショップ",
     server: "localhost:5432",
+    startCopies: [],
   };
 
   it.each([60, 80, 100])("keeps every line of the full-screen view within %i columns", (width) => {

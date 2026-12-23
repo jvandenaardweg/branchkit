@@ -36,6 +36,15 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
+  /** On a worktree or checkpoint database: the {@link startId} of the data it began with. */
+  start?: string;
+  /**
+   * On the snapshot and on a starting copy (see listStartCopies in ./db-catalog): a random id
+   * for its data. The snapshot gets another one whenever its data changes.
+   */
+  startId?: string;
+  /** On a worktree or checkpoint database: where the server stood before it was cloned (see SnapshotSync in ./pg-ports). */
+  startPoint?: string;
   /** On the snapshot: where base stood when it was copied (see SnapshotSync in ./pg-ports). */
   syncPoint?: string;
   /** On a worktree DB: the branch its worktree had when the link was last written. */
@@ -67,6 +76,9 @@ const DB_META_KEYS = [
   "restoredFrom",
   "shadowOf",
   "snapshotAt",
+  "start",
+  "startId",
+  "startPoint",
   "syncPoint",
   "worktreeBranch",
   "worktreePath",

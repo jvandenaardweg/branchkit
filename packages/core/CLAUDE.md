@@ -20,7 +20,13 @@ promote-safety verdict that differs from what the actual DB operations do.
   string: Postgres runs it as one transaction, so a failure or a kill can never leave no base.
   Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
   advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
-  the unlocked functions (`refreshSnapshotLocked`), never the exported ones.
+  the unlocked functions (`refreshSnapshotLocked`), never the exported ones. What copies or
+  replaces a worktree DB holds `withBranchLock` too, always taken before the snapshot's.
+  Also keeps **starting copies**, the data each branch began with (a merge compares against it).
+  The snapshot is that copy until its data changes: then `keepStart` copies it, or
+  `installSnapshot` renames it instead of dropping it, to `start_<base>_<id>`, but only while a
+  branch or checkpoint refers to it (`start` = its `startId`). `dropUnusedStarts` runs after
+  whatever removes a reference. Never change the snapshot's data without a new `startId`.
   Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
   `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
   worktree DB, used by the standalone CLI only. Checkpoint databases are named
@@ -29,7 +35,7 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
-  `listWorktreeDbsWithMeta`, `listManagedDbs`) with LIKE-escaped prefixes.
+  `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.
 - `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
   the snapshot records base's `pg_stat_database` row-write counter (`baseWrites`) when
   it is built, and `snapshotDataFreshness` compares it with base's current one (no

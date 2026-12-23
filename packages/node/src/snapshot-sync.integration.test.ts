@@ -4,6 +4,7 @@
  * the sync to say why it can't. Skipped without Docker.
  */
 import { execFileSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
@@ -79,7 +80,13 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   const sync = (connectionString = uriFor(BASE)): ReturnType<typeof createSnapshotSync> =>
     createSnapshotSync(connectionString, (db) => shell(`pg_dump ${user()} -s --no-owner --no-privileges --lock-wait-timeout=1000 ${db}`));
 
+  const check = (): Promise<string | null> => sync().check(BASE, SNAPSHOT, point);
+
+  /** Every update is also a test of `check`, which must never take a snapshot that differs for one that doesn't. */
   const update = async (): Promise<void> => {
+    if (!isDeepStrictEqual(await contents(BASE), await contents(SNAPSHOT))) {
+      expect(await check()).toBeNull();
+    }
     point = await sync().update(BASE, SNAPSHOT, point);
   };
 
@@ -104,6 +111,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   async function expectSame(): Promise<void> {
     expect(await contents(SNAPSHOT)).toEqual(await contents(BASE));
+    expect(await check()).not.toBeNull();
   }
 
   beforeAll(async () => {
@@ -161,6 +169,35 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await expectSame();
   }, 60_000);
 
+  it("checks whether anything changed without changing anything, and gives a point to go on from", async () => {
+    await run(BASE, "INSERT INTO always_id (note) VALUES ('new'); DELETE FROM always_id WHERE note = 'new'");
+    // The row is gone again, but its number was given out.
+    expect(await check()).toBeNull();
+    await update();
+    const before = await contents(SNAPSHOT);
+    const next = await check();
+    expect(next).toMatch(/^\d+\/\d+\/\d+\/[0-9a-f]{32}$/);
+    point = next as string;
+    await run(BASE, "UPDATE users SET status = 'b' WHERE id = 3");
+    expect(await check()).toBeNull();
+    expect(await contents(SNAPSHOT)).toEqual(before);
+    await update();
+    await expectSame();
+
+    await run(BASE, "ALTER TABLE users ADD COLUMN extra int");
+    await expect(check()).rejects.toThrow("base's schema changed");
+  }, 60_000);
+
+  it("reads where the server stands, so that rows written later can be told", async () => {
+    const [server, xid] = (await sync().readStartPoint()).split("/");
+    expect(point.startsWith(`${server}/`)).toBe(true);
+    const later = "xmin::text::bigint >= $1::bigint";
+    await run(BASE, "INSERT INTO always_id (note) VALUES ('new')");
+    const client = await connect(BASE);
+    expect((await client.query(`SELECT note FROM always_id WHERE ${later}`, [xid])).rows).toEqual([{ note: "new" }]);
+    await client.end();
+  }, 60_000);
+
   it("brings over what a transaction wrote before the last sync and committed after it", async () => {
     const open = await connect(BASE);
     await open.query("BEGIN");
@@ -213,7 +250,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     const migration = await connect(BASE);
     await migration.query("BEGIN");
     await migration.query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE");
-    const updating = update();
+    const updating = sync().update(BASE, SNAPSHOT, point);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await migration.query("COMMIT");
     await migration.end();
@@ -261,7 +298,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     const migration = await connect(BASE);
     await migration.query("BEGIN");
     await migration.query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE");
-    await expect(update()).rejects.toThrow(/lock timeout/);
+    await expect(sync().update(BASE, SNAPSHOT, point)).rejects.toThrow(/lock timeout/);
     await migration.end();
 
     await run(BASE, "DROP SCHEMA public CASCADE");

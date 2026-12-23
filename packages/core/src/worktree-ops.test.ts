@@ -263,12 +263,12 @@ describe("the snapshot lock", () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
-    let held = false;
-    ctx.withLock = async (_key, fn) => {
-      expect(held).toBe(false);
-      held = true;
+    const held = new Set<string>();
+    ctx.withLock = async (key, fn) => {
+      expect(held).not.toContain(key);
+      held.add(key);
       const result = await fn();
-      held = false;
+      held.delete(key);
       return result;
     };
 
@@ -277,7 +277,7 @@ describe("the snapshot lock", () => {
     pg.dbs.add("app_dev_bak_20260101000000");
     await restoreBackupDb(ctx, "app_dev_bak_20260101000000", "/main");
 
-    expect(held || events.some((event) => event.step === "wait-snapshot")).toBe(false);
+    expect(held.size > 0 || events.some((event) => event.step === "wait-snapshot")).toBe(false);
   });
 });
 
@@ -698,6 +698,9 @@ describe("purgeProjectDbs", () => {
             if (text.startsWith("SELECT datname, shobj_description")) {
               return Promise.resolve({ rows: [{ comment: null, datname: "app_dev" }] as unknown as R[] });
             }
+            if (text.startsWith("SELECT d.datname AS name")) {
+              return Promise.resolve({ rows: [] as R[] });
+            }
             throw new Error(`unexpected SQL: ${text}`);
           },
         }),
@@ -725,6 +728,9 @@ describe("purgeProjectDbs", () => {
             }
             if (text.startsWith("DROP DATABASE")) {
               drops.push(text);
+              return Promise.resolve({ rows: [] as R[] });
+            }
+            if (text.startsWith("SELECT d.datname AS name")) {
               return Promise.resolve({ rows: [] as R[] });
             }
             throw new Error(`unexpected SQL: ${text}`);
@@ -1374,7 +1380,13 @@ describe("promoteWorktreeDb — success", () => {
     pg.dbs.add("app_dev").add("app_snap").add("app_dev_wt_x");
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
-    ctx.snapshotSync = { readPoint: (db) => Promise.resolve(`point of ${db}`), update: () => Promise.reject(new Error("not called")) };
+    const notCalled = () => Promise.reject(new Error("not called"));
+    ctx.snapshotSync = {
+      check: notCalled,
+      readPoint: (db) => Promise.resolve(`point of ${db}`),
+      readStartPoint: () => Promise.resolve("server/1"),
+      update: notCalled,
+    };
 
     await promoteWorktreeDb(ctx, paths);
 
@@ -1453,7 +1465,12 @@ describe("a clone with a snapshotSync", () => {
     pg.writes.set("app_dev", 7n);
     pg.comments.set("app_snap", { clonedFrom: "app_dev", snapshotAt: "2026-01-01T00:00:00.000Z", syncPoint: "point-1" });
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
-    const sync = { readPoint: vi.fn(() => Promise.resolve("point-3")), update: vi.fn(update) };
+    const sync = {
+      check: vi.fn(() => Promise.resolve(null)),
+      readPoint: vi.fn(() => Promise.resolve("point-3")),
+      readStartPoint: vi.fn(() => Promise.resolve("server/1")),
+      update: vi.fn(update),
+    };
     ctx.snapshotSync = sync;
     return { ctx, events, pg, sync };
   }

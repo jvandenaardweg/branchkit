@@ -44,6 +44,7 @@ const options: RenderOptions = {
   now: NOW,
   project: "shop",
   server: "localhost:5432",
+  startCopies: [],
 };
 
 describe("tableView", () => {

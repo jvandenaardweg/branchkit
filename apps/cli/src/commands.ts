@@ -27,6 +27,7 @@ import {
   forkWorktreeDb,
   linkWorktreeDb,
   listCheckpoints,
+  listStartCopies,
   listWorktreeDbsWithMeta,
   parseDbMeta,
   type PromoteRequest,
@@ -55,7 +56,7 @@ import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, 
 import { type BranchDiff, compareWithBase, diffLines, lostDataLine } from "./diff";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { table } from "./text-width";
-import { buildTree, formatAge, plural, renderTree, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
+import { buildTree, formatAge, plural, renderTree, type StartCopyRow, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
   /** Whether `out` is a terminal that wants colour. */
@@ -895,6 +896,8 @@ export interface LoadedTree {
   project: string;
   /** e.g. `localhost:5432  ·  PostgreSQL 18`. */
   server: string;
+  /** The databases without a row: old snapshots that branches began with. */
+  startCopies: StartCopyRow[];
   /** Every linked worktree, with the database it works on. */
   worktrees: WorktreeUse[];
 }
@@ -902,9 +905,10 @@ export interface LoadedTree {
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const { connector } = context.ctx;
-  const [catalog, checkpoints, worktrees, major, localBranches, sharing] = await Promise.all([
+  const [catalog, checkpoints, starts, worktrees, major, localBranches, sharing] = await Promise.all([
     listDatabases(connector, context.naming),
     listCheckpoints(connector, context.naming),
+    listStartCopies(connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     serverMajorVersion(connector),
     listLocalBranches(context.mainWorktreeRoot),
@@ -930,6 +934,9 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     databases,
     worktrees: worktreeUses(worktrees, assignWorktreeDbs(worktrees, rows, context.naming, localBranches), sharing),
     project: basename(context.mainWorktreeRoot),
+    startCopies: await Promise.all(
+      starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
+    ),
     server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
 }
@@ -937,7 +944,7 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
 /** `tree` — every database of this project under the one it came from, and where its worktree is. */
 export function runTree(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { currentDb, databases, project, server, worktrees } = await loadTree(context);
+    const { currentDb, databases, project, server, startCopies, worktrees } = await loadTree(context);
     const human = renderTree(databases, {
       color: io.color,
       columns: io.columns,
@@ -946,6 +953,7 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
       now: Date.now(),
       project,
       server,
+      startCopies,
     });
     const here = databases.find((db) => db.current);
     const { baseDbName } = context.naming;
@@ -955,7 +963,7 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
       : `This worktree has no database of its own — \`branchkit new\` creates one, \`branchkit use-base\` keeps the shared ${baseDbName}.`;
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases.filter((db) => db.role !== "worktree").map(({ usesBase: _, ...db }) => db);
-    print(globals, io, { databases: listed, worktrees }, missing ? `${human}\n\n${note}` : human);
+    print(globals, io, { databases: listed, startCopies, worktrees }, missing ? `${human}\n\n${note}` : human);
   });
 }
 

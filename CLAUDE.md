@@ -79,7 +79,7 @@ snapshot. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
 `apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
 tests.
 
-## The four database roles (all on one local Postgres server)
+## The five database roles (all on one local Postgres server)
 
 | Role | Name pattern | Purpose |
 |---|---|---|
@@ -87,6 +87,7 @@ tests.
 | snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. The CLI brings it up to date before every clone. |
 | worktree | `app_dev_<branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
 | backup | `app_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
+| start | `start_app_development_<id>` | An older snapshot, kept while a branch that began with its data exists. |
 
 Worktree DBs clone from the **snapshot**, not base, because `CREATE … TEMPLATE` requires the
 template to have zero active connections and the dev server is always connected to base.

@@ -122,7 +122,7 @@ describe("createWorktreeOpsContext", () => {
   });
 
   it("builds the snapshot sync on the same connection string and tools", async () => {
-    const sync = { readPoint: vi.fn(), update: vi.fn() };
+    const sync = { check: vi.fn(), readPoint: vi.fn(), readStartPoint: vi.fn(), update: vi.fn() };
     const snapshotSync = vi.fn(() => sync);
     mocks.runnerDumpSchema.mockResolvedValue("CREATE TABLE t ();");
     const { ctx } = createWorktreeOpsContext({ ...OPTS, snapshotSync });

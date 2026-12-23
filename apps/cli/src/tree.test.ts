@@ -42,6 +42,7 @@ const options: RenderOptions = {
   now: NOW,
   project: "shop",
   server: "localhost:5432  ·  PostgreSQL 18",
+  startCopies: [],
 };
 
 const parents = (dbs: TreeDb[]): Record<string, string | null> => Object.fromEntries(dbs.map((row) => [row.name, row.parent]));
@@ -242,6 +243,20 @@ describe("renderTree", () => {
         "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago       orphan",
       ].join("\n")
     );
+  });
+
+  it("counts the snapshots kept for a merge with the databases, and says below the tree what they are", () => {
+    const startCopies = [
+      { name: "start_shop_development_1a2b", sizeBytes: 100 * 1024 ** 2, usedBy: ["shop_dev_feature_checkout", "shop_dev_old"] },
+      { name: "start_shop_development_3c4d", sizeBytes: null, usedBy: [] },
+    ];
+    const lines = renderTree(full(), { ...options, startCopies }).split("\n");
+    expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
+    expect(lines.slice(-3)).toEqual([
+      "",
+      "Kept for merge: start_shop_development_1a2b (100 MB), the data shop_dev_feature_checkout, shop_dev_old began with",
+      "Kept for merge: start_shop_development_3c4d, the data no branch began with",
+    ]);
   });
 
   it("flags a snapshot that base has written rows past", () => {

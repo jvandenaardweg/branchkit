@@ -399,6 +399,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       now,
       project: tree.project,
       server: tree.server,
+      startCopies: tree.startCopies,
     });
     rows = view.rows.map((row) => row.db);
     const named = rows.findIndex((db) => db.name === selectedName);
