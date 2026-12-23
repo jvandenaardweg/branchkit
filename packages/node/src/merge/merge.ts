@@ -184,7 +184,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const nameOf = (typed: string): string => findTable(catalog, typed).name;
     const skipped = new Set([...skip.map(nameOf), ...known(remembered.skip ?? [], nameOf)]);
     const toLink = ([typed, parent]: [string, string]): Link => linkOf(catalog, typed, parent);
-    const links = [...catalog.foreignKeys, ...Object.entries(refs).map(toLink), ...known(Object.entries(remembered.refs ?? {}), toLink)];
+    const before = Object.entries(remembered.refs ?? {}).filter(([column]) => !(column in refs));
+    const links = [...catalog.foreignKeys, ...Object.entries(refs).map(toLink), ...known(before, toLink)];
     const loader = { source, start, target };
     const loaded = new Map<string, Change>();
     const leftOut = new Map<string, Change>();

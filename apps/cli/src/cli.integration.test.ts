@@ -27,7 +27,7 @@ import { runInit } from "./init";
 import { interact, type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
-import { injectionFor, writeSettings } from "./settings";
+import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 
 function systemPgMajor(): number | null {
@@ -1685,6 +1685,8 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const saved = join(main, ".git", "branchkit.json");
       writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), url: uriFor(BASE) });
       try {
+        expect((await mergeText(main, false, "prices", "--take", "branch", "--skip", "note")).code).toBe(0);
+        expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();
         const first = await mergeIn(main, "prices", "--take", "branch", "--ref", "note.item_id=item", "--skip", "item", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(first.err).toContain("note: --skip and --ref are remembered in .git/branchkit.json");

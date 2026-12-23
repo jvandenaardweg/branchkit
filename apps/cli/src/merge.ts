@@ -309,7 +309,6 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now`, planned);
           return 0;
         }
-        await remember(context, { refs, skip }, io);
         if (isOpen) {
           show(`${title}: nothing is merged yet`, planned);
           return 2;
@@ -334,7 +333,8 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
-        show(result.tables.length === 0 ? nothing(result) : `merged ${fromDb} into ${into}`, result);
+        await remember(context, { refs, skip }, io);
+        show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}`, result);
         return 0;
       });
     });

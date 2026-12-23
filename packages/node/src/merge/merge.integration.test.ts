@@ -241,8 +241,12 @@ suite("a merge on a real Postgres", () => {
     );
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
     const remembered = { refs: { "activity.order_id": "orders", "gone.id": "orders" }, skip: ["products", "gone"] };
-    const { stayed, tables } = await db.merge("branch", { remembered });
-    expect({ stayed: stayed.map(({ table }) => table), tables }).toEqual({ stayed: ["orders", "activity"], tables: [] });
+    const stays = async (refs?: Record<string, string>): Promise<string[]> =>
+      (await db.plan("branch", { refs, remembered })).stayed.map(({ table }) => table);
+    expect(await stays()).toEqual(["orders", "activity"]);
+    // What is said now replaces what was said of the same column before.
+    expect(await stays({ "activity.order_id": "customers" })).toEqual(["orders"]);
+    expect(await db.merge("branch", { remembered })).toMatchObject({ merged: true, tables: [] });
   });
 
   it("does not bring a row that points at a new row of a skipped table", async () => {
