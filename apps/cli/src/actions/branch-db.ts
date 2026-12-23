@@ -62,8 +62,8 @@ export async function assertStillOn({ ctx }: CliContext, path: string, expected:
 
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
+  database: string;
   envFile: string | null;
-  name: string;
   url: string;
 }
 
@@ -92,11 +92,11 @@ async function provisionAt(context: CliContext, dbName: string, worktreePath: st
     worktreePath,
   });
   if (isPrimary) {
-    return { name: dbName, url: outcome.connectionString, ...(await pointPrimaryAt(context, dbName)) };
+    return { database: dbName, url: outcome.connectionString, ...(await pointPrimaryAt(context, dbName)) };
   }
   const redirect = await redirectWorktree(context, dbName, worktreePath);
   await forgetBaseChoice(worktreePath);
-  return { envFile: outcome.wroteFile ?? null, name: dbName, url: outcome.connectionString, ...redirect };
+  return { database: dbName, envFile: outcome.wroteFile ?? null, url: outcome.connectionString, ...redirect };
 }
 
 /**

@@ -16,13 +16,13 @@ import { type Globals, type Io, print } from "./io";
 import { movingLine, whileLoading } from "./output/loading";
 import { VERSION } from "./version";
 
-/** What a command printed says why it ends with this code. */
-class CommandExitError extends Error {
+/** Ends a command that did its work, and printed what came of it, with a code of its own. */
+class ExitWithError extends Error {
+  override readonly name = "ExitWithError";
   readonly code: number;
 
   constructor(code: number) {
     super(`exited with code ${code}`);
-    this.name = "CommandExitError";
     this.code = code;
   }
 }
@@ -147,12 +147,15 @@ async function savedNote(globals: Globals): Promise<string> {
 export function buildProgram(io: Io): Command {
   const program = new Command();
   // Every action imports its command when it runs: `--help` must not pay for the pg driver and core's ops.
-  // Commander calls an action with (...positionals, options, command).
+  // Commander calls an action with (...positionals, options, command). One that resolves to a number exits with that.
   const run =
-    <A extends unknown[]>(body: (globals: Globals, ...args: A) => Promise<void>) =>
+    <A extends unknown[]>(body: (globals: Globals, ...args: A) => Promise<unknown>) =>
     async (...args: unknown[]): Promise<void> => {
       const command = args.at(-1) as Command;
-      await body(command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+      const code = await body(command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+      if (typeof code === "number" && code !== 0) {
+        throw new ExitWithError(code);
+      }
     };
 
   program
@@ -174,12 +177,6 @@ export function buildProgram(io: Io): Command {
       outputError: (text, write) => write(withAdvice(program, text)),
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
-    })
-    .hook("preAction", (_program, command) => {
-      if (command.optsWithGlobals<Globals>().json) {
-        // Its reader is a program, also when that runs in a terminal.
-        io.loading = undefined;
-      }
     })
     .addHelpText("after", EXAMPLES);
 
@@ -216,14 +213,7 @@ export function buildProgram(io: Io): Command {
       "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run -- npm run dev`"
     )
     .argument("<command...>", "the command and its arguments, after --")
-    .action(
-      run<[string[]]>(async (globals, command) => {
-        const code = await (await import("./commands/run")).runRun(globals, io, command);
-        if (code !== 0) {
-          throw new CommandExitError(code);
-        }
-      })
-    );
+    .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
   program
     .command("env")
@@ -299,12 +289,9 @@ export function buildProgram(io: Io): Command {
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
     .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. orders.customer=customers", collect)
     .action(
-      run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
-        const code = await (await import("./commands/merge")).runMerge(globals, io, name, opts);
-        if (code !== 0) {
-          throw new CommandExitError(code);
-        }
-      })
+      run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
+        (await import("./commands/merge")).runMerge(globals, io, name, opts)
+      )
     );
 
   program
@@ -334,9 +321,9 @@ export function buildProgram(io: Io): Command {
     )
     .option("--dry-run", "only list them")
     .action(
-      run<[string[], { dryRun?: boolean }]>(async (globals, databases, opts) => {
-        await (await import("./commands/prune")).runPrune(globals, io, databases, opts);
-      })
+      run<[string[], { dryRun?: boolean }]>(async (globals, databases, opts) =>
+        (await import("./commands/prune")).runPrune(globals, io, databases, opts)
+      )
     );
 
   const checkpoint = program
@@ -510,13 +497,39 @@ async function noticeUpdate(program: Command, io: Io): Promise<void> {
   }
 }
 
-/** Run one invocation; never rejects — every outcome is an exit code. */
-export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
+/** Whether `argv` asks for JSON, also when the rest of it makes no sense. What comes after `--` is for the command that `run` starts. */
+function wantsJson(argv: string[]): boolean {
+  const dashes = argv.indexOf("--");
+  return argv.slice(0, dashes === -1 ? undefined : dashes).includes("--json");
+}
+
+/**
+ * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
+ * the result, or `{error, refused}` when there is none.
+ */
+export async function runCli(argv: string[], given: Io = defaultIo()): Promise<number> {
+  let hasResult = false;
+  const io: Io = {
+    ...given,
+    // The reader of JSON is a program, also when that runs in a terminal.
+    loading: wantsJson(argv) ? undefined : given.loading,
+    out(line) {
+      hasResult = true;
+      given.out(line);
+    },
+  };
+  /** Says why there is no result, and gives the code to exit with. */
+  const fail = (message: string, refused: boolean): number => {
+    if (wantsJson(argv) && !hasResult) {
+      io.out(JSON.stringify({ error: message, refused }));
+    }
+    return refused ? 2 : 1;
+  };
+  const program = buildProgram(io);
   try {
     if (runsWithoutDashes(argv)) {
       throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
     }
-    const program = buildProgram(io);
     await program.parseAsync(argv, { from: "user" });
     await noticeUpdate(program, io);
     return 0;
@@ -524,20 +537,25 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     // The step that failed never says that it is done.
     io.loading?.(null);
     if (error instanceof CommanderError) {
-      // Help and --version exit through here too (exitCode 0); usage errors are 2.
-      return error.exitCode === 0 ? 0 : 2;
+      // Help and --version exit through here too (exitCode 0); usage errors are 2, and commander has printed them.
+      if (error.exitCode === 0) {
+        return 0;
+      }
+      const message = error.code === "commander.help" ? "that command is not complete: see its --help" : `${error.message}\n`;
+      return fail(
+        withAdvice(program, message)
+          .trim()
+          .replace(/^error: /, ""),
+        true
+      );
     }
-    if (error instanceof CommandExitError) {
+    if (error instanceof ExitWithError) {
       return error.code;
-    }
-    // Its result is already printed, and is the message.
-    if (error instanceof Error && error.name === "CheckFailedError") {
-      return 1;
     }
     // It can quote what is in a database, which must not steer the terminal.
     const { escaped } = await import("./output/text");
-    const lines = (error instanceof Error ? error.message : String(error)).split("\n");
-    io.err(`error: ${lines.map(escaped).join("\n")}`);
-    return isRefusalError(error) ? 2 : 1;
+    const message = messageOf(error).split("\n").map(escaped).join("\n");
+    io.err(`error: ${message}`);
+    return fail(message, isRefusalError(error));
   }
 }

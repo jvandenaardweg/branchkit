@@ -139,10 +139,10 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     }
   }
   const result = {
-    base: setup.draft.base?.name,
+    base: setup.draft.base?.name ?? null,
     envFile: setup.draft.envFile,
     envKey: setup.draft.envKey,
-    settings: setup.path,
+    file: setup.path,
     snapshotBuilt: built,
   };
   const lines = [

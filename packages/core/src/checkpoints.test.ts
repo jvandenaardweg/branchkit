@@ -162,7 +162,7 @@ describe("dropCheckpoint / dropCheckpointsOf / listCheckpoints", () => {
     await saveCheckpoint(ctx, DB, "two");
     await saveCheckpoint(ctx, "app_dev_wt_other", "keep");
 
-    expect(await dropCheckpointsOf(ctx, DB)).toEqual(["ckpt_app_dev_wt_feature_one", "ckpt_app_dev_wt_feature_two"]);
+    expect(await dropCheckpointsOf(ctx, DB)).toEqual(["one", "two"]);
     expect(pg.dbs.has("ckpt_app_dev_wt_other_keep")).toBe(true);
   });
 

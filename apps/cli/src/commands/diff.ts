@@ -74,7 +74,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
     }
     const name = tableName(ref);
     if (pk.length > 0) {
-      const { base, branch, name: database } = comparison;
+      const { base, branch, database } = comparison;
       const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
       if (pkColumns.length === 0) {
         throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`);
@@ -87,7 +87,8 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
       if (row === null) {
         throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`);
       }
-      show({ base, branch, name: database, row, table: ref }, rowLines(name, row, io.color, columns, branchArg));
+      const { worktree, ...found } = row;
+      show({ base, branch, database, row: { ...found, branch: worktree }, table: ref }, rowLines(name, row, io.color, columns, branchArg));
       return;
     }
     const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;

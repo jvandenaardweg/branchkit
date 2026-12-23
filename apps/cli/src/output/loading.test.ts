@@ -92,7 +92,12 @@ describe("runCli", () => {
 
   it("moves nothing with --json", async () => {
     const { io } = terminal();
-    expect(await runCli(["skill", "--json"], io)).toBe(0);
-    expect(io.loading).toBeUndefined();
+    const loading = vi.fn();
+    const argv = ["status", "--worktree", "/nowhere"];
+    expect(await runCli([...argv, "--json"], { ...io, loading })).not.toBe(0);
+    expect(loading).not.toHaveBeenCalled();
+    // A failure takes the line away, if there is one.
+    expect(await runCli(argv, { ...io, loading })).not.toBe(0);
+    expect(loading).toHaveBeenCalledWith(null);
   });
 });

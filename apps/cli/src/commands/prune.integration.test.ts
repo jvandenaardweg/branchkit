@@ -15,8 +15,8 @@ import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "../io";
-import { runCli } from "../program";
 import type { TreeDb } from "../project-tree";
+import { runCli } from "../testing/documented-cli";
 import { systemPgMajor } from "../testing/system-pg";
 import type { Orphan, Skipped } from "./prune";
 

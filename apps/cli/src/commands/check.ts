@@ -15,11 +15,6 @@ import { whileLoading } from "../output/loading";
 import { escaped, plural } from "../output/text";
 import { decidedDb, pointBack, withTarget } from "./target";
 
-/** `check` found something other than a correct connection; its result, already printed, says what. */
-export class CheckFailedError extends Error {
-  override readonly name = "CheckFailedError";
-}
-
 /** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
 export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
   const { ctx, naming, worktreePath } = context;
@@ -43,10 +38,10 @@ const CHECK_INTERVAL_MS = 250;
 
 /**
  * `check` — ask the server which database the processes of this worktree really have
- * open. Fails unless they are on the one this worktree uses; `wait` (seconds) gives
+ * open. Resolves to the exit code: 1 unless they are on the one this worktree uses; `wait` (seconds) gives
  * the app time to start.
  */
-export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<void> {
+export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<number> {
   return withTarget(globals, io, async (target) => {
     const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
     const checkouts = (await listWorktreesWithTokens(mainWorktreeRoot)).map((entry) => entry.path);
@@ -81,9 +76,12 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
       ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
     ];
-    print(globals, io, { clients: verdict.clients, expected, settings, state: verdict.state, wrong: verdict.wrong }, lines.join("\n"));
-    if (verdict.state !== "ok") {
-      throw new CheckFailedError();
-    }
+    print(
+      globals,
+      io,
+      { clients: verdict.clients, database: expected, settings, state: verdict.state, wrong: verdict.wrong },
+      lines.join("\n")
+    );
+    return verdict.state === "ok" ? 0 : 1;
   });
 }

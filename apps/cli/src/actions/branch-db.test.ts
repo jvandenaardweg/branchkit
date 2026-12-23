@@ -69,7 +69,7 @@ describe("createBranchDb", () => {
   it("makes one for a worktree and points its env file there, and says when it was there already", async () => {
     const path = worktree("feat");
     const made = await createBranchDb(context, await here(path));
-    expect(made).toMatchObject({ existing: null, name: "shop_dev_feat", needsHook: false, url: urlOf("shop_dev_feat") });
+    expect(made).toMatchObject({ database: "shop_dev_feat", existing: null, needsHook: false, url: urlOf("shop_dev_feat") });
     expect(await here(path)).toMatchObject({ dbName: "shop_dev_feat", state: "own" });
     expect(env(path, ".env.local")).toContain(urlOf("shop_dev_feat"));
     expect((await createBranchDb(context, await here(path))).existing).not.toBeNull();
@@ -77,7 +77,7 @@ describe("createBranchDb", () => {
 
   it("makes one for a branch in the primary checkout, after it saved the setup that its env file no longer tells", async () => {
     git("switch", "-q", "-c", "feat");
-    expect(await createBranchDb(context, await here())).toMatchObject({ existing: null, name: "shop_dev_feat", needsHook: true });
+    expect(await createBranchDb(context, await here())).toMatchObject({ database: "shop_dev_feat", existing: null, needsHook: true });
     expect(await here()).toMatchObject({ dbName: "shop_dev_feat", state: "own" });
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
     expect(env(repo, ".git/branchkit.json")).toContain("shop_development");

@@ -489,9 +489,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const read = async (view: DiffView): Promise<void> => {
       view.readingSince = Date.now();
       const { row, table } = view;
-      const [base, name] = [view.diff.base, view.diff.name];
+      const { base, database } = view.diff;
       if (row !== null && table !== null) {
-        const values = await readRow(connector, base, name, table.ref, Object.values(row.pk)).then(
+        const values = await readRow(connector, base, database, table.ref, Object.values(row.pk)).then(
           (found) => found.row ?? "This row is gone from both since they were compared.",
           failureText
         );
@@ -500,7 +500,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           view.values = values;
         }
       } else if (table?.data !== undefined && !view.rows.has(tableKey(table.ref))) {
-        const listed = listDifferingRows(connector, base, name, table.data, { detail: view.detail, limit: DIFF_ROWS });
+        const listed = listDifferingRows(connector, base, database, table.data, { detail: view.detail, limit: DIFF_ROWS });
         view.rows.set(tableKey(table.ref), await listed.catch(failureText));
       }
       draw();

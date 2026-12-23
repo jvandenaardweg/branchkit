@@ -154,7 +154,7 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
   const paint = painter(color);
   const { diff, row, table, values } = view;
   // The view opens any branch, so the commands it names say which.
-  const branchArg = [diff.branch ?? diff.name];
+  const branchArg = [diff.branch ?? diff.database];
   const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
     entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
   });
@@ -200,7 +200,7 @@ function crumbsLine(view: DiffView, paint: Paint, width: number): string {
   const { diff, project, row, table } = view;
   const change = row?.change ?? table?.schema?.change ?? "changed";
   const suffix = change === "changed" ? "" : `  ${WORD[change]}`;
-  const parts = [project, diff.branch ?? diff.name, ...(table ? [table.name] : []), ...(row ? [keyText(row.pk)] : [])];
+  const parts = [project, diff.branch ?? diff.database, ...(table ? [table.name] : []), ...(row ? [keyText(row.pk)] : [])];
   const separator = "  ›  ";
   while (parts.length > 1 && textWidth(parts.join(separator) + suffix) > width) {
     parts.shift();

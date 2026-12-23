@@ -18,9 +18,10 @@ export interface SchemaComparison {
   base: string;
   /** The git branch the database belongs to; null when it has none. */
   branch: string | null;
+  /** The branch's database. */
+  database: string;
   /** Applied in one of the two only; null when there is no migration history to compare. */
   migrations: { onlyInBase: string[]; onlyInBranch: string[] } | null;
-  name: string;
   schema: SchemaDiff;
 }
 
@@ -56,7 +57,7 @@ export async function compareSchemas(
     compareMigrations(context, name, worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot]),
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
-  return { comparison: { base: naming.baseDbName, branch, migrations, name, schema: diff }, tables };
+  return { comparison: { base: naming.baseDbName, branch, database: name, migrations, schema: diff }, tables };
 }
 
 interface CompareOptions {

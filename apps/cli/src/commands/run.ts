@@ -140,8 +140,8 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       dbName = baseDbName;
       if (answer === "own") {
         const made = await createBranchDb(target, checkout);
-        reportRedirect(made, made.name, io);
-        dbName = made.name;
+        reportRedirect(made, made.database, io);
+        dbName = made.database;
       } else if (answer === "base") {
         reportRedirect(await chooseBase(target, checkout), baseDbName, io);
         io.err("remembered for this worktree — `branchkit new` gives it its own database later");

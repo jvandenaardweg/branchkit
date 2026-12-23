@@ -156,7 +156,7 @@ export function overviewLines(diff: BranchDiff, color: boolean, columns = Number
   const items = tableItems(diff);
   const others = otherLines(diff, color);
   return [
-    `${painter(color)("bold", escaped(diff.branch ?? diff.name))} compared with base`,
+    `${painter(color)("bold", escaped(diff.branch ?? diff.database))} compared with base`,
     ...(items.length > 0 ? ["", ...flat(tablesBlock(items, color, columns))] : []),
     ...(others.length > 0 ? ["", ...others] : []),
     ...(items.length + others.length === 0 ? ["", "  No differences."] : []),

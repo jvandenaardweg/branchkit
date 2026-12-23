@@ -1591,7 +1591,7 @@ export async function dropCheckpoint(
   await dropUnusedStarts(ctx);
 }
 
-/** Drop every checkpoint of a worktree DB (they are useless without it). Returns the dropped database names. */
+/** Drop every checkpoint of a worktree DB (they are useless without it). Returns the labels of those. */
 export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string): Promise<string[]> {
   const checkpoints = await listCheckpoints(ctx.connector, ctx.naming, dbName);
   for (const checkpoint of checkpoints) {
@@ -1599,7 +1599,7 @@ export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string)
     log(ctx, `dropped checkpoint ${checkpoint.dbName}`);
   }
   await dropUnusedStarts(ctx);
-  return checkpoints.map((checkpoint) => checkpoint.dbName);
+  return checkpoints.map((checkpoint) => checkpoint.name);
 }
 
 /**

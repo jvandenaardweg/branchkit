@@ -10,12 +10,12 @@ export function runUseBase(globals: Globals, io: Io): Promise<void> {
   return withTarget(globals, io, async (target) => {
     const { checkout, naming } = target;
     const { baseDbName } = naming;
-    const result = await chooseBase(target, checkout);
-    reportRedirect(result, baseDbName, io);
+    const redirect = await chooseBase(target, checkout);
+    reportRedirect(redirect, baseDbName, io);
     print(
       globals,
       io,
-      { name: baseDbName, ...result },
+      { changed: redirect.changed, database: baseDbName, left: redirect.left },
       checkout.state === "primary"
         ? `this checkout uses the base database ${baseDbName}`
         : `this worktree uses the shared ${baseDbName} — \`branchkit new\` gives it its own database`

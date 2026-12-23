@@ -44,8 +44,8 @@ const diffOf = (tables: TableDataDiff[], schema: Partial<SchemaDiff> = {}, migra
   base: "shop_development",
   branch: "coupons",
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
+  database: "shop_dev_coupons",
   migrations,
-  name: "shop_dev_coupons",
   schema: { enums: [], tables: [], ...schema },
 });
 

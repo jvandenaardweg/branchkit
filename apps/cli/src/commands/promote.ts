@@ -36,6 +36,6 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
         ? []
         : [`  the old ${naming.baseDbName} is kept as ${backup}`, "  To go back to it: run `branchkit`, select that backup and press r"]),
     ];
-    print(globals, io, { backup, base: naming.baseDbName, diff, promoted: dbName }, human.join("\n"));
+    print(globals, io, { backup, base: naming.baseDbName, database: dbName, diff }, human.join("\n"));
   });
 }

@@ -178,8 +178,11 @@ function count(dbs: Array<{ checkpoints: string[] }>): string {
   return `${plural(dbs.length, "database")}${checkpoints === 0 ? "" : ` and ${plural(checkpoints, "checkpoint")}`}`;
 }
 
-/** Drops all it finds, or only the databases called `names`: so that a yes to an earlier list is not one to what came after it. */
-export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
+/**
+ * Drops all it finds, or only the databases called `names`: so that a yes to an earlier list is not one to what came after it.
+ * Resolves to the exit code: 1 when one could not be dropped.
+ */
+export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<number> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
     const found = onlyNamed(await look(context), names);
@@ -205,13 +208,13 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     ];
     if (opts.dryRun || orphans.length === 0) {
       print(globals, io, { dropped: [], failed: [], orphans, skipped: found.skipped }, listing.join("\n"));
-      return;
+      return 0;
     }
     for (const line of [...listing, ""]) {
       io.err(line);
     }
     if (!(await confirmed(globals, io, `This DROPS ${count(orphans)}. There is no backup of them.`))) {
-      return;
+      return 0;
     }
 
     const dropped: Array<{ checkpoints: string[]; name: string }> = [];
@@ -264,7 +267,9 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     ];
     print(globals, io, { dropped, failed, orphans, skipped: [...found.skipped, ...late] }, human.join("\n"));
     if (failed.length > 0) {
-      throw new Error(`${plural(failed.length, "database")} could not be dropped`);
+      io.err(`error: ${plural(failed.length, "database")} could not be dropped`);
+      return 1;
     }
+    return 0;
   });
 }

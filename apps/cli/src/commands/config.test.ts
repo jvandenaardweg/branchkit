@@ -10,7 +10,7 @@ import { type Config, configLines } from "./config";
 
 const config: Config = {
   allowRemote: { source: "default", value: false },
-  baseDatabase: { source: "saved", value: "shop_development" },
+  base: { source: "saved", value: "shop_development" },
   branchDatabases: "shop_dev_<branch>",
   checkout: "/Users/me/code/shop",
   envFile: { source: "saved", value: ".env.local" },
@@ -61,7 +61,7 @@ describe("configLines", () => {
       false,
       "/Users/me"
     );
-    const detected = configLines({ ...config, baseDatabase: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
+    const detected = configLines({ ...config, base: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
 
     expect(lines).toContain("  Server            localhost:5432     not reachable right now");
     expect(lines).toContain("  Migrations        none found");
@@ -121,7 +121,7 @@ describe("config", () => {
     expect(human.out).toMatch(/Base database +shop_development +from your env file/);
     expect(human.out).toMatch(/Server +localhost:1 +not reachable right now/);
     expect(JSON.parse(json.out)).toMatchObject({
-      baseDatabase: { source: "dotenv", value: "shop_development" },
+      base: { source: "dotenv", value: "shop_development" },
       branchDatabases: "shop_dev_<branch>",
       envKey: { source: "default", value: "DATABASE_URL" },
       file: join(repo, ".git", "branchkit.json"),

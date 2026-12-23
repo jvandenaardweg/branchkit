@@ -30,8 +30,8 @@ const diff: BranchDiff = {
   base: "shop_development",
   branch: "coupons",
   data: { computedAt: "2026-12-23T00:00:00Z", tables, totals: rollupTotals(tables) },
+  database: "shop_dev_coupons",
   migrations: { onlyInBase: [], onlyInBranch: ["20260101000000_coupons"] },
-  name: "shop_dev_coupons",
   schema: {
     enums: [],
     tables: [

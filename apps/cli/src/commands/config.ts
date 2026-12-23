@@ -39,7 +39,7 @@ interface Value<T> {
 export interface Config {
   allowRemote: Value<boolean>;
   /** Null when no connection string was found anywhere. */
-  baseDatabase: Value<string> | null;
+  base: Value<string> | null;
   /** e.g. `shop_dev_<branch>`; null without a base. */
   branchDatabases: string | null;
   /** The main checkout: where the base's env files are read. */
@@ -108,7 +108,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
       value: Boolean(globals.allowRemote || allowSaved),
     },
-    baseDatabase: candidate && base ? { source: candidate.source, value: base } : null,
+    base: candidate && base ? { source: candidate.source, value: base } : null,
     branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
     envFile: { source: injection.autoDetect ? "detected" : "saved", value: spot.file },
@@ -137,7 +137,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const paint = painter(color);
   // The line above the table already says where the saved setup is.
   const from = (source: string): string => (source === "saved" ? "saved" : (SOURCE_LABELS[source as keyof typeof SOURCE_LABELS] ?? source));
-  const { baseDatabase: base, server } = config;
+  const { base, server } = config;
   const rows: Array<[label: string, value: string, note: string]> = [
     base
       ? ["Base database", paint("bold", base.value), from(base.source)]

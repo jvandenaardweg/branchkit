@@ -26,9 +26,9 @@ export function runCheckpointSave(globals: Globals, io: Io, name: string): Promi
   return withTarget(globals, io, async (target) => {
     checkpointedDb(target);
     const dbName = await ownDb(target, "checkpoint");
-    const database = await saveCheckpoint(target.ctx, dbName, name);
+    await saveCheckpoint(target.ctx, dbName, name);
     const checkpoint = slugifyCheckpointName(name);
-    print(globals, io, { checkpoint, database, of: dbName }, `saved checkpoint "${checkpoint}" of ${dbName}`);
+    print(globals, io, { checkpoint, database: dbName }, `saved checkpoint "${checkpoint}" of ${dbName}`);
   });
 }
 
@@ -42,7 +42,7 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
       return;
     }
     await restoreCheckpoint(target.ctx, dbName, name);
-    print(globals, io, { checkpoint, restored: dbName }, `restored ${dbName} to checkpoint "${checkpoint}"`);
+    print(globals, io, { checkpoint, database: dbName }, `restored ${dbName} to checkpoint "${checkpoint}"`);
   });
 }
 
@@ -58,7 +58,7 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
         : dbName === null
           ? noCheckpoints(naming)
           : `no checkpoints of ${dbName}`;
-    print(globals, io, { checkpoints, of: dbName }, human);
+    print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database: dbName }, human);
   });
 }
 
@@ -71,6 +71,6 @@ export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise
       return;
     }
     await dropCheckpoint(target.ctx, dbName, name);
-    print(globals, io, { checkpoint, of: dbName }, `dropped checkpoint "${checkpoint}" of ${dbName}`);
+    print(globals, io, { checkpoint, database: dbName }, `dropped checkpoint "${checkpoint}" of ${dbName}`);
   });
 }

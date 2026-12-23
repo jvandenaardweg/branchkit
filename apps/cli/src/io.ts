@@ -1,6 +1,7 @@
 /**
  * How a command talks to its user: what it is given, and the ways to print, to ask and to say how far it is.
  */
+import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import type { RepoPlace } from "./context";
@@ -57,8 +58,11 @@ export function progress(io: Io): OnEvent {
   };
 }
 
-/** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
+/** Gate a destructive command: `--yes`, or an explicit yes on a terminal. With --json a program reads the result, and nobody is asked. */
 export async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
+  if (globals.json && !globals.yes) {
+    throw new RefusalError("refusing to proceed without confirmation, which --json does not ask for: pass --yes");
+  }
   if (globals.yes || (await io.confirm(prompt))) {
     return true;
   }

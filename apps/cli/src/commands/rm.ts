@@ -19,7 +19,7 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
         dbName === null
           ? `the primary checkout works on the base database ${naming.baseDbName}, which is never dropped`
           : "this worktree has no database of its own";
-      print(globals, io, { checkpoints: [], dropped: null }, `nothing to drop — ${why}`);
+      print(globals, io, { checkpoints: [], database: null, dropped: false }, `nothing to drop — ${why}`);
       return;
     }
     if (!(await confirmed(globals, io, `This DROPS database "${dbName}" and its checkpoints.`))) {
@@ -30,7 +30,7 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
     print(
       globals,
       io,
-      { checkpoints, dropped: exists ? dbName : null },
+      { checkpoints, database: dbName, dropped: exists },
       inPrimary ? `${gone}\n  this branch works on the base database ${naming.baseDbName} again` : gone
     );
   });

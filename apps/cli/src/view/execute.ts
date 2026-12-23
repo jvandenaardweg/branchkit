@@ -71,7 +71,7 @@ export async function execute(
       }
       const result = await createBranchDb(context, checkout, { from: action.id === "fork" ? db.name : undefined });
       const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";
-      return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
+      return `${result.database} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
     }
     case "checkpoint": {
       await saveCheckpoint(ctx, db.name, input);
@@ -79,7 +79,7 @@ export async function execute(
     }
     case "reset": {
       const result = await resetBranchDb(context, db.name, db.path ?? "");
-      return `${result.name} reset${envNote(result.envFile)}${leftNote(result)}`;
+      return `${result.database} reset${envNote(result.envFile)}${leftNote(result)}`;
     }
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, db.path ?? "");
