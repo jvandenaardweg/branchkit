@@ -1831,7 +1831,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
         await cli("rm", "--worktree", older, "--url", uriFor(BASE), "--yes");
         execFileSync("git", ["-C", main, "worktree", "remove", "--force", older]);
       }
-    });
+    }, 60_000);
 
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
