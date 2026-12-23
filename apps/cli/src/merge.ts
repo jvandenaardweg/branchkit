@@ -257,7 +257,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
   const [refs, skip] = [parseRefs(ref), skipped.flatMap((text) => text.split(","))];
   return withContext(globals, progress(io), async (context) => {
     if (opts.undo) {
-      await undo(globals, io, context, name);
+      await undo(globals, io, context, name, opts);
       return 0;
     }
     const { ctx, mainWorktreeRoot, naming } = context;
@@ -328,9 +328,14 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
 }
 
 /** `merge --undo` — take the last merge into this checkout's database out of it again. */
-async function undo(globals: Globals, io: Io, context: CliContext, name: string | undefined): Promise<void> {
+async function undo(globals: Globals, io: Io, context: CliContext, name: string | undefined, opts: MergeOptions): Promise<void> {
   if (name !== undefined) {
     throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
+  }
+  const flags = { "--dry-run": opts.dryRun, "--ref": opts.ref, "--skip": opts.skip, "--take": opts.take };
+  const given = Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
+  if (given.length > 0) {
+    throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);
   }
   const { ctx, isPrimaryCheckout, naming } = context;
   const into = isPrimaryCheckout ? naming.baseDbName : (await resolveOwnDb(context)).dbName;

@@ -1547,6 +1547,8 @@ suite("standalone CLI against a real Postgres", () => {
         [main, ["prices", "--skip", "nope"], "there is no table nope to merge"],
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
         [main, ["--undo", "prices"], "leave the name out"],
+        [main, ["--undo", "--dry-run"], "--undo takes back all of the last merge: leave --dry-run out"],
+        [main, ["--undo", "--take", "base", "--skip", "item", "--ref", "note.item_id=item"], "leave --ref, --skip, --take out"],
       ];
       for (const [checkout, args, said] of refusals) {
         const { code, err } = await mergeIn(checkout, ...args, "--yes");
