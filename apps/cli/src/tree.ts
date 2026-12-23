@@ -254,6 +254,13 @@ type Style = Parameters<Paint>[0];
 
 const TONE_STYLE: Record<StatusTone, Style> = { amber: "yellow", green: "green", muted: "dim", red: "red" };
 
+/** A snapshot kept because a branch began with its data (see core's listStartCopies). No row of its own: there is nothing to do with it. */
+export interface StartCopyRow {
+  name: string;
+  sizeBytes: number | null;
+  usedBy: string[];
+}
+
 export interface RenderOptions {
   color: boolean;
   /** Terminal width to fit into; undefined (piped) never shortens a line. */
@@ -264,6 +271,7 @@ export interface RenderOptions {
   project: string;
   /** e.g. `localhost:5432 · PostgreSQL 18`. */
   server: string;
+  startCopies: StartCopyRow[];
 }
 
 function glyph(db: TreeDb): { char: string; style: Style } {
@@ -377,8 +385,8 @@ function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
     options.project,
     // The server line can carry the Postgres version as a fact of its own.
     ...options.server.split("  ·  "),
-    `${plural(dbs.length - checkpoints - worktrees, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
-    formatSize(dbs.reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
+    `${plural(dbs.length - checkpoints - worktrees + options.startCopies.length, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
+    formatSize([...dbs, ...options.startCopies].reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
   ];
 }
 
@@ -414,7 +422,17 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
       `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - textWidth(shortened))}${tail}`,
     ].join("  ");
   };
-  return [headerLine(headerFacts(dbs, options), paint), "", ...rows.map(drawRow)].join("\n");
+  // They take space, so what they are for is said, below the tree they are no part of.
+  const kept = options.startCopies.map(
+    ({ name, sizeBytes, usedBy }) =>
+      `Kept snapshot: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, the data ${usedBy.join(", ") || "no branch"} began with`
+  );
+  return [
+    headerLine(headerFacts(dbs, options), paint),
+    "",
+    ...rows.map(drawRow),
+    ...(kept.length > 0 ? ["", ...kept.map((line) => paint("dim", line))] : []),
+  ].join("\n");
 }
 
 /** The header's facts as one line: the project in bold, the rest dim. */

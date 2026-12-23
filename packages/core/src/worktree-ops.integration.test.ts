@@ -16,7 +16,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { NoneAdapter } from "./adapters/none";
-import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
+import type { OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { interceptQueries } from "./testing/fake-pg";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
@@ -27,6 +27,7 @@ import {
   ensureShadowDb,
   ensureWorktreeDb,
   listManagedDbs,
+  listStartCopies,
   listWorktreeDbs,
   promoteWorktreeDb,
   purgeProjectDbs,
@@ -114,7 +115,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
   }
 
   async function dropAllItest(): Promise<void> {
-    const rows = await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'itest\\_%' ESCAPE '\\'");
+    const rows = await run("postgres", "SELECT datname FROM pg_database WHERE datname ~ '^(start_)?itest_'");
     for (const row of rows) {
       await run("postgres", `DROP DATABASE IF EXISTS "${row.datname}" WITH (FORCE)`);
     }
@@ -391,6 +392,42 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       expect(await widgetCount(backup)).toBe(1);
       // Discoverable via the same truncated prefix listManagedDbs uses.
       expect((await listManagedDbs(connector, naming)).map((m) => m.name)).toContain(backup);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "keeps the data a branch began with: copied before an update in place, renamed when the snapshot is replaced",
+    async () => {
+      const { ctx } = makeCtx();
+      const snapshotSync: SnapshotSync = {
+        check: () => Promise.resolve(null),
+        readPoint: () => Promise.resolve("point"),
+        readStartPoint: () => Promise.resolve("server/1"),
+        update: async (_from, to) => {
+          await run(to, "INSERT INTO widget VALUES (4)");
+          return "point";
+        },
+      };
+      ctx.snapshotSync = snapshotSync;
+      await createWorktreeDb(ctx, "itest_dev_a");
+      await createWorktreeDb(ctx, "itest_dev_b");
+      // Someone looking at the snapshot is disconnected, or it could be neither copied nor renamed.
+      const looking = new Client({ connectionString: uriFor("itest_snap") });
+      looking.on("error", () => {});
+      await looking.connect();
+      await refreshSnapshot(ctx);
+
+      const copies = await listStartCopies(connector, NAMING);
+      expect(copies.map(({ usedBy }) => usedBy)).toEqual(expect.arrayContaining([["itest_dev_a"], ["itest_dev_b"]]));
+      const countFor = async (db: string): Promise<number> =>
+        widgetCount(copies.find(({ usedBy }) => usedBy.includes(db))?.dbName as string);
+      expect([await countFor("itest_dev_a"), await countFor("itest_dev_b"), await widgetCount("itest_snap")]).toEqual([3, 4, 3]);
+
+      await dropWorktreeDb(ctx, "itest_dev_a");
+      await dropWorktreeDb(ctx, "itest_dev_b");
+      expect(await listStartCopies(connector, NAMING)).toEqual([]);
+      await looking.end();
     },
     TIMEOUT
   );

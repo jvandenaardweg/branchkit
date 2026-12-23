@@ -5,7 +5,14 @@
  */
 import { type DbMeta, parseDbMeta } from "./db-meta";
 import type { PgConnector } from "./pg-ports";
-import { backupDbPrefix, CHECKPOINT_DB_PREFIX, isWorktreeCloneDbName, type NamingConfig, stagingDbNames } from "./worktree-naming";
+import {
+  backupDbPrefix,
+  CHECKPOINT_DB_PREFIX,
+  isWorktreeCloneDbName,
+  type NamingConfig,
+  stagingDbNames,
+  startDbName,
+} from "./worktree-naming";
 
 /**
  * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
@@ -80,6 +87,30 @@ export async function listCheckpoints(connector: PgConnector, naming: NamingConf
   return checkpoints;
 }
 
+/** The databases, of any project on the server, that began with the data `startId`. */
+export async function listStartUsers(connector: PgConnector, startId: string): Promise<string[]> {
+  const rows = await listDbsWithMetaByPrefix(connector, "");
+  return rows.filter(({ meta }) => meta.start === startId).map(({ name }) => name);
+}
+
+/** A snapshot kept under a name of its own when its data was about to change, because a branch began with it. */
+export interface StartCopy {
+  dbName: string;
+  startId: string;
+  /** The databases that began with it. With none left it can go. */
+  usedBy: string[];
+}
+
+/** The starting copies of this project's base. The snapshot itself, which newer branches began with, is not among them. */
+export async function listStartCopies(connector: PgConnector, { baseDbName }: NamingConfig): Promise<StartCopy[]> {
+  const rows = await listDbsWithMetaByPrefix(connector, "");
+  return rows.flatMap(({ meta: { clonedFrom, startId }, name }) =>
+    clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId)
+      ? [{ dbName: name, startId, usedBy: rows.filter((row) => row.meta.start === startId).map((row) => row.name) }]
+      : []
+  );
+}
+
 /** A database this tool manages for a project. */
 export interface ManagedDb {
   name: string;
@@ -93,14 +124,15 @@ export interface ManagedDb {
 /**
  * Every database this tool manages for a project EXCEPT base: the snapshot (and the
  * staging copies an interrupted refresh or promote left behind), all
- * dev-prefix clones (shadows share the prefix, so they're included), and promote
- * backups. One catalog query, ordered by name — the enumeration behind
+ * dev-prefix clones (shadows share the prefix, so they're included), promote
+ * backups, ordered by name, then the starting copies — the enumeration behind
  * purgeProjectDbs and the delete-project preview.
  */
 export async function listManagedDbs(connector: PgConnector, naming: NamingConfig): Promise<ManagedDb[]> {
   const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
   const backupPattern = `${escapeLikePrefix(backupDbPrefix(naming))}%`;
-  return connector.withClient("postgres", async (client) => {
+  const startCopies = await listStartCopies(connector, naming);
+  const managed = await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; datname: string }>(
       `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
        WHERE datname <> $1 AND (datname = ANY($2) OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
@@ -108,4 +140,5 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
     );
     return rows.map((row) => ({ name: row.datname, pinned: Boolean(parseDbMeta(row.comment).protectedAt) }));
   });
+  return [...managed, ...startCopies.map(({ dbName }) => ({ name: dbName, pinned: false }))];
 }

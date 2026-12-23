@@ -11,10 +11,11 @@
  * The invariant naming + migration-assessment logic is imported from the shared
  * modules — this module only owns orchestration.
  */
+import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
-import { listCheckpoints, listManagedDbs } from "./db-catalog";
+import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers } from "./db-catalog";
 import { type DbMeta, dbCommentSql, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
@@ -36,6 +37,7 @@ import {
   shadowDbNameFor,
   slugifyCheckpointName,
   stagingDbNames,
+  startDbName,
 } from "./worktree-naming";
 
 // assertNamingSafe now lives in the dependency-free worktree-naming module (so the
@@ -48,9 +50,11 @@ export {
   type CheckpointInfo,
   listCheckpoints,
   listManagedDbs,
+  listStartCopies,
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   type ManagedDb,
+  type StartCopy,
 } from "./db-catalog";
 export { type DbMeta, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
@@ -115,14 +119,29 @@ async function step<T>(ctx: WorktreeOpsContext, id: string, label: string, fn: (
  * snapshot in the same staging database. Keyed by the snapshot, which two bases can
  * share. Not reentrant, so the functions called inside must be the unlocked ones.
  */
-async function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>): Promise<T> {
+function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>): Promise<T> {
+  return withDbLock(ctx, ctx.naming.snapshotDbName, "wait-snapshot", fn);
+}
+
+/**
+ * Everything that copies or replaces the worktree DB `dbName`, or changes what it began with,
+ * runs in here. When it needs the snapshot too, take this lock first and that one inside it,
+ * never the other way around. Not reentrant either.
+ */
+export async function withBranchLock<T>(ctx: WorktreeOpsContext, dbName: string, fn: () => Promise<T>): Promise<T> {
+  // The snapshot's name would take the lock that is about to be taken inside this one, and wait for itself.
+  assertNotReservedDb(ctx.naming, dbName);
+  return withDbLock(ctx, dbName, "wait-branch", fn);
+}
+
+async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: string, fn: () => Promise<T>): Promise<T> {
   if (!ctx.withLock) {
     return fn();
   }
-  const waiting = { data: `wait for another branchkit to finish with ${ctx.naming.snapshotDbName}`, step: "wait-snapshot" };
+  const waiting = { data: `wait for another branchkit to finish with ${dbName}`, step: waitStep };
   let waited = false;
   return ctx.withLock(
-    `branchkit:${ctx.naming.snapshotDbName}`,
+    `branchkit:${dbName}`,
     () => {
       if (waited) {
         ctx.onEvent({ type: "step:done", ...waiting });
@@ -250,20 +269,42 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await ctx.connector.withClient("postgres", async (client) => {
-    const option = await fileCopyOption(client);
-    await client.query(disconnectClientsSql(fromDb));
-    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${option};`);
+    await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
   });
 }
 
 /**
- * Makes `CREATE DATABASE … TEMPLATE` copy files instead of pages through the WAL, the default
+ * `CREATE DATABASE … TEMPLATE` that copies files instead of pages through the WAL, the default
  * since Postgres 15: seconds instead of up to a minute at 5 GB, and no slower for a small
  * database. Older versions always copy files and don't know the option.
+ *
+ * Postgres 18 and later can also let the copy share the files until either side changes them, on
+ * a file system that can (APFS, XFS, Btrfs): that takes no time and no space. Where it can't,
+ * Postgres refuses, and the files are copied after all. `first` runs right before each attempt.
  */
-async function fileCopyOption(client: SqlClient): Promise<string> {
+async function createFromTemplate(client: SqlClient, fromDb: string, toDb: string, first?: string): Promise<void> {
   const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num");
-  return Number(rows[0]?.server_version_num) >= 150_000 ? " STRATEGY FILE_COPY" : "";
+  const version = Number(rows[0]?.server_version_num);
+  const create = async (): Promise<void> => {
+    if (first !== undefined) {
+      await client.query(first);
+    }
+    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${version >= 150_000 ? " STRATEGY FILE_COPY" : ""};`);
+  };
+  if (version < 180_000) {
+    return create();
+  }
+  try {
+    await client.query("SET file_copy_method = 'clone';");
+    await create();
+  } catch (error) {
+    await client.query("SET file_copy_method = 'copy';");
+    // A client in the way (55006) has nothing to do with how the files are copied.
+    if ((error as { code?: unknown } | null)?.code === "55006") {
+      throw error;
+    }
+    await create();
+  }
 }
 
 /** Whether anyone is connected to `dbName`. Half a second's patience: our own last connection may still be closing. */
@@ -295,7 +336,7 @@ async function cloneViaTemplateIfIdle(ctx: WorktreeOpsContext, fromDb: string, t
       return false;
     }
     try {
-      await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${await fileCopyOption(client)};`);
+      await createFromTemplate(client, fromDb, toDb);
       return true;
     } catch (error) {
       // A client connected just now, the role does not own `fromDb`, its collation version changed, …
@@ -353,6 +394,8 @@ async function stampSnapshot(
     baseWrites: at.baseWrites ?? undefined,
     clonedFrom: ctx.naming.baseDbName,
     snapshotAt: nowIso(),
+    // Only a context that also records a branch's start can say what it began with.
+    startId: ctx.snapshotSync && newStartId(),
     syncPoint: at.syncPoint,
   });
 }
@@ -360,9 +403,90 @@ async function stampSnapshot(
 /** Make the finished, stamped copy in `staging` the snapshot. The comment lives on the database's oid, so it survives the rename. */
 async function installSnapshot(ctx: WorktreeOpsContext, staging: string): Promise<void> {
   const { snapshotDbName } = ctx.naming;
+  const replaced = await readDbMeta(ctx.connector, snapshotDbName);
+  const kept = await startNameInUse(ctx, replaced);
   ctx.onSnapshotRebuildStart?.();
+  if (kept !== null) {
+    // At most the unfinished copy of a keepStart that was cut short: the snapshot still has this id.
+    await dropDatabase(ctx.connector, kept);
+    // One string, so one transaction, for the reasons in swapInBase.
+    const statements = [
+      disconnectClientsSql(snapshotDbName),
+      renameDatabaseSql(snapshotDbName, kept),
+      renameDatabaseSql(staging, snapshotDbName),
+    ];
+    const swap = () => swapIn(ctx, staging, snapshotDbName, [statements.join("\n")]);
+    await swap().catch(retryWhenInUse(swap)).catch(retryWhenInUse(swap));
+    log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
+    return;
+  }
   // Two queries: DROP DATABASE cannot run in a transaction block, which one string of statements is.
   await swapIn(ctx, staging, snapshotDbName, [dropDatabaseSql(snapshotDbName), renameDatabaseSql(staging, snapshotDbName)]);
+}
+
+// ---------------------------------------------------------------------------
+// Starting copies: the data a branch began with, which a merge compares it with
+// ---------------------------------------------------------------------------
+//
+// The snapshot is the start of every branch cloned from it, for as long as its data stays the
+// same. Before that changes, and only while a branch or checkpoint refers to it (`start` is its
+// `startId`), it is kept under a name of its own: renamed when it is replaced, copied when it is
+// updated in place. All of this happens under the snapshot lock.
+
+function newStartId(): string {
+  return randomBytes(6).toString("hex");
+}
+
+/** The name to keep the snapshot described by `meta` under, or null when no database began with it. */
+async function startNameInUse(ctx: WorktreeOpsContext, { clonedFrom, startId }: DbMeta): Promise<string | null> {
+  if (startId === undefined || (await listStartUsers(ctx.connector, startId)).length === 0) {
+    return null;
+  }
+  const { naming } = ctx;
+  const name = startDbName(clonedFrom ?? naming.baseDbName, startId);
+  assertSafeIdentifier("starting copy", name);
+  // As with a checkpoint: a name in a catalog pattern would be swept as a clone, or restored as a backup.
+  if (
+    name === naming.baseDbName ||
+    name === naming.snapshotDbName ||
+    name.startsWith(naming.devDbPrefix) ||
+    name.startsWith(backupDbPrefix(naming))
+  ) {
+    throw new RefusalError(`refusing to go on: the name "${name}" for a starting copy collides with this project's database naming`);
+  }
+  return name;
+}
+
+/** Copy the snapshot, described by `meta`, to `kept` because its data is about to change, and give the snapshot the id `nextId`. */
+async function keepStart(ctx: WorktreeOpsContext, meta: DbMeta, kept: string, nextId: string): Promise<void> {
+  const { snapshotDbName } = ctx.naming;
+  await cloneViaTemplate(ctx, snapshotDbName, kept);
+  // One string, so one transaction: from here on the old id names the copy only.
+  const comments = [dbCommentSql(kept, meta), dbCommentSql(snapshotDbName, { ...meta, startId: nextId })];
+  await ctx.connector.withClient("postgres", (client) => client.query(comments.join("\n")));
+  log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
+}
+
+/**
+ * Drop the starting copies that nothing refers to any more. Runs after whatever removes or moves
+ * a reference, without the snapshot lock held. Best-effort: the next one drops them too.
+ */
+async function dropUnusedStarts(ctx: WorktreeOpsContext): Promise<void> {
+  const unused = async () => (await listStartCopies(ctx.connector, ctx.naming)).filter(({ usedBy }) => usedBy.length === 0);
+  try {
+    // Asked first without the lock, which another process can hold for minutes.
+    if ((await unused()).length === 0) {
+      return;
+    }
+    await withSnapshotLock(ctx, async () => {
+      for (const { dbName } of await unused()) {
+        await dropDatabase(ctx.connector, dbName);
+        log(ctx, `dropped ${dbName}: no branch began with it any more`);
+      }
+    });
+  } catch (error) {
+    warn(ctx, `could not drop the starting copies that are no longer used: ${errorText(error)}`);
+  }
 }
 
 /** Run `queries`, the last of which gives `dbName`'s name to the finished copy in `staging`. The caller vouches for both names. */
@@ -820,8 +944,9 @@ export async function assertPromoteSafe(
 
 /**
  * Bring the snapshot up to date with base: only the changed rows when that is possible, else a
- * full copy, saying why. When that fails too the clone gets the snapshot as it is, with a
- * warning: it is as complete as it was, only older.
+ * full copy, saying why. The old data is kept for the branches that began with it. When all of
+ * that fails the clone gets the snapshot as it is, with a warning: it is as complete as it was,
+ * only older.
  */
 async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta: DbMeta): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -833,12 +958,23 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
           try {
             // Before the sync, for the reason in refreshSnapshotLocked.
             const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
-            const next = await sync.update(baseDbName, snapshotDbName, syncPoint);
+            const kept = await startNameInUse(ctx, meta);
+            // With branches that began with it, base having changed at all is worth finding out first.
+            let next = kept === null ? null : await sync.check(baseDbName, snapshotDbName, syncPoint);
+            let { startId } = meta;
+            if (next === null) {
+              startId = newStartId();
+              if (kept !== null) {
+                await keepStart(ctx, meta, kept, startId);
+              }
+              next = await sync.update(baseDbName, snapshotDbName, syncPoint);
+            }
             // Only now: until this is written the older point stands, which only means more rows to compare.
             await setDbComment(ctx.connector, snapshotDbName, {
               ...meta,
               baseWrites: baseWrites ?? undefined,
               snapshotAt: nowIso(),
+              startId,
               syncPoint: next,
             });
             return null;
@@ -962,15 +1098,27 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   const newLink = link === undefined ? existingLink(meta) : { ...link, worktreeRepo: linkedRepo(meta, link) };
   await syncSnapshotBeforeClone(ctx);
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
+    const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
     await cloneViaTemplate(ctx, snapshotDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink });
+    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink });
   });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
 
+/** Where the server stands now, for the database that is cloned next. Undefined without a snapshotSync, or when it can't be read. */
+async function readStartPoint(ctx: WorktreeOpsContext): Promise<string | undefined> {
+  return ctx.snapshotSync?.readStartPoint().catch(() => undefined);
+}
+
+/** What to record on a database that began, at `startPoint`, with the data the snapshot has now. */
+async function startAtSnapshot(ctx: WorktreeOpsContext, startPoint: string | undefined): Promise<Pick<DbMeta, "start" | "startPoint">> {
+  return ctx.snapshotSync ? { start: (await readDbMeta(ctx.connector, ctx.naming.snapshotDbName)).startId, startPoint } : {};
+}
+
 /** Destructive: always drops and re-clones from snapshot. `link` ties the new database to its worktree. */
 export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
-  await withSnapshotLock(ctx, () => cloneFromSnapshot(ctx, dbName, link));
+  await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => cloneFromSnapshot(ctx, dbName, link)));
+  await dropUnusedStarts(ctx);
 }
 
 /**
@@ -1036,8 +1184,9 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
       await dropDatabase(ctx.connector, shadowName, opts.force);
     }
   }
-  await dropDatabase(ctx.connector, dbName, opts.force);
+  await withBranchLock(ctx, dbName, () => dropDatabase(ctx.connector, dbName, opts.force));
   log(ctx, `dropped ${dbName} (if it existed)`);
+  await dropUnusedStarts(ctx);
 }
 
 /**
@@ -1109,6 +1258,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
     }
   });
   log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length} protected`);
+  await dropUnusedStarts(ctx);
   return { dropped, skipped };
 }
 
@@ -1140,34 +1290,40 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.
-  const backup = await withSnapshotLock(ctx, () =>
-    replaceBaseAndSnapshot(ctx, source, {
+  const promote = async (): Promise<string | null> => {
+    // The new snapshot is the dump, so what the source writes from here on is what it has beyond it.
+    const startPoint = await readStartPoint(ctx);
+    const backup = await replaceBaseAndSnapshot(ctx, source, {
       baseMeta: { promotedFrom: source, promotedAt: nowIso() },
       copy: "dump",
       opLabel: "promote",
       // The copy can take minutes, in which the source and the main checkout can both get
       // migrations: the copy is what must match, not the source as it is by now.
       recheck: (copy) => assertPromoteSafe(ctx, request, copy),
-    })
-  );
+    });
 
-  // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
-  // clonedAt/protectedAt survive. Base's promotedFrom is overwritten by the next
-  // promote/restore; this stamp is what "was this branch ever promoted?" reads.
-  // Best-effort: base + snapshot are already replaced by this point, so a failure
-  // to write this advisory comment must NOT surface the promote as failed.
-  try {
-    const sourceMeta = await readDbMeta(ctx.connector, source);
-    await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso() });
-  } catch (error) {
-    warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
-  }
+    // Durable "already promoted" mark on the SOURCE itself — merged so clonedFrom/
+    // clonedAt/protectedAt survive. Base's promotedFrom is overwritten by the next
+    // promote/restore; this stamp is what "was this branch ever promoted?" reads.
+    // Best-effort: base + snapshot are already replaced by this point, so a failure
+    // to write this advisory comment must NOT surface the promote as failed.
+    try {
+      const sourceMeta = await readDbMeta(ctx.connector, source);
+      const start = await startAtSnapshot(ctx, startPoint);
+      await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso(), ...start });
+    } catch (error) {
+      warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
+    }
+    return backup;
+  };
+  const backup = await withBranchLock(ctx, source, () => withSnapshotLock(ctx, promote));
+  await dropUnusedStarts(ctx);
   return backup;
 }
 
 /**
- * Drop EVERY managed database for a project — clones, shadows, the snapshot, and
- * promote backups — leaving only base behind. Runs when the user deletes a project
+ * Drop EVERY managed database for a project — clones, shadows, the snapshot, promote
+ * backups, and starting copies — leaving only base behind. Runs when the user deletes a project
  * and opts into cleanup, so unlike every other destructive op it deliberately does
  * NOT call assertNotReservedDb (the snapshot is a target by design) and does NOT
  * call assertNotProtectedDb (pins are overridden; the caller's UI surfaced them
@@ -1251,7 +1407,17 @@ async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, check
  * Returns the checkpoint database's name.
  */
 export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
-  const { checkpointDb, slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
+  const target = checkpointTarget(ctx.naming, dbName, checkpoint);
+  // Under both locks, so that the start they share can't change or go before the checkpoint refers to it.
+  await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => saveCheckpointLocked(ctx, dbName, target)));
+  return target.checkpointDb;
+}
+
+async function saveCheckpointLocked(
+  ctx: WorktreeOpsContext,
+  dbName: string,
+  { checkpointDb, slug }: { checkpointDb: string; slug: string }
+): Promise<void> {
   const existing = await databasesExist(ctx.connector, [dbName, checkpointDb]);
   if (!existing.has(dbName)) {
     throw new RefusalError(`"${dbName}" does not exist — nothing to checkpoint`);
@@ -1265,27 +1431,34 @@ export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, ch
     );
   }
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
+    const { start, startPoint } = await readDbMeta(ctx.connector, dbName);
     await cloneViaTemplate(ctx, dbName, checkpointDb);
-    await setDbComment(ctx.connector, checkpointDb, { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso() });
+    await setDbComment(ctx.connector, checkpointDb, { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso(), start, startPoint });
   });
-  return checkpointDb;
 }
 
 /**
  * Destructive: roll the worktree DB back to a checkpoint, in place — everything
  * written since is discarded and its clients are disconnected. The database keeps
- * its name and its provenance (clonedFrom, shadow, …); refused while pinned.
+ * its name and its provenance (clonedFrom, shadow, …), but gets the start the checkpoint
+ * has, since it can have moved on after a merge; refused while pinned.
  */
 export async function restoreCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
+  await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => restoreCheckpointLocked(ctx, dbName, checkpoint)));
+  await dropUnusedStarts(ctx);
+}
+
+async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
   // Database comments are not copied by TEMPLATE and die with the DROP — carry them over.
   const meta = await readDbMeta(ctx.connector, dbName);
   if (meta.protectedAt) {
     throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
   }
+  const { start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, checkpointDb, dbName);
-    await setDbComment(ctx.connector, dbName, { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb });
+    await setDbComment(ctx.connector, dbName, { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint });
   });
 }
 
@@ -1299,6 +1472,7 @@ export async function dropCheckpoint(
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
   await dropDatabase(ctx.connector, checkpointDb, opts.force);
   log(ctx, `dropped checkpoint ${checkpointDb}`);
+  await dropUnusedStarts(ctx);
 }
 
 /** Drop every checkpoint of a worktree DB (they are useless without it). Returns the dropped database names. */
@@ -1308,6 +1482,7 @@ export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string)
     await dropDatabase(ctx.connector, checkpoint.dbName);
     log(ctx, `dropped checkpoint ${checkpoint.dbName}`);
   }
+  await dropUnusedStarts(ctx);
   return checkpoints.map((checkpoint) => checkpoint.dbName);
 }
 
@@ -1317,6 +1492,11 @@ export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string)
  * Never overwrites an existing database; provenance records the parent in `clonedFrom`.
  */
 export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: string, dbName: string, link?: WorktreeLink): Promise<void> {
+  // Under both locks for the reason in saveCheckpoint.
+  await withBranchLock(ctx, sourceDbName, () => withSnapshotLock(ctx, () => forkWorktreeDbLocked(ctx, sourceDbName, dbName, link)));
+}
+
+async function forkWorktreeDbLocked(ctx: WorktreeOpsContext, sourceDbName: string, dbName: string, link?: WorktreeLink): Promise<void> {
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("source database", sourceDbName);
   assertSafeIdentifier("database name", dbName);
@@ -1333,7 +1513,8 @@ export async function forkWorktreeDb(ctx: WorktreeOpsContext, sourceDbName: stri
     throw new RefusalError(`refusing to fork into "${dbName}": it already exists — drop it first`);
   }
   await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
+    const { start, startPoint } = await readDbMeta(ctx.connector, sourceDbName);
     await cloneViaTemplate(ctx, sourceDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName, ...link });
+    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName, start, startPoint, ...link });
   });
 }

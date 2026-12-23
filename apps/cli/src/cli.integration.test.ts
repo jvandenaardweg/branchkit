@@ -1042,6 +1042,14 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("e2e_app", "INSERT INTO widget VALUES (1)");
   }, 60_000);
 
+  it("tree: names the old snapshot that is kept because a branch began with it", async () => {
+    const { start } = await comment(FEATURE_DB);
+    const name = `start_e2e_app_${start}`;
+    const usedBy = expect.arrayContaining([CHECKPOINT_DB, FEATURE_DB]);
+    expect((await cli("tree", "--worktree", feature)).json.startCopies).toEqual([{ name, sizeBytes: expect.any(Number), usedBy }]);
+    expect(await widgets(name)).toBe(3);
+  });
+
   it("reset: makes a full copy after a schema change, while base is in use, and of a snapshot from an older version", async () => {
     const devServer = new Client({ connectionString: uriFor("e2e_app") });
     await devServer.connect();
@@ -1484,6 +1492,10 @@ suite("standalone CLI against a real Postgres", () => {
     const names = await dbNames();
     expect(names).not.toContain(FEATURE_DB);
     expect(names).not.toContain(CHECKPOINT_DB);
+    // Other branches still began with the old snapshots that are left.
+    const { startCopies } = (await cli("tree", "--worktree", hotfix)).json as { startCopies: Array<{ name: string; usedBy: string[] }> };
+    expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_")).sort());
+    expect(startCopies.every(({ usedBy }) => usedBy.length > 0 && !usedBy.includes(FEATURE_DB))).toBe(true);
     expect(names).toContain("e2e_app");
   }, 60_000);
 
@@ -1635,7 +1647,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(list).not.toContain(FEATURE_DB);
     expect(frames.find((frame) => frame.includes("Keep this setup?"))).toContain("current setup, saved in ");
     const left = frames.find((frame) => frame.includes("This leaves the databases of e2e_app behind")) ?? "";
-    expect(left).toMatch(new RegExp(`${NAMING.snapshotDbName} and \\d+ branch databases? \\([\\d.]+ MB\\)`));
+    expect(left).toMatch(new RegExp(`${NAMING.snapshotDbName}, \\d+ branch databases? and \\d+ kept snapshots? \\([\\d.]+ MB\\)`));
     expect(left).toContain("They stay on the server, but Branchkit no longer lists them.");
     const menu = frames.findLast((frame) => frame.includes("What do you want to change?")) ?? "";
     expect(menu).toMatch(/pg tools +version \d+/);
