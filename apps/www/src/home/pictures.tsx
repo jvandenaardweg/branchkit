@@ -222,7 +222,7 @@ export function InitPicture() {
         dev database
       </Label>
       <Label x={300} y={158} at={0.7}>
-        idle copy
+        copy
       </Label>
     </Picture>
   );
