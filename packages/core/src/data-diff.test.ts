@@ -408,6 +408,8 @@ describe("computeDataDiff", () => {
   it("excludes Prisma 8's own tables, but not one of yours with such a name", async () => {
     const pg = new FakeDataPg();
     for (const ref of [
+      { schema: "prisma", table: "config" },
+      { schema: "prisma", table: "contract" },
       { schema: "prisma", table: "ledger" },
       { schema: "prisma", table: "signatures" },
       { schema: "public", table: "ledger" },
