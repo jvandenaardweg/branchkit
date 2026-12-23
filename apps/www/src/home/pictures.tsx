@@ -116,14 +116,14 @@ const BRANCHES = [
   { name: "emails", x: 330 },
 ];
 
-/** A branch: its name over a square with a solid middle. */
+/** A branch: its name over a square with the branch icon. */
 const Branch = ({ name, x }: { name: string; x: number }) => (
   <g className="w">
     <Label x={x} y={62} ink="w">
       {name}
     </Label>
     <rect className="tile" x={x - 20} y={80} width={40} height={40} rx={3} />
-    <rect className="solid" x={x - 7} y={93} width={14} height={14} rx={1} />
+    <Icon name="branch" x={x} y={100} size={31} ink="w" />
   </g>
 );
 
