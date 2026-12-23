@@ -55,7 +55,7 @@ const banner = `#!/usr/bin/env node
 "use strict";
 /*!
  * Branchkit ${pkg.version} - Copyright (C) 2026 Jordy van den Aardweg
- * License AGPL-3.0-or-later: https://www.gnu.org/licenses/agpl-3.0.html
+ * License Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
  * Source: https://github.com/jvandenaardweg/branchkit/tree/v${pkg.version}
  * The licenses of the packages in this file are at the end of it.
  */

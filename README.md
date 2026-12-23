@@ -100,9 +100,9 @@ security problems [in private](SECURITY.md).
 ## License
 
 Copyright © 2026 Jordy van den Aardweg. The source code is licensed under
-[AGPL-3.0-or-later](LICENSE): you may use, change and redistribute it, also commercially, but a
-version you distribute or offer over a network must have its complete source available under the
-same license.
+[Apache-2.0](LICENSE): you may use, change and redistribute it, also commercially, as long as
+you keep the license and copyright notices and say which files you changed. Versions 0.1.0 and
+0.1.1 were released under AGPL-3.0-or-later.
 
 The Branchkit name and logo are not covered by that license, so a fork needs a different name.
 See [TRADEMARK.md](TRADEMARK.md).

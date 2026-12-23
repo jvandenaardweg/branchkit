@@ -1,12 +1,12 @@
 # Trademark Policy
 
 The **Branchkit** name, logo, and associated branding (the "Marks") are trademarks of
-Jordy van den Aardweg. They are **not** licensed under the AGPL-3.0 (or any other license)
-that covers the source code in this repository.
+Jordy van den Aardweg. They are **not** licensed under the Apache-2.0 license (or any
+other license) that covers the source code in this repository.
 
 The source code and the brand are separate. You have broad rights to the **code** under the
-[AGPL-3.0](LICENSE). You have **no rights to the Marks** except the limited, common-sense
-uses described below. This is normal for open-source projects (it is why "Chromium" is not
+[Apache-2.0 license](LICENSE). You have **no rights to the Marks** except the limited,
+common-sense uses described below. This is normal for open-source projects (it is why "Chromium" is not
 called "Chrome") and it exists so that users can always trust that something called
 "Branchkit" is the official project.
 
@@ -28,14 +28,13 @@ called "Chrome") and it exists so that users can always trust that something cal
 - Use the logo or branding in marketing for a product other than this official project.
 
 **If you fork and distribute a modified version, you must give it a different name and
-remove the Branchkit logo and branding.** You keep all your AGPL rights to the code;
+remove the Branchkit logo and branding.** You keep all your Apache-2.0 rights to the code;
 you just can't ship it under this brand.
 
 ## Why this exists
 
-Under the AGPL, anyone may use, modify, and distribute the code, and may even do so
-commercially — but derivatives must remain open source under the AGPL. This trademark
-policy is the complement to that: it keeps the **name and identity** of the project with
+Under the Apache-2.0 license, anyone may use, modify, and distribute the code, also
+commercially and in closed source products. This trademark policy is the complement to that: it keeps the **name and identity** of the project with
 the original author, so a competing or closed rebrand cannot masquerade as the real thing.
 
 ## Questions / permission requests
