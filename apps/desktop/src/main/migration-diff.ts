@@ -11,11 +11,11 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { buildMigrationDiff, type MigrationDiff } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
-import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
+import { readMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { listedWorktreeDb } from "@branchkit/node/checkout";
 import type { WorktreeInfo } from "@branchkit/node/git";
-import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
-import { listedWorktreeDb } from "@branchkit/node/worktree-link";
+import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 
 import { requireLinkedWorktree } from "./linked-worktree";
 
@@ -24,7 +24,10 @@ export interface MigrationDiffDeps {
   connector: PgConnector;
   getMainWorktreeRoot(): Promise<string>;
   /** Origin's default-branch migrations; injected so tests run without git. */
-  getOriginMigrations?: (adapter: MigrationAdapter, mainWorktreePath: string) => Promise<{ migrations: string[] | null }>;
+  getOriginMigrations?: (
+    adapter: MigrationAdapter,
+    mainWorktreePath: string
+  ) => Promise<Pick<OriginMigrations, "mainBranch" | "migrations">>;
   /** `token`: the worktree's link token, when the listing read it. */
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   naming: NamingConfig;
@@ -45,21 +48,12 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   const mainWorktree = worktrees.find((wt) => wt.isMain);
   const mainDir = mainWorktree ? mainWorktree.path : await deps.getMainWorktreeRoot().catch(() => null);
 
-  const [mainOnDisk, worktreeOnDisk, applied, origin] = await Promise.all([
-    mainDir ? deps.adapter.listOnDiskMigrations(mainDir) : Promise.resolve<string[]>([]),
-    deps.adapter.listOnDiskMigrations(target.path),
-    deps.adapter.listAppliedMigrations(deps.connector, dbName, [target.path, ...(mainDir ? [mainDir] : [])]),
-    mainDir ? (deps.getOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainDir) : Promise.resolve({ migrations: null }),
-  ]);
-
-  // `applied === null` (DB missing/unreachable, or no adapter) reads as dbExists=false,
-  // which collapses the assessment to the empty "unknown" state → an empty diff.
-  const assessment = assessMigrationStatus({
-    applied,
-    dbExists: applied !== null,
-    mainOnDisk,
-    originMigrations: origin.migrations ?? undefined,
-    worktreeOnDisk,
+  const origin = mainDir ? await (deps.getOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainDir) : null;
+  // Empty when the applied migrations can't be read (DB missing/unreachable, or no adapter) → an empty diff.
+  const assessment = await readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbName, target.path, {
+    mainBranch: origin?.mainBranch,
+    mainWorktreePath: mainDir,
+    originMigrations: origin?.migrations,
   });
   return buildMigrationDiff({
     assessment,

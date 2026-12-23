@@ -368,7 +368,7 @@ export async function getMainWorktreeRoot(repoDir: string): Promise<string> {
 }
 
 /** One `git worktree list --porcelain` record, prunable ones included. */
-interface PorcelainWorktree {
+export interface PorcelainWorktree {
   branch: string | null;
   head: string;
   path: string;
@@ -377,9 +377,8 @@ interface PorcelainWorktree {
   reason: string;
 }
 
-/** Every worktree record `git worktree list --porcelain` reports, in git's order (primary first). */
-export async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
+/** The worktree records in what `git worktree list --porcelain` prints, in git's order (primary first). */
+export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
   const records: PorcelainWorktree[] = [];
   let current: PorcelainWorktree | null = null;
 
@@ -408,6 +407,13 @@ export async function readPorcelainWorktrees(repoDir: string): Promise<Porcelain
     }
   }
   flush();
+  return records;
+}
+
+/** Every worktree record `git worktree list --porcelain` reports, in git's order (primary first). */
+export async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
+  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
+  const records = parsePorcelainWorktrees(stdout);
   const [primary] = records;
   if (primary) {
     primary.path = await primaryFolder(primary.path);

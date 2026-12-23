@@ -16,8 +16,8 @@ import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injec
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { type DbMeta, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
-import { getMainWorktreeRoot } from "@branchkit/node/git";
+import { type DbMeta, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
@@ -30,6 +30,8 @@ import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
 export interface CliContext {
+  /** The server may be another machine: asked for now, or saved by `init`. */
+  allowRemote: boolean;
   connectionStringForDb(dbName: string): string;
   ctx: WorktreeOpsContext;
   /** Close the pooled maintenance connection. */
@@ -42,10 +44,13 @@ export interface CliContext {
   inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
-  /** True in the primary checkout, unless it is on a branch that `new` gave a database of its own there. */
-  worksOnBase: boolean;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
+}
+
+/** The branch whose work the base has, as far as git can tell. */
+export async function mainBranch({ mainWorktreeRoot }: CliContext): Promise<string | null> {
+  return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
 }
 
 /** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
@@ -103,6 +108,8 @@ export function isLocalTargets(targets: ConnectionTargets): boolean {
 }
 
 export interface RepoPlace {
+  /** As read when this was looked up. */
+  identity: WorktreeIdentityInfo;
   /** True in the primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
@@ -117,12 +124,14 @@ export interface RepoPlace {
 }
 
 /** Where in its repo the checkout with this identity is. */
-export async function placeOf({ commonDir, isPrimary, path, token }: WorktreeIdentityInfo): Promise<RepoPlace> {
+export async function placeOf(identity: WorktreeIdentityInfo): Promise<RepoPlace> {
+  const { commonDir, isPrimary, path, worksOnBase } = identity;
   return {
+    identity,
     inPrimary: isPrimary,
     mainWorktreeRoot: isPrimary ? path : await getMainWorktreeRoot(path),
     settingsFile: settingsIn(commonDir),
-    worksOnBase: isPrimary && token === null,
+    worksOnBase,
     worktreePath: path,
   };
 }
@@ -235,8 +244,8 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   return baseDbName;
 }
 
-/** A database carrying clone provenance: a branch, checkpoint or shadow database, never a base. */
-export const isDerivedDb = (meta: DbMeta): boolean => Boolean(meta.clonedFrom || meta.checkpointOf || meta.shadowOf);
+/** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
+export const isDerivedDb = (meta: DbMeta): boolean => ![undefined, "backup", "base"].includes(kindOf(meta));
 
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {
@@ -286,7 +295,7 @@ export async function buildContext(
   onEvent: OnEvent
 ): Promise<CliContext> {
   const place = opts.place ?? (await locateRepo(resolve(opts.worktree ?? process.cwd())));
-  const { inPrimary, mainWorktreeRoot, settingsFile, worksOnBase, worktreePath } = place;
+  const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
@@ -336,6 +345,7 @@ export async function buildContext(
   }
   serverMajor = await serverMajorVersion(connector);
   return {
+    allowRemote,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
     toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),
@@ -344,7 +354,6 @@ export async function buildContext(
     inPrimary,
     mainWorktreeRoot,
     naming,
-    worksOnBase,
     worktreePath,
   };
 }

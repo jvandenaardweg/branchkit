@@ -13,7 +13,7 @@ import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, dataDiffTableName, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { DbWithMeta, WorktreeLink } from "@branchkit/core/worktree-link";
-import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
+import { mainCheckoutDrift, readMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
   dropWorktreeDb,
@@ -25,9 +25,10 @@ import {
   refreshSnapshot,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import type { WorktreeLinkState } from "@branchkit/node/checkout";
 import { fetchOutcomeLabel } from "@branchkit/node/git";
+import { promoteRequest } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
-import type { WorktreeLinkState } from "@branchkit/node/worktree-link";
 
 import {
   assertPgToolsAvailable,
@@ -241,15 +242,8 @@ export async function runPromote(
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
-  const origin = await deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot);
-  await promoteWorktreeDb(cli.ctx, {
-    defaultBranch: origin.defaultBranch,
-    mainBranch: origin.mainBranch,
-    mainWorktreePath: cli.mainWorktreeRoot,
-    originMigrations: origin.migrations,
-    source: dbName,
-    worktreePath: worktree,
-  });
+  const what = { source: dbName, worktreePath: worktree };
+  await promoteWorktreeDb(cli.ctx, await promoteRequest(cli.ctx.migrations, cli.mainWorktreeRoot, what, deps.resolveOriginMigrations));
   print(args.json ? JSON.stringify({ promoted: dbName }) : `promoted ${dbName} into ${baseDbName}`);
 }
 
@@ -291,24 +285,20 @@ export async function runStatus(
     note("fetching origin…");
     note(fetchOutcomeLabel(await deps.fetchOrigin(cli.mainWorktreeRoot)));
   }
-  // One catalog probe answers both "exists" and the meta, then the applied
-  // read joins the on-disk reads in a single parallel batch.
+  // One catalog probe answers both "exists" and the meta.
   const metas = await readDbMetas(cli.ctx.connector, [dbName]);
   const dbExists = metas.has(dbName);
   const meta = metas.get(dbName) ?? {};
   const guarded = cli.ctx.migrations.guardsPromote;
-  const [applied, mainOnDisk, worktreeOnDisk, origin] = await Promise.all([
-    dbExists ? cli.ctx.migrations.listAppliedMigrations(cli.ctx.connector, dbName, [worktree, cli.mainWorktreeRoot]) : null,
+  const [mainOnDisk, origin] = await Promise.all([
     cli.ctx.migrations.listOnDiskMigrations(cli.mainWorktreeRoot),
-    cli.ctx.migrations.listOnDiskMigrations(worktree),
     deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot),
   ]);
-  const assessment = assessMigrationStatus({
-    applied,
-    dbExists,
-    mainOnDisk: origin.mainBranch?.migrations ?? mainOnDisk,
-    originMigrations: origin.migrations ?? undefined,
-    worktreeOnDisk,
+  const assessment = await readMigrationStatus(cli.ctx, dbExists ? dbName : null, worktree, {
+    mainBranch: origin.mainBranch,
+    mainOnDisk,
+    mainWorktreePath: cli.mainWorktreeRoot,
+    originMigrations: origin.migrations,
   });
   // The data comparison must never take the rest of the status down with it: a
   // single unreadable/huge table (permissions, statement timeout, dropped

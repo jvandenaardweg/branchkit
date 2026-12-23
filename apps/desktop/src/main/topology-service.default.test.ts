@@ -36,6 +36,9 @@ const H = vi.hoisted(() => {
   const getWorktreeGitInfo = vi.fn(async () => ({}) as never);
   const listTreeDirectories = vi.fn(async () => [] as string[]);
   const readTreeFile = vi.fn(async () => null as string | null);
+  const lastFetchAt = vi.fn(async () => null as number | null);
+  const listLocalBranches = vi.fn(async () => new Map());
+  const resolveMainBranch = vi.fn(async () => ({ migrations: [], name: "main" }));
   const connectionStringForDb = vi.fn((cs: string, db: string) => `${cs}/${db}`);
   const createPooledConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
@@ -46,6 +49,9 @@ const H = vi.hoisted(() => {
     await deps.listWorktrees();
     await deps.leftOver([]);
     await deps.getDefaultBranchRef("wt");
+    await deps.getLastFetchAt("/repo");
+    await deps.getMainBranch?.("/repo");
+    await deps.listLocalBranches?.();
     await deps.getWorktreeGitInfo("wt", null);
     await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
     await deps.readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json");
@@ -75,6 +81,9 @@ const H = vi.hoisted(() => {
     buildTopology,
     listTreeDirectories,
     readTreeFile,
+    lastFetchAt,
+    listLocalBranches,
+    resolveMainBranch,
   };
 });
 
@@ -82,12 +91,14 @@ vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => H.state.windo
 vi.mock("@branchkit/node/git", () => ({
   defaultBranchRef: H.defaultBranchRef,
   getWorktreeGitInfo: H.getWorktreeGitInfo,
+  lastFetchAt: H.lastFetchAt,
   listTreeDirectories: H.listTreeDirectories,
   listWorktrees: H.listWorktrees,
   readTreeFile: H.readTreeFile,
 }));
 vi.mock("@branchkit/node/left-over", () => ({ leftOverDbs: H.leftOverDbs }));
-vi.mock("@branchkit/node/worktree-link", () => ({ listWorktreesWithTokens: H.listWorktrees }));
+vi.mock("@branchkit/node/origin-migrations", () => ({ resolveMainBranch: H.resolveMainBranch }));
+vi.mock("@branchkit/node/worktree-link", () => ({ listLocalBranches: H.listLocalBranches, listWorktreesWithTokens: H.listWorktrees }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
 vi.mock("@branchkit/node/pg-client", () => ({
@@ -190,6 +201,9 @@ describe("topology-service default instance", () => {
     expect(H.listDatabases).toHaveBeenCalled();
     expect(H.listWorktrees).toHaveBeenCalledWith("/repo/p1");
     expect(H.defaultBranchRef).toHaveBeenCalledWith("wt");
+    expect(H.lastFetchAt).toHaveBeenCalledWith("/repo");
+    expect(H.listLocalBranches).toHaveBeenCalledWith("/repo/p1");
+    expect(H.resolveMainBranch).toHaveBeenCalledWith(expect.objectContaining({ listAppliedMigrations: expect.any(Function) }), "/repo");
     expect(H.getWorktreeGitInfo).toHaveBeenCalledWith("wt", null);
     expect(H.listTreeDirectories).toHaveBeenCalledWith("/repo", "HEAD", "prisma/migrations");
     expect(H.readTreeFile).toHaveBeenCalledWith("/repo", "HEAD", "drizzle/meta/_journal.json");

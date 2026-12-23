@@ -24,11 +24,11 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import { worktreeDbAt, type WorktreeLinkState } from "@branchkit/node/checkout";
 import { type FetchOriginResult, fetchOutcomeLabel, type WorktreeInfo } from "@branchkit/node/git";
 import { leftOverDbs } from "@branchkit/node/left-over";
-import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
+import { type OriginMigrations, promoteRequest } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
-import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
 
@@ -103,19 +103,9 @@ async function currentLeftOver(deps: RunActionDeps, ops: WorktreeOps): Promise<R
  * database, else the name its branch derives — and the link to record on it; the
  * same resolution the CLIs use. Refuses a detached HEAD.
  */
-async function resolveActionDb(
-  deps: RunActionDeps,
-  ops: WorktreeOps,
-  worktreePath: string
-): Promise<{ dbName: string; link: WorktreeLink | null }> {
-  const { ctx } = deps;
+async function resolveActionDb(deps: RunActionDeps, worktreePath: string): Promise<{ dbName: string; link: WorktreeLink | null }> {
   const branch = await resolveWorktreeBranch(worktreePath, deps.getBranchForPath);
-  const [state, dbs] = await Promise.all([
-    (deps.linkState ?? worktreeLinkState)(worktreePath),
-    ops.listWorktreeDbsWithMeta(ctx.connector, ctx.naming),
-  ]);
-  const { dbName, link } = linkedDbFor(state, dbs, branch, ctx.naming);
-  return { dbName, link };
+  return worktreeDbAt(deps.ctx, worktreePath, branch, { readState: deps.linkState });
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
@@ -205,7 +195,7 @@ export async function runAction(
     case "create":
     case "ensure": {
       const worktreePath = await requireProjectWorktree(deps, request, `${request.kind} requires a worktree`);
-      const { dbName, link } = await resolveActionDb(deps, ops, worktreePath);
+      const { dbName, link } = await resolveActionDb(deps, worktreePath);
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
@@ -219,7 +209,7 @@ export async function runAction(
     }
     case "drop": {
       const worktreePath = await requireProjectWorktree(deps, request, "drop requires a worktree");
-      const { dbName } = await resolveActionDb(deps, ops, worktreePath);
+      const { dbName } = await resolveActionDb(deps, worktreePath);
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -253,18 +243,10 @@ export async function runAction(
       break;
     case "promote": {
       const worktreePath = await requireProjectWorktree(deps, request, "promote requires a worktree");
-      const { dbName } = await resolveActionDb(deps, ops, worktreePath);
+      const { dbName } = await resolveActionDb(deps, worktreePath);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
-      // Same origin state the CLI's promote resolves, so the two guards cannot diverge.
-      const origin = await (deps.resolveOriginMigrations ?? resolveOriginMigrations)(ctx.migrations, mainWorktreePath);
-      await ops.promoteWorktreeDb(ctx, {
-        source: dbName,
-        worktreePath,
-        mainWorktreePath,
-        defaultBranch: origin.defaultBranch,
-        mainBranch: origin.mainBranch,
-        originMigrations: origin.migrations,
-      });
+      const what = { source: dbName, worktreePath };
+      await ops.promoteWorktreeDb(ctx, await promoteRequest(ctx.migrations, mainWorktreePath, what, deps.resolveOriginMigrations));
       break;
     }
     case "fetchOrigin": {

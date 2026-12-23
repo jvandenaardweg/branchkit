@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { NoneAdapter } from "./adapters/none";
@@ -85,6 +85,9 @@ function makeCtx(pg: FakePg, migrations: MigrationAdapter): { ctx: WorktreeOpsCo
 function logText(events: WorktreeOpEvent[]): string {
   return events.map((e) => e.data).join("\n");
 }
+
+/** What the comment of a branch database starts with, whatever else it says. */
+const STAMP = { kind: "branch", version: 1 };
 
 describe("listWorktreeDbs", () => {
   it("returns only databases matching the dev prefix, sorted", async () => {
@@ -233,7 +236,7 @@ describe("ensureWorktreeDb", () => {
 
     await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
 
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", ...LINK });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...LINK });
     expect(pg.sqlLog.some((s) => s.includes("TEMPLATE"))).toBe(false);
   });
 });
@@ -334,6 +337,7 @@ describe("linkWorktreeDb", () => {
     await linkWorktreeDb(ctx, "app_dev_wt_x", { worktreePath: "/w/feat", worktreeToken: LINK.worktreeToken });
 
     expect(pg.comments.get("app_dev_wt_x")).toEqual({
+      ...STAMP,
       protectedAt: "2026-01-01T00:00:00.000Z",
       worktreePath: "/w/feat",
       worktreeRepo: LINK.worktreeRepo,
@@ -350,7 +354,7 @@ describe("linkWorktreeDb", () => {
     const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, ...other, worktreeRepo: "several" });
     await createWorktreeDb(ctx, "app_dev_wt_x", other);
     expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
   });
@@ -551,7 +555,49 @@ describe("setWorktreeDbProtected", () => {
     expect((await readDbMeta(pg, "app_dev_wt_x")).protectedAt).toBeTruthy();
 
     await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", false);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("keeps the provenance of a branch whose database only looks like a backup, and pins a real one", async () => {
+    const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
+    const pg = new FakePg();
+    const [branch, backup] = ["shop_dev_bak_foo", "shop_dev_bak_20260101000000"];
+    pg.dbs.add(branch).add(backup);
+    const provenance = { clonedFrom: "shop_snapshot", worktreePath: "/code/x", worktreeToken: "wt_1" };
+    pg.comments.set(branch, provenance);
+
+    await setWorktreeDbProtected(pg, naming, branch, true);
+    await setWorktreeDbProtected(pg, naming, branch, false);
+    expect(pg.comments.get(branch)).toEqual({ ...STAMP, ...provenance });
+
+    await setWorktreeDbProtected(pg, naming, backup, true);
+    expect(await readDbMeta(pg, backup)).toEqual({ kind: "backup", protectedAt: expect.any(String) });
+  });
+
+  it("goes by the recorded kind before the name, and refuses what can't be pinned", async () => {
+    // `shop` and `shop_dev` are two projects: a branch of one has the name of a backup of the other.
+    const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_dev_snapshot" };
+    const pg = new FakePg();
+    const [branch, base] = ["shop_dev_bak_20260101000000", "shop_dev_tools"];
+    pg.dbs.add(branch).add(base);
+    const provenance = { clonedFrom: "shop_snapshot", kind: "branch", worktreePath: "/code/x", worktreeToken: "wt_1" };
+    pg.comments.set(branch, provenance);
+    pg.comments.set(base, { kind: "base", promotedFrom: "shop_dev_tools_dev_x" });
+
+    await setWorktreeDbProtected(pg, naming, branch, true);
+    expect(await readDbMeta(pg, branch)).toMatchObject({ kind: "branch", protectedAt: expect.any(String), worktreeToken: "wt_1" });
+    await expect(setWorktreeDbProtected(pg, naming, base, true)).rejects.toThrow("it is recorded as a base, of another project");
+    expect(pg.comments.get(base)).toEqual({ kind: "base", promotedFrom: "shop_dev_tools_dev_x" });
+  });
+
+  it("keeps the pin of a branch that was made again from a checkpoint, of which an older comment says no more", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { restoredAt: "2026-01-01T00:00:00.000Z", restoredFrom: "ckpt_app_dev_wt_x_a" });
+
+    await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
   });
 
   it("refuses to pin the base or snapshot database", async () => {
@@ -591,6 +637,37 @@ describe("protected pin guards", () => {
   });
 });
 
+describe("a database whose name says something else than its record", () => {
+  // The names of two projects on one server can overlap, as those of `shop` and `shop_dev_tools` do.
+  const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
+  const [snapshot, backupLike, unrecorded] = ["shop_dev_tools_snapshot", "shop_dev_bak_20260101000000", "shop_dev_x"];
+  let pg: FakePg;
+  let ctx: WorktreeOpsContext;
+  beforeEach(() => {
+    pg = new FakePg();
+    pg.dbs.add("shop_dev").add("shop_snapshot").add(snapshot).add(backupLike).add(unrecorded);
+    pg.comments.set(snapshot, { clonedFrom: "shop_dev_tools", kind: "snapshot" });
+    pg.comments.set(backupLike, { clonedFrom: "other_snapshot", kind: "branch" });
+    ({ ctx } = makeCtx(pg, new PrismaMigrationAdapter()));
+    ctx.naming = naming;
+  });
+
+  it("is not dropped or replaced as a branch", async () => {
+    await expect(dropWorktreeDb(ctx, snapshot)).rejects.toThrow(`"${snapshot}": it is recorded as a snapshot, of another project`);
+    await expect(createWorktreeDb(ctx, snapshot)).rejects.toSatisfy(isRefusalError);
+    // Nor recorded as one, which would let the next command drop it.
+    await expect(linkWorktreeDb(ctx, snapshot, { worktreePath: "/w", worktreeToken: "wt_aaaaaaaaaaaa" })).rejects.toSatisfy(isRefusalError);
+    expect(await sweepOrphanDbs(ctx, [snapshot, unrecorded])).toEqual({ dropped: [unrecorded], skipped: [snapshot] });
+    expect(pg.dbs.has(snapshot)).toBe(true);
+  });
+
+  it("is not dropped or restored as a backup", async () => {
+    await expect(dropBackupDb(ctx, backupLike)).rejects.toThrow("it is recorded as a branch, of another project");
+    await expect(restoreBackupDb(ctx, backupLike, "/main")).rejects.toThrow("it is recorded as a branch, of another project");
+    expect(pg.dbs.has(backupLike)).toBe(true);
+  });
+});
+
 describe("sweepOrphanDbs", () => {
   it("drops unpinned orphans, skips pinned ones, and reports both", async () => {
     const pg = new FakePg();
@@ -605,7 +682,7 @@ describe("sweepOrphanDbs", () => {
     expect(pg.dbs.has("app_dev_wt_dead")).toBe(false);
     expect(pg.dbs.has("app_dev_wt_pinned")).toBe(true);
     expect(logText(events)).toMatch(/skipping app_dev_wt_pinned — protected/);
-    expect(logText(events)).toMatch(/swept 1 orphaned database\(s\), skipped 1 protected/);
+    expect(logText(events)).toMatch(/swept 1 orphaned database\(s\), skipped 1/);
   });
 
   it("refuses reserved and non-dev-prefixed names", async () => {

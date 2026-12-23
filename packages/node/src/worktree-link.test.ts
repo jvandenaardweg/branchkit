@@ -1,12 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
-import { holdersOf, type LocalBranches, NO_RECORD } from "@branchkit/core/branch-id";
+import { type LocalBranches, NO_RECORD } from "@branchkit/core/branch-id";
 import type { DbMeta } from "@branchkit/core/db-meta";
-import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
-import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { getMainWorktreeRoot } from "./git";
@@ -14,28 +12,16 @@ import {
   ensureWorktreeToken,
   forgetBranchDb,
   linkContextAt,
-  linkedDbFor,
-  listedWorktreeDb,
   listLocalBranches,
   worktreeLinkAt,
-  worktreeLinkState,
   listWorktreesWithTokens,
-  liveWorktreeAdminDirs,
   liveWorktreeTokens,
   newWorktreeToken,
   readWorktreeIdentity,
   recordBranchDb,
   recordedBranchDbs,
   releaseBranchDb,
-  resolveWorktreeDb,
 } from "./worktree-link";
-
-const NAMING: NamingConfig = {
-  backupInfix: "_bak_",
-  baseDbName: "app_development",
-  devDbPrefix: "app_dev_",
-  snapshotDbName: "app_snapshot",
-};
 
 let dir: string;
 let repo: string;
@@ -46,18 +32,6 @@ const withIds = (branches: Record<string, string[]>): LocalBranches =>
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
-}
-
-/** A connector answering only the catalog query resolveWorktreeDb runs. */
-function catalog(dbs: Array<{ meta: DbMeta; name: string }>): PgConnector {
-  return {
-    withClient: (_db, fn) => {
-      const client: SqlClient = {
-        query: () => Promise.resolve({ rows: dbs.map((db) => ({ comment: JSON.stringify(db.meta), name: db.name })) }) as never,
-      };
-      return fn(client);
-    },
-  };
 }
 
 beforeEach(() => {
@@ -87,7 +61,6 @@ describe("worktree tokens", () => {
     const first = await ensureWorktreeToken(await readWorktreeIdentity(wt));
     expect(first.token).not.toBeNull();
     expect(await liveWorktreeTokens(repo)).toEqual(new Map([[wt, first.token]]));
-    expect(await liveWorktreeAdminDirs(repo)).toEqual(new Map([[wt, dirname(first.tokenFile)]]));
 
     git(wt, "branch", "-m", "jordy/abc", "jordy/eng-42");
     const moved = join(dir, "moved");
@@ -126,36 +99,8 @@ describe("worktree tokens", () => {
   });
 });
 
-describe("resolveWorktreeDb", () => {
-  it("finds a renamed worktree's database by its token", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "jordy/abc");
-    const created = await resolveWorktreeDb({ connector: catalog([]), naming: NAMING, worktreePath: wt });
-    expect(created.match).toEqual({ dbName: "app_dev_jordy_abc", kind: "new" });
-    expect(created.link).toEqual({
-      worktreeBranch: "jordy/abc",
-      worktreePath: wt,
-      worktreeRepo: created.identity.repo,
-      worktreeToken: created.identity.token,
-    });
-    expect(created.identity.repo).toBe(`${readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8").trim()}@${join(repo, ".git")}`);
-    expect(readFileSync(created.identity.tokenFile, "utf8").trim()).toBe(created.identity.token);
-
-    git(wt, "branch", "-m", "jordy/eng-42");
-    const dbs = [{ meta: { ...created.link } as DbMeta, name: "app_dev_jordy_abc" }];
-    const again = await resolveWorktreeDb({ connector: catalog(dbs), naming: NAMING, worktreePath: wt });
-    expect(again.match).toEqual({ dbName: "app_dev_jordy_abc", kind: "linked", renamedFrom: "jordy/abc" });
-  });
-
-  it("names a detached worktree after its directory", async () => {
-    const wt = join(dir, "grok-7");
-    git(repo, "worktree", "add", "-q", "--detach", wt);
-    const resolved = await resolveWorktreeDb({ connector: catalog([]), naming: NAMING, worktreePath: wt });
-    expect(resolved.match).toEqual({ dbName: "app_dev_wt_grok_7", kind: "new" });
-    expect(resolved.link).not.toHaveProperty("worktreeBranch");
-  });
-
-  it("keeps a worktree on the database of the branch it is rebasing", async () => {
+describe("a worktree's branch", () => {
+  it("is the one it is rebasing", async () => {
     const wt = join(dir, "wt");
     const commit = (file: string): void => {
       writeFileSync(join(wt, file), file);
@@ -178,17 +123,12 @@ describe("resolveWorktreeDb", () => {
     ).toThrow();
     expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
 
-    const dbs = ["feat/a", "feat/b"].map((branch) => ({
-      meta: { worktreeBranch: branch, worktreeToken: token ?? "" },
-      name: `app_dev_${branch.replace("/", "_")}`,
-    }));
-    const resolved = await resolveWorktreeDb({ connector: catalog(dbs), naming: NAMING, worktreePath: wt });
-    expect(resolved.match).toMatchObject({ dbName: "app_dev_feat_b", kind: "linked" });
+    expect((await readWorktreeIdentity(wt)).branch).toBe("feat/b");
     expect((await linkContextAt(repo)).liveWorktrees.get(token ?? "")).toBe("feat/b");
     expect((await listWorktreesWithTokens(repo)).find((worktree) => worktree.path === wt)?.branch).toBe("feat/b");
   });
 
-  it("reads the branch when a tag has the same name, and before its first commit", async () => {
+  it("is read when a tag has the same name, and before its first commit", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "rel");
     git(repo, "tag", "rel");
@@ -196,12 +136,6 @@ describe("resolveWorktreeDb", () => {
     expect(await listLocalBranches(repo)).toEqual(withIds({ main: [], rel: [] }));
     git(wt, "switch", "-q", "--orphan", "empty");
     expect((await readWorktreeIdentity(wt)).branch).toBe("empty");
-  });
-
-  it("returns no link in the primary checkout", async () => {
-    const resolved = await resolveWorktreeDb({ connector: catalog([]), naming: NAMING, worktreePath: repo });
-    expect(resolved.link).toBeNull();
-    expect(resolved.match.dbName).toBe("app_dev_main");
   });
 });
 
@@ -242,37 +176,11 @@ describe("link robustness", () => {
     expect([...context.liveWorktrees]).toEqual([[token, "feat"]]);
     expect(context.localBranches).toEqual(withIds({ feat: [], main: [] }));
   });
-
-  it("listedWorktreeDb follows the link of a listed worktree, and has none when another holds its name", async () => {
-    const a = join(dir, "a");
-    const b = join(dir, "b");
-    git(repo, "worktree", "add", "-q", a, "-b", "renamed");
-    git(repo, "worktree", "add", "-q", b, "-b", "feat");
-    const ta = (await ensureWorktreeToken(await readWorktreeIdentity(a))).token;
-    const tb = (await ensureWorktreeToken(await readWorktreeIdentity(b))).token;
-    const listed = await listWorktreesWithTokens(repo);
-    const dbs = [
-      { meta: { worktreeBranch: "gone", worktreeToken: ta as string }, name: "app_dev_feat" },
-      { meta: { worktreeBranch: "feat", worktreeToken: tb as string }, name: "app_dev_other" },
-    ];
-    const target = (path: string) => listed.find((w) => w.path === path) as (typeof listed)[number];
-    expect(await listedWorktreeDb(catalog(dbs), NAMING, listed, target(a))).toBe("app_dev_feat");
-    expect(await listedWorktreeDb(catalog(dbs), NAMING, listed, target(b))).toBe("app_dev_other");
-    expect(
-      await listedWorktreeDb(
-        catalog([]),
-        NAMING,
-        listed.map((w) => ({ ...w, token: null })),
-        target(b)
-      )
-    ).toBe("app_dev_feat");
-  });
 });
 
 describe("branch ids", () => {
   const ID = /^br_[a-z2-7]{12}@.+\/repo\/\.git$/;
   const idsOf = async (branch: string): Promise<readonly string[] | undefined> => (await listLocalBranches(repo))?.get(branch)?.ids;
-  const config = (): string => readFileSync(join(repo, ".git", "config"), "utf8");
 
   it("gives a branch an id once, which git moves on a rename and removes with the branch", async () => {
     const wt = join(dir, "wt");
@@ -339,18 +247,6 @@ describe("branch ids", () => {
     expect(copied).not.toBe(id);
   });
 
-  it("listedWorktreeDb finds a renamed branch's database while no worktree has a token", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    const dbs = [{ meta: (await worktreeLinkAt(wt, [], "app_dev_feat")) as DbMeta, name: "app_dev_feat" }];
-    git(repo, "worktree", "remove", wt);
-    git(repo, "branch", "-m", "feat", "login");
-    git(repo, "worktree", "add", "-q", wt, "login");
-    const listed = await listWorktreesWithTokens(repo);
-    const target = listed.find((worktree) => worktree.path === wt) as (typeof listed)[number];
-    expect(await listedWorktreeDb(catalog(dbs), NAMING, listed, target)).toBe("app_dev_feat");
-  });
-
   it("goes on without one while the config can't be written", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "feat");
@@ -366,25 +262,6 @@ describe("branch ids", () => {
     } finally {
       chmodSync(join(repo, ".git"), 0o700);
     }
-  });
-
-  it("resolveWorktreeDb gives one only to a branch that has a database, and says when that lacks it", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    const resolve = (meta?: DbMeta) =>
-      resolveWorktreeDb({ connector: catalog(meta ? [{ meta, name: "app_dev_feat" }] : []), naming: NAMING, worktreePath: wt });
-
-    const { link } = await resolve();
-    expect(link).not.toHaveProperty("worktreeBranchId");
-    expect(config()).not.toContain("branchkitid");
-    // Linked on a detached HEAD: it goes with the worktree, whatever branch that is on.
-    expect(await resolve({ worktreeToken: link?.worktreeToken })).toMatchObject({ lacksBranchId: false, match: { kind: "linked" } });
-    expect(config()).not.toContain("branchkitid");
-
-    // Made by an older version.
-    const older = await resolve({ ...link });
-    expect(older).toMatchObject({ lacksBranchId: true, link: { worktreeBranchId: expect.stringMatching(ID) } });
-    expect(await resolve({ ...older.link })).toMatchObject({ lacksBranchId: false, link: older.link });
   });
 });
 
@@ -478,22 +355,6 @@ describe("a branch with a database of its own in the primary checkout", () => {
     expect(token).not.toBe(link?.worktreeToken);
   });
 
-  it("goes with a renamed branch, and not with a copy of that, from the first command on either", async () => {
-    git(repo, "switch", "-q", "-c", "feature/a");
-    await recordBranchDb(repo, "feature/a", [], A);
-    const dbs = [{ meta: { ...(await worktreeLinkAt(repo, [], A)) }, name: A }];
-    git(repo, "branch", "-m", "feature/login");
-    git(repo, "branch", "-c", "copy");
-    const holders = async (): Promise<string[]> => holdersOf(A, (await readWorktreeIdentity(repo)).records);
-    expect(await holders()).toEqual(["feature/login", "copy"]);
-
-    const { link, match } = await resolveWorktreeDb({ connector: catalog(dbs), naming: NAMING, worktreePath: repo });
-    expect(match).toMatchObject({ dbName: A, renamedFrom: "feature/a" });
-    expect(link).toMatchObject({ worktreeBranch: "feature/login", worktreeBranchId: link?.worktreeToken });
-    expect(await holders()).toEqual(["feature/login"]);
-    expect(git(repo, "config", "--get-regexp", "branchkitdb")).toBe(`branch.feature/login.branchkitdb ${A} feature/login`);
-  });
-
   it("is the owner's alone once its copies are released, and nobody's when it was dropped", async () => {
     git(repo, "branch", "feature/a");
     await recordBranchDb(repo, "feature/a", [], A);
@@ -558,21 +419,6 @@ describe("link helpers", () => {
     expect(await worktreeLinkAt(repo, [], "app_dev_feat")).toBeNull();
   });
 
-  it("worktreeLinkState never throws, and reports no token outside a repo", async () => {
-    const state = await worktreeLinkState(join(dir, "nope"));
-    expect(state.identity.token).toBeNull();
-    expect(state.context.liveWorktrees.size).toBe(0);
-    expect(await listLocalBranches(join(dir, "nope"))).toBeUndefined();
-  });
-
-  it("linkedDbFor records the link, but not for an explicit branch override", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    const state = await worktreeLinkState(wt);
-    expect(linkedDbFor(state, [], "feat", NAMING).link).toMatchObject({ worktreeBranch: "feat" });
-    expect(linkedDbFor(state, [], "feat", NAMING, "other")).toMatchObject({ dbName: "app_dev_other", link: null });
-  });
-
   it("skips admin dirs whose worktree is gone or whose records are unreadable", async () => {
     const wt = join(dir, "wt");
     const gone = join(dir, "gone");
@@ -583,10 +429,5 @@ describe("link helpers", () => {
     rmSync(gone, { force: true, recursive: true });
     rmSync(join(repo, ".git", "worktrees", "wt", "HEAD"));
     expect((await linkContextAt(repo)).liveWorktrees.size).toBe(0);
-  });
-
-  it("listedWorktreeDb returns null for a detached worktree while nothing is linked", async () => {
-    const target = { branch: null, head: "x", isMain: false, path: "/w/d" };
-    expect(await listedWorktreeDb(catalog([]), NAMING, [target], target)).toBeNull();
   });
 });

@@ -5,9 +5,12 @@
  * reader interprets provenance identically instead of drifting.
  */
 import type { PgConnector } from "./pg-ports";
-import { assertSafeIdentifier } from "./worktree-naming";
+import { assertSafeIdentifier, CHECKPOINT_DB_PREFIX } from "./worktree-naming";
 
+/** What a comment can say, of any kind of database: {@link FIELDS} has which kind has what. */
 export interface DbMeta {
+  /** Not in a comment from before it was written: ask {@link kindOf}. */
+  kind?: DbKind;
   /**
    * On the snapshot: base's cumulative row-write counter (pg_stat_database
    * inserted + updated + deleted) read just before the snapshot was copied, so
@@ -71,42 +74,79 @@ export interface DbMeta {
   worktreeToken?: string;
 }
 
-/** The known {@link DbMeta} fields — all optional strings; {@link sanitizeDbMeta} drops
- * anything else so a foreign comment can't inject unexpected types readers trust. */
-const DB_META_KEYS = [
-  "baseWrites",
-  "checkpointName",
-  "checkpointOf",
-  "clonedAt",
-  "clonedFrom",
-  "lastPromotedAt",
-  "mergedAt",
-  "mergedFrom",
-  "promotedAt",
-  "promotedFrom",
-  "protectedAt",
-  "restoredAt",
-  "restoredFrom",
-  "shadowOf",
-  "snapshotAt",
-  "start",
-  "startId",
-  "startPoint",
-  "syncPoint",
-  "worktreeBranch",
-  "worktreeBranchId",
-  "worktreePath",
-  "worktreeRemovedAt",
-  "worktreeRepo",
-  "worktreeToken",
-] as const satisfies readonly (keyof DbMeta)[];
+/**
+ * What a database is, and which {@link DbMeta} fields one of that kind has. A snapshot that is kept because a branch began
+ * with it (see listStartCopies in ./db-catalog) is still a `snapshot`.
+ */
+const FIELDS = {
+  backup: ["protectedAt"],
+  base: ["mergedAt", "mergedFrom", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
+  branch: [
+    "clonedAt",
+    "clonedFrom",
+    "lastPromotedAt",
+    "mergedAt",
+    "mergedFrom",
+    "protectedAt",
+    "restoredAt",
+    "restoredFrom",
+    "start",
+    "startPoint",
+    "worktreeBranch",
+    "worktreeBranchId",
+    "worktreePath",
+    "worktreeRemovedAt",
+    "worktreeRepo",
+    "worktreeToken",
+  ],
+  checkpoint: ["checkpointName", "checkpointOf", "clonedAt", "start", "startPoint"],
+  shadow: ["clonedAt", "protectedAt", "shadowOf"],
+  snapshot: ["baseWrites", "clonedFrom", "snapshotAt", "startId", "syncPoint"],
+} as const satisfies Record<string, ReadonlyArray<keyof DbMeta>>;
 
-/** Copy only the known DbMeta keys whose value is a string. Provenance is read back as
+export type DbKind = keyof typeof FIELDS;
+
+/** The provenance of a database of kind `K`. */
+export type MetaOf<K extends DbKind> = Pick<DbMeta, (typeof FIELDS)[K][number]>;
+
+/** Written with every comment, so that a later Branchkit that keeps something else can tell. Comments from before it have none. */
+const VERSION = 1;
+
+const isKind = (value: unknown): value is DbKind => typeof value === "string" && Object.hasOwn(FIELDS, value);
+
+/**
+ * What the database with this provenance is. A comment from before kinds were written tells it by what it has; undefined
+ * when that says nothing, as for a database that Branchkit did not make.
+ */
+export function kindOf(meta: DbMeta): DbKind | undefined {
+  if (meta.kind !== undefined) {
+    return meta.kind;
+  }
+  if (meta.checkpointOf !== undefined) {
+    return "checkpoint";
+  }
+  if (meta.shadowOf !== undefined) {
+    return "shadow";
+  }
+  if (meta.snapshotAt !== undefined) {
+    return "snapshot";
+  }
+  // Of the two that can be restored, only a branch goes back to a checkpoint. That can be all a comment from then says: when
+  // its database was dropped before the restore.
+  const isRolledBack = meta.restoredFrom?.startsWith(CHECKPOINT_DB_PREFIX) ?? false;
+  if (meta.clonedFrom !== undefined || meta.worktreeToken !== undefined || meta.start !== undefined || isRolledBack) {
+    return "branch";
+  }
+  return meta.promotedFrom === undefined && meta.restoredFrom === undefined && meta.mergedFrom === undefined ? undefined : "base";
+}
+
+/** Copy only the fields a database of this kind has, and those only when they are strings. Provenance is read back as
  * authoritative, so a hand-edited or foreign comment must not slip non-string fields
  * (e.g. an object where a name is expected) past the type into the readers. */
 function sanitizeDbMeta(parsed: Record<string, unknown>): DbMeta {
-  const meta: DbMeta = {};
-  for (const key of DB_META_KEYS) {
+  const kind = isKind(parsed.kind) ? parsed.kind : undefined;
+  const meta: DbMeta = kind === undefined ? {} : { kind };
+  for (const key of kind === undefined ? Object.values(FIELDS).flat() : FIELDS[kind]) {
     const value = parsed[key];
     if (typeof value === "string") {
       meta[key] = value;
@@ -138,16 +178,18 @@ export function parseDbMeta(comment: string | null): DbMeta {
  * by the topology via shobj_description(). Exported for worktree-ops only — not
  * part of the package's re-exported surface.
  */
-export async function setDbComment(connector: PgConnector, dbName: string, meta: DbMeta): Promise<void> {
-  await connector.withClient("postgres", (client) => client.query(dbCommentSql(dbName, meta)));
+export async function setDbComment<K extends DbKind>(connector: PgConnector, dbName: string, kind: K, meta: MetaOf<K>): Promise<void> {
+  await connector.withClient("postgres", (client) => client.query(dbCommentSql(dbName, kind, meta)));
 }
 
 /** The statement behind {@link setDbComment}, for worktree-ops to run together with others. */
-export function dbCommentSql(dbName: string, meta: DbMeta): string {
+export function dbCommentSql<K extends DbKind>(dbName: string, kind: K, meta: MetaOf<K>): string {
   assertSafeIdentifier("database name", dbName);
   // An E'' literal escapes backslashes itself, so the JSON (whose escapes are
   // backslashes) round-trips whatever the server's standard_conforming_strings is.
-  const literal = JSON.stringify(meta).replace(/\\/g, "\\\\").replace(/'/g, "''");
+  const literal = JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) })
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "''");
   return `COMMENT ON DATABASE "${dbName}" IS E'${literal}';`;
 }
 

@@ -19,7 +19,7 @@ runtime dependency; this package is where pg-composing infra lives.
   by the CLI and the app's promote path so the origin-aware promote guard sees
   identical state everywhere. It never fetches itself; freshness comes from the
   per-project opt-in background fetch, the app's Fetch now action, or the CLI's
-  explicit `--fetch` — all via `fetchOrigin`.
+  explicit `--fetch` — all via `fetchOrigin`. `promoteRequest` puts it into what the guard gets, for all three.
 - `pg-client.ts` — node-postgres `PgConnector` implementations (`createConnector`, `createPooledConnector`,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
@@ -51,16 +51,20 @@ runtime dependency; this package is where pg-composing infra lives.
   `.codex/hooks.json`); owns `IntegrationTool`.
 - `worktree-db-name.ts` — branch resolution shared by the app's actions and the desktop
   CLI (refuses detached HEAD with one shared error).
-- `worktree-link.ts` — git/catalog side of core's worktree-link: reads/writes the token
-  file and the clone's id (`.git/branchkit-repo-id`), `liveWorktreeTokens` (from `<common>/worktrees/*`, no git per worktree),
-  `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches, local branches),
-  `worktreeLinkState`, `linkedDbFor`, `resolveWorktreeDb`, `listedWorktreeDb` (read-only,
-  for the app's diffs). A token write that fails (read-only admin dir) degrades to unlinked.
-  Also the branches' ids in the git config: `listLocalBranches` reads them, and only linking a database writes one.
+- `checkout.ts` — which database a checkout uses, decided here for both CLIs and the app: `own`, the `base` it chose,
+  `undecided`, or `primary` (the primary checkout, whose branch has none of its own). `settleCheckout` for a command that
+  acts on it (it records what ties the database to the checkout), `readCheckout` for one that only looks, `judgeCheckout`
+  with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
+  the app's. Don't work this out from a branch, a token or a file in new code.
+- `worktree-link.ts` — reads and writes what Branchkit keeps in git: the token file, the choice for
+  the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `liveWorktreeTokens`
+  (from `<common>/worktrees/*`, no git per worktree), `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches,
+  local branches). A token write that fails (read-only admin dir) degrades to unlinked.
+  `listLocalBranches` reads the branches' ids, and only linking a database writes one.
   Best effort: git doesn't wait for its config lock, so a write is tried again, and no command fails over it.
   `branch.<name>.branchkitdb` is the exception: a branch in the primary checkout has no other link to its database.
 - `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
-  folder is gone, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
+  folder is gone and with its token, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
 - `left-over.ts` — `leftOverDbs`, which databases no worktree uses and why one may still be in use: what the CLI, the app
   and `branchkit-desktop` all go by before they call a database an orphan or sweep it.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`

@@ -2,6 +2,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, readTreeFile } from "@branchkit/node/git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
+import { resolveMainBranch } from "@branchkit/node/origin-migrations";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
@@ -390,9 +391,10 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
+  const adapter = withCachedApplied(buildMigrationAdapter(project.migration), connectionString);
   return {
     naming: project.naming,
-    adapter: withCachedApplied(buildMigrationAdapter(project.migration), connectionString),
+    adapter,
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
     listWorktrees: () => listWorktreesWithTokens(project.repoDir),
@@ -400,6 +402,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     listLocalBranches: () => listLocalBranches(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),
+    getMainBranch: (mainWorktreePath) => resolveMainBranch(adapter, mainWorktreePath),
     getWorktreeGitInfo: (worktreePath, baseRef) => getWorktreeGitInfo(worktreePath, baseRef),
     connectionStringForDb: (database) => connectionStringForDb(connectionString, database),
     listTreeDirectories: (repoDir, ref, treePath) => listTreeDirectories(repoDir, ref, treePath),

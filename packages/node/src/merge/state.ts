@@ -3,7 +3,7 @@
  * in the comments of the databases. A transaction of the starting copy can write both together with the data they are about.
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { dbCommentSql, parseDbMeta } from "@branchkit/core/db-meta";
+import { dbCommentSql, kindOf, parseDbMeta } from "@branchkit/core/db-meta";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
@@ -77,12 +77,15 @@ export async function writePoints(
     "SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
     [[start, ...users]]
   );
-  const statements = comments.map(({ comment, name }) =>
-    dbCommentSql(name, {
-      ...parseDbMeta(comment),
-      ...(name === start ? { syncPoint: text(base) } : { startPoint: name === branchDb ? text(branch) : undefined }),
-    })
-  );
+  const statements = comments.map(({ comment, name }) => {
+    const meta = parseDbMeta(comment);
+    if (name === start) {
+      return dbCommentSql(name, "snapshot", { ...meta, syncPoint: text(base) });
+    }
+    // A checkpoint of the branch began with it too.
+    const kind = kindOf(meta) === "checkpoint" ? "checkpoint" : "branch";
+    return dbCommentSql(name, kind, { ...meta, startPoint: name === branchDb ? text(branch) : undefined });
+  });
   await client.query(statements.join("\n"));
 }
 

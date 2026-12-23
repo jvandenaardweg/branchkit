@@ -7,7 +7,8 @@ import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { Doubt } from "@branchkit/core/orphans";
-import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
+import type { PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
+import { FakePg } from "@branchkit/core/testing/fake-pg";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
@@ -96,7 +97,7 @@ function makeDeps({ ctx, ...overrides }: Partial<Omit<RunActionDeps, "ctx">> & {
   return {
     ctx: {
       naming: NAMING,
-      connector: {} as unknown as PgConnector,
+      connector: new FakePg(),
       tools: {} as unknown as PgToolRunner,
       migrations: new NoneAdapter(),
       onEvent: () => {},

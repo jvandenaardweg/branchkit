@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Command } from "commander";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildProgram, nearestVerb, runCli } from "./program";
 
@@ -28,6 +28,50 @@ it("shows control characters in an error as text, so that they can't steer the t
   const { code, err } = await cli("new", "--worktree", "/nowhere\u001B[2J");
   expect(code).not.toBe(0);
   expect(err).toContain("/nowhere\\x1b[2J");
+});
+
+describe("--json", () => {
+  const failure = async (...argv: string[]): Promise<{ code: number; result: unknown }> => {
+    const { code, err, out } = await cli(...argv);
+    // For who reads along, as without it.
+    expect(err).not.toBe("");
+    return { code, result: JSON.parse(out) };
+  };
+
+  it("gives one object also when there is no result: why, and whether that was a refusal", async () => {
+    // No server listens there.
+    expect(await failure("ls", "--json", "--url", "postgres://localhost:1/shop")).toEqual({
+      code: 1,
+      result: { error: expect.stringContaining("Could not connect to Postgres"), refused: false },
+    });
+    expect(await failure("--json", "run", "npm", "test")).toEqual({
+      code: 2,
+      result: { error: "put -- before the command: branchkit run -- npm run dev", refused: true },
+    });
+  });
+
+  it("does so for what commander refuses, with the same advice", async () => {
+    expect(await failure("tre", "--json")).toEqual({
+      code: 2,
+      result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", refused: true },
+    });
+    const { result } = await failure("new", "coupons", "--json");
+    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), refused: true });
+    expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { refused: true } });
+  });
+
+  it("asks nothing, also on a terminal", async () => {
+    const out: string[] = [];
+    const asked = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("asked"));
+    const terminal = { ...io, choose: asked, confirm: asked, interactive: true, out: (line: string) => out.push(line) };
+    expect(await runCli(["feedback", "diff is slow", "--json"], terminal)).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ body: expect.stringContaining("diff is slow") });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("is not for the command that `run` starts", async () => {
+    expect((await cli("--worktree", "/nowhere", "run", "--", "tool", "--json")).out).toBe("");
+  });
 });
 
 describe("help", () => {

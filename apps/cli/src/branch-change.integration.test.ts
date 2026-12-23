@@ -15,11 +15,13 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Io, provisionAt } from "./commands";
 import { buildContext } from "./context";
-import { interact, type Key } from "./interactive";
-import { runCli } from "./program";
+import type { Io } from "./io";
+import { readSettings } from "./settings";
+import type { Key } from "./terminal";
+import { runCli } from "./testing/documented-cli";
 import { systemPgMajor } from "./testing/system-pg";
+import { interact } from "./view/view";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
@@ -198,7 +200,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
         err: expect.stringContaining(`"${A_DB}": it is the database of the branch feature/login — rename this branch`),
       });
       git(fresh, "branch", "-m", "feature/b");
-      expect(await json("new", "--worktree", fresh)).toMatchObject({ name: B_DB });
+      expect(await json("new", "--worktree", fresh)).toMatchObject({ database: B_DB });
       expect([await isMarked(A_DB), await isMarked(B_DB)]).toEqual([true, false]);
     }, 90_000);
 
@@ -211,19 +213,19 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
         err: expect.stringContaining("which was called feature/a before"),
       });
       git(path, "switch", "-q", "feature/login");
-      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, database: A_DB });
     }, 60_000);
 
     it("follows its branch, not one that was made from it with `git branch -c`", async () => {
       const path = await featureA();
       git(repo, "branch", "-c", "feature/a", "copy");
       const copy = checkout("copy", "copy");
-      expect(await json("new", "--worktree", copy)).toMatchObject({ created: true, name: "shop_dev_copy" });
+      expect(await json("new", "--worktree", copy)).toMatchObject({ created: true, database: "shop_dev_copy" });
       git(path, "branch", "-m", "feature/login");
       removeWorktree(path);
       const again = checkout("again", "feature/login");
-      expect(await json("new", "--worktree", again)).toMatchObject({ created: false, name: A_DB });
-      expect(await json("new", "--worktree", copy)).toMatchObject({ created: false, name: "shop_dev_copy" });
+      expect(await json("new", "--worktree", again)).toMatchObject({ created: false, database: A_DB });
+      expect(await json("new", "--worktree", copy)).toMatchObject({ created: false, database: "shop_dev_copy" });
     }, 60_000);
 
     it("keeps the id through a reset, a checkpoint and a fork", async () => {
@@ -300,7 +302,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(check.code).toBe(1);
       expect(check.out).toContain(`\n  ${line} — \`branchkit new\` points this worktree to ${A_DB}`);
       expect(JSON.parse((await cli(["check", "--json", "--worktree", path])).out)).toMatchObject({
-        expected: A_DB,
+        database: A_DB,
         settings: [{ branch: "feature/b", database: B_DB, file: ".env.local", key: "DATABASE_URL" }],
       });
 
@@ -382,7 +384,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       git(repo, "branch", "-m", "feature/a", "feature/login");
       expect(await switchTo("feature/login")).toContain(`branchkit: feature/login uses ${A_DB}.`);
-      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, database: A_DB });
       expect(await branchDbs()).toEqual([A_DB]);
     }, 90_000);
 
@@ -452,11 +454,11 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject(clean);
 
       const path = checkout("a", "feature/a");
-      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, database: A_DB });
       expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject(clean);
       removeWorktree(path);
       await switchTo("feature/a");
-      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, database: A_DB });
       expect(await isMarked(A_DB)).toBe(true);
 
       await switchTo("main");
@@ -514,7 +516,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       git(repo, "branch", "-f", "main", "feature/a");
       expect((await cli(["status", "--worktree", repo])).out).toContain("in sync");
-      expect(await json("promote", "--yes", "--worktree", repo)).toMatchObject({ promoted: A_DB });
+      expect(await json("promote", "--yes", "--worktree", repo)).toMatchObject({ database: A_DB });
     }, 90_000);
 
     it("a `new` that fails on one branch leaves the database of another one alone", async () => {
@@ -580,34 +582,61 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
     }, 60_000);
 
-    it("the interactive view goes along with a switch, and gives the main branch no database", async () => {
-      git(repo, "switch", "-q", "-c", "feature/a");
-      await json("new", "--worktree", repo);
+    /** Press `keys` in the interactive view, and return all it drew. `before`: what happens elsewhere ahead of the first one. */
+    async function view(keys: Key[], before: () => void = () => undefined): Promise<string> {
       const frames: string[] = [];
-      const keys: Key[] = [{ ctrl: true, name: "r" }, { name: "n" }, { name: "q" }];
       clearGitCaches();
       const context = await buildContext({ worktree: repo }, () => undefined);
+      let isFirst = true;
       try {
-        await interact(context, {
+        const jobs = await interact(context, {
           color: false,
-          columns: () => 140,
+          columns: () => 200,
           copy: () => Promise.resolve("tool"),
           enter: () => undefined,
           leave: () => undefined,
           readKey: () => {
-            if (keys.length === 3) {
-              git(repo, "switch", "-q", "main");
+            if (isFirst) {
+              isFirst = false;
+              before();
               clearGitCaches();
             }
-            return Promise.resolve(keys.shift() ?? { name: "q" });
+            return Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" });
           },
           rows: () => 40,
           write: (text) => frames.push(text),
         });
-        await expect(provisionAt(context, "shop_dev_main", repo, false)).rejects.toThrow("where main works on the base database");
+        await Promise.all(jobs.map((job) => job.done));
       } finally {
         await context.dispose();
       }
+      return frames.join("\n");
+    }
+
+    it("the interactive view gives a branch a database as `new` does, and none to the main branch", async () => {
+      expect(await view([])).not.toContain("new database");
+
+      git(repo, "switch", "-q", "-c", "feature/a");
+      const drawn = await view([{ name: "n" }]);
+      expect(drawn).toContain("[n] new database for feature/a");
+      expect(drawn).not.toContain("u to use the shared base");
+      expect(await branchDbs()).toEqual([A_DB]);
+      expect(envFile()).toContain(uriFor(A_DB));
+      expect(await json("status", "--worktree", repo)).toMatchObject({ database: A_DB, state: "own" });
+      expect(readSettings(join(repo, ".git", "branchkit.json"))).not.toBeNull();
+      expect(await view([])).not.toContain("new database");
+    }, 60_000);
+
+    it("the interactive view does nothing for a branch that was switched away from", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await view([{ name: "n" }], () => git(repo, "switch", "-q", "-c", "feature/b"));
+      expect(await branchDbs()).toEqual([]);
+    }, 60_000);
+
+    it("the interactive view goes along with a switch", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      await view([{ ctrl: true, name: "r" }, { name: "n" }], () => git(repo, "switch", "-q", "main"));
       expect(await branchDbs()).toEqual([A_DB]);
       expect(git(repo, "config", "--get-regexp", "branchkitdb").trim()).toBe(`branch.feature/a.branchkitdb ${A_DB} feature/a`);
     }, 60_000);
@@ -619,7 +648,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const sub = join(parent, "sub");
       writeFileSync(join(sub, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
       git(sub, "switch", "-q", "-c", "feature/a");
-      expect(await json("new", "--worktree", sub)).toMatchObject({ envFile: join(sub, ".env"), name: A_DB });
+      expect(await json("new", "--worktree", sub)).toMatchObject({ envFile: join(sub, ".env"), database: A_DB });
       expect(readFileSync(join(sub, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor(A_DB)}\n`);
       expect(await json("status", "--worktree", sub)).toMatchObject({ database: A_DB, state: "own", worktree: sub });
 
@@ -629,7 +658,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       rmSync(join(parent, ".git", "modules", "sub", "branchkit.json"));
       const path = join(tmp, "sub-wt");
       git(sub, "worktree", "add", "-q", "-b", "feature/b", path);
-      expect(await json("new", "--worktree", path)).toMatchObject({ name: B_DB });
+      expect(await json("new", "--worktree", path)).toMatchObject({ database: B_DB });
       expect((await cli(["tree", "--worktree", path])).out).toContain(`base · main · ${sub}`);
     }, 60_000);
 
@@ -644,7 +673,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["tree", "--worktree", bare])).out).toContain("feature/a · ");
       expect((await cli(["new", "--worktree", bare])).code).toBe(2);
       expect(await json("prune", "--dry-run", "--worktree", bare)).toMatchObject({ orphans: [] });
-      expect(await json("rm", "--yes", "--worktree", path)).toMatchObject({ dropped: A_DB });
+      expect(await json("rm", "--yes", "--worktree", path)).toMatchObject({ database: A_DB, dropped: true });
     }, 60_000);
 
     it("offers the git hook on a terminal, once", async () => {
@@ -666,7 +695,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     expect((await cli(["prune", "--dry-run", "--worktree", repo])).out).toContain("branch feature/a is gone too");
 
     const again = checkout("again", "feature/a");
-    expect(await json("new", "--worktree", again)).toMatchObject({ created: false, name: A_DB });
+    expect(await json("new", "--worktree", again)).toMatchObject({ created: false, database: A_DB });
     const id = git(repo, "config", "--get", "branch.feature/a.branchkitid").trim();
     expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId: `${id}@${join(repo, ".git")}` });
   }, 60_000);
@@ -701,7 +730,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     rmSync(join(repo, ".git", "config.lock"));
 
     git(path, "branch", "-m", "feature/login");
-    expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+    expect(await json("new", "--worktree", path)).toMatchObject({ created: false, database: A_DB });
     expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login", worktreeBranchId: expect.stringMatching(/^br_/) });
   }, 60_000);
 });

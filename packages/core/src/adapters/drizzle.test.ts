@@ -90,7 +90,7 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     const applied = await adapter.listAppliedMigrations(fake, "db", []);
     expect(applied).toEqual([rawHash]);
 
-    const assessment = assessMigrationStatus({ applied, dbExists: true, mainOnDisk: ["0000_init"], worktreeOnDisk: ["0000_init"] });
+    const assessment = assessMigrationStatus({ applied, mainOnDisk: ["0000_init"], worktreeOnDisk: ["0000_init"] });
     expect(assessment.state).toBe("ahead");
     expect(assessment.promotable).toBe(false);
   });

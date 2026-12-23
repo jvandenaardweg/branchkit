@@ -1,0 +1,124 @@
+/**
+ * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
+ * is none.
+ */
+import { resolve } from "node:path";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } from "@branchkit/node/checkout";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
+
+import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
+import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
+import { otherBranchLines, otherSettings } from "../env-owner";
+import type { RedirectResult } from "../env-refs";
+import { type Globals, type Io, progress } from "../io";
+import { quoted } from "../output/text";
+
+export interface Target extends CliContext {
+  /** What this checkout used when the command started. */
+  checkout: Checkout;
+}
+
+/** Run `fn` on what this checkout uses. */
+export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
+  const place = globals.place ?? (await locateRepo(resolve(globals.worktree ?? process.cwd())));
+  return withContext({ ...globals, place }, progress(io), async (context) => {
+    const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
+    if (checkout.state === "own" && checkout.renamedFrom !== null) {
+      io.err(`${checkout.dbName} is this worktree's database (its branch was renamed from ${checkout.renamedFrom})`);
+    }
+    return fn({ ...context, checkout });
+  });
+}
+
+/** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */
+export async function ownDb(target: Target, what: string): Promise<string> {
+  const { checkout } = target;
+  if (checkout.state === "own") {
+    return checkout.dbName;
+  }
+  if (checkout.state === "primary") {
+    const { branch } = checkout.identity;
+    const isMain = branch === null || branch === (await mainBranch(target));
+    throw worksOnBaseError(target, branch, isMain ? OTHER_BRANCH : `\`branchkit new\` gives ${branch} a database of its own`);
+  }
+  throw new RefusalError(`this worktree has no database of its own to ${what} — \`branchkit new\` creates one`);
+}
+
+/** Says that this worktree's env files lead to another branch's database, not to `expected`: a line for each such database. */
+export async function envWarnings(context: CliContext, expected: string): Promise<string[]> {
+  const { here, settings } = await otherSettings(context, expected);
+  return otherBranchLines(here, settings);
+}
+
+/** The command that points this worktree's env files to `expected`, the database it uses. */
+export const pointBack = (expected: string, baseDbName: string): string =>
+  `\`branchkit ${expected === baseDbName ? "use-base" : "new"}\` points this worktree to ${expected}`;
+
+/** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which has to put it to its user. */
+export async function decidedDb(target: Target, io: Io): Promise<string> {
+  const used = usedDb(target.checkout, target.naming);
+  if (used !== null) {
+    return used;
+  }
+  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  throw new RefusalError([...(await envWarnings(target, target.checkout.dbName ?? "")), question].join("\n"));
+}
+
+/** Say which settings were changed and which could not be. */
+export function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
+  for (const { file, keys } of result.changed) {
+    io.err(`${file}: ${keys.join(", ")} → ${dbName}`);
+  }
+  for (const { file, key, overriddenIn, reason } of result.left) {
+    io.err(
+      overriddenIn === null
+        ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run -- <command>\``
+        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``
+    );
+  }
+}
+
+/** What the primary checkout is on while that works on the base; null when its branch has a database of its own. */
+export async function primaryOnBase({ mainWorktreeRoot }: CliContext): Promise<{ branch: string | null } | null> {
+  const { branch, worksOnBase } = await readWorktreeIdentity(mainWorktreeRoot);
+  return worksOnBase ? { branch } : null;
+}
+
+/** How to run `command` where the base is used, from a checkout that has its own database. */
+export async function onTheBase(context: CliContext, command: string): Promise<string> {
+  const { mainWorktreeRoot } = context;
+  return (await primaryOnBase(context)) === null
+    ? `\`git switch ${await mainBranch(context)}\` in ${mainWorktreeRoot}, and then \`${command}\` there`
+    : `\`${command} --worktree ${quoted(mainWorktreeRoot)}\``;
+}
+
+/** Whether `name` means the base: its own name, or the main branch's. */
+export async function isBaseName(context: CliContext, name: string): Promise<boolean> {
+  return [context.naming.baseDbName, (await primaryOnBase(context))?.branch, await mainBranch(context)].includes(name);
+}
+
+/**
+ * The database of the branch `name`, for a command that takes one in the primary checkout while that works on the base.
+ * `words` for its refusals: what to do when no branch is named (`none`) or the base is (`base`), and what it does (`verb`).
+ */
+export async function namedBranchDb(
+  context: CliContext,
+  name: string | undefined,
+  words: { base: string; none: string; verb: string }
+): Promise<Pick<BranchDb, "dbName" | "path">> {
+  const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name ?? context.naming.baseDbName);
+  const others = branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
+  if (name === undefined) {
+    throw new RefusalError(`${words.none}\n${others}`);
+  }
+  if (exists) {
+    return { dbName, path };
+  }
+  throw new RefusalError(
+    (await isBaseName(context, name))
+      ? `this checkout works on ${context.naming.baseDbName} itself. ${words.base}`
+      : `branch "${name}" has no database to ${words.verb} (${dbName} does not exist)\n${others}`
+  );
+}

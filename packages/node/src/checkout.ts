@@ -1,0 +1,255 @@
+/**
+ * Which database a checkout uses, and which one a branch has: decided here for every command and view, of both CLIs and
+ * the app, so that none of them can pick another one. `./worktree-link` reads what git has on a checkout, core's
+ * `matchWorktreeDb` finds the database that is its own.
+ */
+import { branchById, branchOfPrimary, ownBranchId } from "@branchkit/core/branch-id";
+import { listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
+import type { PgConnector } from "@branchkit/core/pg-ports";
+import {
+  assignWorktreeDbs,
+  dbOfBranch,
+  type DbWithMeta,
+  type LinkContext,
+  matchWorktreeDb,
+  type WorktreeDbMatch,
+  type WorktreeIdentity,
+  type WorktreeLink,
+  worktreeLinkFor,
+} from "@branchkit/core/worktree-link";
+import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { linkWorktreeDb, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+
+import type { WorktreeInfo } from "./git";
+import {
+  ensureBranchId,
+  ensureWorktreeToken,
+  linkContextAt,
+  listLocalBranches,
+  listWorktreesWithTokens,
+  readWorktreeIdentity,
+  settleBranchDb,
+  type WorktreeIdentityInfo,
+} from "./worktree-link";
+
+/** What a checkout uses. Only `new` changes that: no other command creates a database. */
+export type CheckoutDb =
+  /** A database of its own, which exists. `renamedFrom`: what its branch was called when it got that. */
+  | { dbName: string; renamedFrom: string | null; state: "own" }
+  /** The base, as `use-base` chose for this worktree. `dbName`: what a database of its own would be called. */
+  | { dbName: string; state: "base" }
+  /** Nothing yet: a question for the user. */
+  | { dbName: string; state: "undecided" }
+  /** The base: this is the primary checkout, and `new` gave its branch no database there. */
+  | { dbName: null; state: "primary" };
+
+export type Checkout = CheckoutDb & { identity: WorktreeIdentityInfo };
+
+/** The project's branch databases and what git has on its worktrees and branches, to judge a checkout by. */
+export interface CheckoutCatalog {
+  dbs: readonly DbWithMeta[];
+  links: LinkContext;
+  naming: NamingConfig;
+}
+
+const matched = (identity: WorktreeIdentityInfo, match: WorktreeDbMatch): Checkout => {
+  const { dbName } = match;
+  if (match.kind !== "new") {
+    return { dbName, identity, renamedFrom: match.renamedFrom ?? null, state: "own" };
+  }
+  return { dbName, identity, state: identity.choseBase ? "base" : "undecided" };
+};
+
+/**
+ * What the checkout with this identity uses, without writing anything. Refuses, as {@link settleCheckout} does, when it
+ * can't be told which database is its own, or when the name it would get is another branch's.
+ */
+export function judgeCheckout(identity: WorktreeIdentityInfo, { dbs, links, naming }: CheckoutCatalog): Checkout {
+  return identity.worksOnBase
+    ? { dbName: null, identity, state: "primary" }
+    : matched(identity, matchWorktreeDb(identity, dbs, links, naming));
+}
+
+/**
+ * {@link judgeCheckout} of the one at `worktreePath`, for a command that only looks. It does give the worktree its token: without
+ * one, a detached worktree can't be told from another in a folder of the same name.
+ */
+export async function readCheckout(
+  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  worktreePath: string
+): Promise<Checkout> {
+  const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
+  const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(identity.path)]);
+  return judgeCheckout(identity, { dbs, links, naming });
+}
+
+/** The database a checkout uses; null while that is undecided. */
+export function usedDb(checkout: CheckoutDb, { baseDbName }: NamingConfig): string | null {
+  if (checkout.state === "own") {
+    return checkout.dbName;
+  }
+  return checkout.state === "undecided" ? null : baseDbName;
+}
+
+/**
+ * What the checkout at `worktreePath` uses, for a command that acts on it. What makes a database this checkout's own is
+ * recorded at once: a token for the worktree, an id for its branch, and both on the database. After a branch rename:
+ * when the old name is used for another branch, it could no longer be told from a switch. When the worktree goes on with
+ * what a removed one on its branch left: `prune` would still take that for a leftover. When the database does not have
+ * its branch's id yet: a rename could not be told from a deleted branch once the worktree is gone. `known`: its identity,
+ * for a caller that has just read it.
+ */
+export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: string, known?: WorktreeIdentityInfo): Promise<Checkout> {
+  const { connector, naming } = ctx;
+  const identity = await ensureWorktreeToken(known ?? (await readWorktreeIdentity(worktreePath)));
+  if (identity.worksOnBase) {
+    return { dbName: null, identity, state: "primary" };
+  }
+  const { branch, isPrimary, path, token } = identity;
+  const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(path)]);
+  const match = matchWorktreeDb(identity, dbs, links, naming);
+  // Without a token, as in a sandbox that can't write to the git dir, there is nothing to record.
+  if (token !== null && match.kind !== "new") {
+    if (isPrimary && branch !== null) {
+      await settleBranchDb(identity, branch, match.dbName);
+    }
+    const recorded = dbs.find((db) => db.name === match.dbName)?.meta;
+    // One that was linked without a branch is not tied to this one here: it goes with the worktree to the next.
+    const isBranchs = match.kind === "adopted" || recorded?.worktreeBranch !== undefined;
+    const branchId =
+      isBranchs && !isPrimary && branch !== null && links.localBranches?.has(branch)
+        ? (ownBranchId(branch, links.localBranches, dbs, match.dbName) ?? (await ensureBranchId(path, branch, dbs, match.dbName)))
+        : undefined;
+    const link = worktreeLinkFor({ ...identity, token }, branchId);
+    if (match.kind === "adopted" || match.renamedFrom !== null) {
+      await linkWorktreeDb(ctx, match.dbName, link);
+    } else if (branchId !== undefined && branchId !== recorded?.worktreeBranchId) {
+      // Only the owner of a database can record something on it, and no command depends on this.
+      await linkWorktreeDb(ctx, match.dbName, link).catch(() => undefined);
+    }
+  }
+  return matched(identity, match);
+}
+
+/** The database of a branch that a command is given by name. */
+export interface BranchDb {
+  /** The other branches that have one, and a worktree or the primary checkout. A worktree without a branch is there by its database's name. */
+  branches: string[];
+  dbName: string;
+  exists: boolean;
+  /** The primary checkout has the branch checked out: it works on the base. */
+  isPrimary: boolean;
+  /** Its worktree; null when that is gone. */
+  path: string | null;
+}
+
+/**
+ * The database of `branch`, in the clone at `repoDir`: that of the live worktree that has it checked out — found by its
+ * link, so it survives that worktree's earlier renames — else the one with that name, the one that is `branch`'s by its
+ * id, or the one `branch` derives.
+ * `own`: that of the checkout which asks.
+ */
+export async function findBranchDb(
+  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  repoDir: string,
+  branch: string,
+  own: string | null = null
+): Promise<BranchDb> {
+  const [dbs, worktrees, localBranches] = await Promise.all([
+    listWorktreeDbsWithMeta(connector, naming),
+    listWorktreesWithTokens(repoDir),
+    listLocalBranches(repoDir),
+  ]);
+  const assigned = assignWorktreeDbs(worktrees, dbs, naming, localBranches);
+  const has = (name: string): boolean => dbs.some((db) => db.name === name);
+  const dbName =
+    [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
+    (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, naming)));
+  // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
+  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, localBranches);
+  const isOthers =
+    dbName !== branch &&
+    (![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
+      (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
+  return {
+    branches: dbs.flatMap(({ meta, name }) => {
+      const worktree = assigned.get(name);
+      const holder = worktree ? (worktree.branch ?? name) : branchOfPrimary(name, meta, localBranches);
+      return name === own || holder === undefined ? [] : [holder];
+    }),
+    dbName,
+    exists: has(dbName) && !isOthers,
+    isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain && worktree.token === null),
+    path: assigned.get(dbName)?.path ?? null,
+  };
+}
+
+/** A worktree's link identity plus its repo's {@link LinkContext}. */
+export interface WorktreeLinkState {
+  context: LinkContext;
+  identity: WorktreeIdentity;
+}
+
+/**
+ * {@link WorktreeLinkState} for `worktreePath`, writing its token when it has none. Never
+ * throws: when git can't answer (not a repo, a path that is gone) it reports no token,
+ * and callers fall back to the name the branch derives.
+ */
+export async function worktreeLinkState(worktreePath: string): Promise<WorktreeLinkState> {
+  try {
+    const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
+    return { context: await linkContextAt(identity.path), identity };
+  } catch {
+    return { context: { liveWorktrees: new Map() }, identity: { branch: null, path: worktreePath, token: null } };
+  }
+}
+
+/**
+ * The database `matchWorktreeDb` picks for the worktree at `worktreePath` on `branch`, by what the server and git say now
+ * (`override`: an explicit `--branch`, which names the database directly and records no link), and the link to record on
+ * it. `readState` is injectable for tests.
+ */
+export async function worktreeDbAt(
+  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  worktreePath: string,
+  branch: string,
+  { override, readState = worktreeLinkState }: { override?: string; readState?: (path: string) => Promise<WorktreeLinkState> } = {}
+): Promise<{ dbName: string; link: WorktreeLink | null }> {
+  const [{ context, identity }, dbs] = await Promise.all([readState(worktreePath), listWorktreeDbsWithMeta(connector, naming)]);
+  const { dbName } = matchWorktreeDb({ ...identity, branch }, dbs, context, naming, override);
+  const link =
+    identity.token === null || override !== undefined
+      ? null
+      : worktreeLinkFor(
+          { ...identity, branch, token: identity.token },
+          context.localBranches && ownBranchId(branch, context.localBranches, dbs, dbName)
+        );
+  return { dbName, link };
+}
+
+/**
+ * The existing database of `target`, one of the listed `worktrees` (as
+ * `listWorktreesWithTokens` gives them): the one linked to it, else the one its branch
+ * derives — null when it has none yet, or another worktree holds that name. Read-only;
+ * while no worktree has a token yet, nor `target`'s branch an id, it is the derived name, without a catalog query.
+ */
+export async function listedWorktreeDb(
+  connector: PgConnector,
+  naming: NamingConfig,
+  worktrees: ReadonlyArray<WorktreeInfo & { token?: string | null }>,
+  target: WorktreeInfo
+): Promise<string | null> {
+  const listed = worktrees.map((worktree) => ({ ...worktree, token: worktree.token ?? null }));
+  const localBranches = await listLocalBranches(target.path);
+  if (listed.every((worktree) => worktree.token === null) && !localBranches?.get(target.branch ?? "")?.ids.length) {
+    // Nothing is linked yet: every database is its branch's derived name.
+    return target.branch === null ? null : devDbNameForBranch(target.branch, naming);
+  }
+  const dbs = await listWorktreeDbsWithMeta(connector, naming);
+  for (const [dbName, worktree] of assignWorktreeDbs(listed, dbs, naming, localBranches)) {
+    if (worktree.path === target.path) {
+      return dbName;
+    }
+  }
+  return null;
+}

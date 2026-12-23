@@ -1,0 +1,29 @@
+# apps/cli
+
+The `branchkit` CLI. What each command does for its user is in `README.md`, what an agent is told in `skill/SKILL.md`.
+
+## Where things are
+
+- `program.ts`: the verbs and their options, and the one place that ends the program with an exit code. It imports a command only when it runs, so `--help` stays fast.
+- `commands/<verb>.ts`: mostly a file per verb (`env` is in `run.ts`; `program.ts` has `skill`, `hook` and `update` itself). It
+  reads its options, asks, calls an action and prints. `commands/target.ts` has what most of them start with: the database this
+  checkout uses. `commands/init/` is the guided setup, one file per part.
+- `actions/`: what changes something (create, reset, drop, promote, stay on the base, write the env file). The commands and the view
+  both call these. An action never prints or asks: it returns what it did and reports steps and `warning:`/`note:` lines as events.
+- `view/`: bare `branchkit`. `actions.ts` has what a row offers, `execute.ts` does it, `frame.ts` and `details.ts` lay it out, and
+  `view.ts` is the loop. All but `execute.ts` and `view.ts` are pure.
+- `output/`: how things are written, as lines of text. It never reads a database, a file or git.
+- `project-tree.ts`: every database of the project with its worktree and migrations, for `tree`, `status` and the view.
+- The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
+  (`env-refs.ts`), the pg tools (`pg-tools.ts`), and so on.
+
+`output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other.
+
+## Rules
+
+- Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
+  branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
+- With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to
+  that. "Reading the result" in `skill/SKILL.md` has the keys of each command that an agent reads, and the integration tests
+  fail when a result has others.
+- What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.

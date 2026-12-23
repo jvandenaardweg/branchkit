@@ -34,7 +34,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   worktree DB, used by the standalone CLI only. Checkpoint databases are named
   `ckpt_<db>_<name>`, deliberately outside the dev prefix so no catalog query lists or
   sweeps them; ownership is provenance (`checkpointOf`), never the name.
-- `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
+- `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`). A comment names the database's kind
+  (`kindOf`; base, snapshot, branch, checkpoint, shadow or backup) and a version, and holds only that kind's fields:
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.
@@ -67,10 +68,12 @@ promote-safety verdict that differs from what the actual DB operations do.
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
-- `worktree-migrations.ts` — pure drift assessment (`assessMigrationStatus`,
+- `worktree-migrations.ts` — drift assessment, pure but for `readMigrationStatus` (`assessMigrationStatus`,
   `missingFrom`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
   promote-safety; optional `originMigrations` input adds the origin-aware verdicts
-  (`aheadMergedUpstream`, `behindOrigin`).
+  (`aheadMergedUpstream`, `behindOrigin`). `readMigrationStatus` reads what it needs and
+  judges that: the promote guard and everything that shows its verdict go through it.
+- `format-size.ts` — how a database's size is written.
 - `migration-sql.ts` — pure quote/comment-aware SQL statement splitter + DDL risk
   classifier + per-worktree diff assembly from an assessment.
 - `data-diff.ts` — exact data diff of a worktree DB vs the current base (per-table

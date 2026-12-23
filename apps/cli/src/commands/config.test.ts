@@ -1,0 +1,133 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { runCli } from "../program";
+import { type Config, configLines } from "./config";
+
+const config: Config = {
+  allowRemote: { source: "default", value: false },
+  base: { source: "saved", value: "shop_development" },
+  branchDatabases: "shop_dev_<branch>",
+  checkout: "/Users/me/code/shop",
+  envFile: { source: "saved", value: ".env.local" },
+  envKey: { source: "saved", value: "DATABASE_URL" },
+  file: "/Users/me/code/shop/.git/branchkit.json",
+  ignoredEnv: null,
+  migrations: { path: "prisma/migrations", source: "detected", value: "Prisma" },
+  pgTools: { source: "found", value: [16, 18] },
+  problem: null,
+  project: "shop",
+  refused: null,
+  saved: true,
+  server: { source: "saved", value: "localhost:5432", version: 18 },
+};
+
+describe("configLines", () => {
+  it("lists every value with where it comes from, and points to init", () => {
+    expect(configLines(config, false, "/Users/me")).toEqual([
+      "shop  setup saved in .git/branchkit.json",
+      "",
+      "  Base database     shop_development   saved",
+      "  Server            localhost:5432     PostgreSQL 18",
+      "  Env file          .env.local         saved, in each worktree",
+      "  Variable          DATABASE_URL       saved",
+      "  Migrations        Prisma             found in prisma/migrations",
+      "  pg tools          16, 18             found on this machine",
+      "  Remote hosts      refused            default",
+      "  Branch databases  shop_dev_<branch>  from the base's name",
+      "",
+      "Change any of these with: branchkit init",
+    ]);
+  });
+
+  it("names the settings file in full from a linked worktree, where .git is no folder", () => {
+    expect(configLines(config, false, "/Users/me", false)[0]).toBe("shop  setup saved in ~/code/shop/.git/branchkit.json");
+  });
+
+  it("says what is detected without a saved setup, what is missing, and which $DATABASE_URL lost", () => {
+    const lines = configLines(
+      {
+        ...config,
+        allowRemote: { source: "flag", value: true },
+        ignoredEnv: "shop_test",
+        migrations: null,
+        pgTools: { source: "found", value: [] },
+        server: { source: "saved", value: "localhost:5432", version: null },
+      },
+      false,
+      "/Users/me"
+    );
+    const detected = configLines({ ...config, base: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
+
+    expect(lines).toContain("  Server            localhost:5432     not reachable right now");
+    expect(lines).toContain("  Migrations        none found");
+    expect(lines).toContain("  pg tools          none found         found on this machine");
+    expect(lines).toContain("  Remote hosts      allowed            from --allow-remote");
+    expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
+    expect(detected[0]).toBe("shop  no setup saved: this is what the commands detect");
+    expect(detected).toContain("  Base database     not found     run `branchkit init`");
+    expect(detected.at(-1)).toBe("Save and change these with: branchkit init");
+  });
+});
+
+describe("config", () => {
+  let repo: string;
+
+  beforeAll(() => {
+    repo = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-config-")));
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    // Nothing listens on port 1: the verb has to answer without a server.
+    writeFileSync(join(repo, ".env"), "DATABASE_URL=postgres://me:s3cret@localhost:1/shop_development\n");
+    vi.stubEnv("DATABASE_URL", "");
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    rmSync(repo, { force: true, recursive: true });
+  });
+
+  const run = async (...argv: string[]): Promise<{ code: number; out: string }> => {
+    const out: string[] = [];
+    const code = await runCli(["--worktree", repo, ...argv], {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: (line) => out.push(line),
+      out: (line) => out.push(line),
+    });
+    return { code, out: out.join("\n") };
+  };
+
+  it("does not contact a host the commands refuse", async () => {
+    // A resolvable name would be looked up and connected to; the guard has to stop that first.
+    const { code, out } = await run("--url", "postgres://me:s3cret@db.example.com:5432/production", "config");
+
+    expect(code).toBe(0);
+    expect(out).toMatch(/Base database +production +from --url/);
+    expect(out).toMatch(/Server +db\.example\.com:5432 +not contacted/);
+    expect(out).toContain("✗ the connection string points at a remote host");
+    expect(out).not.toContain("s3cret");
+  });
+
+  it("answers with the server down and nothing saved, and never prints the password", async () => {
+    const human = await run("config");
+    const json = await run("config", "--json");
+
+    expect([human.code, json.code]).toEqual([0, 0]);
+    expect(human.out).toContain("no setup saved: this is what the commands detect");
+    expect(human.out).toMatch(/Base database +shop_development +from your env file/);
+    expect(human.out).toMatch(/Server +localhost:1 +not reachable right now/);
+    expect(JSON.parse(json.out)).toMatchObject({
+      base: { source: "dotenv", value: "shop_development" },
+      branchDatabases: "shop_dev_<branch>",
+      envKey: { source: "default", value: "DATABASE_URL" },
+      file: join(repo, ".git", "branchkit.json"),
+      saved: false,
+      server: { value: "localhost:1", version: null },
+    });
+    expect(`${human.out}${json.out}`).not.toContain("s3cret");
+  });
+});

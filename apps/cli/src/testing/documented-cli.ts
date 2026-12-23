@@ -1,0 +1,114 @@
+/**
+ * The real `runCli()`, which with --json also holds what a command prints against what the agent skill says it prints.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Io } from "../io";
+import * as program from "../program";
+
+/** The keys of an object, or of every object in a list; null where the skill says no more. */
+interface Shape {
+  [key: string]: Shape | null;
+}
+
+/** `{a, b: [{c}], d: {e}}`, as the skill writes it. */
+function parseShape(text: string): Shape {
+  let at = 0;
+  const read = (): Shape => {
+    const shape: Shape = {};
+    at += 1;
+    while (text[at] !== "}") {
+      const [, key, open] = /^[,\s]*(\w+)(?:: (\[?(?=\{)))?/.exec(text.slice(at)) ?? [];
+      if (key === undefined) {
+        throw new Error(`the skill has a shape that can't be read: ${text}`);
+      }
+      at += (/^[,\s]*\w+(?:: \[?(?=\{))?/.exec(text.slice(at)) as RegExpExecArray)[0].length;
+      shape[key] = open === undefined ? null : read();
+      at += open === "[" ? 1 : 0;
+    }
+    at += 1;
+    return shape;
+  };
+  return read();
+}
+
+const skill = readFileSync(join(import.meta.dirname, "..", "..", "skill", "SKILL.md"), "utf8").replaceAll(/\n +/g, " ");
+/** By command, with its arguments: `diff <table>`. One can have several names: `checkpoint save` and `checkpoint rm`. */
+export const documented = new Map(
+  [...skill.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
+    [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
+  )
+);
+
+/** Where `value` has other keys than `shape`. */
+function mismatches(shape: Shape, value: unknown, path = ""): string[] {
+  if (value === null) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => mismatches(shape, item, `${path}[]`));
+  }
+  const object = value as Record<string, unknown>;
+  return [
+    ...Object.keys(shape).flatMap((key) => (key in object ? [] : [`${path}.${key} is missing`])),
+    ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in the skill`])),
+    ...Object.entries(shape).flatMap(([key, inner]) => (inner && key in object ? mismatches(inner, object[key], `${path}.${key}`) : [])),
+  ];
+}
+
+/** The documented commands whose result was seen. */
+export const seen = new Set<string>();
+
+/** Throws when `text`, which `argv` printed, is not what the skill says. */
+function check(argv: string[], code: number, printed: string[]): void {
+  const said = `${argv.join(" ")} printed ${printed.join("\n") || "nothing"}`;
+  if (printed.length !== 1) {
+    throw new Error(`stdout is not one JSON object: ${said}`);
+  }
+  const result = JSON.parse(printed[0]) as Record<string, unknown>;
+  if ("error" in result) {
+    if (Object.keys(result).toSorted().join(",") !== "error,refused" || result.refused !== (code === 2) || code === 0) {
+      throw new Error(`not how a failure is told, with exit ${code}: ${said}`);
+    }
+    return;
+  }
+  const words = argv.filter((word) => /^[a-z]/.test(word));
+  const verb = words.includes("checkpoint")
+    ? `checkpoint ${words[words.indexOf("checkpoint") + 1]}`
+    : // Bare `branchkit` prints the tree.
+      (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "tree" : undefined));
+  const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
+  const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
+  if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
+    throw new Error(`the skill does not say what this prints: ${said}`);
+  }
+  const fits = wrong.find(({ found }) => found.length === 0);
+  if (fits) {
+    seen.add(fits.name);
+  } else if (shapes.length > 0) {
+    throw new Error(`not what the skill says: ${wrong.map(({ found, name }) => `${name}: ${found.join(", ")}`).join("; ")}. ${said}`);
+  }
+}
+
+const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
+/** An agent has no use for what these print. */
+const FOR_PEOPLE = new Set(["config", "feedback", "hook", "update"]);
+/** Their stdout is not theirs, or not a result. */
+const OTHER_OUTPUT = new Set(["run", "skill"]);
+
+export async function runCli(argv: string[], io: Io): Promise<number> {
+  const out: string[] = [];
+  const code = await program.runCli(argv, {
+    ...io,
+    out(line) {
+      out.push(line);
+      io.out(line);
+    },
+  });
+  const own = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
+  if (own.includes("--json") && !own.some((word) => OTHER_OUTPUT.has(word))) {
+    check(own, code, out);
+  }
+  return code;
+}

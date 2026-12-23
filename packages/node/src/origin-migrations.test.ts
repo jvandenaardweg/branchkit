@@ -12,7 +12,7 @@ vi.mock("./git", () => gitMocks);
 const identity = vi.hoisted(() => ({ readWorktreeIdentity: vi.fn() }));
 vi.mock("./worktree-link", () => identity);
 
-import { resolveOriginMigrations } from "./origin-migrations";
+import { promoteRequest, resolveOriginMigrations } from "./origin-migrations";
 
 function adapter(overrides: Partial<MigrationAdapter> = {}): MigrationAdapter {
   return {
@@ -111,4 +111,21 @@ describe("resolveOriginMigrations", () => {
 
     expect(result).toEqual({ defaultBranch: null, lastFetchedAt: null, migrations: null });
   });
+});
+
+it("gives the promote guard all there is to judge by", async () => {
+  const mainBranch = { migrations: ["m1"], name: "main" };
+  const resolve = () => Promise.resolve({ defaultBranch: "origin/main", lastFetchedAt: 1, mainBranch, migrations: ["m1", "m2"] });
+
+  expect(await promoteRequest(adapter(), "/main", { source: "app_dev_a", worktreePath: "/wt" }, resolve)).toEqual({
+    defaultBranch: "origin/main",
+    mainBranch,
+    mainWorktreePath: "/main",
+    originMigrations: ["m1", "m2"],
+    source: "app_dev_a",
+    worktreePath: "/wt",
+  });
+  gitMocks.defaultBranchRef.mockResolvedValue(null);
+  gitMocks.lastFetchAt.mockResolvedValue(null);
+  expect(await promoteRequest(adapter(), "/main", { source: "app_dev_a", worktreePath: "/wt" })).toMatchObject({ originMigrations: null });
 });

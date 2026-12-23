@@ -144,27 +144,38 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 
 ## Reading the result
 
-- **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
-  object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
-  database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `status` → `{state, database, base,
-  branch, worktree, from, clonedAt, migrations, checkpoints, settings, apps}`: `state` is `own`, `base` (the user chose the shared one),
-  `undecided` (ask) or `primary` (the primary checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen); `check` → `{state, expected, wrong, clients,
-  settings: [{key, file, database, branch}]}` (`settings`: those in env files that lead to another database, and `branch` whose that is); `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
-  this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
-  `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
-  `null` for a side without the row; `merge` → `{merged, from, into, tables: [{table, inserted, updated, deleted}], conflicts, stayed,
-  heldBack, warnings}`, also on the exit 2 of an open conflict; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
-  are now only in the backup; `diff` is null when the comparison failed); `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
-  from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
-  `prune` → `{orphans, dropped, skipped, failed}`;
-  `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,
-  `parent` the one it is drawn under (they differ once the source has been dropped).
-  `orphan: true`: its worktree or branch is gone for certain. `doubt: {reason, message}`: no worktree here uses it, but
-  another clone may; never call that one left over.
-  `worktrees` (in `ls` and `tree`) → `[{path, branch, database, usesBase}]` for every linked worktree:
-  `database: null` with `usesBase: false` is one whose user has not chosen yet.
-  `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`,
-  `detected`, `found`, `default`); it needs no server and never contains the connection string.
+- **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON object. `database` is the name
+  of the database the command is about, or null where it says so below, and a command that got nowhere gives
+  `{error, refused}`: why, and whether that was a refusal (exit 2). Only `run`, `skill`, `--help` and `--version` print text.
+  - `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
+    already there; `left` has the settings in files that could not be changed, and the file that overrides each.
+  - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
+  - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, checkpoints: [{name, savedAt}], settings, apps}`:
+    `state` is `own`, `base` (the user chose the shared one), `undecided` (ask; `database` is null) or `primary` (the primary
+    checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+  - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
+    worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
+  - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
+  - `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}}`: `added` is
+    only in this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted).
+    `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
+    `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
+  - `merge` → `{merged, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
+    `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each.
+    `merge --undo` → `{undone, from, into, tables}`.
+  - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
+    the backup; `diff` is null when the comparison failed.
+  - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
+    `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
+  - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
+  - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`.
+  - `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
+    every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
+  - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
+    `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
+    gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+  - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
+    `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.

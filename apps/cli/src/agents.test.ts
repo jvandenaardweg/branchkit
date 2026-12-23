@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AGENT_NOTE, ALLOWED_RULES, allowCommands, commandsAllowed, noteTargets, writeNote } from "./agents";
+import { AGENT_NOTE, allowCommands, ALLOWED_RULES, commandsAllowed, noteTargets, writeNote } from "./agents";
 
 describe("agent setup", () => {
   let dir: string;

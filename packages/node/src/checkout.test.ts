@@ -1,0 +1,375 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { holdersOf } from "@branchkit/core/branch-id";
+import type { DbMeta } from "@branchkit/core/db-meta";
+import { FakePg } from "@branchkit/core/testing/fake-pg";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  type Checkout,
+  findBranchDb,
+  listedWorktreeDb,
+  readCheckout,
+  settleCheckout,
+  usedDb,
+  worktreeDbAt,
+  worktreeLinkState,
+} from "./checkout";
+import {
+  ensureWorktreeToken,
+  forgetBaseChoice,
+  forgetBranchDb,
+  listLocalBranches,
+  listWorktreesWithTokens,
+  readWorktreeIdentity,
+  recordBaseChoice,
+  recordBranchDb,
+  worktreeLinkAt,
+} from "./worktree-link";
+
+const NAMING: NamingConfig = {
+  backupInfix: "_bak_",
+  baseDbName: "app_development",
+  devDbPrefix: "app_dev_",
+  snapshotDbName: "app_snapshot",
+};
+
+let dir: string;
+let repo: string;
+let pg: FakePg;
+let ctx: WorktreeOpsContext;
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+}
+
+/** A linked worktree of `repo`, on a new branch unless `args` say otherwise. */
+function worktree(name: string, ...args: string[]): string {
+  const path = join(dir, name);
+  git(repo, "worktree", "add", "-q", path, ...(args.length > 0 ? args : ["-b", name]));
+  return path;
+}
+
+/** A database on the server, with this provenance. */
+function database(name: string, meta: DbMeta = {}): void {
+  pg.dbs.add(name);
+  pg.comments.set(name, meta as Record<string, string>);
+}
+
+/** What `new` leaves behind in the checkout at `path`. */
+async function give(path: string, name: string): Promise<void> {
+  database(name, (await worktreeLinkAt(path, [], name)) ?? {});
+}
+
+/** What a command that only looks says of it, without the identity. */
+async function judged(path: string): Promise<Omit<Checkout, "identity">> {
+  const { identity: _, ...checkout } = await readCheckout(ctx, path);
+  return checkout;
+}
+
+/** The same of a command that acts on it, which is the same. */
+async function settled(path: string): Promise<Omit<Checkout, "identity">> {
+  const { identity: _, ...checkout } = await settleCheckout(ctx, path);
+  expect(await judged(path)).toEqual(checkout);
+  return checkout;
+}
+
+const config = (): string => readFileSync(join(repo, ".git", "config"), "utf8");
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "bk-checkout-")));
+  repo = join(dir, "repo");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+  pg = new FakePg();
+  ctx = { connector: pg, migrations: new NoneAdapter(), naming: NAMING, onEvent: () => undefined, tools: pg };
+});
+
+afterEach(() => {
+  rmSync(dir, { force: true, recursive: true });
+});
+
+describe("a linked worktree", () => {
+  it("is undecided until it has a database or chose the base, and with a database its choice counts no more", async () => {
+    const wt = worktree("feat");
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_feat", state: "undecided" });
+    await recordBaseChoice(wt);
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_feat", state: "base" });
+    await give(wt, "app_dev_feat");
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_feat", renamedFrom: null, state: "own" });
+    pg.dbs.clear();
+    await forgetBaseChoice(wt);
+    await forgetBaseChoice(wt);
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_feat", state: "undecided" });
+  });
+
+  it("keeps its database after a rename, and has none after a switch", async () => {
+    const wt = worktree("feat");
+    await give(wt, "app_dev_feat");
+    git(wt, "branch", "-m", "login");
+    expect(await judged(wt)).toEqual({ dbName: "app_dev_feat", renamedFrom: "feat", state: "own" });
+    expect(await settleCheckout(ctx, wt)).toMatchObject({ dbName: "app_dev_feat", renamedFrom: "feat", state: "own" });
+    expect(pg.comments.get("app_dev_feat")).toMatchObject({ worktreeBranch: "login" });
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_feat", renamedFrom: null, state: "own" });
+
+    git(wt, "switch", "-q", "-c", "other");
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_other", state: "undecided" });
+  });
+
+  it("on no branch goes by its folder, and by the only database it has", async () => {
+    const wt = worktree("grok-7", "--detach");
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_wt_grok_7", state: "undecided" });
+    await give(wt, "app_dev_wt_grok_7");
+    expect(await settled(wt)).toMatchObject({ dbName: "app_dev_wt_grok_7", state: "own" });
+    // The database goes with the worktree to the branch that is made there.
+    git(wt, "switch", "-q", "-c", "feat");
+    expect(await settled(wt)).toMatchObject({ dbName: "app_dev_wt_grok_7", state: "own" });
+  });
+
+  it("is refused when it can't be told which database is meant", async () => {
+    const wt = worktree("one");
+    await give(wt, "app_dev_one");
+    git(wt, "switch", "-q", "-c", "two");
+    await give(wt, "app_dev_two");
+    git(wt, "switch", "-q", "--detach");
+    await expect(settleCheckout(ctx, wt)).rejects.toThrow("has several databases (app_dev_one, app_dev_two)");
+    await expect(judged(wt)).rejects.toThrow("has several databases");
+  });
+
+  it("is refused the database of another worktree whose branch makes the same name", async () => {
+    await give(worktree("a", "-b", "feat/x"), "app_dev_feat_x");
+    const other = worktree("b", "-b", "feat-x");
+    await expect(settleCheckout(ctx, other)).rejects.toThrow("it belongs to the worktree at");
+    await expect(judged(other)).rejects.toThrow("it belongs to the worktree at");
+  });
+});
+
+describe("the primary checkout", () => {
+  it("works on the base, on whatever branch, also when a database has the name that branch would give one", async () => {
+    database("app_dev_feature");
+    expect(await settled(repo)).toEqual({ dbName: null, state: "primary" });
+    git(repo, "switch", "-q", "-c", "feature");
+    expect(await settled(repo)).toEqual({ dbName: null, state: "primary" });
+    git(repo, "switch", "-q", "--detach");
+    expect(await settled(repo)).toEqual({ dbName: null, state: "primary" });
+    expect(config()).not.toContain("branchkit");
+  });
+
+  it("uses the database that was recorded for its branch, and is undecided when that is gone", async () => {
+    git(repo, "switch", "-q", "-c", "feature");
+    await recordBranchDb(repo, "feature", [], "app_dev_feature");
+    expect(await settled(repo)).toEqual({ dbName: "app_dev_feature", state: "undecided" });
+    await give(repo, "app_dev_feature");
+    expect(await settled(repo)).toMatchObject({ dbName: "app_dev_feature", state: "own" });
+    git(repo, "switch", "-q", "main");
+    expect(await settled(repo)).toMatchObject({ state: "primary" });
+    git(repo, "switch", "-q", "feature");
+    await forgetBranchDb(repo, "feature");
+    expect(await settled(repo)).toMatchObject({ state: "primary" });
+  });
+
+  it("goes with a renamed branch, and not with a copy of that, from the first command on either", async () => {
+    const A = "app_dev_feature_a";
+    git(repo, "switch", "-q", "-c", "feature/a");
+    await recordBranchDb(repo, "feature/a", [], A);
+    await give(repo, A);
+    git(repo, "branch", "-m", "feature/login");
+    git(repo, "branch", "-c", "copy");
+    const holders = async (): Promise<string[]> => holdersOf(A, (await readWorktreeIdentity(repo)).records);
+    expect(await holders()).toEqual(["feature/login", "copy"]);
+
+    expect(await settleCheckout(ctx, repo)).toMatchObject({ dbName: A, renamedFrom: "feature/a" });
+    const { worktreeToken = "", ...link } = pg.comments.get(A) ?? {};
+    expect(link).toMatchObject({ worktreeBranch: "feature/login", worktreeBranchId: worktreeToken });
+    expect(await holders()).toEqual(["feature/login"]);
+    expect(git(repo, "config", "--get-regexp", "branchkitdb")).toBe(`branch.feature/login.branchkitdb ${A} feature/login`);
+  });
+});
+
+describe("what a command that acts on a checkout records", () => {
+  const ID = /^br_[a-z2-7]{12}@.+\/repo\/\.git$/;
+
+  it("is a token, and an id only for a branch that has a database", async () => {
+    const wt = worktree("feat");
+    const { identity } = await settleCheckout(ctx, wt);
+    expect(readFileSync(identity.tokenFile, "utf8").trim()).toBe(identity.token);
+    expect(identity.repo).toBe(`${readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8").trim()}@${join(repo, ".git")}`);
+    expect(config()).not.toContain("branchkitid");
+
+    // Linked on a detached HEAD: it goes with the worktree, whatever branch that is on.
+    database("app_dev_feat", { worktreeToken: identity.token ?? "" });
+    expect(await settled(wt)).toMatchObject({ state: "own" });
+    expect(config()).not.toContain("branchkitid");
+  });
+
+  it("is the link of a database that a removed worktree or an older version left", async () => {
+    const wt = worktree("feat");
+    database("app_dev_feat", { clonedAt: "2026-01-01T00:00:00.000Z", worktreeRemovedAt: "2026-01-02T00:00:00.000Z" });
+    await settled(wt);
+    const { token } = await readWorktreeIdentity(wt);
+    const linked = pg.comments.get("app_dev_feat") ?? {};
+    expect(linked).toMatchObject({
+      clonedAt: "2026-01-01T00:00:00.000Z",
+      worktreeBranchId: expect.stringMatching(ID),
+      worktreeToken: token,
+    });
+    expect(linked).not.toHaveProperty("worktreeRemovedAt");
+
+    const { worktreeBranchId, ...older } = linked;
+    database("app_dev_feat", older);
+    await settled(wt);
+    expect(pg.comments.get("app_dev_feat")).toMatchObject({ worktreeBranchId });
+  });
+
+  it("is nothing when the id can't be put on the database, or git's folder can't be written: the database is still found", async () => {
+    const wt = worktree("feat");
+    await give(wt, "app_dev_feat");
+    const { worktreeBranchId: _, ...older } = pg.comments.get("app_dev_feat") ?? {};
+    database("app_dev_feat", older);
+    pg.failCommentDbs.add("app_dev_feat");
+    expect(await settled(wt)).toMatchObject({ dbName: "app_dev_feat", state: "own" });
+
+    const sandboxed = worktree("other");
+    database("app_dev_other", {});
+    const adminDir = join(repo, ".git", "worktrees", "other");
+    chmodSync(adminDir, 0o500);
+    try {
+      expect(await settled(sandboxed)).toMatchObject({ dbName: "app_dev_other", state: "own" });
+      expect(pg.comments.get("app_dev_other")).toEqual({});
+    } finally {
+      chmodSync(adminDir, 0o700);
+    }
+  });
+});
+
+it("usedDb: its own database, the base when it works on that, and none while that is undecided", () => {
+  expect(usedDb({ dbName: "app_dev_a", renamedFrom: null, state: "own" }, NAMING)).toBe("app_dev_a");
+  expect(usedDb({ dbName: "app_dev_a", state: "base" }, NAMING)).toBe("app_development");
+  expect(usedDb({ dbName: null, state: "primary" }, NAMING)).toBe("app_development");
+  expect(usedDb({ dbName: "app_dev_a", state: "undecided" }, NAMING)).toBeNull();
+});
+
+describe("findBranchDb", () => {
+  const find = (branch: string, own?: string) => findBranchDb(ctx, repo, branch, own);
+
+  it("finds the database of a branch in a worktree, also under the name it had before", async () => {
+    const wt = worktree("feat");
+    await give(wt, "app_dev_feat");
+    git(wt, "branch", "-m", "login");
+    expect(await find("login")).toEqual({ branches: ["login"], dbName: "app_dev_feat", exists: true, isPrimary: false, path: wt });
+    expect(await find("login", "app_dev_feat")).toMatchObject({ branches: [] });
+    expect(await find("app_dev_feat")).toMatchObject({ dbName: "app_dev_feat", exists: true, path: wt });
+    // The old name of a renamed branch, used again.
+    git(repo, "branch", "feat");
+    expect(await find("feat")).toMatchObject({ dbName: "app_dev_feat", exists: false });
+  });
+
+  it("finds that of a branch without a worktree, and says so of one that has none", async () => {
+    git(repo, "switch", "-q", "-c", "feature");
+    expect(await find("feature")).toMatchObject({ dbName: "app_dev_feature", exists: false, isPrimary: true });
+    await recordBranchDb(repo, "feature", [], "app_dev_feature");
+    await give(repo, "app_dev_feature");
+    git(repo, "switch", "-q", "main");
+    expect(await find("feature")).toEqual({
+      branches: ["feature"],
+      dbName: "app_dev_feature",
+      exists: true,
+      isPrimary: false,
+      path: null,
+    });
+    expect(await find("nothing")).toMatchObject({ branches: ["feature"], dbName: "app_dev_nothing", exists: false });
+  });
+
+  it("does not take the database of a branch whose name makes the same one", async () => {
+    const wt = worktree("a", "-b", "feat/x");
+    await give(wt, "app_dev_feat_x");
+    git(repo, "branch", "feat-x");
+    expect(await find("feat-x")).toMatchObject({ dbName: "app_dev_feat_x", exists: false });
+    // A worktree without a branch is there by its database's name.
+    git(wt, "switch", "-q", "--detach");
+    expect((await find("nothing")).branches).toEqual(["app_dev_feat_x"]);
+  });
+});
+
+describe("the desktop app's lookups", () => {
+  /** The server with only these databases. */
+  function catalog(dbs: Array<{ meta: DbMeta; name: string }>): FakePg {
+    const server = new FakePg();
+    for (const { meta, name } of dbs) {
+      server.dbs.add(name);
+      server.comments.set(name, meta as Record<string, string>);
+    }
+    return server;
+  }
+
+  it("listedWorktreeDb follows the link of a listed worktree, and has none when another holds its name", async () => {
+    const a = join(dir, "a");
+    const b = join(dir, "b");
+    git(repo, "worktree", "add", "-q", a, "-b", "renamed");
+    git(repo, "worktree", "add", "-q", b, "-b", "feat");
+    const ta = (await ensureWorktreeToken(await readWorktreeIdentity(a))).token;
+    const tb = (await ensureWorktreeToken(await readWorktreeIdentity(b))).token;
+    const worktrees = await listWorktreesWithTokens(repo);
+    const dbs = [
+      { meta: { worktreeBranch: "gone", worktreeToken: ta as string }, name: "app_dev_feat" },
+      { meta: { worktreeBranch: "feat", worktreeToken: tb as string }, name: "app_dev_other" },
+    ];
+    const target = (path: string) => worktrees.find((w) => w.path === path) as (typeof worktrees)[number];
+    expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(a))).toBe("app_dev_feat");
+    expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(b))).toBe("app_dev_other");
+    expect(
+      await listedWorktreeDb(
+        catalog([]),
+        NAMING,
+        worktrees.map((w) => ({ ...w, token: null })),
+        target(b)
+      )
+    ).toBe("app_dev_feat");
+  });
+
+  it("listedWorktreeDb finds a renamed branch's database while no worktree has a token", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
+    const dbs = [{ meta: (await worktreeLinkAt(wt, [], "app_dev_feat")) as DbMeta, name: "app_dev_feat" }];
+    git(repo, "worktree", "remove", wt);
+    git(repo, "branch", "-m", "feat", "login");
+    git(repo, "worktree", "add", "-q", wt, "login");
+    const worktrees = await listWorktreesWithTokens(repo);
+    const target = worktrees.find(({ path }) => path === wt) as (typeof worktrees)[number];
+    expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target)).toBe("app_dev_feat");
+  });
+
+  it("worktreeLinkState never throws, and reports no token outside a repo", async () => {
+    const state = await worktreeLinkState(join(dir, "nope"));
+    expect(state.identity.token).toBeNull();
+    expect(state.context.liveWorktrees.size).toBe(0);
+    expect(await listLocalBranches(join(dir, "nope"))).toBeUndefined();
+  });
+
+  it("worktreeDbAt gives the link to record, but not for an explicit branch override", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
+    const project = { connector: catalog([]), naming: NAMING };
+    expect(await worktreeDbAt(project, wt, "feat")).toMatchObject({ dbName: "app_dev_feat", link: { worktreeBranch: "feat" } });
+    expect(await worktreeDbAt(project, wt, "feat", { override: "other" })).toEqual({ dbName: "app_dev_other", link: null });
+  });
+
+  it("tells detached worktrees in folders of the same name apart, also when a command only looks", async () => {
+    const [first, second] = [worktree(join("a", "app"), "--detach"), worktree(join("b", "app"), "--detach")];
+    await give(first, "app_dev_wt_app");
+    expect(await judged(second)).toMatchObject({ state: "undecided" });
+    expect(await settled(second)).toMatchObject({ state: "undecided" });
+    expect(await settled(first)).toMatchObject({ dbName: "app_dev_wt_app", state: "own" });
+  });
+
+  it("listedWorktreeDb returns null for a detached worktree while nothing is linked", async () => {
+    const target = { branch: null, head: "x", isMain: false, path: "/w/d" };
+    expect(await listedWorktreeDb(catalog([]), NAMING, [target], target)).toBeNull();
+  });
+});

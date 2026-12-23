@@ -1,12 +1,19 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import type { LocalBranches } from "@branchkit/core/branch-id";
+import { formatSize } from "@branchkit/core/format-size";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
 import type { Doubt } from "@branchkit/core/orphans";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assignWorktreeDbs, type DbWithMeta } from "@branchkit/core/worktree-link";
-import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "@branchkit/core/worktree-migrations";
+import {
+  basePendingMigrations,
+  mainCheckoutDrift,
+  type MigrationReference,
+  readMigrationStatus,
+  snapshotDrift,
+} from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
   findSlugCollisions,
@@ -41,6 +48,8 @@ export interface TopologyDeps {
   connector: PgConnector;
   /** The repo's default branch ref, resolved once per build and passed to every worktree. */
   getDefaultBranchRef(worktreePath: string): Promise<string | null>;
+  /** What to go by instead of the primary checkout's files; asked only while its branch has a database of its own. */
+  getMainBranch?(mainWorktreePath: string): Promise<MigrationReference["mainBranch"]>;
   /** FETCH_HEAD mtime (epoch ms) — how fresh the origin-tracking state is; null when never fetched. */
   getLastFetchAt(repoDir: string): Promise<number | null>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
@@ -58,17 +67,7 @@ export interface TopologyDeps {
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes) {
-    return "0 B";
-  }
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / 1024 ** exponent;
-  return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-}
-
-async function snapshotDrift(
+async function readSnapshotDrift(
   deps: TopologyDeps,
   baseApplied: string[] | null,
   snapshotExists: boolean,
@@ -78,31 +77,7 @@ async function snapshotDrift(
     return null;
   }
   const snapshotApplied = await deps.adapter.listAppliedMigrations(deps.connector, deps.naming.snapshotDbName, journalDirs);
-  if (snapshotApplied === null) {
-    return null;
-  }
-  return {
-    ahead: missingFrom(baseApplied, snapshotApplied).length,
-    behind: missingFrom(snapshotApplied, baseApplied).length,
-  };
-}
-
-interface MigrationStatusInput {
-  dbExists: boolean;
-  dbName: string;
-  journalDirs: readonly string[] | undefined;
-  mainOnDisk: string[];
-  originMigrations: string[] | undefined;
-  worktreeOnDisk: string[];
-}
-
-async function migrationStatusFor(
-  deps: TopologyDeps,
-  { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }: MigrationStatusInput
-): Promise<MigrationStatus> {
-  const applied = dbExists ? await deps.adapter.listAppliedMigrations(deps.connector, dbName, journalDirs) : null;
-  const assessment = assessMigrationStatus({ applied, dbExists, mainOnDisk, originMigrations, worktreeOnDisk });
-  return { ...assessment, guarded: deps.adapter.guardsPromote };
+  return snapshotApplied && snapshotDrift(baseApplied, snapshotApplied);
 }
 
 /**
@@ -181,11 +156,14 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     mainWorktree ? deps.getLastFetchAt(mainWorktree.path) : Promise.resolve(null),
   ]);
 
+  // Its files are what base goes by, unless its branch has a database of its own.
+  const mainToken = listed.find((wt) => wt.isMain)?.token ?? null;
+
   // Stage 2.5: snapshot drift (uses pre-fetched baseApplied, same journalDirs as the
   // base fetch so both lists live in one namespace) + default-branch migrations
   // (adapter-owned, reads committed state via git, not the filesystem).
-  const [drift, defaultBranchMigrations] = await Promise.all([
-    snapshotDrift(deps, baseApplied, Boolean(snapshotDb), baseJournalDirs),
+  const [drift, defaultBranchMigrations, mainBranch] = await Promise.all([
+    readSnapshotDrift(deps, baseApplied, Boolean(snapshotDb), baseJournalDirs),
     baseRef && mainWorktree
       ? deps.adapter.listMigrationsOnRef(
           { listTreeDirectories: deps.listTreeDirectories, readTreeFile: deps.readTreeFile },
@@ -193,6 +171,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
           baseRef
         )
       : Promise.resolve([] as string[]),
+    mainWorktree && mainToken !== null ? deps.getMainBranch?.(mainWorktree.path) : undefined,
   ]);
 
   // Base migration status: pending = committed on the default branch but not applied.
@@ -214,6 +193,8 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     originKnown && baseRef
       ? { defaultBranch: baseRef, drift: mainCheckoutDrift(mainOnDisk, defaultBranchMigrations), lastFetchedAt }
       : null;
+
+  const reference: MigrationReference = { mainBranch, mainOnDisk, mainWorktreePath: mainWorktree?.path ?? null, originMigrations };
 
   const makeBaseLike = (db: CatalogDb, nodeDrift: SnapshotDrift | null, dataFreshness: SnapshotDataFreshness | null): BaseLikeNode => ({
     collationMismatch: detectCollationMismatch(db.recordedCollversion, db.actualCollversion),
@@ -284,12 +265,11 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       const dbName = dbByWorktreePath.get(wt.path) ?? (byName.has(derived) ? "" : derived);
       const db = dbName ? byName.get(dbName) : undefined;
       const dbExists = Boolean(db);
-      const worktreeOnDisk = await deps.adapter.listOnDiskMigrations(wt.path);
-      const journalDirs = mainWorktree ? [wt.path, mainWorktree.path] : [wt.path];
-      const [migrations, gitInfo] = await Promise.all([
-        migrationStatusFor(deps, { dbExists, dbName, journalDirs, mainOnDisk, originMigrations, worktreeOnDisk }),
+      const [assessment, gitInfo] = await Promise.all([
+        readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbExists ? dbName : null, wt.path, reference),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
+      const migrations: MigrationStatus = { ...assessment, guarded: deps.adapter.guardsPromote };
       const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);
       const collisionGroup = wt.branch ? slugCollisions.get(devDbNameForBranch(wt.branch, deps.naming)) : undefined;
 

@@ -87,6 +87,13 @@ describe("worktreeMigrationDiff", () => {
     expect(adapter.journalDirsByDb.app_dev_wt_feature).toEqual(["/repo/wt-feature", "/repo"]);
   });
 
+  it("goes by the main branch while the primary checkout's files are another branch's", async () => {
+    const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
+    const getOriginMigrations = () => Promise.resolve({ mainBranch: { migrations: ["m1"], name: "main" }, migrations: null });
+    const { migrations } = await worktreeMigrationDiff({ ...deps(adapter), getOriginMigrations }, "/repo/wt-feature");
+    expect(migrations.map((m) => [m.migration, m.relation])).toEqual([["m2", "ahead"]]);
+  });
+
   it("returns an empty diff for a detached-HEAD worktree", async () => {
     const worktrees: WorktreeInfo[] = [
       { path: "/repo", branch: "main", isMain: true, head: "aaa" },
