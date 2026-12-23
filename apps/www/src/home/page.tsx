@@ -163,12 +163,6 @@ function Start() {
           Starts your app on the branch’s database.
         </Card>
       </ul>
-      <div className="cell row">
-        <p>
-          <b>No worktrees?</b> Run <code>branchkit hook install</code> once. When you switch branches, your env file then points to the
-          right database.
-        </p>
-      </div>
     </Section>
   );
 }
