@@ -57,9 +57,16 @@ export function ProjectOverview({
       <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-2">
         <BaseOverviewCard busy={busy} graph={graph} naming={naming} onAction={onAction} onSelect={onSelect} reachable={reachable} />
         <SnapshotOverviewCard busy={busy} graph={graph} naming={naming} onAction={onAction} onSelect={onSelect} reachable={reachable} />
-        {graph.orphans.length > 0 || !reachable ? (
+        {graph.orphans.length > 0 || graph.unclaimed.length > 0 || !reachable ? (
           <Card className="@2xl:col-span-2" variant="inset">
-            <OrphansDetail busy={busy} onAction={onAction} onSetProtected={onSetProtected} orphans={graph.orphans} reachable={reachable} />
+            <OrphansDetail
+              busy={busy}
+              onAction={onAction}
+              onSetProtected={onSetProtected}
+              orphans={graph.orphans}
+              reachable={reachable}
+              unclaimed={graph.unclaimed}
+            />
           </Card>
         ) : null}
       </div>

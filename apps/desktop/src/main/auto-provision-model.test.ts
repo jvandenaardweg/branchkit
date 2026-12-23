@@ -46,6 +46,7 @@ function graph(overrides: Partial<TopologyGraph> = {}): TopologyGraph {
     baseMigrationStatus: null,
     mainCheckoutStatus: null,
     orphans: [],
+    unclaimed: [],
     reachable: true,
     snapshot: {
       collationMismatch: null,

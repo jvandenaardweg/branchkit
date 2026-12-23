@@ -141,8 +141,7 @@ describe("command routing", () => {
   });
 
   it("routes list / orphans / sweep / refresh / backup and its subcommands", async () => {
-    const porcelain = "worktree /repo\nbranch refs/heads/main\n\n";
-    const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": porcelain } });
+    const { deps, pg } = fakeDeps({ leftOver: { app_wt_gone: null } });
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     pg.dbs.add("app_dev_bak_20260101000000");

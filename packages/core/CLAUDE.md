@@ -62,7 +62,7 @@ promote-safety verdict that differs from what the actual DB operations do.
   a branch has a database of its own once `branch.<name>.branchkitdb` names it, and its id is the token. `holdersOf` tells
   that branch from one that only got the record from `git branch -c`.
 - `orphans.ts` — `judgeOrphans`, which databases may be dropped together without a look at each (the CLI's
-  `prune`): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
+  `prune`, and what its `tree` calls an orphan): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
   In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).

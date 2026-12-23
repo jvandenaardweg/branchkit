@@ -4,6 +4,7 @@
  * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
  */
 import { branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
+import type { Doubt } from "@branchkit/core/orphans";
 import {
   type MigrationStatus,
   migrationPillLabel,
@@ -13,13 +14,7 @@ import {
 } from "@branchkit/core/promote-presentation";
 import { type SnapshotDataFreshness, snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assignWorktreeDbs } from "@branchkit/core/worktree-link";
-import {
-  findOrphanDbNames,
-  isBackupDbName,
-  isWorktreeCloneDbName,
-  type NamingConfig,
-  parseBackupTimestamp,
-} from "@branchkit/core/worktree-naming";
+import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
 
 import { cut, type Paint, painter, takeEnd, takeStart, textWidth } from "./text-width";
@@ -48,6 +43,8 @@ export interface TreeDb {
   checkpoint: string | null;
   /** The database the worktree this command runs in works on. */
   current: boolean;
+  /** A branch database no worktree here uses, but that may still be in use, by another clone for one. Null for any other. */
+  doubt: Doubt | null;
   /** The snapshot only: whether base has data written since it was taken. Null for every other role. */
   freshness: SnapshotDataFreshness | null;
   /** Provenance: the database it was copied from, even when that one is gone. */
@@ -57,7 +54,7 @@ export interface TreeDb {
   /** Null when there is nothing to compare: no worktree, or no migration tool. */
   migrations: MigrationStatus | null;
   name: string;
-  /** A branch database no live worktree claims. */
+  /** A branch database whose worktree or branch is gone for certain, as `prune` judges it. */
   orphan: boolean;
   /** The database it is drawn under — always one in the tree, or null for base. */
   parent: string | null;
@@ -79,6 +76,8 @@ export interface TreeInput {
   currentDb: string | null;
   /** The invoking worktree's root, to mark its row when it has no database. */
   herePath?: string;
+  /** The databases no worktree here uses: null for one that is left over for certain, else why that can't be said. */
+  leftOver?: ReadonlyMap<string, Doubt | null>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
   localBranches?: LocalBranches;
   naming: NamingConfig;
@@ -127,26 +126,27 @@ function resolveParents(branches: TreeDb[], root: string): void {
   }
 }
 
-export function buildTree({ catalog, checkpoints, currentDb, herePath, localBranches, naming, sharing, worktrees }: TreeInput): TreeDb[] {
+export function buildTree({
+  catalog,
+  checkpoints,
+  currentDb,
+  herePath,
+  leftOver,
+  localBranches,
+  naming,
+  sharing,
+  worktrees,
+}: TreeInput): TreeDb[] {
   const listed = worktrees.map((w) => ({ ...w, token: w.token ?? null }));
   const worktreeByDb = new Map(
     [...assignWorktreeDbs(listed, catalog, naming, localBranches)].map(([dbName, { branch, path }]) => [dbName, { branch, path }] as const)
-  );
-  const liveBranches = worktrees.flatMap((w) => (w.branch === null ? [] : [w.branch]));
-  const liveTokens = new Set(listed.flatMap((w) => (w.token === null ? [] : [w.token])));
-  const orphans = new Set(
-    findOrphanDbNames(
-      catalog.map((db) => db.name),
-      liveBranches,
-      naming,
-      { liveTokens, localBranches, metas: catalog.map((db) => [db.name, db.meta] as const) }
-    )
   );
   const row = (name: string, role: TreeDb["role"], fields: Partial<TreeDb>): TreeDb => ({
     at: null,
     branch: null,
     checkpoint: null,
     current: name === currentDb,
+    doubt: null,
     freshness: null,
     snapshotDrift: null,
     from: null,
@@ -186,17 +186,21 @@ export function buildTree({ catalog, checkpoints, currentDb, herePath, localBran
 
   const branches = catalog
     .filter((db) => isWorktreeCloneDbName(db.name, naming) && !db.meta.shadowOf)
-    .map((db) =>
-      row(db.name, "branch", {
+    .map((db) => {
+      const branch = branchOfPrimary(db.name, db.meta, localBranches) ?? null;
+      const worktree = worktreeByDb.get(db.name);
+      const isUsed = worktree !== undefined || branch !== null;
+      return row(db.name, "branch", {
         at: db.meta.clonedAt ?? null,
-        branch: branchOfPrimary(db.name, db.meta, localBranches) ?? null,
+        branch,
+        doubt: isUsed ? null : (leftOver?.get(db.name) ?? null),
         from: db.meta.clonedFrom ?? null,
-        orphan: orphans.has(db.name),
+        orphan: !isUsed && leftOver?.get(db.name) === null,
         pinned: Boolean(db.meta.protectedAt),
         sizeBytes: db.sizeBytes,
-        ...worktreeByDb.get(db.name),
-      })
-    )
+        ...worktree,
+      });
+    })
     .sort((a, b) => Number(a.orphan) - Number(b.orphan) || a.name.localeCompare(b.name));
   resolveParents(branches, root);
 
@@ -290,7 +294,7 @@ function glyph(db: TreeDb): { char: string; style: Style } {
     case "worktree":
       return { char: "○", style: db.usesBase ? "yellow" : "dim" };
     default:
-      return db.orphan ? { char: "○", style: "dim" } : { char: "●", style: "green" };
+      return db.orphan || db.doubt ? { char: "○", style: "dim" } : { char: "●", style: "green" };
   }
 }
 
@@ -303,8 +307,8 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
     backup: ["backup", age],
     base: ["base", db.branch, path, db.sizeBytes === null && "database not found"],
     branch: [
-      db.orphan ? "no worktree" : db.branch,
-      db.orphan ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
+      db.orphan ? "no worktree" : db.doubt ? "no worktree here" : db.branch,
+      db.orphan || db.doubt ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
       db.pinned && "pinned",
     ],
@@ -340,6 +344,9 @@ function status(db: TreeDb): { style: Style; text: string } | null {
   }
   if (db.orphan) {
     return { style: "magenta", text: "orphan" };
+  }
+  if (db.doubt) {
+    return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : "unclear" };
   }
   if (db.role === "snapshot") {
     const sync = snapshotSync(db);

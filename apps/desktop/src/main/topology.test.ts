@@ -91,6 +91,7 @@ function deps(
       throwOnList
         ? Promise.reject(new Error("Could not connect to Postgres at localhost:5432 — is the database running?"))
         : Promise.resolve(databases),
+    leftOver: () => Promise.resolve(new Map()),
     listWorktrees: () => Promise.resolve(worktrees),
     getDefaultBranchRef: () => Promise.resolve(null),
     getLastFetchAt: () => Promise.resolve(null),
@@ -101,6 +102,8 @@ function deps(
     ...rest,
   };
 }
+
+const GONE: TopologyDeps["leftOver"] = () => Promise.resolve(new Map([["app_dev_wt_gone", null]]));
 
 const WORKTREES: WorktreeInfo[] = [
   { path: "/repo", branch: "main", isMain: true, head: "aaa" },
@@ -133,7 +136,7 @@ describe("buildTopology", () => {
       { branch: "jordy/eng-42", head: "bbb", isMain: false, path: "/repo/wt-a", token: "wt_aaaaaaaaaaaa" },
     ];
 
-    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, leftOver: GONE, worktrees }));
 
     expect(graph.worktrees.map((wt) => [wt.branch, wt.dbName, wt.dbExists])).toEqual([["jordy/eng-42", "app_dev_wt_jordy_abc", true]]);
     expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_gone"]);
@@ -296,7 +299,7 @@ describe("buildTopology", () => {
     await expect(promise).resolves.toMatchObject({ reachable: true });
   });
 
-  it("surfaces dev databases no live worktree claims as orphans", async () => {
+  it("surfaces databases that are left over as orphans", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
@@ -320,7 +323,7 @@ describe("buildTopology", () => {
     ];
     const adapter = new FakeAdapter({}, {});
 
-    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+    const graph = await buildTopology(deps({ adapter, databases, leftOver: GONE, worktrees: WORKTREES }));
 
     expect(graph.orphans).toHaveLength(1);
     expect(graph.orphans[0]).toEqual({
@@ -332,41 +335,47 @@ describe("buildTopology", () => {
     });
   });
 
-  it("does not report a database claimed by the main worktree's branch as an orphan", async () => {
-    const databases: CatalogDb[] = [
-      { name: "app_dev_wt_main", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-    ];
-    const adapter = new FakeAdapter({}, {});
+  it("lists a database that may still be in use apart, and none that a worktree here has or git can't judge", async () => {
+    const row = (name: string): CatalogDb => ({
+      actualCollversion: null,
+      comment: null,
+      connections: 0,
+      name,
+      recordedCollversion: null,
+      sizeBytes: 1,
+    });
+    const databases = ["app_dev", "app_dev_wt_feature", "app_dev_wt_gone", "app_dev_wt_theirs"].map(row);
+    const graphFor = (leftOver: TopologyDeps["leftOver"]) =>
+      buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, leftOver, worktrees: WORKTREES }));
 
-    const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+    const graph = await graphFor(() =>
+      Promise.resolve(
+        new Map([
+          ["app_dev_wt_feature", null],
+          ["app_dev_wt_gone", null],
+          ["app_dev_wt_theirs", { message: "made for a worktree of another clone: /x", reason: "clone" as const }],
+        ])
+      )
+    );
+    expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_gone"]);
+    expect(graph.unclaimed.map((o) => [o.name, o.doubt])).toEqual([["app_dev_wt_theirs", "made for a worktree of another clone: /x"]]);
 
-    expect(graph.orphans).toEqual([]);
+    const unknown = await graphFor((dbs) =>
+      Promise.resolve(new Map(dbs.map((db) => [db.name, { message: "git failed", reason: "unknown" as const }])))
+    );
+    expect([unknown.orphans, unknown.unclaimed]).toEqual([[], []]);
   });
 
-  it("keeps a slug-collision database claimed while either branch lives", async () => {
-    const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-    ];
-    const worktrees: WorktreeInfo[] = [
-      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
-      { path: "/repo/wt-a", branch: "feature/foo", isMain: false, head: "bbb" },
-    ];
-    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
-
-    expect(graph.orphans).toEqual([]);
-  });
-
-  it("lets a detached-HEAD worktree claim nothing", async () => {
+  it("does not ask git about the databases while each has a worktree", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
-    const worktrees: WorktreeInfo[] = [
-      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
-      { path: "/repo/wt-feature", branch: null, isMain: false, head: "bbb" },
-    ];
-    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+    const leftOver = (): never => {
+      throw new Error("asked");
+    };
+    const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, leftOver, worktrees: WORKTREES }));
 
-    expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_feature"]);
+    expect(graph.orphans).toEqual([]);
   });
 
   it("reports no orphans when Postgres is unreachable", async () => {

@@ -171,7 +171,7 @@ export interface BackupNode {
   sizeLabel: string;
 }
 
-/** A worktree-clone database whose worktree no longer exists. */
+/** A worktree-clone database whose worktree or branch is gone for certain. */
 export interface OrphanNode {
   connectionString: string;
   /** Active connections; the drop UI warns these will be terminated. */
@@ -180,6 +180,12 @@ export interface OrphanNode {
   meta: DbMeta;
   name: string;
   sizeLabel: string;
+}
+
+/** A worktree-clone database no worktree of this clone uses, but that may still be in use: never swept, dropped only by hand. */
+export interface UnclaimedNode extends OrphanNode {
+  /** Why nobody can say that it is left over. */
+  doubt: string;
 }
 
 export interface WorktreeNode {
@@ -245,7 +251,7 @@ export interface TopologyGraph {
   error?: string;
   /** Main checkout vs origin drift; null when origin state is unresolvable or untracked. */
   mainCheckoutStatus: MainCheckoutStatus | null;
-  /** Dev databases no live worktree claims (empty when unreachable). */
+  /** Databases that are left over for certain (empty when unreachable). */
   orphans: OrphanNode[];
   /** Last app-run fetch attempt, merged in by topology-service; absent from raw buildTopology output. */
   originFetch?: OriginFetchAttempt | null;
@@ -254,6 +260,8 @@ export interface TopologyGraph {
   snapshot: BaseLikeNode | null;
   /** Live snapshot-rebuild state, merged in by topology-service; absent from raw buildTopology output. */
   snapshotState?: SnapshotRunState | null;
+  /** Databases no worktree here uses, but another clone may, for one (empty when unreachable). */
+  unclaimed: UnclaimedNode[];
   worktrees: WorktreeNode[];
 }
 
@@ -304,6 +312,8 @@ export type ActionKind =
   | "sweepOrphans";
 
 export interface ActionRequest {
+  /** dropOrphan only: the user was told why the database may still be in use, and wants it dropped anyway. */
+  acceptDoubt?: boolean;
   /** Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. */
   dbName?: string;
   kind: ActionKind;

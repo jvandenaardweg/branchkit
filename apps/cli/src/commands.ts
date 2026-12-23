@@ -36,6 +36,7 @@ import {
   settleCheckout,
   usedDb,
 } from "@branchkit/node/checkout";
+import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
@@ -896,9 +897,10 @@ export async function placeTree(
   const { naming, worktreePath } = context;
   const sharing = onSharedBase(worktrees);
   const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
-  const [checkout, main] = await Promise.all([
+  const [checkout, main, leftOver] = await Promise.all([
     listedCheckout(worktreePath, { dbs: rows, links: linkContextOf(worktrees, localBranches), naming }),
     mainBranch(context),
+    leftOverDbs(context.mainWorktreeRoot, naming, rows, (path) => tilde(path, homedir())),
   ]);
   const currentDb = listedDb(checkout, naming);
   const branch = checkout?.state === "primary" ? checkout.identity.branch : null;
@@ -907,6 +909,7 @@ export async function placeTree(
     checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
     currentDb,
     herePath: context.worktreePath,
+    leftOver,
     localBranches,
     naming: context.naming,
     sharing,

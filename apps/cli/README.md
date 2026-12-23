@@ -433,7 +433,9 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 ```
 
 `tree` uses the same migration verdicts as the desktop app. A fork whose source was
-dropped moves up under the snapshot, marked `forked from …`. Colour is for terminals
+dropped moves up under the snapshot, marked `forked from …`. An `orphan` is a database whose worktree or branch is
+gone for certain, as `prune` judges it. One that no worktree here uses, but that may still be in use, says `other clone`
+or `unclear`: in `branchkit` its details say why, and so does the question before a drop. Colour is for terminals
 only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
 
 Two guards keep a zero-config tool from surprising you (both exit 2):
@@ -452,7 +454,7 @@ and the same token into the database's provenance, with the clone it is of (an i
 `.git/branchkit-repo-id`, and its path). A branch rename or a `git worktree move`
 keeps the database (`new` says so: "its branch was renamed from …"), while switching the
 worktree to another branch that still exists gives that branch its own database; removing the worktree
-deletes the token, which is how `tree` knows the database is an orphan. Databases made before
+deletes the token, which is how `tree` and `prune` know the database is an orphan. Databases made before
 links existed, and what a removed worktree on the same branch left, are picked up by their
 branch-derived name and linked by the next command that uses them.
 

@@ -18,6 +18,7 @@ import type { Io } from "./commands";
 import { runCli } from "./program";
 import type { Orphan, Skipped } from "./prune";
 import { systemPgMajor } from "./testing/system-pg";
+import type { TreeDb } from "./tree";
 
 interface Result {
   dropped: Array<{ checkpoints: string[]; name: string }>;
@@ -206,6 +207,19 @@ suite("prune against a real Postgres", () => {
     const client = new Client({ application_name: "my app", connectionString: uriFor("shop_dev_busy") });
     await client.connect();
     const before = await branchDbs();
+
+    // `tree`, and so the interactive view, calls one an orphan only where `prune` finds its worktree gone.
+    const tree = JSON.parse((await cli(["tree", "--json", "--worktree", repo])).out) as { databases: TreeDb[] };
+    const rows = tree.databases.filter(({ role }) => role === "branch");
+    expect(Object.fromEntries(rows.map(({ doubt, name, orphan }) => [name, orphan ? "orphan" : doubt?.reason]))).toEqual({
+      shop_dev_busy: "orphan",
+      shop_dev_deleted: "unpruned",
+      shop_dev_early: "older",
+      shop_dev_handmade: "unlinked",
+      shop_dev_moved: "clone",
+      shop_dev_pinned: "orphan",
+      shop_dev_theirs: "clone",
+    });
 
     const result = await prune("--yes");
 
