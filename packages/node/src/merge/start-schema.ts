@@ -60,14 +60,27 @@ async function noteMigrated(client: Client, before: ColumnId[]): Promise<void> {
   }
 }
 
-/** Runs one migration, and notes that in the same transaction. */
+/** SQLSTATEs of what can't be in a transaction: a VACUUM, or a COMMIT inside a DO. */
+const NEEDS_NO_TRANSACTION = new Set(["25001", "2D000"]);
+
+/** Runs one migration, and notes that in the same transaction where that is possible. */
 async function runMigration(client: Client, name: string, sql: string): Promise<void> {
   const before = await queryRows<ColumnId>(client, COLUMNS_SQL);
   // Without CONCURRENTLY, which can't be in a transaction: nobody else uses this copy.
   const script = sql.replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
   const hasOwnTransactions = splitSqlStatements(script).some((statement) => /^(BEGIN|START\s+TRANSACTION|COMMIT|END)\b/i.test(statement));
-  await client.query(hasOwnTransactions ? script : `BEGIN;\n${script}`);
-  if (hasOwnTransactions) {
+  let isOpen = !hasOwnTransactions;
+  try {
+    await client.query(isOpen ? `BEGIN;\n${script}` : script);
+  } catch (error) {
+    if (!(isOpen && NEEDS_NO_TRANSACTION.has(String((error as { code?: unknown }).code)))) {
+      throw error;
+    }
+    await client.query("ROLLBACK");
+    await client.query(script);
+    isOpen = false;
+  }
+  if (!isOpen) {
     await client.query("BEGIN");
   }
   await noteMigrated(client, before);
@@ -136,7 +149,8 @@ export async function migrateStart(
     try {
       if (scripts !== null) {
         for (const { name, sql } of scripts) {
-          await runMigration(client, name, sql);
+          // Each on its own connection: what one sets there is not for the next.
+          await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
         }
         return { dbName: start.dbName };
       }

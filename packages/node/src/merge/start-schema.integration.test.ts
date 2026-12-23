@@ -40,6 +40,7 @@ suite("the start of a branch, and migrations", () => {
 
   afterEach(async () => {
     await Promise.all(made.splice(0).map((databases) => databases.drop()));
+    await rm(join(dir, "prisma"), { force: true, recursive: true });
   }, 60_000);
 
   afterAll(async () => {
@@ -196,6 +197,28 @@ suite("the start of a branch, and migrations", () => {
     await writeFile(join(dir, "prisma/migrations/20260205000000_size/migration.sql"), sql);
     await bringAlong(db);
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+  });
+
+  it("runs migrations that can't be in a transaction, and does not keep their settings", async () => {
+    const db = await create();
+    await migrate(db, ["base", "branch"], "20260208000000_vacuum", "VACUUM orders;");
+    await migrate(
+      db,
+      ["base", "branch"],
+      "20260208000001_in_parts",
+      "DO $$ BEGIN UPDATE orders SET total = total + 1; COMMIT; UPDATE orders SET total = total + 1; END $$"
+    );
+    const settings = "SELECT set_config('search_path', '', false); SET ROLE pg_monitor; RESET ROLE; SET ROLE pg_monitor";
+    await migrate(db, [], "20260208000002_settings", settings);
+    for (const one of ["base", "branch"] as const) {
+      await db.run(one, "INSERT INTO _prisma_migrations (migration_name) VALUES ('20260208000002_settings')");
+    }
+    await migrate(db, ["base", "branch"], "20260208000003_after", "ALTER TABLE orders ADD COLUMN note text");
+    await bringAlong(db);
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
+    // Each ran once.
+    await bringAlong(db);
+    expect(await db.run("start", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 12 }]);
   });
 
   it("says so when a migration can't be found, or fails", async () => {
