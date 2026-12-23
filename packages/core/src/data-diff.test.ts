@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   bucketRowHashes,
@@ -9,6 +9,7 @@ import {
   fetchRowDiffPage,
   fingerprintSql,
   keysetPageSql,
+  pinSession,
   quoteIdent,
   rollupTotals,
   rowPageSql,
@@ -506,15 +507,22 @@ describe("computeDataDiff", () => {
     expect(phases).toEqual(["enumerate", "fingerprint", "rows"]);
   });
 
+  it("goes on when the server can't tell whether its client is still there", async () => {
+    const query = vi.fn((sql: string) =>
+      sql.includes("client_connection_check_interval") ? Promise.reject(new Error("must be set to 0")) : Promise.resolve({ rows: [] })
+    );
+    await expect(pinSession({ query })).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it("pins each session in one round trip and batches catalog metadata per side", async () => {
     const pg = new FakeDataPg();
     pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")]));
     pg.addTable("wt", usersTable([userRow("1", "a@x.com", "A")]));
 
     await computeDataDiff(pg, "base", "wt");
-    const pins = pg.sqlLog.filter((entry) => entry.sql.startsWith("SET "));
+    const pins = pg.sqlLog.filter((entry) => entry.sql.includes("; SET "));
     expect(pins).toHaveLength(2);
-    expect(pins[0].sql).toContain("; SET ");
     // 4 catalog queries per side (tables, all columns, all PKs, JSON columns) — none per table.
     const catalog = pg.sqlLog.filter((entry) => entry.sql.startsWith("SELECT n.nspname AS schema"));
     expect(catalog).toHaveLength(8);
