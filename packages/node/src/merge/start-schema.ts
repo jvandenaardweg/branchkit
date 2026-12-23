@@ -9,8 +9,8 @@ import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import { splitSqlStatements } from "@branchkit/core/migration-sql";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
-import type { MergeStart } from "@branchkit/core/worktree-ops";
-import { Client } from "pg";
+import { type MergeStart, step } from "@branchkit/core/worktree-ops";
+import type { Client } from "pg";
 
 import { clientConfigFor, connectionStringForDb } from "../pg-client";
 import { copyRows, queryRow } from "../snapshot-sync";
@@ -155,55 +155,53 @@ export async function migrateStart(
     if (missing.length === 0) {
       return start;
     }
-    const step = { data: `run ${missing.join(", ")} on the data the branch began with`, step: "migrate-start" };
-    onEvent({ ...step, type: "step:start" });
-    const scripts = await readScripts(migrations, missing);
-    if (scripts === null) {
-      const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
-      if (ahead.length > 0) {
+    return step({ onEvent }, "migrate-start", `run ${missing.join(", ")} on the data the branch began with`, async () => {
+      const scripts = await readScripts(migrations, missing);
+      if (scripts === null) {
+        const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
+        if (ahead.length > 0) {
+          throw new RefusalError(
+            `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run it there first`
+          );
+        }
+      }
+      await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
+        followNumbers(inStart, others)
+      );
+      // Its rows are of before this migration.
+      await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
+      // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
+      await writePoints(client, { branch: databases.branch, start: start.dbName }, { base: null, branch: null });
+      try {
+        if (scripts !== null) {
+          for (const { name, sql } of scripts) {
+            // Each on its own connection: what one sets there is not for the next.
+            await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
+          }
+          return { dbName: start.dbName };
+        }
+        const before = await readBefore(client);
+        await runMigrateCommand({
+          command: adapter.migrateCommand as string,
+          connectionString: connectionStringForDb(connectionString, start.dbName),
+          cwd: dirs[0],
+          onEvent,
+        });
+        await noteMigrated(client, before, missing.length > 1);
+      } catch (error) {
         throw new RefusalError(
-          `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run it there first`
+          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
+          { cause: error }
         );
       }
-    }
-    await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
-      followNumbers(inStart, others)
-    );
-    // Its rows are of before this migration.
-    await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
-    // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
-    await writePoints(client, { branch: databases.branch, start: start.dbName }, { base: null, branch: null });
-    try {
-      if (scripts !== null) {
-        for (const { name, sql } of scripts) {
-          // Each on its own connection: what one sets there is not for the next.
-          await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
-        }
-        onEvent({ ...step, type: "step:done" });
-        return { dbName: start.dbName };
+      const left = await listMissing();
+      if (left.length > 0) {
+        throw new RefusalError(
+          `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`
+        );
       }
-      const before = await readBefore(client);
-      await runMigrateCommand({
-        command: adapter.migrateCommand as string,
-        connectionString: connectionStringForDb(connectionString, start.dbName),
-        cwd: dirs[0],
-        onEvent,
-      });
-      await noteMigrated(client, before, missing.length > 1);
-    } catch (error) {
-      throw new RefusalError(
-        `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
-        { cause: error }
-      );
-    }
-    const left = await listMissing();
-    if (left.length > 0) {
-      throw new RefusalError(
-        `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`
-      );
-    }
-    onEvent({ ...step, type: "step:done" });
-    return { dbName: start.dbName };
+      return { dbName: start.dbName };
+    });
   });
   await withClients(connectionString, [start.dbName, databases.base, databases.branch], async (inStart, inBase, inBranch) => {
     await keepQuiet(inStart);

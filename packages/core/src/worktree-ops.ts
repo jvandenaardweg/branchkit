@@ -106,7 +106,7 @@ function warn(ctx: WorktreeOpsContext, message: string): void {
  * renderers can show a live checklist. A failing phase emits no step:done — the
  * thrown error carries the failure story.
  */
-async function step<T>(ctx: WorktreeOpsContext, id: string, label: string, fn: () => Promise<T>): Promise<T> {
+export async function step<T>(ctx: Pick<WorktreeOpsContext, "onEvent">, id: string, label: string, fn: () => Promise<T>): Promise<T> {
   ctx.onEvent({ type: "step:start", step: id, data: label });
   const result = await fn();
   ctx.onEvent({ type: "step:done", step: id, data: label });

@@ -6,7 +6,7 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { assertNotProtectedDb, privateStart, readDbMetas, withBranchLock, withSharedStart } from "@branchkit/core/worktree-ops";
+import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withSharedStart } from "@branchkit/core/worktree-ops";
 import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
@@ -293,10 +293,12 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         base,
         branch,
       });
-      io.err(`→ find what changed in ${source === "base" ? base : branch}`);
       const remembered = await recall(context, io);
+      const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
+      ctx.onEvent({ ...finding, type: "step:start" });
       return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
         const plan = await merge.plan(take);
+        ctx.onEvent({ ...finding, type: "step:done" });
         const planned = resultOf(plan, place, base, false);
         const { from: fromDb, into, tables } = planned;
         const title = painter(io.color)("bold", `${fromDb} into ${into}`);
@@ -325,10 +327,8 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
             return 0;
           }
         }
-        if (tables.length > 0) {
-          io.err(`→ write to ${into}`);
-        }
-        const { merged, ...written } = await merge.write(take, plan);
+        const write = (): ReturnType<typeof merge.write> => merge.write(take, plan);
+        const { merged, ...written } = await (tables.length > 0 ? step(ctx, "write-changes", `write to ${into}`, write) : write());
         const result = resultOf(written, place, base, merged);
         if (!merged) {
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
