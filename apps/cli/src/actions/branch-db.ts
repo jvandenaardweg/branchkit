@@ -51,12 +51,13 @@ export const OTHER_BRANCH =
   "Any other branch can have its own: `git switch -c <branch>` here, or `git worktree add <path> -b <branch>`, then `branchkit new` on it";
 
 /**
- * Refuses when the checkout at `path` does not use `expected` any more: its branch was switched after that was looked up,
- * and `expected` is another branch's database.
+ * Refuses when `expected` is not the database of the checkout at `path` any more: after that was looked up, its branch was
+ * switched, and `expected` is another branch's, or its database was dropped and it may have chosen the base.
  */
 export async function assertStillOn({ ctx }: CliContext, path: string, expected: string): Promise<void> {
-  if ((await settleCheckout(ctx, path)).dbName !== expected) {
-    throw new RefusalError(`${tilde(path, homedir())} is on another branch now — nothing done`);
+  const checkout = await settleCheckout(ctx, path);
+  if (checkout.state !== "own" || checkout.dbName !== expected) {
+    throw new RefusalError(`${tilde(path, homedir())} does not use ${expected} any more — nothing done`);
   }
 }
 
@@ -67,9 +68,11 @@ export interface Provisioned extends RedirectResult {
   url: string;
 }
 
-/** Clone (or with `destructive`, re-clone) `dbName` and point the env files of the worktree at `worktreePath` to it. */
+/**
+ * Clone (or with `destructive`, re-clone) `dbName` and point the env files of the worktree at `worktreePath` to it. Callers
+ * check that these can be written before they do anything.
+ */
 async function provisionAt(context: CliContext, dbName: string, worktreePath: string, destructive: boolean): Promise<Provisioned> {
-  assertEnvWritable(context, worktreePath);
   const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
   const { branch, branchDb, isPrimary } = await readWorktreeIdentity(worktreePath);
   if (isPrimary) {
@@ -101,10 +104,11 @@ async function provisionAt(context: CliContext, dbName: string, worktreePath: st
 
 /**
  * The state of the snapshot that a clone started at `startedAt` was made of. Up to date when the
- * clone brought it up to date, whatever Postgres' write statistics say: they lag some seconds.
+ * clone brought it up to date, whatever Postgres' write statistics say: they lag some seconds. Null when it can't be read:
+ * the clone is there.
  */
 async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): Promise<SnapshotDataFreshness | null> {
-  const freshness = await readSnapshotDataFreshness(ctx.connector, naming);
+  const freshness = await readSnapshotDataFreshness(ctx.connector, naming).catch(() => null);
   const updated = freshness?.snapshotAt && Date.parse(freshness.snapshotAt) >= startedAt;
   return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
 }
@@ -167,7 +171,8 @@ export async function createBranchDb(
     if (dbName === null) {
       throw worksOnBaseError(context, branch, "It was switched to another branch meanwhile");
     }
-    return { ...(await makeDb(context, dbName, path, opts)), needsHook: !(await hasHook(path)) };
+    // A hook that can't be read is no reason to undo what was made.
+    return { ...(await makeDb(context, dbName, path, opts)), needsHook: !(await hasHook(path).catch(() => false)) };
   } catch (error) {
     await forgetBranchDb(path, branch);
     throw error;
@@ -208,6 +213,7 @@ export async function resetBranchDb(
   { fresh = false }: { fresh?: boolean } = {}
 ): Promise<Provisioned & { snapshot: SnapshotDataFreshness | null }> {
   await assertStillOn(context, path, dbName);
+  assertEnvWritable(context, path);
   if (fresh) {
     await refreshSnapshot(context.ctx);
   }
@@ -232,12 +238,13 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
 
 /** Keep `checkout` on the base: remember that, and point its env files there. */
 export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult> {
-  const { branch, path } = checkout.identity;
+  const { branch, isPrimary, path } = checkout.identity;
   const { baseDbName } = context.naming;
   if (checkout.state === "own") {
     throw new RefusalError(`this worktree has its own database, ${checkout.dbName} — \`branchkit rm\` drops it first`);
   }
-  if (checkout.state === "primary") {
+  // Not its state: that is not "primary" while the branch still has a record of a database that is gone.
+  if (isPrimary) {
     await forgetBranchDb(path, branch ?? "");
     return pointPrimaryAt(context, baseDbName);
   }

@@ -339,7 +339,7 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
   }
   const { checkout, ctx, naming } = context;
   const onBase = checkout.state === "primary";
-  const into = checkout.dbName ?? naming.baseDbName;
+  const into = onBase ? naming.baseDbName : await ownDb(context, "undo a merge in");
   const metas = await readDbMetas(ctx.connector, [into]);
   const { mergedAt, mergedFrom } = metas.get(into) ?? {};
   if (mergedAt === undefined || mergedFrom === undefined) {

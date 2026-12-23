@@ -16,7 +16,7 @@ export function runUseBase(globals: Globals, io: Io): Promise<void> {
       globals,
       io,
       { changed: redirect.changed, database: baseDbName, left: redirect.left },
-      checkout.state === "primary"
+      checkout.identity.isPrimary
         ? `this checkout uses the base database ${baseDbName}`
         : `this worktree uses the shared ${baseDbName} — \`branchkit new\` gives it its own database`
     );

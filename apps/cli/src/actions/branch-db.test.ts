@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -92,6 +92,14 @@ describe("createBranchDb", () => {
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
   });
 
+  it("keeps what it made when the git hook can't be read", async () => {
+    git("switch", "-q", "-c", "feat");
+    // Not a file.
+    mkdirSync(join(repo, ".git", "hooks", "post-checkout"), { recursive: true });
+    expect(await createBranchDb(context, await here())).toMatchObject({ database: "shop_dev_feat", needsHook: true });
+    expect(await here()).toMatchObject({ dbName: "shop_dev_feat", state: "own" });
+  });
+
   it("refuses the main branch, and any while git doesn't say which one that is", async () => {
     await expect(createBranchDb(context, await here())).rejects.toThrow("where main works on the base database shop_development");
     git("config", "init.defaultBranch", "nowhere");
@@ -107,14 +115,44 @@ describe("what is done to one that is there", () => {
     git("switch", "-q", "-c", "feat");
     await createBranchDb(context, await here());
     git("switch", "-q", "main");
-    await expect(resetBranchDb(context, "shop_dev_feat", repo)).rejects.toThrow("is on another branch now — nothing done");
-    await expect(promoteBranchDb(context, "shop_dev_feat", repo)).rejects.toThrow("is on another branch now — nothing done");
+    await expect(resetBranchDb(context, "shop_dev_feat", repo)).rejects.toThrow("does not use shop_dev_feat any more — nothing done");
+    await expect(promoteBranchDb(context, "shop_dev_feat", repo)).rejects.toThrow("does not use shop_dev_feat any more — nothing done");
+  });
+
+  it("is refused once that was dropped, so that a reset does not undo a choice for the base", async () => {
+    const path = worktree("feat");
+    await createBranchDb(context, await here(path));
+    await dropBranchDb(context, "shop_dev_feat");
+    await expect(resetBranchDb(context, "shop_dev_feat", path)).rejects.toThrow("does not use shop_dev_feat any more");
+    await chooseBase(context, await here(path));
+    await expect(resetBranchDb(context, "shop_dev_feat", path)).rejects.toThrow("does not use shop_dev_feat any more");
+    expect(pg.dbs.has("shop_dev_feat")).toBe(false);
+  });
+
+  it("a reset does not touch the snapshot when the env file can't be written", async () => {
+    const path = worktree("feat");
+    await createBranchDb(context, await here(path));
+    git("-C", path, "add", "-f", ".env.local");
+    const before = pg.sqlLog.length;
+    await expect(resetBranchDb(context, "shop_dev_feat", path, { fresh: true })).rejects.toThrow("refusing to write the connection string");
+    expect(pg.sqlLog.slice(before).filter((sql) => /CREATE|DROP|RENAME/.test(sql))).toEqual([]);
   });
 
   it("dropping it puts the primary checkout back on the base", async () => {
     git("switch", "-q", "-c", "feat");
     await createBranchDb(context, await here());
     expect(await dropBranchDb(context, "shop_dev_feat")).toEqual([]);
+    expect(await here()).toMatchObject({ dbName: null, state: "primary" });
+    expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
+  });
+
+  it("choosing the base works in the primary checkout when its branch's database is gone", async () => {
+    git("switch", "-q", "-c", "feat");
+    await createBranchDb(context, await here());
+    // As the desktop app and `dropdb` do: git still says that the branch has one.
+    pg.dbs.delete("shop_dev_feat");
+    expect(await here()).toMatchObject({ state: "undecided" });
+    await chooseBase(context, await here());
     expect(await here()).toMatchObject({ dbName: null, state: "primary" });
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
   });
