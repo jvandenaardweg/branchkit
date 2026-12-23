@@ -23,19 +23,9 @@ import type { Io } from "./commands";
 import { buildContext, type CliContext } from "./context";
 import { runInit } from "./init";
 import { interact, type Key, runInteractive, type Terminal } from "./interactive";
-import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
 import { installSkill, skillInstalled } from "./skill";
-
-function systemPgMajor(): number | null {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    execFileSync("sh", ["-c", "command -v pg_restore"], { stdio: "ignore" });
-    return parsePgMajor(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }));
-  } catch {
-    return null;
-  }
-}
+import { systemPgMajor } from "./testing/system-pg";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
