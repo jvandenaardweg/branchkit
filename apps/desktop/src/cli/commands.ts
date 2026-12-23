@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
-import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, fetchAgeLabel } from "@branchkit/core/promote-presentation";
+import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, dataDiffTableName, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
@@ -257,7 +257,7 @@ function printDataDiff(print: Print, diff: DataDiff): void {
     if (table.status === "identical") {
       continue;
     }
-    const name = table.ref.schema === "public" ? table.ref.table : `${table.ref.schema}.${table.ref.table}`;
+    const name = dataDiffTableName(table.ref);
     const detail =
       table.status === "new"
         ? `new table, ${table.rowCount.worktree ?? 0} row${(table.rowCount.worktree ?? 0) === 1 ? "" : "s"}`

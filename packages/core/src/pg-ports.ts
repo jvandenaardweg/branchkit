@@ -35,6 +35,7 @@ export interface SqlClient {
 
 /**
  * Connects to a named database, runs `fn`, and always releases the connection.
+ * `fn` can run a second time when the connection was lost, so it must be safe to repeat.
  * Implemented over `pg.Client` in the desktop main; faked in tests.
  */
 export interface PgConnector {

@@ -6,7 +6,7 @@
  * UI derives the *same* promote-safety story from the same data — a renderer must
  * never re-derive whether a promote is safe. No React, no Node imports.
  */
-import type { DataDiff } from "./data-diff";
+import type { DataDiff, DataDiffTableRef, TableDataDiff } from "./data-diff";
 import type { MigrationDiff, MigrationDiffCounts, SqlSeverity } from "./migration-sql";
 import type { SnapshotDataFreshness } from "./snapshot-freshness";
 import { firstPromoteBlocker, type MainCheckoutDrift, type MigrationAssessment } from "./worktree-migrations";
@@ -69,9 +69,19 @@ export function severityTone(severity: SqlSeverity): StatusTone {
 }
 
 export interface DataDiffSummaryLine {
-  lostRows: number;
   text: string;
+  /** Red when a promote loses data of the base, or may lose rows that were not counted. */
   tone: "green" | "amber" | "red";
+}
+
+/** A table as the user knows it: with its schema only when that isn't `public`. */
+export function dataDiffTableName({ schema, table }: DataDiffTableRef): string {
+  return schema === "public" ? table : `${schema}.${table}`;
+}
+
+/** Both databases have the table, but which of its rows differ is not known. */
+export function hasUncountedRows(table: TableDataDiff): boolean {
+  return table.status === "differs" && table.counts === null;
 }
 
 /**
@@ -83,15 +93,20 @@ export interface DataDiffSummaryLine {
 export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
   const differing = diff.totals.tablesDiffering;
   const lost = diff.totals.baseRowsLost;
-  if (differing === 0) {
-    return { lostRows: 0, text: "Data: identical to base", tone: "green" };
-  }
-  const tables = `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
-  if (lost === 0) {
-    return { lostRows: 0, text: `Data: ${tables}`, tone: "amber" };
-  }
-  const rows = `${lost.toLocaleString("en-US")} base row${plural(lost)} will be lost`;
-  return { lostRows: lost, text: `Data: ${tables} · ${rows}`, tone: "red" };
+  const columns = diff.tables.flatMap(({ columnsOnlyInBase, ref }) =>
+    columnsOnlyInBase.map((column) => `${dataDiffTableName(ref)}.${column}`)
+  );
+  const uncounted = diff.tables.filter(hasUncountedRows).map(({ ref }) => dataDiffTableName(ref));
+  const losses = [
+    ...(lost > 0 ? [`${lost.toLocaleString("en-US")} base row${plural(lost)} will be lost`] : []),
+    ...(columns.length > 0 ? [`base columns lost: ${columns.join(", ")}`] : []),
+    ...(uncounted.length > 0 ? [`not counted: rows of ${uncounted.join(", ")}`] : []),
+  ];
+  // Rows are compared by the columns both have, so equal rows alone don't make the data identical.
+  const same = columns.length > 0 ? "rows match in the columns both have" : "identical to base";
+  const tables = differing === 0 ? same : `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
+  const tone = losses.length > 0 ? "red" : differing === 0 ? "green" : "amber";
+  return { text: [`Data: ${tables}`, ...losses].join(" · "), tone };
 }
 
 /**

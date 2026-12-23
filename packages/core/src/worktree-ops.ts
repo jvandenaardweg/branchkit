@@ -515,17 +515,13 @@ async function replaceBaseAndSnapshot(
   return backup;
 }
 
-/** Origin-side context for the promote guard, resolved by callers (core has no git access). */
-interface PromoteOriginContext {
+/** What to promote, and what its migrations are judged against. Origin state is resolved by callers (core has no git access). */
+export interface PromoteRequest {
   /** Origin's default branch (e.g. "origin/main"), for refusal copy. */
   defaultBranch?: string | null;
+  mainWorktreePath: string;
   /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
   originMigrations?: string[] | null;
-}
-
-/** What to promote, and the checkouts whose migrations it is judged against. */
-export interface PromoteRequest extends PromoteOriginContext {
-  mainWorktreePath: string;
   /** The worktree database to promote. */
   source: string;
   /** The worktree it belongs to. */

@@ -281,15 +281,7 @@ export interface Activity {
 }
 
 export function startActivity(title: string, now: number): Activity {
-  return {
-    failure: null,
-    progress: null,
-    startedAt: now,
-    steps: [],
-    title,
-    toolError: null,
-    warning: null,
-  };
+  return { failure: null, progress: null, startedAt: now, steps: [], title, toolError: null, warning: null };
 }
 
 /** Fold one core event into the activity; returns whether anything visible changed. */
@@ -447,7 +439,7 @@ export function emptyHint(dbs: TreeDb[]): string[] {
 }
 
 /** `lines`, with an ellipsis for what `room` has no lines for. */
-const cutTo = (lines: string[], room: number): string[] => (lines.length > room ? [...lines.slice(0, Math.max(0, room - 1)), "…"] : lines);
+const cutTo = (lines: string[], room: number): string[] => (lines.length > room ? [...lines.slice(0, room - 1), "…"] : lines);
 
 /** A page in place of the tree: `body`, cut to the height, over a `footer` that always stays in view. */
 function pageLines(body: string[], footer: string[], width: number, height: number): string[] {

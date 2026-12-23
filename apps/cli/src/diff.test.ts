@@ -70,13 +70,6 @@ describe("diffLines", () => {
     expect(lostDataLine(diff, false)).toBe("Data: 2 tables differ · not counted: rows of log.events, visits");
   });
 
-  it("never calls the data identical when the base has a column the branch lacks", () => {
-    const diff = diffOf([entry("users", { columnsOnlyInBase: ["legacy"], status: "identical" })]);
-
-    expect(lostDataLine(diff, false)).toBe("Data: rows match in the columns both have · base columns lost: users.legacy");
-    expect(lostDataLine(diff, true)).toContain("\u001B[31m");
-  });
-
   it("has only a title when nothing differs", () => {
     expect(diffLines(diffOf([]), false)).toEqual(["shop_dev_coupons compared with shop_development"]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");

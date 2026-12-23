@@ -634,8 +634,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const { baseDbName } = context.naming;
     const cancel = new AbortController();
     const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
-    let done = false;
-    let view: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], notes: [], prompt: hint("Press Esc to cancel.") };
+    const comparing: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], notes: [], prompt: hint("Press Esc to cancel.") };
+    let view = comparing;
     void planPromote(context, db.name, db.path ?? "", { signal: cancel.signal })
       .then(
         ({ diff, notes, question }) => {
@@ -651,22 +651,19 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           view = { body: [`${db.name} was not promoted`], notes: [...why, ""], prompt: hint("Press any key to go back.") };
         }
       )
-      .then(() => {
-        done = true;
-        draw();
-      });
+      .then(draw);
     // What is on screen when a key is pressed: a `y` typed while it still compares is no answer.
-    let drawn = { asks: false, done };
+    const drawn = { view };
     const lines = (): string[] => {
-      drawn = { asks: view.prompt.kind === "confirm", done };
+      drawn.view = view;
       return promoteLines(view, terminal.color, terminal.columns(), terminal.rows());
     };
     let key: Key;
     do {
       key = await showPage(lines);
-    } while (!(drawn.done || isCancel(key) || isQuit(key)));
+    } while (drawn.view === comparing && !isCancel(key) && !isQuit(key));
     cancel.abort();
-    return drawn.asks && key.name === "y";
+    return drawn.view.prompt.kind === "confirm" && key.name === "y";
   };
 
   const run = async (action: Action, db: TreeDb): Promise<void> => {
@@ -679,7 +676,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
-    if (action.id === "promote" ? !(await confirmPromote(db)) : question !== null && !(await ask(question))) {
+    const agreed = action.id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
+    if (!agreed) {
       prompt = { kind: "status", text: "cancelled", tone: "info" };
       return;
     }

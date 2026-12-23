@@ -14,6 +14,7 @@ import {
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   promoteWorktreeDb,
+  type PromoteRequest,
   purgeProjectDbs,
   refreshSnapshot,
   repairCollation,
@@ -36,16 +37,7 @@ export interface WorktreeOps {
   dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
-  promoteWorktreeDb(
-    ctx: WorktreeOpsContext,
-    args: {
-      source: string;
-      worktreePath: string;
-      mainWorktreePath: string;
-      defaultBranch?: string | null;
-      originMigrations?: string[] | null;
-    }
-  ): Promise<unknown>;
+  promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<unknown>;
   provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
   purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
