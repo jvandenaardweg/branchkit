@@ -27,6 +27,10 @@ export interface DbMeta {
    * promotes by other branches — the durable "already promoted" mark.
    */
   lastPromotedAt?: string;
+  /** When the last merge into this database was. */
+  mergedAt?: string;
+  /** The database whose changes that merge brought. */
+  mergedFrom?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -74,6 +78,8 @@ const DB_META_KEYS = [
   "clonedAt",
   "clonedFrom",
   "lastPromotedAt",
+  "mergedAt",
+  "mergedFrom",
   "promotedAt",
   "promotedFrom",
   "protectedAt",

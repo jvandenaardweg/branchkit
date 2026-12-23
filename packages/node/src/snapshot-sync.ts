@@ -66,7 +66,7 @@ class BusyError extends Error {
   override name = "BusyError";
 }
 
-const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
+export const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
   FROM pg_control_system() s, pg_database d WHERE d.datname = current_database()`;
 
@@ -74,8 +74,8 @@ const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
 /** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
-const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
-  ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
+export const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
+  ('lc_monetary', 'C'), ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
   ('statement_timeout', '0'), ('idle_in_transaction_session_timeout', '0'), ('lock_timeout', '2s')) AS settings(name, value)`;
 
 function parsePoint(text: string): Point {
@@ -107,6 +107,18 @@ export function freshSql(xmin: string, since: bigint, next: bigint): string {
   return from <= to ? `${id} BETWEEN ${from} AND ${to}` : `(${id} >= ${from} OR ${id} <= ${to})`;
 }
 
+/** Whether `since` says nothing about the database any more, which is now where `now` and `next` say. */
+export const isOutdated = (since: Pick<Point, "database" | "xid">, database: string, next: bigint): boolean =>
+  database !== since.database || next < since.xid || next - since.xid >= XIDS;
+
+/** SQL for the group that the row `t` belongs to by its `key`, with about a hundred of the `rows` in each: one changed row costs a hundred to find. */
+export function groupSql(key: string[], rows: number): string {
+  const groups = Math.min(2 ** 18, 2 ** Math.ceil(Math.log2(rows / 100 + 64)));
+  return `(hashtextextended(ROW(${key.map((column) => `t.${column}`).join(", ")})::text, 0) & ${groups - 1})`;
+}
+
+export const inGroups = (group: string, groups: string[]): string => `${group} = ANY ('{${groups.join(",")}}'::bigint[])`;
+
 function tablesSql(isFresh: (xmin: string) => string): string {
   return `SELECT format('%I.%I', n.nspname, c.relname) AS name,
     CASE WHEN n.nspname = 'pg_catalog' THEN 'large objects' WHEN c.relkind = 'm' THEN 'materialized view' ELSE 'table' END AS kind,
@@ -124,13 +136,13 @@ function tablesSql(isFresh: (xmin: string) => string): string {
     ORDER BY c.oid`;
 }
 
-async function queryRow<R extends QueryResultRow>(client: Client, sql: string): Promise<R> {
+export async function queryRow<R extends QueryResultRow>(client: Client, sql: string): Promise<R> {
   return (await client.query<R>(sql)).rows[0];
 }
 
-/** Copies the rows of `select`, run on base, into `target`, a table of the snapshot. As text: types get other ids in another database. */
-async function copyRows(base: Client, select: string, snapshot: Client, target: string): Promise<void> {
-  await pipeline(base.query(copyTo(`COPY (${select}) TO STDOUT`)), snapshot.query(copyFrom(`COPY ${target} FROM STDIN`)));
+/** Copies the rows of `select`, run on `source`, into `table` of `target`. As text: types get other ids in another database. */
+export async function copyRows(source: Client, select: string, target: Client, table: string): Promise<void> {
+  await pipeline(source.query(copyTo(`COPY (${select}) TO STDOUT`)), target.query(copyFrom(`COPY ${table} FROM STDIN`)));
 }
 
 /** Empties a table of the snapshot and copies all of base's rows into it. */
@@ -160,9 +172,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
   }
 
   if (left > kept) {
-    // About a hundred rows per bucket, so that one deleted row costs a hundred keys to find.
-    const buckets = Math.min(2 ** 18, 2 ** Math.ceil(Math.log2(left / 100 + 64)));
-    const bucket = `(hashtextextended(ROW(${key.map((column) => `t.${column}`).join(", ")})::text, 0) & ${buckets - 1})`;
+    const bucket = groupSql(key, left);
     const count = (where: string): string => `SELECT ${bucket} AS bucket, count(*)::float8 AS rows FROM ONLY ${name} t ${where} GROUP BY 1`;
     const [inBase, here] = await Promise.all([
       base.query<{ bucket: string; rows: number }>(count(`WHERE NOT (${isFresh})`)),
@@ -170,7 +180,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
     ]);
     const expected = new Map(inBase.rows.map((row) => [row.bucket, row.rows]));
     const differing = here.rows.filter((row) => expected.get(row.bucket) !== row.rows).map((row) => row.bucket);
-    const inDiffering = `${bucket} = ANY ('{${differing.join(",")}}'::bigint[])`;
+    const inDiffering = inGroups(bucket, differing);
     const keys = key.join(", ");
     await snapshot.query(`CREATE TEMP TABLE branchkit_keys ON COMMIT DROP AS SELECT ${keys} FROM ONLY ${name} LIMIT 0`);
     await copyRows(
@@ -292,7 +302,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   }
   const now = await queryRow<{ database: string; next: string; xid: string }>(base, POINT_SQL);
   const next = BigInt(now.next);
-  if (now.database !== since.database || next < since.xid || next - since.xid >= XIDS) {
+  if (isOutdated(since, now.database, next)) {
     throw new Error("base was replaced");
   }
   const { rows: tables } = await base.query<Table>(tablesSql((xmin) => freshSql(xmin, since.xid, next)));
