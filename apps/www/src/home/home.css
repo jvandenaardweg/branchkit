@@ -270,7 +270,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (forced-colors: active) { .btn { border: 1px solid; } .pic, .panel, .ask fieldset, .agent-line ul, .moment::before { forced-color-adjust: none; } .agent-line ul { padding: 8px; background: var(--ground); } }
 
 /* ---------- Smaller screens ---------- */
-@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row, .beside > :first-child { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 28px; } }
+@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row, .beside > :first-child { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 24px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
   .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
