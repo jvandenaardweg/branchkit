@@ -144,7 +144,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
         ],
     listed(
       stayed,
-      `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave the number to another row` : ""}`,
+      `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave out the number already` : ""}`,
       ({ reason }) => escaped(reason)
     ),
     listed(

@@ -275,7 +275,7 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
 
   For a whole table: --take orders=base. For everything: --take base, or --take branch
 
-1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave the number to another row
+1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave out the number already
   orders 1047  its number is taken
 ```
 
@@ -286,6 +286,9 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
   where it is. Two new rows with the same number and the same values are one row, unless something else that is new
   points at them. Tables with uuids don't have this.
+- **A fork made before its parent was merged** doesn't know that the base has the parent's new rows now. One that is the
+  same in both is one row, but one that either side changed since stays behind, as if its number was taken. The same goes
+  for a checkpoint of before a merge, once it is restored.
 - **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
   id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.

@@ -82,7 +82,7 @@ describe("mergeLines", () => {
     expect(shown).toContain("  … and 5 more (--json lists them all)");
     expect(shown).toContain("1,200 new rows stay in shop_dev_a");
     expect(shown).toContain("  … and 1,190 more (--json lists them all)");
-    expect(shown).toContain("shop_dev_a: an id never changes, and shop gave the number to another row");
+    expect(shown).toContain("shop_dev_a: an id never changes, and shop gave out the number already");
     expect(text({ stayed: [{ key: ["1"], reason: "it points at phone_numbers", table: "calls" }] })).toContain(
       "1 new row stays in shop_dev_a\n"
     );
