@@ -6,16 +6,17 @@
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
-import { clip, fieldText, wrap } from "./init-view";
+import { clip, fieldText, keycap, wrap } from "./init-view";
 import type { Key } from "./interactive";
 import type { ToolsIssue } from "./pg-tools";
-import { type Paint, painter, takeStart, textWidth } from "./text-width";
+import { cut, type Paint, painter, textWidth } from "./text-width";
 import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, tilde, type TreeDb } from "./tree";
 
 export type ActionId =
   | "backup"
   | "checkpoint"
   | "copy"
+  | "diff"
   | "drop"
   | "env"
   | "fork"
@@ -162,6 +163,7 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
     case "branch": {
       const live = db.path !== null && !db.orphan;
       actions.push(
+        { id: "diff", key: "enter", label: "compare with base" },
         { id: "copy", key: "c", label: "copy URL" },
         live && { id: "env", key: "e", label: "write to env file" },
         { id: "checkpoint", key: "s", label: "save checkpoint" },
@@ -215,6 +217,8 @@ export function touchedBy(
       return [naming.baseDbName, naming.snapshotDbName];
     case "restore":
       return db.role === "backup" ? [db.name, naming.baseDbName, naming.snapshotDbName] : [db.name, db.from ?? ""];
+    case "diff":
+      return [db.name, naming.baseDbName];
     case "promote":
       return [db.name, naming.baseDbName, naming.snapshotDbName];
     case "reset":
@@ -375,7 +379,7 @@ export function toolsIssueText(issue: ToolsIssue): string {
 }
 
 /** A failed action's status line: the error, plus the pg tool's own reason and core's way back when they gave one. */
-export function failureText(error: unknown, activity: Activity): string {
+export function failureText(error: unknown, activity: Activity = startActivity("", 0)): string {
   const message = error instanceof Error ? error.message : String(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
   // pg_restore 17+ writes `SET transaction_timeout`, which older servers reject: only
@@ -532,7 +536,7 @@ export function helpLines(color: boolean, width: number): string[] {
     ["q", "quit (ctrl+c also while an action runs)"],
   ];
   const notes = [
-    "The letters next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
+    "The keys next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
     "While you type a name: Enter saves it, Esc cancels, ctrl+u clears it.",
     "⌂ marks the worktree you are in.",
   ];
@@ -555,7 +559,7 @@ const MIN_TREE_ROWS = 3;
 const ACTIONS_LABEL = " ACTIONS  ";
 
 /** The widest a drawn line may be: one short of the terminal, whose last column a line-clearing code can wipe. */
-const lineWidth = (width: number): number => Math.max(1, width - 1);
+export const lineWidth = (width: number): number => Math.max(1, width - 1);
 
 /** A row's shortcuts in the lines they take on a terminal `width` wide; always at least one line. */
 export function foldActions<T extends { key: string; label: string }>(actions: T[], width: number): T[][] {
@@ -587,7 +591,7 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
   }
   return count > 1 || textWidth(facts[0] ?? "") <= width
     ? headerLine(facts.slice(0, count), paint, " · ")
-    : paint("bold", `${takeStart(facts[0] ?? "", width - 1)}…`);
+    : paint("bold", cut(facts[0] ?? "", width));
 }
 
 /**
@@ -599,12 +603,10 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   const paint = painter(frame.color);
   const width = lineWidth(frame.width);
   const fold = (text: string): string[] => (textWidth(text) <= width ? [text] : wrap(text, width));
-  // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide.
-  const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
   const actionRows = foldActions(frame.actions, frame.width);
   const actions = Array.from({ length: Math.max(actionRows.length, frame.actionRows ?? 0) }, (_, index) => {
     const row = (actionRows[index] ?? []).map(
-      (action) => `${keycap(action.key, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
+      (action) => `${keycap(action.key, frame.color, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
     );
     const label = index === 0 ? ` ${paint("dim", "ACTIONS")}  ` : " ".repeat(ACTIONS_LABEL.length);
     return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
@@ -617,7 +619,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
       moves = moves.filter((entry) => entry.key !== dropped);
     }
   }
-  const move = moves.map(({ key, label }) => `${keycap(key)} ${label}`).join("  ");
+  const move = moves.map(({ key, label }) => `${keycap(key, frame.color)} ${label}`).join("  ");
   // header, blank, columns, …rows…, rule, …panel…, rule, …actions…, move, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.

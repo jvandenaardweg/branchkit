@@ -18,6 +18,7 @@ branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
+branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
 branchkit reset                  # fresh clone of the snapshot
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
@@ -31,6 +32,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
+| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. | no |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -89,10 +91,14 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | base | `c` copy its connection string · `b` back up |
 | snapshot | `r` refresh from base |
 | backup | `r` restore over base · `d` drop |
-| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
+| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
 | worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
 | any other row | `n` create this worktree's database, while it has none |
+
+`enter` on a branch opens the comparison with the base: the tables that differ. `enter` on a table
+shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back
+a step.
 
 A panel under the tree shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
@@ -180,24 +186,67 @@ that one, with a warning.
 Copying only the changed rows needs a superuser, which the default role of a Homebrew or
 Docker Postgres is. With another role every `new` and `reset` makes a full copy.
 
-**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
-database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
-its versions of rows that differ. So it shows the comparison first, and asks:
+**`diff` shows what a branch changed.** It compares this worktree's database with the base as they
+both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
 
 ```text
-shop_dev_coupons compared with shop_development
+$ branchkit diff
+feature/coupons compared with base
 
-Schema
-  + migration 20261220000000_add_coupons
-  + table coupons
-  + column orders.coupon_id
+  TABLE        COLUMNS    ROWS
+  coupons      new table  3 new
+  customers    same       2 only in base
+  events       same       5,006 instead of 5,000
+  order_items  same       3 new · 2 only in base
+  orders       3 changed  2 new · 3 changed · 1 only in base
 
-Rows       ADDED  CHANGED  ONLY IN BASE
-  coupons  2      -        -
-  orders   2      3        1
+  Migration  20261220140000_add_coupons is new
+  Enum       order_status: refunded is new
 
-Data: 2 tables differ · 1 base row will be lost
-This REPLACES shop_development with a copy of shop_dev_coupons and disconnects its clients. …
+$ branchkit diff orders
+orders compared with base
+
+  COLUMN      BASE         THIS BRANCH
+  note        varchar(80)  text
+  coupon_id   –            integer, references coupons(id)
+  legacy_ref  text         –
+
+  ROW                 COLUMNS THAT DIFFER
+  1042  changed       status, total
+  1043  changed       total
+  1045  changed       status
+  1047  new
+  1048  new
+  1031  only in base
+
+$ branchkit diff orders 1042
+orders 1042 compared with base
+
+  COLUMN      BASE     THIS BRANCH
+  status      pending  paid
+  total       49.00    44.10
+  coupon_id   –        1
+  legacy_ref  L-1042   –
+
+  The other 3 columns are the same.
+```
+
+- `diff <table>` lists 10 rows of each kind. For more, open the table in `branchkit`.
+- A row is found by its primary key, given as separate words when that has more columns. So a row that
+  both databases added under the same id counts as one changed row, and the rows of a table can't be
+  listed without a primary key, with another one in each database, or when there are over 500,000.
+- `only in base` can be a row the branch deleted, or one the base got after the branch was made.
+- Views, functions and triggers are not compared.
+- It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
+  of each kind for a table, and long values in full for a row. Only a row has values in it.
+
+**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
+database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
+its versions of rows that differ. So it shows the tables that differ first, what is lost, and asks:
+
+```text
+Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
+This REPLACES shop_development with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 
 - **Merge the code first.** It refuses, also with `--yes`, while this database's migrations are not
@@ -214,9 +263,8 @@ This REPLACES shop_development with a copy of shop_dev_coupons and disconnects i
   at once.
 - This worktree keeps its database, and the snapshot is replaced too, so the next `new` starts from the
   new base. Other branch databases stay as they are.
-- Rows are matched by primary key. A table without one, or with over 500,000 rows, is listed as
-  different but not counted, and columns are compared by name, not by type. The `Data` line names
-  those tables, and every column that only the base has, because its values go too.
+- The `Data` line names the tables whose rows were not counted, and every column that only the base
+  has, because its values go too.
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
@@ -372,7 +420,7 @@ the desktop app, its UI package or the website release nothing.
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
-run `new`, `use-base`, `env`, `check`, `ls`, `tree` and `checkpoint ls` without asking,
+run `new`, `use-base`, `env`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without asking,
 bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. It then offers a
@@ -436,7 +484,8 @@ flowchart LR
 
 ## Migrations
 
-Branchkit never diffs schemas or writes DDL, and it never runs your ORM's migrations for you.
+Branchkit never writes DDL, and it never runs your ORM's migrations for you. `diff` shows how two
+schemas differ, but the migration that brings them together is your ORM's.
 Prisma (7 and 8, also a project that is moving between them) and Drizzle are detected
 automatically: `branchkit tree` then shows for each branch database whether its migrations are in
 sync with your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets

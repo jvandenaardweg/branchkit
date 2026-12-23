@@ -66,6 +66,9 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `data-diff.ts` — exact data diff of a worktree DB vs the current base (per-table
   fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
   in the app and CLI. Advisory only — it never gates promote.
+- `table-rows.ts` — the rows behind that diff's counts: which ones and in which columns, or one row as each side has it.
+- `schema-diff.ts` — the schema of a worktree DB vs the current base (columns, constraints,
+  indexes, enums), read from the catalogs of both; the CLI's `diff`. Never writes DDL.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
 - `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
   (migrate + injection command) use on cancel/timeout.

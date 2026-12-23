@@ -1,6 +1,6 @@
 ---
 name: branchkit
-description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
+description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to compare, checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
 ---
 
 # branchkit
@@ -55,6 +55,19 @@ its own database later on.
 4. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
    the database to the checkpoint, in place. Same name, same URL.
 
+## Seeing what a branch changed
+
+`branchkit diff` compares this worktree's database with the base and changes nothing. Use it to check
+what a migration or a seed did, or to answer "what is different here?". Start wide, then zoom in:
+
+1. `branchkit diff --json`: the migrations, tables, columns and enums that differ, and how many rows per table.
+2. `branchkit diff <table> --json`: that table's columns, and per row that differs its key and which
+   columns changed. No values.
+3. `branchkit diff <table> <id> --json`: every value of that row, in the base and here. This is the user's
+   data: ask for it only when the task needs the values. A key of more columns is given as separate words.
+
+Exit 0 says nothing about whether something differs.
+
 ## Bringing the data back to the base
 
 Only when the user asks for it: `branchkit promote` **replaces** the shared base with a copy of
@@ -81,7 +94,10 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
   object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
   database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
-  settings}`; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
+  settings}`; `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
+  this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
+  `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
+  `null` for a side without the row; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
   are now only in the backup; `diff` is null when the comparison failed); `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
   `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,

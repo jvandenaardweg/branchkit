@@ -176,6 +176,11 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
 
   program
+    .command("diff [table] [id...]")
+    .description("compare this worktree's database with the base: which tables differ, what differs in one table, or in one row")
+    .action(run<[string | undefined, string[]]>((cmds, globals, table, id) => cmds.runDiff(globals, io, table, id)));
+
+  program
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
     .action(

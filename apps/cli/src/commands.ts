@@ -11,10 +11,12 @@ import { constants, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, type WorktreeDbMatch } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
@@ -53,9 +55,10 @@ import {
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
-import { type BranchDiff, compareWithBase, diffLines, lostDataLine } from "./diff";
+import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
+import { diffCommand, lostDataLine, overviewLines, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
-import { table } from "./text-width";
+import { painter, table } from "./text-width";
 import { buildTree, formatAge, plural, renderTree, type StartCopyRow, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
@@ -648,6 +651,70 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
   });
 }
 
+/** Off a terminal there is no width to stay in, but a long value must still not make a line of pages. */
+const DIFF_COLUMNS = 160;
+
+/** How many of the rows that differ in a table `diff` lists, of each kind: to read, and for a program. */
+const DIFF_ROWS = 10;
+const DIFF_ROWS_JSON = 1000;
+
+/**
+ * `diff` — what this worktree's database has that the base has not, and the other way round, in three steps:
+ * the tables that differ, one `table`, and one row of it by its primary key. Only reads.
+ * Row values are printed only for that one row: agents may run the bare command unasked.
+ */
+export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] = []): Promise<void> {
+  return withTarget(globals, io, async (target) => {
+    assertBranchWorktree(target);
+    if (!(await hasOwnDb(target))) {
+      throw noOwnDb("compare");
+    }
+    const { ctx, dbName, naming, worktreePath } = target;
+    const columns = io.columns ?? DIFF_COLUMNS;
+    const show = (json: object, lines: string[]): void => print(globals, io, { ...json }, lines.join("\n"));
+    const comparing = (what: string): void => io.err(`→ compare ${what} with ${naming.baseDbName}`);
+    if (typed === undefined) {
+      comparing(dbName);
+      const { diff } = await compareWithBase(target, dbName, worktreePath);
+      const [first] = tableItems(diff);
+      const more = first === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand(first.name)}`)];
+      show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
+      return;
+    }
+    const { comparison, tables } = await compareSchemas(target, dbName, worktreePath);
+    const ref = findTable(tables, typed);
+    if (ref === undefined) {
+      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${typed}`);
+    }
+    const name = tableName(ref);
+    if (pk.length > 0) {
+      const { base, branch, name: database } = comparison;
+      const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
+      if (pkColumns.length === 0) {
+        throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`);
+      }
+      if (pkColumns.length !== pk.length) {
+        throw new RefusalError(
+          `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand(name)} ${pkColumns.map((column) => `<${column}>`).join(" ")}`
+        );
+      }
+      if (row === null) {
+        throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`);
+      }
+      show({ base, branch, name: database, row, table: ref }, rowLines(name, row, io.color, columns));
+      return;
+    }
+    comparing(name);
+    const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
+    const { data, detail } = await compareData(target, dbName, { limit, only: ref });
+    const [entry] = data.tables;
+    const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
+    const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
+    const [item = { name, ref }] = tableItems({ data, schema });
+    show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns));
+  });
+}
+
 /** The promote of `source`, the database of the worktree at `worktreePath`, with what its guard needs to judge it. */
 export async function promoteRequest(context: CliContext, source: string, worktreePath: string): Promise<PromoteRequest> {
   const { mainWorktreeRoot } = context;
@@ -689,7 +756,7 @@ export async function planPromote(
   opts.onCompare?.();
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
-  const diff = await compareWithBase(context, source, worktreePath, opts.signal).catch((error: unknown) => {
+  const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = error instanceof Error ? error.message : String(error);
     notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
     return null;
@@ -698,7 +765,7 @@ export async function planPromote(
     notes.push("warning: no Prisma or Drizzle migrations found, so nothing checks that its schema fits the main checkout");
   }
   const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;
-  return { diff, notes, question, request };
+  return { diff: compared?.diff ?? null, notes, question, request };
 }
 
 /** Core's promote, which ctrl+c or a kill no longer ends once it replaces the base: the snapshot would keep the old data, unnoticed. A second one does. */
@@ -737,7 +804,7 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
     const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath, {
       onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
     });
-    const shown = diff === null ? [] : [...diffLines(diff, io.color), "", lostDataLine(diff, io.color)];
+    const shown = diff === null ? [] : [...overviewLines(diff, io.color, io.columns), "", lostDataLine(diff, io.color)];
     for (const line of [...shown, ...notes]) {
       io.err(line);
     }
