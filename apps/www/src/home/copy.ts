@@ -150,7 +150,6 @@ function breakable(text: string) {
 /** Copy buttons, and the panel that shows what was copied under the button that copied it. */
 export function startCopy({ reduced, signal }: Stage) {
   const live = $("#live");
-  const hero = $(".hero");
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
   let panel: HTMLElement | null = null;
   let leave = 0;
@@ -168,7 +167,6 @@ export function startCopy({ reduced, signal }: Stage) {
       opener?.focus({ preventScroll: true });
     }
     old.classList.add("leaving");
-    hero.classList.remove("has-said");
     setTimeout(() => old.remove(), reduced ? 0 : 170);
   };
   /* It stays 12 seconds, and longer while the pointer, the focus or a text selection is in it. */
@@ -221,7 +219,6 @@ export function startCopy({ reduced, signal }: Stage) {
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
-    hero.classList.toggle("has-said", host.matches(".duo"));
     if (!host.matches(".top")) {
       // Never opens out of sight.
       said.scrollIntoView({ block: "nearest" });

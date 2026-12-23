@@ -5,8 +5,9 @@ import { join } from "node:path";
 
 import { chromium } from "playwright-core";
 
+import { SITE } from "../src/home/commands.ts";
+
 const ASSETS = join(import.meta.dirname, "../.cloudflare/output/v1/workers/default/assets");
-const SITE = "https://branchkit.dev";
 
 /** Leaves out what only makes sense on the page, and makes the text large enough for a small preview. */
 const STYLE = `
@@ -20,7 +21,7 @@ const STYLE = `
 `;
 
 // Chrome's software renderer gives the same picture on every computer.
-const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
   const errors = [];

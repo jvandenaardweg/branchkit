@@ -39,7 +39,7 @@ function startPictures({ reduced, signal }: Stage) {
     { rootMargin: "-20% 0px -30%" }
   );
   document.documentElement.classList.add("plays");
-  for (const picture of $$(".pic:not(.now)")) {
+  for (const picture of $$(".pic:not(.in)")) {
     watcher.observe(picture);
   }
   signal.addEventListener("abort", () => watcher.disconnect());
@@ -50,7 +50,7 @@ const TURN_MS = 2400;
 /** The agents take turns in the picture of the question, until the visitor pauses them. */
 function startTurns({ reduced, signal }: Stage) {
   const box = $("#question");
-  const button = $("[data-motion]", box);
+  const button = $(".motion", box);
   if (reduced) {
     button.hidden = true;
     return;

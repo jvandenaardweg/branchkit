@@ -81,7 +81,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .split h3, .split p { padding: 0 44px; }
 .split h3 { font-size: 27px; line-height: 1.3; letter-spacing: -.024em; }
 .split p { margin-top: 6px; font-size: 18px; color: var(--quiet); }
-.split .own { --back: var(--green); background: var(--green); border-color: var(--green); } .split .own p { color: #e4f5eb; }
+.split .own { --back: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #7cc4a0; background: var(--green); }
 
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
@@ -115,29 +115,23 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
-.pic { display: block; width: 100%; height: auto; overflow: hidden; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
-.q { stroke: var(--wire); } .w { stroke: var(--ink); } .g { stroke: var(--leaf); } .r { stroke: var(--coral); } .a { stroke: var(--amber); }
+.q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .75; }
 .tile, .dot { fill: var(--back, var(--panel)); }
-.solid { stroke: none; } .w.solid { fill: var(--ink); } .q.solid { fill: #77766f; } .g.solid { fill: var(--leaf); } .r.solid { fill: var(--coral); }
-.halo { stroke: none; } .g.halo { fill: rgb(47 191 125 / .2); } .r.halo { fill: rgb(239 106 90 / .2); }
+.solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
+.halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .pair { fill: rgb(241 240 234 / .07); stroke: #77766f; }
 .ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
-.pic text { font: 14px var(--mono); letter-spacing: -.03em; fill: var(--quiet); stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
-.pic .ink, .pic .big { fill: var(--ink); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); } .pic .amber { fill: var(--amber); }
-.pic .big { font: 500 19px var(--sans); letter-spacing: -.01em; }
-.split .pic text { font-size: 15px; }
-.own .w { stroke: #fff; } .own .q { stroke: #7cc4a0; } .own .pic text { fill: #e4f5eb; } .own .pic .ink { fill: #fff; }
+.pic text { font: var(--text, 14px) var(--mono); letter-spacing: -.03em; fill: currentColor; stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
+.pic .big { font: 500 var(--big, 19px) var(--sans); letter-spacing: -.01em; }
+.split { --text: 15px; }
 /* A small picture needs larger letters. */
-@media (max-width: 1200px) { .card .pic text { font-size: 17px; } .panel .wide text:not(.big) { font-size: 18px; } }
-@media (max-width: 999px) {
-  .split .pic text { font-size: 21px; } .panel .wide text:not(.big) { font-size: 23px; }
-  #question .wide text:not(.big) { font-size: 19px; } #question .wide .big { font-size: 22px; }
-}
-@media (min-width: 1000px) { .repeats { display: none; } }
+@media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
+@media (max-width: 999px) { .split { --text: 21px; } .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
 @media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
 
@@ -153,18 +147,19 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
 .light { stroke: #eafff4; stroke-width: 3; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .plays .pic:not(.now, .in) :is(.d, .f) { opacity: 0; }
-  .pic:is(.now, .in) .d { stroke-dasharray: 1; animation: draw var(--l, .7s) var(--pace, cubic-bezier(.5, 0, .3, 1)) calc(var(--t) + var(--o, 0s)) both; }
-  .pic:is(.now, .in) .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
+  .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) var(--pace, cubic-bezier(.5, 0, .3, 1)) calc(var(--t) + var(--o, 0s)) both; }
+  .pic.in .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
   .pic.in .ring { animation: ring .9s .7s ease-out both; }
-  .pic:is(.now, .in) .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
+  .pic.in .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes ring { from { opacity: .7; } to { opacity: 0; scale: 2.4; } }
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
-/* Next to each other, the pictures play one after the other, so a line runs from card to card. */
+/* Next to each other, the pictures play one after the other, so a line runs from card to card, and only the first card names the lines. */
 @media (min-width: 1000px) {
+  .card + .card .lane text { display: none; }
   .split .own { --o: .9s; }
   #start .card:nth-child(2) { --o: 1.2s; } #start .card:nth-child(3) { --o: 2.5s; }
   #keep .card { --pace: linear; } #keep .card:nth-child(2) { --o: .8s; } #keep .card:nth-child(3) { --o: 1.6s; }
@@ -172,7 +167,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- What was copied, under the button that copied it ---------- */
 .duo, .install { position: relative; }
-.hero.has-said .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
+.hero:has(.said:not(.leaving)) .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
 .top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(460px, 100vw - 2 * var(--gutter)); }
 /* A dark edge, so the green bar stands out on a green block. */

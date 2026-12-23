@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { REPO, SITE } from "./commands";
+import { REPO, SITE, SKILL_INSTALL } from "./commands";
 import type { CopyKind } from "./copy";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
@@ -44,7 +44,7 @@ function External({ href, className, children }: { href: string; className?: str
 
 function PauseButton() {
   return (
-    <button className="motion" type="button" data-motion aria-label="Pause motion">
+    <button className="motion" type="button" aria-label="Pause motion">
       <svg className="pause" viewBox="0 0 18 18" aria-hidden="true">
         <path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z" />
       </svg>
@@ -52,6 +52,18 @@ function PauseButton() {
         <path d="M5 2.5v13L15.5 9z" />
       </svg>
     </button>
+  );
+}
+
+function Section({ id, title, sub, children }: { id: string; title: ReactNode; sub?: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`h-${id}`}>
+      <div className="sec-head">
+        <h2 id={`h-${id}`}>{title}</h2>
+        {sub && <p>{sub}</p>}
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -103,13 +115,15 @@ function Hero() {
 
 function Problem() {
   return (
-    <section id="problem" aria-labelledby="h-problem">
-      <div className="sec-head">
-        <h2 id="h-problem">
+    <Section
+      id="problem"
+      title={
+        <>
           Git keeps your files apart. <br />
           The database is still shared.
-        </h2>
-      </div>
+        </>
+      }
+    >
       <div className="split">
         <div className="cell">
           <SharedDatabase />
@@ -122,16 +136,13 @@ function Problem() {
           <p>Same migration. The other carries on.</p>
         </div>
       </div>
-    </section>
+    </Section>
   );
 }
 
 function Start() {
   return (
-    <section id="start" aria-labelledby="h-start">
-      <div className="sec-head">
-        <h2 id="h-start">Create it and run your app on it.</h2>
-      </div>
+    <Section id="start" title="Create it and run your app on it.">
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
           Once per repo. It finds your dev database and makes an idle copy to clone from.
@@ -149,17 +160,13 @@ function Start() {
         </p>
         <p className="note">1.4 s measured on an Apple M5 Max with PostgreSQL 18.</p>
       </div>
-    </section>
+    </Section>
   );
 }
 
 function Migrations() {
   return (
-    <section id="migrations" aria-labelledby="h-migrations">
-      <div className="sec-head">
-        <h2 id="h-migrations">See which branch is missing a migration.</h2>
-        <p>One command checks them all.</p>
-      </div>
+    <Section id="migrations" title="See which branch is missing a migration." sub="One command checks them all.">
       <div className="cell panel">
         <EveryBranch />
       </div>
@@ -173,17 +180,17 @@ function Migrations() {
           Works with Prisma and Drizzle.
         </p>
       </div>
-    </section>
+    </Section>
   );
 }
 
 function Keep() {
   return (
-    <section id="keep" aria-labelledby="h-keep">
-      <div className="sec-head">
-        <h2 id="h-keep">Check&nbsp;it. Diff&nbsp;it. Promote&nbsp;it.</h2>
-        <p>See what a branch did to its database before you keep it.</p>
-      </div>
+    <Section
+      id="keep"
+      title={<>Check&nbsp;it. Diff&nbsp;it. Promote&nbsp;it.</>}
+      sub="See what a branch did to its database before you keep it."
+    >
       <ul className="cards">
         <Card picture={<CheckPicture />} command="branchkit check">
           Asks Postgres which database your running app uses.
@@ -195,31 +202,27 @@ function Keep() {
           Makes the branch’s copy your dev database. The old one is kept as a backup.
         </Card>
       </ul>
-    </section>
+    </Section>
   );
 }
 
 function Agents() {
   return (
-    <section id="agents" aria-labelledby="h-agents">
-      <div className="sec-head">
-        <h2 id="h-agents">Your agent asks first.</h2>
-        <p>Before it touches your schema or your data.</p>
-      </div>
+    <Section id="agents" title="Your agent asks first." sub="Before it touches your schema or your data.">
       <div className="cell panel" id="question">
         <Question />
         <PauseButton />
       </div>
       <div className="cell row">
         <p>
-          <b>Teach your agent once.</b> <code>branchkit skill install</code> adds a skill for Claude Code, Codex and OpenCode.{" "}
+          <b>Teach your agent once.</b> <code>{SKILL_INSTALL}</code> adds a skill for Claude Code, Codex and OpenCode.{" "}
           <External className="see" href={SKILL}>
             Read the skill
           </External>
         </p>
         <CopyButton kind="skill">Copy the command</CopyButton>
       </div>
-    </section>
+    </Section>
   );
 }
 

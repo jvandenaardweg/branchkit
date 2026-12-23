@@ -31,7 +31,7 @@ function OverviewWide() {
             <Dot x={near} y={y} ink="g" at={at + 0.8} />
             <Dot x={far} y={y} ink="g" at={at + 1.2} />
             <Dot x={page} y={y} ink="g" at={at + 1.6} />
-            <Label x={x} y={y + 78} look="ink" at={at + 0.9}>
+            <Label x={x} y={y + 78} ink="w" at={at + 0.9}>
               {app}
             </Label>
           </g>
@@ -40,7 +40,7 @@ function OverviewWide() {
       <DatabaseTile x={620} y={235} size={188} ink="w" />
       <Dot x={526} y={235} ink="w" />
       <Dot x={714} y={235} ink="w" />
-      <Label x={620} y={363} look="ink">
+      <Label x={620} y={363} ink="w">
         dev database
       </Label>
     </Picture>
@@ -65,17 +65,17 @@ function OverviewNarrow() {
           <Dot x={x} y={220} ink="g" at={at + 0.7} />
           <Dot x={x} y={312} ink="g" at={at + 1.1} />
           <Dot x={x} y={372} ink="g" at={at + 1.4} />
-          <Label x={labelX} y={346} look="ink" at={at + 0.8} anchor={anchor}>
+          <Label x={labelX} y={346} ink="w" at={at + 0.8} anchor={anchor}>
             {app}
           </Label>
         </g>
       ))}
       <DatabaseTile x={179} y={92} size={124} ink="w" />
       <Dot x={179} y={154} ink="w" />
-      <Label x={253} y={88} look="ink" anchor="start">
+      <Label x={253} y={88} ink="w" anchor="start">
         dev
       </Label>
-      <Label x={253} y={107} look="ink" anchor="start">
+      <Label x={253} y={107} ink="w" anchor="start">
         database
       </Label>
     </Picture>
@@ -97,8 +97,8 @@ export function SharedDatabase() {
       <Dash d="M0 84H70M0 216H70M422 0V92M422 208V300M480 150H560" />
       <Wire d="M154 84H276C340 84 306 150 364 150" ink="w" at={0.2} takes={0.8} light={0.4} />
       <Wire d="M364 150C306 150 340 216 276 216H154" ink="r" at={1.5} takes={0.8} light={0.4} />
-      <BranchTile x={112} y={84} size={84} ink="w" />
-      <BranchTile x={112} y={216} size={84} ink="q" />
+      <BranchTile x={112} y={84} ink="w" />
+      <BranchTile x={112} y={216} ink="q" />
       <DatabaseTile x={422} y={150} size={116} ink="q" />
       <Appear at={1.1}>
         <DatabaseTile x={422} y={150} size={116} ink="w" />
@@ -107,21 +107,21 @@ export function SharedDatabase() {
         <DatabaseTile x={422} y={150} size={116} ink="r" />
       </Appear>
       <Appear at={2.2}>
-        <BranchTile x={112} y={216} size={84} ink="r" />
+        <BranchTile x={112} y={216} ink="r" />
       </Appear>
       <Dot x={154} y={84} ink="w" />
       <Dot x={154} y={216} ink="r" at={2.2} />
       <Dot x={364} y={150} ink="r" at={1.5} />
-      <Label x={168} y={66} look="ink" anchor="start">
+      <Label x={168} y={66} ink="w" anchor="start">
         checkout
       </Label>
       <Label x={168} y={116} at={1.1} anchor="start">
         Migrated.
       </Label>
-      <Label x={168} y={198} look="ink" anchor="start">
+      <Label x={168} y={198} ink="w" anchor="start">
         search
       </Label>
-      <Label x={168} y={248} look="red" at={2.3} anchor="start">
+      <Label x={168} y={248} ink="r" at={2.3} anchor="start">
         Drift detected.
       </Label>
     </Picture>
@@ -138,11 +138,11 @@ export function DatabasePerBranch() {
       ].map(({ name, y, at, result }) => (
         <g key={name}>
           <Wire d={`M154 ${y}H380`} ink="w" at={at} takes={0.7} light={name === "checkout" ? 0.4 : undefined} />
-          <BranchTile x={112} y={y} size={84} ink="w" />
+          <BranchTile x={112} y={y} ink="w" />
           <DatabaseTile x={422} y={y} size={84} ink="w" />
           <Dot x={154} y={y} ink="w" />
           <Dot x={380} y={y} ink="w" />
-          <Label x={168} y={y - 18} look="ink" anchor="start">
+          <Label x={168} y={y - 18} ink="w" anchor="start">
             {name}
           </Label>
           <Label x={168} y={y + 32} at={at + 0.9} anchor="start">
@@ -189,10 +189,10 @@ export function NewPicture() {
       <DatabaseTile x={206} y={92} size={84} ink="g" at={0.4} />
       <Dot x={164} y={92} ink="g" at={0.4} />
       <Dot x={248} y={92} ink="g" at={0.9} />
-      <Label x={82} y={78} look="ink" at={0.4}>
+      <Label x={82} y={78} ink="w" at={0.4}>
         1.4 s
       </Label>
-      <Label x={206} y={158} look="ink" at={0.6}>
+      <Label x={206} y={158} ink="w" at={0.6}>
         checkout
       </Label>
     </Picture>
@@ -206,7 +206,7 @@ export function RunPicture() {
       <Wire d="M0 92H106" ink="g" takes={0.4} light={0.1} />
       <AppWindow app="checkout" x={210} y={92} width={208} height={136} at={0.4} />
       <Dot x={106} y={92} ink="g" at={0.4} />
-      <Label x={210} y={184} look="ink">
+      <Label x={210} y={184} ink="w">
         your app
       </Label>
     </Picture>
@@ -215,13 +215,16 @@ export function RunPicture() {
 
 /* ---------- Every line is a branch, every dot a migration it has ---------- */
 
-/** In the words `branchkit` uses. A ring is a migration that isn't in the branch's database. */
-const BRANCHES = [
-  { name: "checkout", has: 5, status: "in sync", look: "green" },
-  { name: "search", has: 4, ring: "r", status: "1 missing", look: "red" },
-  { name: "emails", has: 5, ring: "a", status: "1 pending", look: "amber" },
-  { name: "invoices", has: 6, status: "1 not on main", look: "red" },
-] as const;
+/**
+ * In the words `branchkit` uses. `odd` is the migration after the ones it shares with main: a ring
+ * isn't in the branch's database, a solid dot isn't on main.
+ */
+const BRANCHES: { name: string; shares: number; odd?: { ink: "r" | "a"; solid?: boolean }; status: string }[] = [
+  { name: "checkout", shares: 5, status: "in sync" },
+  { name: "search", shares: 4, odd: { ink: "r" }, status: "1 missing" },
+  { name: "emails", shares: 5, odd: { ink: "a" }, status: "1 pending" },
+  { name: "invoices", shares: 5, odd: { ink: "r", solid: true }, status: "1 not on main" },
+];
 const STATUSES = `Migrations per branch. ${BRANCHES.map(({ name, status }) => `${name}: ${status}.`).join(" ")}`;
 
 function Migrations({
@@ -229,16 +232,18 @@ function Migrations({
   className,
   column,
   row,
-  name,
-  status,
+  nameX,
+  statusX,
+  dy,
 }: {
   size: [number, number];
   className: "wide" | "narrow";
   column: (i: number) => number;
   row: (i: number) => number;
-  /** Where the names and the statuses are, seen from their line. */
-  name: { x: number; dy: number };
-  status: { x: number; dy: number; anchor: "start" | "end" };
+  nameX: number;
+  statusX: number;
+  /** How far the names and the statuses are from their line. */
+  dy: number;
 }) {
   const columns = [0, 1, 2, 3, 4, 5];
   const wide = className === "wide";
@@ -252,7 +257,7 @@ function Migrations({
         </Label>
       ))}
       {wide && (
-        <Label x={name.x} y={row(0) - 46} anchor="start">
+        <Label x={nameX} y={row(0) - 46} anchor="start">
           migration
         </Label>
       )}
@@ -260,28 +265,25 @@ function Migrations({
       {columns.slice(0, 5).map((i) => (
         <Dot key={i} x={column(i)} y={row(0)} ink="w" at={0.1 + i * 0.15} r={5.5} solid />
       ))}
-      <Label x={name.x} y={row(0) + name.dy} look="ink" anchor="start">
+      <Label x={nameX} y={row(0) + dy} ink="w" anchor="start">
         main
       </Label>
-      {BRANCHES.map((branch, b) => {
+      {BRANCHES.map(({ name, shares, odd, status }, b) => {
         const y = row(b + 1);
         const at = 0.7 + b * 0.35;
-        const ring = "ring" in branch ? branch.ring : undefined;
-        const own = branch.has === 6;
         return (
-          <g key={branch.name}>
-            <Wire d={`M${start} ${y}H${column(Math.max(branch.has, ring ? branch.has + 1 : 0) - 1)}`} ink="q" at={at} takes={0.6} />
-            {columns.slice(0, own ? 5 : branch.has).map((i) => (
+          <g key={name}>
+            <Wire d={`M${start} ${y}H${column(odd ? shares : shares - 1)}`} ink="q" at={at} takes={0.6} />
+            {columns.slice(0, shares).map((i) => (
               <Dot key={i} x={column(i)} y={y} ink="q" at={at + i * 0.1} r={5.5} solid />
             ))}
-            {ring === "r" && <Halo x={column(4)} y={y} ink="r" at={at + 0.6} r={15} />}
-            {ring && <Dot x={column(branch.has)} y={y} ink={ring} at={at + 0.6} r={6} />}
-            {own && <Dot x={column(5)} y={y} ink="r" at={at + 0.6} r={6} solid />}
-            <Label x={name.x} y={y + name.dy} anchor="start">
-              {branch.name}
+            {shares < 5 && <Halo x={column(shares)} y={y} ink="r" at={at + 0.6} r={15} />}
+            {odd && <Dot x={column(shares)} y={y} at={at + 0.6} r={6} {...odd} />}
+            <Label x={nameX} y={y + dy} anchor="start">
+              {name}
             </Label>
-            <Label x={status.x} y={y + status.dy} look={branch.look} at={at + 0.7} anchor={status.anchor}>
-              {branch.status}
+            <Label x={statusX} y={y + dy} ink={odd?.ink ?? "g"} at={at + 0.7} anchor={wide ? "start" : "end"}>
+              {status}
             </Label>
           </g>
         );
@@ -297,16 +299,18 @@ export const EveryBranch = () => (
       className="wide"
       column={(i) => 330 + i * 112}
       row={(i) => 104 + i * 70}
-      name={{ x: 100, dy: 5 }}
-      status={{ x: 970, dy: 5, anchor: "start" }}
+      nameX={100}
+      statusX={970}
+      dy={5}
     />
     <Migrations
       size={[358, 398]}
       className="narrow"
       column={(i) => 28 + i * 60}
       row={(i) => 80 + i * 70}
-      name={{ x: 14, dy: -21 }}
-      status={{ x: 344, dy: -21, anchor: "end" }}
+      nameX={14}
+      statusX={344}
+      dy={-21}
     />
   </>
 );
@@ -314,53 +318,42 @@ export const EveryBranch = () => (
 /* ---------- Check, diff, promote: one drawing over three cards. The same three lines run through all of them. ---------- */
 
 const COLUMNS = [103, 206, 309];
-const LINES = [
-  { name: "search", y: 62, ink: "q" },
-  { name: "checkout", y: 125, ink: "g" },
-  { name: "dev database", y: 188, ink: "q" },
-] as const;
+const LANES = {
+  search: { y: 62, ink: "q" },
+  checkout: { y: 125, ink: "g" },
+  "dev database": { y: 188, ink: "q" },
+} as const;
 
-/** One of the three lines, or its part up to `end`. On wide screens only the first card names them. */
-function Lane({
-  line,
-  end = 412,
-  dots = COLUMNS,
-  repeats,
-}: {
-  line: (typeof LINES)[number];
-  end?: number;
-  dots?: number[];
-  repeats?: boolean;
-}) {
-  const { name, y, ink } = line;
+/** One of the three lines, or its part up to `end`. */
+function Lane({ name, end = 412, dots = COLUMNS }: { name: keyof typeof LANES; end?: number; dots?: number[] }) {
+  const { y, ink } = LANES[name];
   return (
-    <>
+    <g className="lane">
       <Wire d={`M0 ${y}H${end}`} ink={ink} takes={(0.8 * end) / 412} />
       {dots.map((x) => (
         <Dot key={x} x={x} y={y} ink={ink} at={(0.8 * x) / 412} r={5.5} solid />
       ))}
-      <Label x={14} y={y - 12} look={ink === "g" ? "ink" : undefined} anchor="start" repeats={repeats}>
+      <Label x={14} y={y - 12} ink={ink === "g" ? "w" : undefined} anchor="start">
         {name}
       </Label>
-    </>
+    </g>
   );
 }
 
 /** The running app turns out to be on the branch's line. */
 export function CheckPicture() {
-  const [search, checkout, dev] = LINES;
   return (
     <Picture size={[412, 250]}>
       <Dash d="M103 0V250M206 0V98M206 152V250M309 0V250" />
-      <Lane line={search} />
-      <Lane line={checkout} dots={[103, 309]} />
-      <Lane line={dev} />
+      <Lane name="search" />
+      <Lane name="checkout" dots={[103, 309]} />
+      <Lane name="dev database" />
       <Appear at={0.7}>
         <rect className="w tile" x={168} y={98} width={76} height={54} rx={7} />
         <path className="w" d="M168 111H244" />
       </Appear>
       <Wire d="M197 131L204 138L217 124" ink="g" at={1.1} takes={0.4} />
-      <Label x={256} y={113} look="ink" at={0.8} anchor="start">
+      <Label x={256} y={113} ink="w" at={0.8} anchor="start">
         your app
       </Label>
     </Picture>
@@ -369,22 +362,21 @@ export function CheckPicture() {
 
 /** The branch next to the dev database: everything is the same, except one value. */
 export function DiffPicture() {
-  const [search, checkout, dev] = LINES;
   return (
     <Picture size={[412, 250]}>
       <Dash d="M103 0V250M206 0V108M206 205V250M309 0V250" />
-      <Lane line={search} repeats />
-      <Lane line={checkout} dots={[103, 309]} repeats />
-      <Lane line={dev} dots={[103, 309]} repeats />
+      <Lane name="search" />
+      <Lane name="checkout" dots={[103, 309]} />
+      <Lane name="dev database" dots={[103, 309]} />
       <Appear at={0.8}>
         <rect className="pair" x={189} y={108} width={34} height={97} rx={17} />
       </Appear>
       <Dot x={206} y={125} ink="g" at={0.8} r={6.5} solid />
       <Dot x={206} y={188} ink="r" at={0.8} r={6.5} solid />
-      <Label x={230} y={111} look="green" at={1} anchor="start">
+      <Label x={230} y={111} ink="g" at={1} anchor="start">
         + Notebook 15.00
       </Label>
-      <Label x={230} y={212} look="red" at={1} anchor="start">
+      <Label x={230} y={212} ink="r" at={1} anchor="start">
         - Notebook 12.00
       </Label>
     </Picture>
@@ -393,22 +385,21 @@ export function DiffPicture() {
 
 /** The branch's line takes the place of the dev database. The old one goes to a backup. */
 export function PromotePicture() {
-  const [search, checkout, dev] = LINES;
   return (
     <Picture size={[412, 250]}>
       <Dash d="M103 0V250M206 0V250M309 0V196" />
-      <Lane line={search} repeats />
-      <Lane line={dev} end={206} dots={[103]} repeats />
+      <Lane name="search" />
+      <Lane name="dev database" end={206} dots={[103]} />
       <Appear at={0.9}>
         <Dash d="M206 188C246 188 250 226 284 226H302" />
         <Database x={322} y={226} width={34} ink="q" dashed />
       </Appear>
-      <Lane line={checkout} end={110} dots={[103]} repeats />
+      <Lane name="checkout" end={110} dots={[103]} />
       <Wire d="M110 125C170 125 146 188 206 188H412" ink="g" at={0.21} takes={0.7} light={0.7} />
       <Halo x={206} y={188} ink="g" at={0.6} />
       <Dot x={206} y={188} ink="g" at={0.6} r={6.5} solid />
       <Dot x={309} y={188} ink="g" at={0.8} r={5.5} solid />
-      <Label x={398} y={172} look="ink" at={1} anchor="end">
+      <Label x={398} y={172} ink="w" at={1} anchor="end">
         dev database
       </Label>
       <Label x={402} y={231} at={1.1} anchor="end">
@@ -441,14 +432,14 @@ function AgentTile({
           className="w"
           d={`M${x - size * 0.17} ${y - size * 0.12}l${size * 0.12} ${size * 0.12}l${-size * 0.12} ${size * 0.12}M${x + size * 0.01} ${y + size * 0.12}h${size * 0.17}`}
         />
-        <Label {...label} look="ink">
+        <Label {...label} ink="w">
           your agent
         </Label>
       </g>
       {AGENTS.map(({ name, logo, width, height }) => (
         <g key={name} className="turn">
           <image href={logo} x={x - (width * scale) / 2} y={y - (height * scale) / 2} width={width * scale} height={height * scale} />
-          <Label {...label} look="ink">
+          <Label {...label} ink="w">
             {name}
           </Label>
         </g>
@@ -478,12 +469,12 @@ const QuestionWide = () => (
     <AgentTile x={180} y={200} size={112} label={{ x: 180, y: 284, anchor: "middle" }} />
     <Dot x={236} y={200} ink="w" />
     <Split x={560} y={200} />
-    <Label x={560} y={158} look="big" at={0.6}>
+    <Label x={560} y={158} ink="w" big at={0.6}>
       Which database?
     </Label>
     <DatabaseTile x={900} y={104} size={100} ink="g" at={2.3} />
     <Dot x={850} y={104} ink="g" at={2.3} />
-    <Label x={976} y={100} look="big" anchor="start">
+    <Label x={976} y={100} ink="w" big anchor="start">
       Branched
     </Label>
     <Label x={976} y={126} anchor="start">
@@ -491,7 +482,7 @@ const QuestionWide = () => (
     </Label>
     <DatabaseTile x={900} y={296} size={100} ink="q" />
     <Dot x={850} y={296} ink="q" />
-    <Label x={976} y={292} look="big" anchor="start">
+    <Label x={976} y={292} ink="w" big anchor="start">
       Shared
     </Label>
     <Label x={976} y={318} anchor="start">
@@ -509,15 +500,15 @@ const QuestionNarrow = () => (
     <AgentTile x={179} y={64} size={84} label={{ x: 234, y: 69, anchor: "start" }} />
     <Dot x={179} y={106} ink="w" />
     <Split x={179} y={172} />
-    <Label x={214} y={164} look="big" at={0.4} anchor="start">
+    <Label x={214} y={164} ink="w" big at={0.4} anchor="start">
       Which
     </Label>
-    <Label x={214} y={187} look="big" at={0.4} anchor="start">
+    <Label x={214} y={187} ink="w" big at={0.4} anchor="start">
       database?
     </Label>
     <DatabaseTile x={92} y={314} size={92} ink="g" at={2.2} />
     <Dot x={92} y={268} ink="g" at={2.2} />
-    <Label x={92} y={390} look="big">
+    <Label x={92} y={390} ink="w" big>
       Branched
     </Label>
     <Label x={92} y={413}>
@@ -525,7 +516,7 @@ const QuestionNarrow = () => (
     </Label>
     <DatabaseTile x={266} y={314} size={92} ink="q" />
     <Dot x={266} y={268} ink="q" />
-    <Label x={266} y={390} look="big">
+    <Label x={266} y={390} ink="w" big>
       Shared
     </Label>
     <Label x={266} y={413}>

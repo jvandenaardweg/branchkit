@@ -5,14 +5,14 @@ export interface Stage {
   signal: AbortSignal;
 }
 
-export const $ = <T extends Element = HTMLElement>(query: string, el: ParentNode = document): T => {
-  const found = el.querySelector<T>(query);
+export const $ = (query: string, el: ParentNode = document) => {
+  const found = el.querySelector<HTMLElement>(query);
   if (!found) {
     throw new Error(`${query} is missing`);
   }
   return found;
 };
-export const $$ = <T extends Element = HTMLElement>(query: string, el: ParentNode = document): T[] => [...el.querySelectorAll<T>(query)];
+export const $$ = (query: string, el: ParentNode = document) => [...el.querySelectorAll<HTMLElement>(query)];
 
 /** The pictures are decoration: one that fails must not take the copy buttons down with it. */
 export function attempt(label: string, fn: () => void) {

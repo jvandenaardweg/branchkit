@@ -30,7 +30,7 @@ export function Picture({
 }) {
   return (
     <svg
-      className={names("pic", playsNow && "now", className)}
+      className={names("pic", playsNow && "in", className)}
       viewBox={`0 0 ${size[0]} ${size[1]}`}
       {...(says ? { role: "img", "aria-label": says } : { "aria-hidden": true })}
     >
@@ -52,7 +52,7 @@ export function Wire({ d, ink, at = 0, takes, light }: { d: string; ink: Ink; at
   return (
     <>
       <path className={`${ink} d`} pathLength={1} d={d} style={time(at, takes)} />
-      {light !== undefined && <path className="light" pathLength={1} d={d} style={time(at + light, takes)} />}
+      {light !== undefined && <path className="light" pathLength={1} d={d} style={time(at + light)} />}
     </>
   );
 }
@@ -118,19 +118,15 @@ export function DatabaseTile({ at, ...place }: { x: number; y: number; size: num
 }
 
 /** A git branch in a box. */
-export function BranchTile({ x, y, size, ink }: { x: number; y: number; size: number; ink: Ink }) {
-  const s = size * 0.4;
-  const [left, right, top, bottom, r] = [x - s * 0.3, x + s * 0.3, y - s * 0.36, y + s * 0.36, s * 0.13].map(round);
+export function BranchTile({ x, y, ink }: { x: number; y: number; ink: Ink }) {
   return (
     <>
-      <Tile x={x} y={y} size={size} ink={ink} />
+      <Tile x={x} y={y} size={84} ink={ink} />
       <g className={ink}>
-        <circle cx={left} cy={top} r={r} />
-        <circle cx={left} cy={bottom} r={r} />
-        <circle cx={right} cy={top} r={r} />
-        <path
-          d={`M${left} ${round(top + r)}V${round(bottom - r)}M${right} ${round(top + r)}C${right} ${round(y + s * 0.12)} ${left} ${round(y - s * 0.05)} ${left} ${round(y + s * 0.18)}`}
-        />
+        <circle cx={x - 10.1} cy={y - 12.1} r={4.4} />
+        <circle cx={x - 10.1} cy={y + 12.1} r={4.4} />
+        <circle cx={x + 10.1} cy={y - 12.1} r={4.4} />
+        <path d={`M${x - 10.1} ${y - 7.7}v15.4M${x + 10.1} ${y - 7.7}c0 11.7 -20.2 6 -20.2 13.7`} />
       </g>
     </>
   );
@@ -149,16 +145,15 @@ interface LabelProps {
   x: number;
   y: number;
   children: string;
-  /** Quiet by default. */
-  look?: "ink" | "red" | "green" | "amber" | "big";
+  /** Without an ink it is quiet, but lighter than a quiet line. */
+  ink?: Exclude<Ink, "q">;
+  big?: boolean;
   at?: number;
   anchor?: "start" | "middle" | "end";
-  /** Says again what the card before it says. Only shown where the cards are stacked. */
-  repeats?: boolean;
 }
-export function Label({ x, y, children, look, at, anchor = "middle", repeats }: LabelProps) {
+export function Label({ x, y, children, ink, big, at, anchor = "middle" }: LabelProps) {
   return (
-    <text className={names(look, repeats && "repeats", at !== undefined && "f")} x={x} y={y} textAnchor={anchor} style={time(at)}>
+    <text className={names(ink, big && "big", at !== undefined && "f")} x={x} y={y} textAnchor={anchor} style={time(at)}>
       {children}
     </text>
   );
