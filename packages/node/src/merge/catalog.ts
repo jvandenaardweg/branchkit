@@ -119,16 +119,18 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
   WHERE ${USER_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.oid, a.attnum`;
 
 // The operator is the one of the index: strategy 3 of a btree is equality. A key WITHOUT OVERLAPS is not one of equal values.
-const UNIQUES_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, i.indisprimary AS primary,
-  json_agg(json_build_object('name', a.attname, 'equals', format('OPERATOR(%I.%s)', pn.nspname, o.oprname), 'notNull', a.attnotnull,
+// Looked up once for all indexes: Postgres is slow at finding it for each.
+const UNIQUES_SQL = `WITH equalities AS MATERIALIZED (SELECT p.oid AS class, format('OPERATOR(%I.%s)', n.nspname, o.oprname) AS equals FROM pg_opclass p
+    JOIN pg_amop m ON m.amopfamily = p.opcfamily AND m.amopstrategy = 3 AND m.amoplefttype = p.opcintype AND m.amoprighttype = p.opcintype
+    JOIN pg_operator o ON o.oid = m.amopopr JOIN pg_namespace n ON n.oid = o.oprnamespace)
+  SELECT n.nspname AS schema, c.relname AS tbl,
+  json_agg(json_build_object('name', a.attname, 'equals', e.equals, 'notNull', a.attnotnull,
     'generated', a.attgenerated <> '', 'nullsEqual', coalesce(to_jsonb(i) ->> 'indnullsnotdistinct' = 'true', false)) ORDER BY k.position) AS columns
   FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN LATERAL unnest((i.indkey::int2[])[0:i.indnkeyatts - 1], (i.indclass::oid[])[0:i.indnkeyatts - 1])
     WITH ORDINALITY AS k(num, class, position)
   JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.num
-  JOIN pg_opclass p ON p.oid = k.class
-  JOIN pg_amop m ON m.amopfamily = p.opcfamily AND m.amopstrategy = 3 AND m.amoplefttype = p.opcintype AND m.amoprighttype = p.opcintype
-  JOIN pg_operator o ON o.oid = m.amopopr JOIN pg_namespace pn ON pn.oid = o.oprnamespace
+  JOIN equalities e ON e.class = k.class
   WHERE ${USER_TABLE} AND i.indisunique AND NOT i.indisexclusion AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
@@ -166,7 +168,6 @@ interface ColumnRow {
 
 interface UniqueRow {
   columns: { equals: string; generated: boolean; name: string; notNull: boolean; nullsEqual: boolean }[];
-  primary: boolean;
   schema: string;
   tbl: string;
 }
