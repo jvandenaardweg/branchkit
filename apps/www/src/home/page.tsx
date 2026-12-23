@@ -137,8 +137,8 @@ function Problem() {
         <Step picture={<SharedDatabase />} title="Git skips your database.">
           All your branches run on the same one. Change a table on checkout, and search and emails can stop working.
         </Step>
-        <Step own picture={<DatabasePerBranch />} title="Branchkit copies your database.">
-          Every worktree can have its own, with your data in it. Change what you like, the others keep running.
+        <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
+          Every worktree can have its own copy, with your data in it. Change what you like, the others keep running.
         </Step>
       </ul>
     </section>

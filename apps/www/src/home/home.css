@@ -94,7 +94,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .lead .over { margin: 0 0 18px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .steps .card { background: var(--panel); } .steps .card .pic { border: 0; }
 .steps .card > div { padding: 14px 44px 48px; }
-.steps .card h3 { font-size: min(24px, 7cqi); line-height: 1.25; letter-spacing: -.024em; }   /* the longest title fits on one line */
+.steps .card h3 { font-size: clamp(17px, 6.4cqi, 24px); line-height: 1.25; letter-spacing: -.024em; }   /* the longest title fits on one line, except on very small screens */
 .steps .card p { margin-top: 12px; font-size: clamp(16px, 6cqi, 17.5px); line-height: 1.55; }
 .own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; --wait: #46a47b; }
 
