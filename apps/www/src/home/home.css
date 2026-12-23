@@ -340,7 +340,7 @@ h1 span { display: block; }
 .ag-node svg { width: 34px; height: 34px; padding: 0; border: 0; background: none; }
 .ag-node { width: 160px; } .ag-who { white-space: nowrap; transition: opacity .16s; } .ag-who.swap { opacity: 0; }
 .ag-one { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .16s; } .ag-one.on { opacity: 1; transition-delay: .16s; }
-/* ---------- Migrations: what `branchkit tree` prints ---------- */
+/* ---------- Migrations: what `branchkit` shows ---------- */
 .mg { padding: 46px 24px 50px; font: clamp(15px, 1.8vw, 24px)/1.75 var(--mono); letter-spacing: -.035em; }
 .mg > * { max-width: 28.750em; margin-inline: auto; } .mg p > span, .mg li > span { color: #7d7c76; } .mg ul { margin-top: 12px; }
 .mg li { display: flex; gap: .5em; white-space: nowrap; } .mg code { flex: 1; } .mg b { min-width: 9.500em; font-weight: 400; }

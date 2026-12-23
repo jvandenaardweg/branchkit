@@ -194,7 +194,7 @@ function Start() {
   );
 }
 
-/** What `branchkit tree` says about each branch's migrations, in its own words and colors, without the other columns. */
+/** What `branchkit` says about each branch's migrations, in its own words and colors, without the other columns. */
 const TREE = [
   { name: "shop_dev_checkout", glyph: "✓", status: "in sync", tone: "ok" },
   { name: "shop_dev_search", glyph: "▼", status: "1 missing", tone: "bad" },
@@ -212,7 +212,7 @@ function Migrations() {
       </div>
       <div className="cell mg">
         <p>
-          <span aria-hidden="true">$ </span>branchkit tree
+          <span aria-hidden="true">$ </span>branchkit
         </p>
         <ul>
           {TREE.map(({ name, glyph, status, tone }, i) => (
