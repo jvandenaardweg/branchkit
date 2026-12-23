@@ -9,10 +9,10 @@ import { branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import { assignWorktreeDbs, linkContextOf } from "@branchkit/core/worktree-link";
+import { assignWorktreeDbs, type DbWithMeta, linkContextOf } from "@branchkit/core/worktree-link";
 import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
-import { type CheckpointInfo, type DbMeta, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
+import { type CheckpointInfo, type DbMeta, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { type Checkout, type CheckoutCatalog, judgeCheckout } from "@branchkit/node/checkout";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
@@ -190,7 +190,7 @@ export function buildTree({
   const root = snapshots[0]?.name ?? base.name;
 
   const branches = catalog
-    .filter((db) => isWorktreeCloneDbName(db.name, naming) && !db.meta.shadowOf)
+    .filter((db) => isWorktreeCloneDbName(db.name, naming) && isBranchDb(db))
     .map((db) => {
       const branch = branchOfPrimary(db.name, db.meta, localBranches) ?? null;
       const worktree = worktreeByDb.get(db.name);
@@ -235,6 +235,9 @@ export function buildTree({
     );
   return [base, ...without, ...backups, ...snapshots, ...saved, ...branches];
 }
+
+/** Whether a database with a branch's name is one: not a shadow, nor a copy of another project whose base's name begins the same. */
+export const isBranchDb = ({ meta }: DbWithMeta): boolean => ["branch", undefined].includes(kindOf(meta));
 
 /** A snapshot kept because a branch began with its data (see core's listStartCopies). No row of its own: there is nothing to do with it. */
 export interface StartCopyRow {

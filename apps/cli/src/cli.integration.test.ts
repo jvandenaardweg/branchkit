@@ -1069,7 +1069,7 @@ suite("standalone CLI against a real Postgres", () => {
     execFileSync("git", ["-C", hotfix, "switch", "-q", "hotfix"]);
     execFileSync("git", ["-C", hotfix, "branch", "-q", "-D", "hotfix-2"]);
 
-    expect(frames.join("")).toMatch(/is on another branch now — nothing done/);
+    expect(frames.join("")).toMatch(/does not use \S+ any more/);
     expect(await sql(HOTFIX_DB, "SELECT 1 FROM pg_tables WHERE tablename = 'kept'")).toHaveLength(1);
     expect(await comment(HOTFIX_DB)).toMatchObject({ worktreeBranch: "hotfix" });
     await sql(HOTFIX_DB, "DROP TABLE kept");

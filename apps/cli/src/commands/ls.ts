@@ -12,7 +12,7 @@ import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
 import { tilde } from "../output/text";
 import { table } from "../output/text-width";
-import { listedCheckout, listedDb, onSharedBase, worktreeUses } from "../project-tree";
+import { isBranchDb, listedCheckout, listedDb, onSharedBase, worktreeUses } from "../project-tree";
 
 /** `ls` — every branch database of this project, with where it came from and its checkpoints. */
 export function runLs(globals: Globals, io: Io): Promise<void> {
@@ -27,7 +27,6 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const checkout = await listedCheckout(worktreePath, { dbs, links: linkContextOf(worktrees, localBranches), naming });
     const currentDb = listedDb(checkout, naming);
     const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
-    const branchByDb = new Map([...assigned].map(([dbName, w]) => [dbName, w.branch]));
     const uses = worktreeUses(worktrees, assigned, onSharedBase(worktrees));
     // Its worktree is there, but on another branch, or it is a branch's from the primary checkout.
     const notCheckedOut = new Map(
@@ -37,17 +36,15 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
         return branch === undefined ? [] : [[name, branch]];
       })
     );
-    const databases = dbs
-      .filter((db) => !db.meta.shadowOf)
-      .map((db) => ({
-        branch: branchByDb.get(db.name) ?? null,
-        checkpoints: checkpoints.filter((c) => c.of === db.name).map((c) => c.name),
-        clonedAt: db.meta.clonedAt ?? null,
-        current: db.name === currentDb,
-        from: db.meta.clonedFrom ?? null,
-        name: db.name,
-        pinned: Boolean(db.meta.protectedAt),
-      }));
+    const databases = dbs.filter(isBranchDb).map((db) => ({
+      branch: assigned.get(db.name)?.branch ?? null,
+      checkpoints: checkpoints.filter((c) => c.of === db.name).map((c) => c.name),
+      clonedAt: db.meta.clonedAt ?? null,
+      current: db.name === currentDb,
+      from: db.meta.clonedFrom ?? null,
+      name: db.name,
+      pinned: Boolean(db.meta.protectedAt),
+    }));
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
       db.branch ?? (notCheckedOut.has(db.name) ? `${notCheckedOut.get(db.name)} (not checked out)` : "(no worktree)"),
