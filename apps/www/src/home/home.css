@@ -179,12 +179,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
 .tip { stroke: #eafff4; stroke-width: 3; stroke-dasharray: var(--tip) 2; opacity: 0; } .gone { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  /* Before it plays, a picture is complete, in gray. */
+  /* Before it plays, a picture is complete, and all of it is gray. What has no time of its own gets its color as soon as the picture starts. */
   .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
-  .plays .pic:not(.in) :is(.lit:not(text), .q:not(.dash)) { color: var(--wait); } .plays .pic:not(.in) text.lit { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .5; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
+  .plays .pic:not(.in) :is(.q, .w, .g, .r, .a):not(.dash, text) { color: var(--wait); } .plays .pic:not(.in) text { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .5; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
   .plays .pic:not(.in) .move { transform: var(--from); } .plays .pic:not(.in) .gone { opacity: 1; }
   .pic.in :is(.d, .f, .lit, .wake, .move, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
-  .pic.in .q:not(.dash, .lit) { animation: lit .45s var(--o, 0s) both; }   /* what stays gray gets a little lighter when its picture starts */
+  .pic.in :is(.q, .w, .g, .r, .a):not(.dash, .d, .f, .lit, text) { animation: lit .45s var(--o, 0s) both; } .pic.in text:not(.lit) { animation: lit-text .45s var(--o, 0s) both; }
   .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
   .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
   .pic.in .lit { animation-name: lit; } .pic.in text.lit { animation-name: lit-text; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
@@ -200,6 +200,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .demo.in .on :is(.out, .cmd ~ .cmd) { animation: fade .25s var(--at) both; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
   /* Nobody has answered yet when it comes into view. A moment later, "Its own copy" is picked. */
+  .plays #agents:not(.answered) .pic:not(.in) + fieldset { opacity: .5; } #agents:not(.answered) .pic.in + fieldset { animation: wake .45s both; }
   .plays #agents:not(.answered) .pic:not(.in) + fieldset label { border-color: transparent; background: none; color: var(--quiet); } .plays #agents:not(.answered) .pic:not(.in) + fieldset label::before { opacity: 0; }
   #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: unanswered .9s steps(1) both; } #agents:not(.answered) .pic.in + fieldset label:has([value=own])::before { animation: fade .9s steps(1) both; }
 }

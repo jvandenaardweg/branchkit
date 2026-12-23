@@ -2,9 +2,9 @@ import { useId } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * One set of line drawings for the whole page. A picture is complete before it plays: a shape with `at`
- * waits in gray, and gets its color that many seconds after the picture comes into view. Without `at` it
- * has its color from the start. Only what really happens later, like an error, isn't there yet: `Appear`.
+ * One set of line drawings for the whole page. Before it plays, a picture is complete and all gray. A shape
+ * gets its color when the picture starts, or `at` that many seconds later. Only what really happens later,
+ * like an error, isn't there yet: `Appear`.
  */
 
 /** Quiet, white, green for what belongs to a branch, red for what breaks or was removed, amber for what still has to run. */
@@ -53,9 +53,9 @@ export function Lit({ at, ink, children }: { at: number; ink: Ink; children: Rea
 }
 
 /** For what has colors of its own, like a logo: it stays dim until `at`. */
-export function Wake({ at, children }: { at?: number; children: ReactNode }) {
+export function Wake({ at = 0, children }: { at?: number; children: ReactNode }) {
   return (
-    <g className={names(at !== undefined && "wake")} style={time(at)}>
+    <g className="wake" style={time(at)}>
       {children}
     </g>
   );

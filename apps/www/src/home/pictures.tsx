@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
 import {
@@ -362,11 +362,14 @@ export function PromotePicture() {
       <Wire d="M242 112H306" ink="w" at={0.3} takes={0.3} />
       <Wire d="M106 112H170" ink="g" at={1.2} takes={0.3} />
       <DatabaseTile x={70} y={112} size={72} ink="g" />
-      {/* white until the branch's copy gets here, not gray */}
-      <g style={{ "--wait": "var(--ink)" } as CSSProperties}>
-        <DatabaseTile x={206} y={112} size={72} ink="g" at={1.5} />
-        <Dot x={170} y={112} ink="g" at={1.5} />
-      </g>
+      <Gone at={1.95}>
+        <DatabaseTile x={206} y={112} size={72} ink="w" />
+        <Dot x={170} y={112} ink="w" />
+      </Gone>
+      <Appear at={1.5}>
+        <DatabaseTile x={206} y={112} size={72} ink="g" />
+        <Dot x={170} y={112} ink="g" />
+      </Appear>
       <DatabaseTile x={342} y={112} size={72} ink="w" at={0.6} />
       <Dot x={106} y={112} ink="g" />
       <Dot x={242} y={112} ink="w" />
