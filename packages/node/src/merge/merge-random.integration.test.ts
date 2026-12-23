@@ -29,7 +29,8 @@ suite("random work, merged", () => {
   let databases: MergeDatabases;
 
   beforeAll(async () => {
-    server = await startServer();
+    // The oldest version that branchkit supports. The other suites run on a newer one.
+    server = await startServer("postgres:13");
     databases = await MergeDatabases.create(server.url, `random_${process.pid}`, RANDOM_SCHEMA);
   }, 120_000);
 

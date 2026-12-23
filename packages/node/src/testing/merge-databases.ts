@@ -26,12 +26,12 @@ export function hasServer(): boolean {
   }
 }
 
-export async function startServer(): Promise<{ stop(): Promise<unknown>; url: string }> {
+export async function startServer(image = "postgres:16"): Promise<{ stop(): Promise<unknown>; url: string }> {
   if (OWN_SERVER) {
     return { stop: () => Promise.resolve(), url: OWN_SERVER };
   }
   // Nothing here has to survive a crash. Kept in memory, as other suites use the disk at the same time.
-  const container = await new PostgreSqlContainer("postgres:16")
+  const container = await new PostgreSqlContainer(image)
     .withCommand(["postgres", "-c", "fsync=off"])
     .withTmpFs({ "/var/lib/postgresql/data": "rw" })
     .start();

@@ -145,7 +145,7 @@ const FOREIGN_KEYS_SQL = `SELECT f.conname AS name, f.confmatchtype = 'f' AS ful
   JOIN pg_operator o ON o.oid = k.operator JOIN pg_namespace op ON op.oid = o.oprnamespace
   JOIN pg_operator s ON s.oid = k.same JOIN pg_namespace sp ON sp.oid = s.oprnamespace
   WHERE f.contype = 'f' AND f.conparentid = 0
-  GROUP BY f.oid, f.conname, cn.nspname, c.relname, pn.nspname, p.relname ORDER BY cn.nspname, c.relname, f.conname`;
+  GROUP BY f.oid, f.conname, f.confmatchtype, cn.nspname, c.relname, pn.nspname, p.relname ORDER BY cn.nspname, c.relname, f.conname`;
 
 // Not one about the whole row (column 0), which can't be asked of another table.
 const CHECKS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, x.conname AS name, pg_get_expr(x.conbin, x.conrelid) AS sql,
