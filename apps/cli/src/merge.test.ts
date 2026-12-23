@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRefs, parseTake } from "./merge";
+import { parseRefs, parseTake, takeName } from "./merge";
 
 describe("--take", () => {
   const read = (...typed: string[]): unknown => {
@@ -19,6 +19,16 @@ describe("--take", () => {
       all: "base",
       named: { "order_items:9/2": "branch", "settings:a,b=c": "base" },
     });
+  });
+
+  it("reads what it is told to give for a row, whatever is in its key", () => {
+    for (const key of [["x,base,y"], ["a", "b,branch"], ["/about"], ["it's = 1,base"]]) {
+      const name = takeName({ key, table: "prices" });
+      expect(read(`base,${name}=branch,orders=base`)).toEqual({ all: "base", named: { [name]: "branch", orders: "base" } });
+    }
+    expect(takeName({ key: ["/about"], table: "pages" })).toBe("pages:/about");
+    // Two rows never share a name.
+    expect(takeName({ key: ["a/b", "c"], table: "prices" })).not.toBe(takeName({ key: ["a", "b/c"], table: "prices" }));
   });
 
   it.each(["", "orders", "orders=mine", "=base", "orders:1"])("refuses %j, which names no side or nothing to take", (typed) => {

@@ -35,8 +35,15 @@ export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** `value` as a shell takes it. */
-export const quoted = (value: string): string =>
-  /^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`;
+export function quoted(value: string): string {
+  if (/^[\w.:@%+=/-]+$/.test(value)) {
+    return value;
+  }
+  // bash and zsh read what `escaped` writes only in $'…'.
+  return /\p{Cc}/u.test(value)
+    ? `$'${escaped(value.replaceAll(/[\\']/g, String.raw`\$&`))}'`
+    : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
 
 /** The command that shows a table, or the row with these key values; `option` goes first, as nothing after a `--` is one. */
 export const diffCommand = (name: string, key: string[] = [], option?: "--json"): string =>

@@ -61,6 +61,7 @@ describe("mergeLines", () => {
     expect(shown).not.toContain("a\nb");
     expect(shown).toContain("–");
     expect(shown).not.toContain("x".repeat(41));
+    expect(shown).toContain(String.raw`--take $'tags:it\'s\nnew=base'`);
   });
 
   it("lists the first ones, and counts the rest", () => {

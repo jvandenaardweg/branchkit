@@ -45,7 +45,7 @@ const isSide = (text: string): text is TakeSide => text === "base" || text === "
 export function parseTake(typed: string[]): Choices {
   const choices: Choices = { all: null, named: new Map() };
   // A key can hold a comma or a `=`, so only what a side ends counts as the end of one.
-  for (const one of typed.flatMap((text) => text.split(/(?<=(?:^|[=,])(?:base|branch)),/))) {
+  for (const one of typed.flatMap((text) => text.split(/(?<=(?:^|=)(?:base|branch)),/))) {
     const at = one.lastIndexOf("=");
     const side = one.slice(at + 1);
     if (!isSide(side) || at === 0) {
@@ -77,7 +77,8 @@ export function parseRefs(typed: string[]): Record<string, string> {
 }
 
 /** What a conflict's row is called in `--take`. */
-const takeName = ({ key, table }: Pick<Conflict, "key" | "table">): string => `${table}:${key.join("/")}`;
+export const takeName = ({ key, table }: Pick<Conflict, "key" | "table">): string =>
+  `${table}:${key.length === 1 ? key[0] : key.map((part) => part.replaceAll(/[\\/]/g, String.raw`\$&`)).join("/")}`;
 
 /** The databases of one merge. */
 interface Place {
