@@ -184,30 +184,41 @@ export function sharedColumns(baseColumns: string[], worktreeColumns: string[]):
 }
 
 /**
- * Exact row count + order-independent 64-bit content fingerprint. Equal pairs
+ * What a row is hashed from: its columns, and a hash for each JSON column.
+ * The text of a row doubles every quote, which takes long for large JSON.
+ */
+const hashedValues = (columns: string[], json: string[]): string[] =>
+  columns.map((column) => (json.includes(column) ? `md5(${quoteIdent(column)}::text)` : quoteIdent(column)));
+
+/**
+ * Exact row count + order-independent 64-bit content fingerprint of `values`
+ * (SQL, see {@link hashedValues}); without any, only the count. Equal pairs
  * short-circuit the row diff. Probabilistic: a collision could only mask a diff
  * as "identical" — astronomically unlikely, acceptable for an inform-only surface.
  */
-export function fingerprintSql(ref: DataDiffTableRef, shared: string[]): string {
-  if (shared.length === 0) {
+export function fingerprintSql(ref: DataDiffTableRef, values: string[]): string {
+  if (values.length === 0) {
     return `SELECT count(*)::text AS n, '0' AS fp FROM ${qualifiedName(ref)}`;
   }
-  const row = `ROW(${shared.map(quoteIdent).join(", ")})`;
+  const row = `ROW(${values.join(", ")})`;
   const fp = `coalesce(sum(('x' || substr(md5(${row}::text), 1, 16))::bit(64)::bigint), 0)::text`;
   return `SELECT count(*)::text AS n, ${fp} AS fp FROM ${qualifiedName(ref)}`;
 }
 
 /**
- * One keyset page of `pk columns (as text) + row hash`, ordered by PK. The cursor
+ * One keyset page of `pk columns (as text) + hash of values`, ordered by PK. The cursor
  * parameters are the previous page's last PK texts; Postgres infers their types
  * from the columns, so text-format params compare in the column's native type.
+ * The page is picked before its rows are hashed: Postgres may sort every row
+ * that is left to find it, and would hash them all.
  */
-export function keysetPageSql(ref: DataDiffTableRef, pkColumns: string[], shared: string[], withCursor: boolean, limit: number): string {
+export function keysetPageSql(ref: DataDiffTableRef, pkColumns: string[], values: string[], withCursor: boolean, limit: number): string {
   const select = pkColumns.map((column, i) => `${quoteIdent(column)}::text AS k${i}`).join(", ");
-  const row = `ROW(${shared.map(quoteIdent).join(", ")})`;
+  const row = `ROW(${values.join(", ")})`;
   const pkList = pkColumns.map(quoteIdent).join(", ");
   const cursor = withCursor ? ` WHERE (${pkList}) > (${pkColumns.map((_, i) => `$${i + 1}`).join(", ")})` : "";
-  return `SELECT ${select}, md5(${row}::text) AS h FROM ${qualifiedName(ref)}${cursor} ORDER BY ${pkList} LIMIT ${Math.floor(limit)}`;
+  const page = `SELECT * FROM ${qualifiedName(ref)}${cursor} ORDER BY ${pkList} LIMIT ${Math.floor(limit)}`;
+  return `SELECT ${select}, md5(${row}::text) AS h FROM (${page}) AS page ORDER BY ${pkList}`;
 }
 
 /**
@@ -315,6 +326,11 @@ const LIST_ALL_COLUMNS_SQL = [
   "ORDER BY n.nspname, c.relname, a.attnum",
 ].join("\n");
 
+const LIST_ALL_JSON_COLUMNS_SQL = LIST_ALL_COLUMNS_SQL.replace(
+  "ORDER BY",
+  "  AND a.atttypid IN ('json'::regtype, 'jsonb'::regtype)\nORDER BY"
+);
+
 // Only the first indnkeyatts entries of indkey are KEY columns — the rest are
 // PRIMARY KEY ... INCLUDE covering columns, which must not join the row identity
 // (array_position over int2vector is 0-based, hence `<`).
@@ -373,8 +389,8 @@ export async function listShapes(client: SqlClient): Promise<{ columnsByTable: M
   return { columnsByTable, pkByTable };
 }
 
-async function fingerprint(client: SqlClient, ref: DataDiffTableRef, shared: string[]): Promise<{ count: number; fp: string }> {
-  const { rows } = await client.query<{ fp: string; n: string }>(fingerprintSql(ref, shared));
+async function fingerprint(client: SqlClient, ref: DataDiffTableRef, values: string[]): Promise<{ count: number; fp: string }> {
+  const { rows } = await client.query<{ fp: string; n: string }>(fingerprintSql(ref, values));
   return { count: Number(rows[0]?.n ?? 0), fp: rows[0]?.fp ?? "0" };
 }
 
@@ -383,7 +399,7 @@ async function scanRowHashes(
   client: SqlClient,
   ref: DataDiffTableRef,
   pkColumns: string[],
-  shared: string[],
+  values: string[],
   batchSize: number,
   signal?: AbortSignal
 ): Promise<Map<string, string>> {
@@ -391,7 +407,7 @@ async function scanRowHashes(
   let cursor: string[] | null = null;
   for (;;) {
     throwIfAborted(signal);
-    const sql = keysetPageSql(ref, pkColumns, shared, cursor !== null, batchSize);
+    const sql = keysetPageSql(ref, pkColumns, values, cursor !== null, batchSize);
     const { rows } = await client.query<Record<string, string>>(sql, cursor ?? undefined);
     for (const row of rows) {
       const pk: string[] = pkColumns.map((_, i) => row[`k${i}`]);
@@ -438,15 +454,15 @@ export async function computeDataDiff(
       await Promise.all([pinSession(base), pinSession(worktree)]);
 
       opts.onProgress?.({ phase: "enumerate", tablesDone: 0, tablesTotal: 0 });
-      // 3 round trips per side, sequential within a side (concurrent query() on one
+      // 4 round trips per side, sequential within a side (concurrent query() on one
       // client leans on pg's implicit queue, deprecated for pg@9), sides in parallel.
       const enumerateSide = async (client: SqlClient) => {
         const tables = (await listTables(client)).filter((ref) => opts.only === undefined || tableKey(ref) === tableKey(opts.only));
-        return { ...(await listShapes(client)), tables };
+        return { ...(await listShapes(client)), jsonByTable: await listAllNames(client, LIST_ALL_JSON_COLUMNS_SQL), tables };
       };
       const [
-        { columnsByTable: baseColumnsByTable, pkByTable: basePkByTable, tables: baseTables },
-        { columnsByTable: worktreeColumnsByTable, pkByTable: worktreePkByTable, tables: worktreeTables },
+        { columnsByTable: baseColumnsByTable, jsonByTable: baseJsonByTable, pkByTable: basePkByTable, tables: baseTables },
+        { columnsByTable: worktreeColumnsByTable, jsonByTable: worktreeJsonByTable, pkByTable: worktreePkByTable, tables: worktreeTables },
       ] = await Promise.all([enumerateSide(base), enumerateSide(worktree)]);
       const baseKeys = new Set(baseTables.map(tableKey));
       const worktreeKeys = new Set(worktreeTables.map(tableKey));
@@ -498,7 +514,15 @@ export async function computeDataDiff(
         const columnsOnlyInBase = baseColumns.filter((column) => !worktreeSet.has(column));
         const columnsOnlyInWorktree = worktreeColumns.filter((column) => !baseSet.has(column));
 
-        const [baseFp, worktreeFp] = await Promise.all([fingerprint(base, ref, shared), fingerprint(worktree, ref, shared)]);
+        // JSON on one side is enough: both have to be hashed the same way.
+        const json = [baseJsonByTable, worktreeJsonByTable].flatMap((byTable) => byTable.get(key) ?? []);
+        const values = hashedValues(shared, json);
+        const fingerprints = (of: string[]) => Promise.all([fingerprint(base, ref, of), fingerprint(worktree, ref, of)]);
+        // Hashing a table can take a minute, and another number of rows already says that it differs.
+        let [baseFp, worktreeFp] = await fingerprints([]);
+        if (shared.length > 0 && baseFp.count === worktreeFp.count) {
+          [baseFp, worktreeFp] = await fingerprints(values);
+        }
         const rowCount = { base: baseFp.count, worktree: worktreeFp.count };
         // With zero shared columns the fingerprint degrades to a bare count, so
         // equality proves nothing about content — never report "identical" from it.
@@ -524,8 +548,8 @@ export async function computeDataDiff(
             opts.onProgress?.({ phase: "rows", table: ref.table, tablesDone, tablesTotal });
             // Two independent sessions, so both sides scan concurrently.
             const [baseHashes, worktreeHashes] = await Promise.all([
-              scanRowHashes(base, ref, basePk, shared, batchSize, opts.signal),
-              scanRowHashes(worktree, ref, basePk, shared, batchSize, opts.signal),
+              scanRowHashes(base, ref, basePk, values, batchSize, opts.signal),
+              scanRowHashes(worktree, ref, basePk, values, batchSize, opts.signal),
             ]);
             const buckets = bucketRowHashes(baseHashes, worktreeHashes);
             common.mode = "rows";

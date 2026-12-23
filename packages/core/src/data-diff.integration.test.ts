@@ -69,6 +69,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       CREATE TABLE types (
         id int PRIMARY KEY, ts timestamptz, num numeric, f float8, by bytea, j jsonb, arr text[], maybe text
       );
+      CREATE TABLE documents (id int PRIMARY KEY, body jsonb, raw json);
       CREATE TABLE _prisma_migrations (id int PRIMARY KEY, migration_name text);
       CREATE TABLE paged (id int PRIMARY KEY, v text);
       CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
@@ -83,6 +84,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       await run(db, schema);
       await run(db, "INSERT INTO same VALUES (1, 'a'), (2, 'b')");
       await run(db, typesRows);
+      await run(db, `INSERT INTO documents VALUES (1, '{"a": "x"}', '{"b" : 1}'), (2, '{"a": "x"}', NULL), (3, NULL, NULL)`);
       await run(db, "INSERT INTO paged SELECT g, 'v' || g FROM generate_series(1, 5) g");
     }
 
@@ -97,6 +99,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     await run(WT, "INSERT INTO nopk VALUES ('x')");
     // paged: one changed row to force the keyset scan to actually find something.
     await run(WT, "UPDATE paged SET v = 'changed' WHERE id = 3");
+    // documents: a changed value, one that was NULL, and a JSON column that became text with the same content.
+    await run(WT, `UPDATE documents SET body = '{"a": "y"}' WHERE id = 2`);
+    await run(WT, "UPDATE documents SET body = 'null' WHERE id = 3");
+    await run(WT, "ALTER TABLE documents ALTER COLUMN raw TYPE text");
     // incl: the INCLUDE column differs but the KEY (id) matches — must read as
     // one CHANGED row, not added+removed (regression: indkey carries INCLUDE columns).
     await run(BASE, "INSERT INTO incl VALUES (1, '2026-01-01T00:00:00Z', 'a')");
@@ -142,6 +148,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     // timestamptz/numeric/float8/bytea/jsonb/arrays/NULLs hash identically across
     // the two sessions — a GUC divergence would flag every row as changed.
     expect(table("types")).toMatchObject({ mode: "counts-only", status: "identical" });
+  });
+
+  it("sees what changed in JSON, and nothing in JSON that became text", () => {
+    expect(result.detail[tableKey(table("documents").ref)]).toMatchObject({ added: [], changed: [["2"], ["3"]], removed: [] });
   });
 
   it("keeps PRIMARY KEY ... INCLUDE covering columns out of the row identity", () => {
