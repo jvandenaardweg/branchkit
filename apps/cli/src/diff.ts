@@ -3,21 +3,14 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
-import {
-  computeDataDiff,
-  type DataDiff,
-  type DataDiffDetail,
-  type DataDiffProgress,
-  type DataDiffTableRef,
-  type TableDataDiff,
-} from "@branchkit/core/data-diff";
+import { computeDataDiff, type DataDiff, type DataDiffDetail, type DataDiffTableRef, type TableDataDiff } from "@branchkit/core/data-diff";
 import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { progressLine } from "./diff-lines";
+import { comparedSoFar, tableName } from "./diff-lines";
 
 export interface SchemaComparison {
   base: string;
@@ -60,46 +53,32 @@ export async function compareSchemas(
   return { comparison: { base: naming.baseDbName, branch: identity?.branch ?? null, migrations, name, schema: diff }, tables };
 }
 
-export type OnProgress = (progress: DataDiffProgress) => void;
-
-/** Run a comparison, which can take minutes, and meanwhile `show` a moving line that says how far it is; null once it is over. */
-export async function showingProgress<T>(show: (line: string | null) => void, compare: (onProgress: OnProgress) => Promise<T>): Promise<T> {
-  let latest: DataDiffProgress | undefined;
-  let startedAt = 0;
-  const ticker = setInterval(() => {
-    if (latest !== undefined) {
-      show(progressLine(latest, Date.now() - startedAt, Date.now()));
-    }
-  }, 100);
-  try {
-    return await compare((progress) => {
-      startedAt ||= Date.now();
-      latest = progress;
-    });
-  } finally {
-    clearInterval(ticker);
-    show(null);
-  }
-}
-
 interface CompareOptions {
   /** How many rows of each kind `detail` lists per table. */
   limit?: number;
-  onProgress?: OnProgress;
   only?: DataDiffTableRef;
   signal?: AbortSignal;
 }
 
-/** Compare the rows of `name` with the base's. Reads every table of both in full, or `only` one. */
+/**
+ * Compare the rows of `name` with the base's. Reads every table of both in full, or `only` one: a step of its
+ * own, as that can take minutes.
+ */
 export async function compareData(
   context: CliContext,
   name: string,
   { limit, ...options }: CompareOptions = {}
 ): Promise<{ data: DataDiff; detail: DataDiffDetail }> {
-  const { detail, summary } = await computeDataDiff(context.ctx.connector, context.naming.baseDbName, name, {
+  const { connector, onEvent } = context.ctx;
+  const { baseDbName } = context.naming;
+  const step = `compare ${options.only ? tableName(options.only) : name} with ${baseDbName}`;
+  onEvent({ data: step, type: "step:start" });
+  const { detail, summary } = await computeDataDiff(connector, baseDbName, name, {
     ...options,
+    onProgress: (progress) => onEvent({ data: comparedSoFar(progress), type: "progress" }),
     pkListCap: limit,
-  });
+    // Also when it fails, unlike core's steps: a promote goes on then.
+  }).finally(() => onEvent({ data: step, type: "step:done" }));
   const isSame = (entry: TableDataDiff): boolean =>
     entry.status === "identical" && entry.columnsOnlyInBase.length + entry.columnsOnlyInWorktree.length === 0;
   return { data: { ...summary, tables: summary.tables.filter((entry) => !isSame(entry)) }, detail };
@@ -112,10 +91,9 @@ export async function compareWithBase(
   worktreePath: string | null,
   options?: CompareOptions
 ): Promise<{ detail: DataDiffDetail; diff: BranchDiff }> {
-  const [{ comparison }, { data, detail }] = await Promise.all([
-    compareSchemas(context, name, worktreePath),
-    compareData(context, name, options),
-  ]);
+  // Not at the same time: a failure of this one would leave the long one running.
+  const { comparison } = await compareSchemas(context, name, worktreePath);
+  const { data, detail } = await compareData(context, name, options);
   return { detail, diff: { ...comparison, data } };
 }
 

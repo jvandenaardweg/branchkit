@@ -12,7 +12,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
-import { cut } from "./text-width";
+import { movingLine, whileLoading } from "./loading";
 import { VERSION } from "./version";
 
 type Commands = typeof import("./commands");
@@ -53,11 +53,13 @@ Examples:
   branchkit run -- npm run dev   start your app on the database this worktree uses`;
 
 export function defaultIo(): Io {
+  const color = process.stdout.isTTY && !process.env.NO_COLOR;
+  const moving = movingLine(process.stderr, color);
   return {
     async choose(title, notes, choices, initial) {
       return (await import("./init")).chooseInline(this, title, notes, choices, initial);
     },
-    color: process.stdout.isTTY && !process.env.NO_COLOR,
+    color,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
     async confirm(prompt, question = "Continue?") {
       if (!process.stdin.isTTY) {
@@ -70,14 +72,11 @@ export function defaultIo(): Io {
         rl.close();
       }
     },
-    err: (line) => process.stderr.write(`${line}\n`),
+    err: (line) => moving.print(() => process.stderr.write(`${line}\n`)),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-    out: (line) => process.stdout.write(`${line}\n`),
     // Both: a pager or a file gets the result, and the line would run through the pager's screen.
-    status:
-      process.stdout.isTTY && process.stderr.isTTY
-        ? (line) => process.stderr.write(`\r${line === null ? "" : cut(line, process.stderr.columns - 1)}\u001B[K`)
-        : undefined,
+    loading: process.stdout.isTTY && process.stderr.isTTY ? moving.show : undefined,
+    out: (line) => moving.print(() => process.stdout.write(`${line}\n`)),
   };
 }
 
@@ -117,6 +116,12 @@ export function buildProgram(io: Io): Command {
     .option("-y, --yes", "skip the confirmation of destructive commands", false)
     .exitOverride()
     .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) })
+    .hook("preAction", (_program, command) => {
+      if (command.optsWithGlobals<Globals>().json) {
+        // Its reader is a program, also when that runs in a terminal.
+        io.loading = undefined;
+      }
+    })
     .addHelpText("after", EXAMPLES);
 
   program
@@ -271,7 +276,7 @@ export function buildProgram(io: Io): Command {
       const { fetchLatest, installRelease, isNewer, plainNotes } = await import("./update");
       const release = await fetchLatest();
       const updated = isNewer(release.version, VERSION);
-      const notes = updated ? await installRelease(release) : [];
+      const notes = updated ? await whileLoading(io, `→ download branchkit ${release.version}`, () => installRelease(release)) : [];
       if (command.optsWithGlobals<Globals>().json) {
         io.out(JSON.stringify({ from: VERSION, notes, to: updated ? release.version : VERSION, updated }));
         return;
@@ -390,6 +395,8 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     await noticeUpdate(program, io);
     return 0;
   } catch (error) {
+    // The step that failed never says that it is done.
+    io.loading?.(null);
     if (error instanceof CommanderError) {
       // Help and --version exit through here too (exitCode 0); usage errors are 2.
       return error.exitCode === 0 ? 0 : 2;
