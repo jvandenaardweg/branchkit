@@ -4,7 +4,7 @@ import type { DifferingRow } from "@branchkit/core/table-rows";
 import { describe, expect, it } from "vitest";
 
 import type { BranchDiff } from "./diff";
-import { diffCommand, lostDataLine, overviewLines, progressLine, rowLines, type TableItem, tableLines } from "./diff-lines";
+import { comparedSoFar, diffCommand, lostDataLine, overviewLines, rowLines, type TableItem, tableLines } from "./diff-lines";
 import { textWidth } from "./text-width";
 
 const ref = (table: string) => ({ schema: "public", table });
@@ -404,14 +404,14 @@ describe("diffCommand", () => {
   });
 });
 
-describe("progressLine", () => {
-  const line = (table: string | undefined, tablesTotal: number): string =>
-    progressLine({ phase: "fingerprint", table, tablesDone: 0, tablesTotal }, 98_000, 0);
+describe("comparedSoFar", () => {
+  const soFar = (table: string | undefined, tablesTotal: number): string =>
+    comparedSoFar({ phase: "fingerprint", table, tablesDone: 0, tablesTotal });
 
-  it("says which table it is at, of how many, and for how long", () => {
-    expect(line(undefined, 0)).toBe("⠋ listing the tables  ·  1m 38s");
-    expect(line("orders", 64)).toBe("⠋ table 1 of 64: orders  ·  1m 38s");
-    expect(line("orders", 1)).toBe("⠋ orders  ·  1m 38s");
-    expect(line("a\nb", 1)).toContain(String.raw`a\nb`);
+  it("says which table it is at, unless there is only one", () => {
+    expect(soFar(undefined, 0)).toBe("");
+    expect(soFar("orders", 64)).toBe("table 1 of 64: orders");
+    expect(soFar("orders", 1)).toBe("");
+    expect(soFar("a\nb", 2)).toBe(String.raw`table 1 of 2: a\nb`);
   });
 });
