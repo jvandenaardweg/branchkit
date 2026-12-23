@@ -12,7 +12,7 @@ import { readDbMeta } from "@branchkit/core/worktree-ops";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { comparedSoFar, tableName } from "./diff-lines";
+import { comparedSoFar, tableName } from "./output/diff-lines";
 
 export interface SchemaComparison {
   base: string;

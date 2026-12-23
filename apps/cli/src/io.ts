@@ -1,0 +1,71 @@
+/**
+ * How a command talks to its user: what it is given, and the ways to print, to ask and to say how far it is.
+ */
+import type { OnEvent } from "@branchkit/core/pg-ports";
+
+import type { RepoPlace } from "./context";
+import { applyEvent, howFar, startActivity } from "./output/activity";
+
+export interface Io {
+  /** Whether `out` is a terminal that wants colour. */
+  color: boolean;
+  /** The terminal's width; undefined when `out` is not a terminal. */
+  columns?: number;
+  /** Ask to pick one of `choices`, the cursor starting on `initial`; null when the user backed out. Only on a terminal. */
+  choose?<T>(
+    title: string,
+    notes: string[],
+    choices: Array<{ label: string; note?: string; value: T }>,
+    initial?: number
+  ): Promise<T | null>;
+  /** Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on. */
+  confirm(prompt: string, question?: string): Promise<boolean>;
+  err(line: string): void;
+  /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
+  interactive?: boolean;
+  out(line: string): void;
+  /** Keep a moving line under what was printed last, with what this returns, until null takes it away. Only when all output goes to a terminal. */
+  loading?(what: (() => string) | null): void;
+}
+
+export interface Globals {
+  allowRemote?: boolean;
+  json: boolean;
+  /** Where `worktree` is, for a command that looked that up already. */
+  place?: RepoPlace;
+  url?: string;
+  worktree?: string;
+  yes: boolean;
+}
+
+/**
+ * Progress on stderr: one line per step, on a terminal with a moving one under it, plus warnings — core's
+ * detail log lines stay quiet.
+ */
+export function progress(io: Io): OnEvent {
+  const activity = startActivity("", 0);
+  return (event) => {
+    applyEvent(activity, event);
+    if (event.type === "step:start") {
+      io.err(`→ ${event.data}`);
+      io.loading?.(() => howFar(activity));
+    } else if (event.type === "step:done") {
+      io.loading?.(null);
+    } else if (event.type === "error" || /^(?:warning|note):/.test(event.data)) {
+      io.err(event.data);
+    }
+  };
+}
+
+/** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
+export async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
+  if (globals.yes || (await io.confirm(prompt))) {
+    return true;
+  }
+  io.err("aborted");
+  return false;
+}
+
+export function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
+  io.out(globals.json ? JSON.stringify(result) : human);
+}

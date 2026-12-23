@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type Io, progress } from "../io";
+import { runCli } from "../program";
+import { loadingLine, movingLine, whileLoading } from "./loading";
+
+beforeEach(() => void vi.useFakeTimers({ now: 0 }));
+afterEach(() => void vi.useRealTimers());
+
+/** Clears the rest of a line: every line that is drawn over ends with it. */
+const CLEAR = "\u001B[K";
+
+/** An Io on a terminal of `columns`, and what the terminal then shows: a line per row. */
+function terminal(columns = 80): { io: Io; screen: () => string[] } {
+  let rows = [""];
+  const write = (text: string): void => {
+    for (const part of text.replaceAll(CLEAR, "").split(/(\r|\n)/)) {
+      if (part === "\n") {
+        rows.push("");
+      } else {
+        rows = [...rows.slice(0, -1), part === "\r" ? "" : `${rows.at(-1)}${part}`];
+      }
+    }
+  };
+  const moving = movingLine({ columns, write }, false);
+  const print = (line: string): void => moving.print(() => write(`${line}\n`));
+  const io: Io = { color: false, confirm: () => Promise.resolve(false), err: print, loading: moving.show, out: print };
+  return { io, screen: () => rows };
+}
+
+describe("loadingLine", () => {
+  it.each([
+    ["table 12 of 64: orders", 38_000, "⠋ table 12 of 64: orders  ·  38s"],
+    ["", 98_000, "⠋ 1m 38s"],
+  ])("%s", (what, now, line) => {
+    expect(loadingLine(what, 0, now)).toBe(line);
+  });
+});
+
+describe("progress", () => {
+  it("shows a step, and under it for how long and how far it is", () => {
+    const { io, screen } = terminal(40);
+    const onEvent = progress(io);
+    vi.advanceTimersByTime(60_000);
+    onEvent({ data: "refresh shop_snapshot", step: "refresh", type: "step:start" });
+    expect(screen()).toEqual(["→ refresh shop_snapshot", ""]);
+    vi.advanceTimersByTime(3000);
+    expect(screen()).toEqual(["→ refresh shop_snapshot", "⠋ 3s"]);
+
+    onEvent({ data: "table 2 of 3: orders", type: "progress" });
+    onEvent({ data: "warning: look out", type: "log" });
+    vi.advanceTimersByTime(1000);
+    expect(screen()).toEqual(["→ refresh shop_snapshot", "warning: look out", "⠋ table 2 of 3: orders  ·  4s"]);
+
+    onEvent({ bytes: 5, data: "5 MB / ~10 MB (50%)", totalBytes: 10, type: "progress" });
+    vi.advanceTimersByTime(1000);
+    // Cut to the terminal: a line that wraps could not be drawn over.
+    expect(screen().at(-1)).toBe("⠋ ██████████░░░░░░░░░░ 5 MB / ~10 MB (…");
+
+    onEvent({ data: "refresh shop_snapshot", step: "refresh", type: "step:done" });
+    vi.advanceTimersByTime(1000);
+    expect(screen()).toEqual(["→ refresh shop_snapshot", "warning: look out", ""]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("whileLoading", () => {
+  it("takes its line away when the work fails", async () => {
+    const { io, screen } = terminal();
+    const failing = whileLoading(io, "→ download it", async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(screen()).toEqual(["→ download it", "⠋ 2s"]);
+      throw new Error("no such luck");
+    });
+    await expect(failing).rejects.toThrow("no such luck");
+    expect(screen()).toEqual(["→ download it", ""]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("runCli", () => {
+  it("leaves nothing moving after a failure", async () => {
+    const { io, screen } = terminal();
+    io.out = () => {
+      progress(io)({ data: "half way", type: "step:start" });
+      throw new Error("no such luck");
+    };
+    expect(await runCli(["skill"], io)).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(screen()).toEqual(["→ half way", "error: no such luck", ""]);
+  });
+
+  it("moves nothing with --json", async () => {
+    const { io } = terminal();
+    expect(await runCli(["skill", "--json"], io)).toBe(0);
+    expect(io.loading).toBeUndefined();
+  });
+});

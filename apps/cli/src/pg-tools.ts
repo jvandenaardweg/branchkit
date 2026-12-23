@@ -15,12 +15,13 @@
  * found tools are bridged with symlinks in a per-user cache directory (never a shared
  * tmp dir: the links are executed).
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import type { OnEvent } from "@branchkit/core/pg-ports";
 import { pickPgMajor } from "@branchkit/node/pg-major";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
@@ -177,4 +178,30 @@ export function localToolsIssue(serverMajor: number | null, extraDir?: string): 
     // No tools at all: reported as an issue with nothing installed.
   }
   return toolsIssue(installed, serverMajor, onPath("brew") !== null);
+}
+
+/** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */
+export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
+    const onData = (chunk: Buffer): void => {
+      const line = chunk
+        .toString("utf8")
+        .split(/\r?\n/)
+        .findLast((text) => text.trim() !== "");
+      if (line) {
+        onEvent({ data: line.trim().slice(0, 80), type: "progress" });
+      }
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`${command} exited with code ${code}`));
+      }
+    });
+  });
 }

@@ -32,8 +32,8 @@ import {
 import type { CliContext } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
+import { tilde } from "../output/text";
 import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
-import { tilde } from "../tree";
 import { assertEnvWritable, pointPrimaryAt, redirectWorktree } from "./env-files";
 
 /** The branch whose work the base has, as far as git can tell. */

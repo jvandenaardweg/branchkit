@@ -1,0 +1,99 @@
+/**
+ * What everything printed has in common: how a size, an age, a path and a name from a database are written, and where a line breaks.
+ */
+import { painter, takeEnd, takeStart, textWidth } from "./text-width";
+
+/** A path under the home directory, as a person writes it. */
+export const tilde = (path: string, home: string): string =>
+  path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+export function formatSize(bytes: number): string {
+  const exponent = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1) : 0;
+  const value = bytes / 1024 ** exponent;
+  return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${UNITS[exponent]}`;
+}
+
+export function formatAge(iso: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (Number.isNaN(minutes)) {
+    return "at an unknown time";
+  }
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+  return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
+}
+
+/** Cut from the middle: a row starts with its branch and ends with the directory's own name. */
+export function shorten(text: string, width: number): string {
+  if (textWidth(text) <= width) {
+    return text;
+  }
+  const tail = Math.ceil((width - 1) / 2);
+  return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
+}
+
+export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
+
+const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
+
+/** Text from a database on one line: a value, a name or a default must not move the cursor or colour the terminal. */
+export const escaped = (text: string): string =>
+  text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
+
+/** `value` as a shell takes it. */
+export function quoted(value: string): string {
+  if (/^[\w.:@%+=/-]+$/.test(value)) {
+    return value;
+  }
+  // bash and zsh read what `escaped` writes only in $'…'.
+  return /\p{Cc}/u.test(value)
+    ? `$'${escaped(value.replaceAll(/[\\']/g, String.raw`\$&`))}'`
+    : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide. */
+export const keycap = (key: string, color: boolean, locked = false): string =>
+  color ? painter(color)(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`;
+
+/** The keys a screen takes, each as a keycap and what it does. */
+export const keyLine = (color: boolean, ...pairs: Array<[key: string, label: string]>): string =>
+  pairs.map(([key, label]) => `${keycap(key, color)} ${label}`).join("   ");
+
+/** Break `text` at spaces into lines of at most `width` (a longer word gets its own line). */
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(/\s+/)) {
+    const line = lines.at(-1);
+    if (line !== undefined && textWidth(line) + 1 + textWidth(word) <= width) {
+      lines[lines.length - 1] = `${line} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  return lines;
+}
+
+/** Cut a drawn line to `width` columns, keeping its colour codes: a wrapped line would break the redraw. */
+export function clip(line: string, width: number): string {
+  let room = width;
+  // The colour codes are the odd parts.
+  // eslint-disable-next-line no-control-regex
+  const parts = line.split(/(\u001B\[[0-9;]*m)/);
+  return parts
+    .map((part, index) => {
+      if (index % 2 === 1) {
+        return part;
+      }
+      const shown = takeStart(part, room);
+      // Once something is cut, nothing after it may fill the column a wide character left free.
+      room = shown === part ? room - textWidth(part) : 0;
+      return shown;
+    })
+    .join("");
+}

@@ -1,0 +1,180 @@
+/**
+ * `branchkit run` and `branchkit env`: the variables that lead a command, or a shell, to the database this checkout uses.
+ */
+import { realpathSync } from "node:fs";
+
+import { RefusalError } from "@branchkit/core/errors";
+
+import { chooseBase, createBranchDb } from "../actions/branch-db";
+import { familyAt, strays } from "../actions/env-files";
+import { checkoutOf, runTag } from "../connections";
+import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
+import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
+import { envFor, type Family, familyOf } from "../env-refs";
+import { type Globals, type Io, print, progress } from "../io";
+import { runCommand, runInPrimary } from "../run-command";
+import { decidedDb, envWarnings, pointBack, reportRedirect, withTarget } from "./target";
+
+/** The variables that lead a command started here to `dbName`. `family`: when known. */
+async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Family): Promise<Record<string, string>> {
+  const { worktreePath } = target;
+  const cwd = process.cwd();
+  const { env, kept, overridden } = envFor({
+    cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
+    database: dbName,
+    environment: process.env,
+    family: family ?? (await familyAt(target)),
+    key: target.injection.key ?? "DATABASE_URL",
+    mainWorktreeRoot: target.mainWorktreeRoot,
+    url: target.connectionStringForDb(dbName),
+    worktreePath,
+  });
+  for (const { file, key } of overridden) {
+    io.err(`warning: ${key} in ${file} names another database, but this command gets ${dbName}`);
+  }
+  if (kept !== null) {
+    io.err(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${dbName}`);
+  }
+  return env;
+}
+
+/**
+ * What still leads to a branch's database while the primary checkout works on the base: its env files after a
+ * `git switch` without the git hook, or a variable of the shell. Null when nothing does, and what is started there can be
+ * left as it is.
+ */
+async function leftBehind(
+  globals: Globals & { place: RepoPlace },
+  io: Io
+): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
+  const saved = savedEnvContext(globals.place);
+  if (saved === null) {
+    return null;
+  }
+  const { baseDbName } = saved.naming;
+  if (strays(saved.worktreePath, familyOf(saved.connectionStringForDb(baseDbName), saved.naming)).length === 0) {
+    return null;
+  }
+  // What starts Postgres has to start without it.
+  const family = await withContext(globals, progress(io), familyAt).catch(() => familyAt(saved));
+  const left = strays(saved.worktreePath, family).at(0);
+  if (left === undefined) {
+    return null;
+  }
+  const leads = `leads to ${left.database}, not to ${baseDbName}`;
+  return {
+    base: baseDbName,
+    env: await branchEnv(saved, baseDbName, io, family),
+    warning:
+      left.file === undefined
+        ? `${left.key} in this shell ${leads}`
+        : `${left.key} in ${left.file} ${leads}. Apps started without \`branchkit run\` use that one: ${pointBack(baseDbName, baseDbName)}`,
+  };
+}
+
+/** What a command gets that is led to `dbName` by `env`. */
+function commandEnv(env: Record<string, string>, dbName: string): NodeJS.ProcessEnv {
+  // Unless the user named it: lets `check` recognize its connections on a server in a container.
+  const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
+  return { ...process.env, ...env, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
+}
+
+/** The environment for a command in the primary checkout while it works on the base: as it is, unless something leads elsewhere. */
+async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
+  const left = await leftBehind(globals, io);
+  if (left === null) {
+    return process.env;
+  }
+  io.err(`warning: ${left.warning}`);
+  io.err(`${command[0]} runs with ${Object.keys(left.env).join(", ")} set to the base`);
+  return commandEnv(left.env, left.base);
+}
+
+/**
+ * `run -- <command>` — start a command with every variable that leads to this project's
+ * database leading to the one this worktree uses. While that is undecided it asks (own,
+ * shared, or not now: the base this once), and refuses when there is no terminal to ask on. In the primary checkout it starts the
+ * command as it is while that works on the base, so a shared script can always use it, and starts it again after a
+ * switch to a branch with another database.
+ * Resolves to the command's own exit code.
+ */
+export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
+  const dir = globals.worktree ?? process.cwd();
+  const place = await locateRepo(dir);
+  if (!place.inPrimary) {
+    return runCommand(command, await ownEnv({ ...globals, place }, io, command));
+  }
+  return runInPrimary(
+    dir,
+    command,
+    (line) => io.err(line),
+    async (identity) => {
+      const now = await placeOf(identity);
+      return (now.worksOnBase ? baseEnv : ownEnv)({ ...globals, place: now }, io, command);
+    }
+  );
+}
+
+/** The environment for a command on the database this worktree uses. */
+function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
+  // The connection is closed before the command starts: it may run for hours.
+  return withTarget(globals, io, async (target) => {
+    const { checkout, naming } = target;
+    const { baseDbName } = naming;
+    let dbName: string;
+    if (checkout.state === "undecided" && io.interactive && io.choose) {
+      // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
+      const answer = await io.choose<"base" | "later" | "own">(
+        "Which database should this worktree use?",
+        ["It has none of its own yet.", ...(await envWarnings(target, checkout.dbName))],
+        [
+          { label: "Its own database", note: "a copy for this worktree only", value: "own" },
+          { label: `The shared ${baseDbName}`, note: "from now on", value: "base" },
+          { label: "Not now", note: "shared this once, ask again next time", value: "later" },
+        ],
+        2
+      );
+      if (answer === null) {
+        throw new RefusalError("no database chosen — nothing was run");
+      }
+      dbName = baseDbName;
+      if (answer === "own") {
+        const made = await createBranchDb(target, checkout);
+        reportRedirect(made, made.name, io);
+        dbName = made.name;
+      } else if (answer === "base") {
+        reportRedirect(await chooseBase(target, checkout), baseDbName, io);
+        io.err("remembered for this worktree — `branchkit new` gives it its own database later");
+      }
+    } else {
+      dbName = await decidedDb(target, io);
+      const { here, onBase, settings } = await otherSettings(target, dbName);
+      for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
+        io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, baseDbName)}`);
+      }
+    }
+    const own = await branchEnv(target, dbName, io);
+    const keys = Object.keys(own);
+    io.err(keys.length === 0 ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys.join(", ")})`);
+    return commandEnv(own, dbName);
+  });
+}
+
+/** `env` — print the variables `run` would set, for a shell to evaluate. Never creates anything: direnv runs it on every `cd`. */
+export async function runEnv(globals: Globals, io: Io): Promise<void> {
+  // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
+  const show = (database: string | null, env: Record<string, string>): void => {
+    const settable = Object.entries(env).filter(([key]) => !key.includes("."));
+    const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
+    print(globals, io, { database, env }, lines.join("\n"));
+  };
+  const place = await locateRepo(globals.worktree ?? process.cwd());
+  if (place.worksOnBase) {
+    show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
+    return;
+  }
+  await withTarget({ ...globals, place }, io, async (target) => {
+    const dbName = await decidedDb(target, io);
+    show(dbName, await branchEnv(target, dbName, io));
+  });
+}

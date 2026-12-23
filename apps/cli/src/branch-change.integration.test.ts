@@ -15,12 +15,13 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Io } from "./commands";
 import { buildContext } from "./context";
-import { interact, type Key } from "./interactive";
+import type { Io } from "./io";
 import { runCli } from "./program";
 import { readSettings } from "./settings";
+import type { Key } from "./terminal";
 import { systemPgMajor } from "./testing/system-pg";
+import { interact } from "./view/view";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;

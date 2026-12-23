@@ -1,0 +1,89 @@
+/**
+ * `branchkit check`: which database the apps of this worktree really have open.
+ */
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
+
+import { judge, listBackends, listClientSockets, type Verdict } from "../connections";
+import { type CliContext, connectionTargets, isLocalTargets } from "../context";
+import { otherBranchLines, otherSettings } from "../env-owner";
+import { isProjectDb } from "../env-refs";
+import { type Globals, type Io, print } from "../io";
+import { whileLoading } from "../output/loading";
+import { escaped, plural } from "../output/text";
+import { decidedDb, pointBack, withTarget } from "./target";
+
+/** `check` found something other than a correct connection; its result, already printed, says what. */
+export class CheckFailedError extends Error {
+  override readonly name = "CheckFailedError";
+}
+
+/** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
+export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
+  const { ctx, naming, worktreePath } = context;
+  const baseUrl = context.connectionStringForDb(naming.baseDbName);
+  const targets = connectionTargets(baseUrl);
+  const [sockets, backends] = await Promise.all([
+    listClientSockets(pgConnectionParams(baseUrl).port, targets !== null && isLocalTargets(targets)),
+    listBackends(ctx.connector),
+  ]);
+  return judge({
+    backends,
+    checkouts: [worktreePath, ...checkouts],
+    expected,
+    isProject: (database) => isProjectDb(naming, database),
+    sockets,
+    worktree: worktreePath,
+  });
+}
+
+const CHECK_INTERVAL_MS = 250;
+
+/**
+ * `check` — ask the server which database the processes of this worktree really have
+ * open. Fails unless they are on the one this worktree uses; `wait` (seconds) gives
+ * the app time to start.
+ */
+export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<void> {
+  return withTarget(globals, io, async (target) => {
+    const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
+    const checkouts = (await listWorktreesWithTokens(mainWorktreeRoot)).map((entry) => entry.path);
+    const expected = await decidedDb(target, io);
+    const deadline = Date.now() + (opts.wait ?? 0) * 1000;
+    const look = (): Promise<Verdict> => lookAtApps(target, expected, checkouts);
+    const waitForApp = async (): Promise<Verdict> => {
+      let seen = await look();
+      while (seen.state === "none" && Date.now() < deadline) {
+        await sleep(CHECK_INTERVAL_MS);
+        seen = await look();
+      }
+      return seen;
+    };
+    const verdict = opts.wait
+      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
+      : await look();
+    // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
+    const { here, settings } = await otherSettings(target, expected);
+    const answer = {
+      none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
+      ok: `${expected} is what this worktree really uses`,
+      unknown: `this worktree is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
+      wrong: `this worktree uses ${verdict.wrong.join(", ")}, not ${expected} — run \`branchkit ${expected === naming.baseDbName ? "use-base" : "new"}\` and restart the app, or start it with \`branchkit run -- <command>\``,
+    }[verdict.state];
+    const lines = [
+      `${verdict.state === "ok" ? "✓" : "✗"} ${answer}`,
+      ...verdict.clients.map(
+        (client) =>
+          `  ${escaped(client.command)} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
+      ),
+      ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
+      ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
+    ];
+    print(globals, io, { clients: verdict.clients, expected, settings, state: verdict.state, wrong: verdict.wrong }, lines.join("\n"));
+    if (verdict.state !== "ok") {
+      throw new CheckFailedError();
+    }
+  });
+}

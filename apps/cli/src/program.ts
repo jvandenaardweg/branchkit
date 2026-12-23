@@ -10,13 +10,11 @@ import { createInterface } from "node:readline/promises";
 import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
 
-import type { Globals, Io } from "./commands";
-import type { InitOptions } from "./init";
-import { movingLine, whileLoading } from "./loading";
-import type { MergeOptions } from "./merge";
+import type { InitOptions } from "./commands/init/init";
+import type { MergeOptions } from "./commands/merge";
+import { type Globals, type Io, print } from "./io";
+import { movingLine, whileLoading } from "./output/loading";
 import { VERSION } from "./version";
-
-type Commands = typeof import("./commands");
 
 /** What a command printed says why it ends with this code. */
 class CommandExitError extends Error {
@@ -112,7 +110,7 @@ export function defaultIo(): Io {
   const moving = movingLine(process.stderr, color);
   return {
     async choose(title, notes, choices, initial) {
-      return (await import("./init")).chooseInline(this, title, notes, choices, initial);
+      return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
     },
     color,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
@@ -138,7 +136,7 @@ export function defaultIo(): Io {
 /** What the view says when it opens right after a first setup. Its modules load only then: they add to every launch. */
 async function savedNote(globals: Globals): Promise<string> {
   const [{ tilde }, { shownSettingsPath }, { locateRepo }] = await Promise.all([
-    import("./tree"),
+    import("./output/text"),
     import("./settings"),
     import("./context"),
   ]);
@@ -148,13 +146,13 @@ async function savedNote(globals: Globals): Promise<string> {
 
 export function buildProgram(io: Io): Command {
   const program = new Command();
-  // Commands load lazily: `--help` must not pay for the pg driver and core's ops.
+  // Every action imports its command when it runs: `--help` must not pay for the pg driver and core's ops.
   // Commander calls an action with (...positionals, options, command).
   const run =
-    <A extends unknown[]>(body: (cmds: Commands, globals: Globals, ...args: A) => Promise<void>) =>
+    <A extends unknown[]>(body: (globals: Globals, ...args: A) => Promise<void>) =>
     async (...args: unknown[]): Promise<void> => {
       const command = args.at(-1) as Command;
-      await body(await import("./commands"), command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+      await body(command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
     };
 
   program
@@ -194,8 +192,8 @@ export function buildProgram(io: Io): Command {
     .option("--env-key <name>", "the variable to set in it (default: DATABASE_URL)")
     .option("--no-snapshot", "don't build the first snapshot now; the first `new` does")
     .action(
-      run<[InitOptions]>(async (_cmds, globals, opts) => {
-        await (await import("./init")).runInit(globals, io, opts);
+      run<[InitOptions]>(async (globals, opts) => {
+        await (await import("./commands/init/init")).runInit(globals, io, opts);
       })
     );
 
@@ -205,12 +203,12 @@ export function buildProgram(io: Io): Command {
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
-    .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
+    .action(run<[{ fresh?: boolean; from?: string }]>(async (globals, opts) => (await import("./commands/new")).runNew(globals, io, opts)));
 
   program
     .command("use-base")
     .description("keep this worktree on the shared base database, and remember that; `new` changes it later")
-    .action(run((cmds, globals) => cmds.runUseBase(globals, io)));
+    .action(run(async (globals) => (await import("./commands/use-base")).runUseBase(globals, io)));
 
   program
     .command("run")
@@ -219,8 +217,8 @@ export function buildProgram(io: Io): Command {
     )
     .argument("<command...>", "the command and its arguments, after --")
     .action(
-      run<[string[]]>(async (cmds, globals, command) => {
-        const code = await cmds.runRun(globals, io, command);
+      run<[string[]]>(async (globals, command) => {
+        const code = await (await import("./commands/run")).runRun(globals, io, command);
         if (code !== 0) {
           throw new CommandExitError(code);
         }
@@ -230,15 +228,15 @@ export function buildProgram(io: Io): Command {
   program
     .command("env")
     .description('print this worktree\'s database variables for a shell: eval "$(branchkit env)"')
-    .action(run((cmds, globals) => cmds.runEnv(globals, io)));
+    .action(run(async (globals) => (await import("./commands/run")).runEnv(globals, io)));
 
   program
     .commandsGroup("Inspect:")
     .command("status")
     .description("show which database this worktree uses, what it was copied from, its migrations, app and checkpoints")
     .action(
-      run(async (_cmds, globals) => {
-        await (await import("./status")).runStatus(globals, io);
+      run(async (globals) => {
+        await (await import("./commands/status")).runStatus(globals, io);
       })
     );
 
@@ -254,7 +252,7 @@ export function buildProgram(io: Io): Command {
       }
       return seconds;
     })
-    .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
+    .action(run<[{ wait?: number }]>(async (globals, opts) => (await import("./commands/check")).runCheck(globals, io, opts)));
 
   program
     .command("diff [branch] [table] [id...]")
@@ -262,8 +260,8 @@ export function buildProgram(io: Io): Command {
       "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]"
     )
     .action(
-      run<[string | undefined, string | undefined, string[]]>((cmds, globals, first, second, rest) =>
-        cmds.runDiff(
+      run<[string | undefined, string | undefined, string[]]>(async (globals, first, second, rest) =>
+        (await import("./commands/diff")).runDiff(
           globals,
           io,
           [first, second, ...rest].filter((name) => name !== undefined)
@@ -275,20 +273,20 @@ export function buildProgram(io: Io): Command {
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
     .action(
-      run(async (_cmds, globals) => {
-        await (await import("./config")).runConfig(globals, io);
+      run(async (globals) => {
+        await (await import("./commands/config")).runConfig(globals, io);
       })
     );
 
   program
     .command("ls")
     .description("list this project's branch databases")
-    .action(run((cmds, globals) => cmds.runLs(globals, io)));
+    .action(run(async (globals) => (await import("./commands/ls")).runLs(globals, io)));
 
   program
     .command("tree")
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
-    .action(run((cmds, globals) => cmds.runTree(globals, io)));
+    .action(run(async (globals) => (await import("./commands/tree")).runTree(globals, io)));
 
   const collect = (value: string, all: string[] = []): string[] => [...all, value];
   program
@@ -301,8 +299,8 @@ export function buildProgram(io: Io): Command {
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
     .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. orders.customer=customers", collect)
     .action(
-      run<[string | undefined, MergeOptions]>(async (_cmds, globals, name, opts) => {
-        const code = await (await import("./merge")).runMerge(globals, io, name, opts);
+      run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
+        const code = await (await import("./commands/merge")).runMerge(globals, io, name, opts);
         if (code !== 0) {
           throw new CommandExitError(code);
         }
@@ -314,19 +312,19 @@ export function buildProgram(io: Io): Command {
     .command("reset")
     .description("replace this worktree's database with a fresh clone (destructive)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
-    .action(run<[{ fresh?: boolean }]>((cmds, globals, opts) => cmds.runReset(globals, io, opts)));
+    .action(run<[{ fresh?: boolean }]>(async (globals, opts) => (await import("./commands/reset")).runReset(globals, io, opts)));
 
   program
     .command("promote")
     .description(
       "replace the base with a copy of this worktree's database, after a backup of the base (destructive; needs pg_dump/pg_restore)"
     )
-    .action(run((cmds, globals) => cmds.runPromote(globals, io)));
+    .action(run(async (globals) => (await import("./commands/promote")).runPromote(globals, io)));
 
   program
     .command("rm")
     .description("drop this worktree's database and its checkpoints (destructive)")
-    .action(run((cmds, globals) => cmds.runRm(globals, io)));
+    .action(run(async (globals) => (await import("./commands/rm")).runRm(globals, io)));
 
   program
     .command("prune")
@@ -336,8 +334,8 @@ export function buildProgram(io: Io): Command {
     )
     .option("--dry-run", "only list them")
     .action(
-      run<[string[], { dryRun?: boolean }]>(async (_cmds, globals, databases, opts) => {
-        await (await import("./prune")).runPrune(globals, io, databases, opts);
+      run<[string[], { dryRun?: boolean }]>(async (globals, databases, opts) => {
+        await (await import("./commands/prune")).runPrune(globals, io, databases, opts);
       })
     );
 
@@ -348,28 +346,28 @@ export function buildProgram(io: Io): Command {
   checkpoint
     .command("save <name>")
     .description("save a checkpoint (briefly disconnects the database's clients)")
-    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointSave(globals, io, name)));
+    .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointSave(globals, io, name)));
   checkpoint
     .command("restore <name>")
     .description("roll the database back to a checkpoint, in place (destructive)")
-    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRestore(globals, io, name)));
+    .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRestore(globals, io, name)));
   checkpoint
     .command("ls")
     .description("list this database's checkpoints")
-    .action(run((cmds, globals) => cmds.runCheckpointLs(globals, io)));
+    .action(run(async (globals) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io)));
   checkpoint
     .command("rm <name>")
     .description("drop a checkpoint (destructive)")
-    .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRm(globals, io, name)));
+    .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRm(globals, io, name)));
 
   const hook = program
     .command("hook")
     .description("have git point the env file to the right database when you switch branches in the primary checkout")
     .helpGroup("Setup:");
   const changeHook = (change: "installHook" | "removeHook") =>
-    run(async (cmds, globals) => {
+    run(async (globals) => {
       const said = await (await import("./git-hook"))[change](resolve(globals.worktree ?? process.cwd()));
-      cmds.print(globals, io, { message: said }, said);
+      print(globals, io, { message: said }, said);
     });
   hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
   hook.command("remove").description("take it out again").action(changeHook("removeHook"));
@@ -379,7 +377,7 @@ export function buildProgram(io: Io): Command {
     .action(async (_previous: string, _next: string, isBranchSwitch: string, _opts: unknown, command: Command) => {
       const dir = resolve(command.optsWithGlobals<Globals>().worktree ?? process.cwd());
       // The switch itself is done: that the env file can't follow is no reason for git to fail.
-      await (await import("./follow")).followSwitch(io, dir, isBranchSwitch === "1").catch((error: unknown) => {
+      await (await import("./commands/follow")).followSwitch(io, dir, isBranchSwitch === "1").catch((error: unknown) => {
         io.err(`branchkit: could not point the env file to this branch's database: ${messageOf(error)}`);
       });
     });
@@ -431,8 +429,8 @@ export function buildProgram(io: Io): Command {
     .argument("[message]", 'what you want to say, in quotes, e.g. "diff is slow"')
     .helpGroup("Setup:")
     .action(
-      run<[string | undefined]>(async (_cmds, globals, message) => {
-        await (await import("./feedback")).runFeedback(globals, io, message);
+      run<[string | undefined]>(async (globals, message) => {
+        await (await import("./commands/feedback")).runFeedback(globals, io, message);
       })
     );
 
@@ -457,20 +455,20 @@ export function buildProgram(io: Io): Command {
   // Set after the verbs so they do not inherit allowExcessArguments: excess arguments reach this
   // action only as a mistyped verb, which keeps commander's own message.
   program.allowExcessArguments(true).action(
-    run(async (cmds, globals) => {
+    run(async (globals) => {
       if (program.args.length > 0) {
         unknownVerb(program.args[0]);
       }
       if (io.interactive && !globals.json) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
-        const init = await import("./init");
+        const init = await import("./commands/init/init");
         const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
         if (outcome !== "interrupted") {
-          const { runInteractive } = await import("./interactive");
+          const { runInteractive } = await import("./view/view");
           await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
         }
       } else {
-        await cmds.runTree(globals, io);
+        await (await import("./commands/tree")).runTree(globals, io);
       }
     })
   );
@@ -537,7 +535,7 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
       return 1;
     }
     // It can quote what is in a database, which must not steer the terminal.
-    const { escaped } = await import("./diff-lines");
+    const { escaped } = await import("./output/text");
     const lines = (error instanceof Error ? error.message : String(error)).split("\n");
     io.err(`error: ${lines.map(escaped).join("\n")}`);
     return isRefusalError(error) ? 2 : 1;

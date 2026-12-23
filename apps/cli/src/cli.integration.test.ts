@@ -22,15 +22,16 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
-import type { Io } from "./commands";
+import { runInit } from "./commands/init/init";
 import { buildContext, type CliContext } from "./context";
-import { runInit } from "./init";
-import { interact, type Key, runInteractive, type Terminal } from "./interactive";
+import type { Io } from "./io";
 import { runCli } from "./program";
+import type { TreeDb } from "./project-tree";
 import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
+import type { Key, Terminal } from "./terminal";
 import { systemPgMajor } from "./testing/system-pg";
-import type { TreeDb } from "./tree";
+import { interact, runInteractive } from "./view/view";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
