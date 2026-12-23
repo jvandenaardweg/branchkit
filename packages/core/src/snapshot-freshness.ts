@@ -1,9 +1,8 @@
 /**
- * Whether base holds data the snapshot lacks. Migration drift between the two is
- * repaired automatically before every clone (worktree-ops' syncSnapshotBeforeClone);
- * data written to base after the snapshot was taken is not, because refreshing means
- * a full pg_dump | pg_restore. This module only tells callers that it happened, so
- * they can say so and offer a refresh.
+ * Whether base holds data the snapshot lacks, so that `tree` and the app can say so.
+ * Before a clone, worktree-ops' syncSnapshotBeforeClone copies such data into the
+ * snapshot when the context has a `snapshotSync` (the CLI); without one (the app) it
+ * repairs migration drift only, and data waits for a refresh.
  *
  * The signal is Postgres' cumulative per-database row-write counter
  * (pg_stat_database: inserted + updated + deleted), read from the maintenance

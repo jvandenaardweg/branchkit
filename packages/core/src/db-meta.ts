@@ -36,6 +36,8 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
+  /** On the snapshot: where base stood when it was copied (see SnapshotSync in ./pg-ports). */
+  syncPoint?: string;
   /** On a worktree DB: the branch its worktree had when the link was last written. */
   worktreeBranch?: string;
   /** On a worktree DB: its worktree's root directory when the link was last written. */
@@ -70,6 +72,7 @@ const DB_META_KEYS = [
   "restoredFrom",
   "shadowOf",
   "snapshotAt",
+  "syncPoint",
   "worktreeBranch",
   "worktreePath",
   "worktreeRemovedAt",

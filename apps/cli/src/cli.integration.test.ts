@@ -1028,30 +1028,44 @@ suite("standalone CLI against a real Postgres", () => {
     expect(await widgets(HOTFIX_DB)).toBe(3);
   }, 60_000);
 
-  it("reset: warns when base has newer data than the snapshot, and --fresh brings it in", async () => {
-    await sql("e2e_app", "INSERT INTO widget VALUES (4), (5);");
-    // pg_stat_database sees the rows once the inserting backend has flushed its statistics.
-    const snapshotState = async (): Promise<string | undefined> =>
-      ((await cli("tree", "--worktree", hotfix)).json.databases as Array<{ freshness: { state: string } | null; role: string }>).find(
-        (db) => db.role === "snapshot"
-      )?.freshness?.state;
-    let stale = false;
-    for (let i = 0; i < 50 && !stale; i++) {
-      stale = (await snapshotState()) === "stale";
-      if (!stale) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-    expect(stale).toBe(true);
+  it("reset: has what was written to base a moment ago, copying only that", async () => {
+    await sql("e2e_app", "INSERT INTO widget VALUES (4), (5); DELETE FROM widget WHERE id = 1;");
 
-    const warned = await cli("reset", "--yes", "--worktree", hotfix);
-    expect(warned.code, warned.err.join("\n")).toBe(0);
-    expect(warned.err.join("\n")).toMatch(/base has ~2 rows written since the snapshot .* --fresh/);
-    expect(await widgets(HOTFIX_DB)).toBe(3);
+    const result = await cli("reset", "--yes", "--worktree", hotfix);
+    expect(result.code, result.err.join("\n")).toBe(0);
+    expect(result.err.filter((line) => line.startsWith("→"))).toEqual([
+      `→ update ${NAMING.snapshotDbName} from e2e_app (changed rows)`,
+      expect.stringMatching(/^→ create /),
+    ]);
+    expect(result.json.snapshot).toMatchObject({ changedRows: null, state: "fresh" });
+    expect(await widgets(HOTFIX_DB)).toBe(4);
+    await sql("e2e_app", "INSERT INTO widget VALUES (1)");
+  }, 60_000);
 
+  it("reset: makes a full copy after a schema change, while base is in use, and of a snapshot from an older version", async () => {
+    const devServer = new Client({ connectionString: uriFor("e2e_app") });
+    await devServer.connect();
+    await devServer.query("ALTER TABLE widget ADD COLUMN note text");
+    const changed = await cli("reset", "--yes", "--worktree", hotfix);
+    expect(changed.code, changed.err.join("\n")).toBe(0);
+    expect(changed.err).toContain(`→ refresh ${NAMING.snapshotDbName} from e2e_app (full copy: base's schema changed)`);
+    expect(await sql(HOTFIX_DB, "SELECT count(note)::int AS notes FROM widget")).toEqual([{ notes: 0 }]);
+    // Still connected.
+    await devServer.query("ALTER TABLE widget DROP COLUMN note");
+    await devServer.end();
+
+    const { syncPoint: _new, ...old } = await comment(NAMING.snapshotDbName);
+    await sql("postgres", `COMMENT ON DATABASE "${NAMING.snapshotDbName}" IS '${JSON.stringify(old)}'`);
+    const upgraded = await cli("reset", "--yes", "--worktree", hotfix);
+    expect(upgraded.err.join("\n")).toMatch(/full copy: the snapshot has no record of where base stood/);
+    expect(await widgets(HOTFIX_DB)).toBe(5);
+    expect(await comment(NAMING.snapshotDbName)).toHaveProperty("syncPoint");
+  }, 60_000);
+
+  it("reset --fresh: rebuilds the snapshot in full", async () => {
     const fresh = await cli("reset", "--yes", "--fresh", "--worktree", hotfix);
     expect(fresh.code, fresh.err.join("\n")).toBe(0);
-    expect(fresh.err.join("\n")).not.toMatch(/warning/);
+    expect(fresh.err).toContain(`→ refresh ${NAMING.snapshotDbName} from e2e_app (full copy)`);
     expect(fresh.json.snapshot).toMatchObject({ state: "fresh" });
     expect(await widgets(HOTFIX_DB)).toBe(5);
   }, 60_000);
@@ -1449,6 +1463,16 @@ suite("standalone CLI against a real Postgres", () => {
 
       expect(last).toMatch(/error: connection lost — promote failed: e2e_promote was not replaced and is as it was/);
       expect([await names("e2e_promote"), await backups()]).toEqual(before);
+    }, 60_000);
+
+    it("leaves a snapshot that the next clone brings up to date by its changed rows alone", async () => {
+      await sql("e2e_promote", "DELETE FROM item WHERE id = 1; INSERT INTO item VALUES (5, 'e')");
+      const result = await cli("reset", "--yes", "--worktree", worktree, "--url", uriFor("e2e_promote"));
+
+      expect(result.code, result.err.join("\n")).toBe(0);
+      expect(result.err.join("\n")).toContain("(changed rows)");
+      expect(result.err.join("\n")).not.toContain("full copy");
+      expect(await names(branchDb)).toBe("2B 3c 4d 5e");
     }, 60_000);
   });
 

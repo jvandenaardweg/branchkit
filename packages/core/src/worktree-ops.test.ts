@@ -4,7 +4,7 @@ import type { MigrationAdapter } from "./adapters/adapter";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
-import type { OnEvent, PgConnector, SqlClient, WorktreeOpEvent } from "./pg-ports";
+import type { OnEvent, PgConnector, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { FakePg, interceptQueries } from "./testing/fake-pg";
 import { defaultNamingForBase, devDbNameForBranch, type NamingConfig } from "./worktree-naming";
 import {
@@ -1381,7 +1381,7 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_snap_next" }]);
     // Base's clients are disconnected only once nothing is left to copy.
     expect(pg.sqlLog.filter((sql) => /^(ALTER|CREATE DATABASE .* TEMPLATE)|datname = 'app_dev'/.test(sql))).toEqual([
-      'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next";',
+      'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next" STRATEGY FILE_COPY;',
       expect.stringContaining("pg_terminate_backend"),
       `ALTER DATABASE "app_dev" RENAME TO "${backup}";`,
       'ALTER DATABASE "app_snap_next_base" RENAME TO "app_dev";',
@@ -1392,6 +1392,19 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
     // assertPromoteSafe passes [worktreePath, mainWorktreePath] as journalDirs for the source.
     expect(adapter.journalDirsByDb.app_dev_wt_x).toEqual(["/wt", "/main"]);
+  });
+
+  it("gives the new snapshot the sync point of the copy that becomes base", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev").add("app_snap").add("app_dev_wt_x");
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
+    const { ctx } = makeCtx(pg, adapter);
+    ctx.snapshotSync = { readPoint: (db) => Promise.resolve(`point of ${db}`), update: () => Promise.reject(new Error("not called")) };
+
+    await promoteWorktreeDb(ctx, paths);
+
+    expect(pg.comments.get("app_snap")).toMatchObject({ clonedFrom: "app_dev", syncPoint: "point of app_snap_next_base" });
+    expect(pg.comments.get("app_dev")).not.toHaveProperty("syncPoint");
   });
 
   it("stamps lastPromotedAt on the source, preserving its existing provenance", async () => {
@@ -1454,6 +1467,96 @@ describe("promoteWorktreeDb — success", () => {
 
     expect(logText(events).match(/no migration adapter — cannot verify schema safety/g)).toHaveLength(1);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
+  });
+});
+
+describe("a clone with a snapshotSync", () => {
+  /** A project whose snapshot was taken at `point-1`, and a sync that moves it to `point-2`. */
+  function setup(update: SnapshotSync["update"] = () => Promise.resolve("point-2")) {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev").add("app_snap");
+    pg.writes.set("app_dev", 7n);
+    pg.comments.set("app_snap", { clonedFrom: "app_dev", snapshotAt: "2026-01-01T00:00:00.000Z", syncPoint: "point-1" });
+    const { ctx, events } = makeCtx(pg, new NoneAdapter());
+    const sync = { readPoint: vi.fn(() => Promise.resolve("point-3")), update: vi.fn(update) };
+    ctx.snapshotSync = sync;
+    return { ctx, events, pg, sync };
+  }
+  const refuse = (): Promise<string> => Promise.reject(new Error("base's schema changed\nand more"));
+
+  it("copies only the changed rows into the snapshot first, and remembers where base stood", async () => {
+    const { ctx, events, pg, sync } = setup();
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(sync.update).toHaveBeenCalledWith("app_dev", "app_snap", "point-1");
+    expect(pg.comments.get("app_snap")).toMatchObject({ baseWrites: "7", clonedFrom: "app_dev", syncPoint: "point-2" });
+    expect(pg.comments.get("app_snap")?.snapshotAt).not.toBe("2026-01-01T00:00:00.000Z");
+    expect(pg.dumps).toEqual([]);
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+    expect(events.filter((e) => e.type === "step:start").map((e) => e.step)).toEqual(["sync-snapshot", "clone-db"]);
+  });
+
+  it("makes a full copy when the sync refuses, naming the reason: of base's files while nobody uses it", async () => {
+    const { ctx, events, pg } = setup(refuse);
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(pg.sqlLog).toContain('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev" STRATEGY FILE_COPY;');
+    expect(pg.sqlLog.some((s) => s.includes("pg_terminate_backend") && s.includes("'app_dev'"))).toBe(false);
+    expect(pg.dumps).toEqual([]);
+    expect(logText(events)).toContain("refresh app_snap from app_dev (full copy: base's schema changed)");
+    // The refused sync is over too, or a progress line would go back to it once the copy is done.
+    expect(events.filter((e) => e.type === "step:done").map((e) => e.step)).toEqual(["sync-snapshot", "refresh-snapshot", "clone-db"]);
+    expect(pg.comments.get("app_snap")).toMatchObject({ clonedFrom: "app_dev", syncPoint: "point-3" });
+  });
+
+  it("dumps base while someone uses it, or when its files can't be copied", async () => {
+    const inUse = setup(refuse);
+    inUse.pg.clients.add("app_dev");
+    await createWorktreeDb(inUse.ctx, "app_dev_wt_x");
+    expect(inUse.pg.sqlLog.some((s) => s.includes('TEMPLATE "app_dev"'))).toBe(false);
+    expect(inUse.pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+
+    const justConnected = setup(refuse);
+    justConnected.pg.failTemplateDbs.add("app_dev");
+    await createWorktreeDb(justConnected.ctx, "app_dev_wt_x");
+    expect(justConnected.pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
+    expect(logText(justConnected.events)).toMatch(/could not copy the files of app_dev: .*accessed by other users/);
+  });
+
+  it("makes one full copy of a snapshot from a version without sync points", async () => {
+    const { ctx, pg, sync } = setup();
+    pg.comments.set("app_snap", { clonedFrom: "app_dev", snapshotAt: "2026-01-01T00:00:00.000Z" });
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+    expect(sync.update).not.toHaveBeenCalled();
+    expect(pg.comments.get("app_snap")?.syncPoint).toBe("point-3");
+
+    await createWorktreeDb(ctx, "app_dev_wt_y");
+    expect(sync.update).toHaveBeenCalledWith("app_dev", "app_snap", "point-3");
+  });
+
+  it("clones the snapshot as it is, with a warning, when it can't be updated at all", async () => {
+    const { ctx, events, pg } = setup(refuse);
+    pg.clients.add("app_dev");
+    ctx.tools = { dumpRestore: () => Promise.reject(new Error("pg_dump not found")) };
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+
+    expect(logText(events)).toMatch(/warning: could not update app_snap, so it is used as it is, .* from 2026-01-01.*: pg_dump not found/);
+    expect(pg.comments.get("app_snap")?.syncPoint).toBe("point-1");
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+  });
+
+  it("takes a snapshot without a sync point when base's can't be read", async () => {
+    const { ctx, pg, sync } = setup(refuse);
+    sync.readPoint.mockRejectedValue(new Error("pg_dump not found"));
+    await refreshSnapshot(ctx);
+    expect(pg.comments.get("app_snap")).not.toHaveProperty("syncPoint");
+  });
+
+  it("copies files on Postgres 14 without the option it doesn't know", async () => {
+    const { ctx, pg } = setup(refuse);
+    pg.serverVersionNum = 140_000;
+    await createWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.sqlLog).toContain('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev";');
   });
 });
 

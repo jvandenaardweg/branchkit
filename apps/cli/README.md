@@ -37,7 +37,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
-| `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
+| `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
@@ -66,7 +66,7 @@ It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
-snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
+snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
 is the whole first run. While there is no branch database yet, the tree says how to get one.
@@ -172,12 +172,20 @@ time to start.
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
-The snapshot is a cache of base. Its schema is kept in step automatically: a clone
-refreshes it first when base's migrations differ. Its data is not, because a refresh is
-a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base has rows
-written since the snapshot was taken (read from Postgres' own write statistics, without
-touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
-copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
+The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
+branch database has base's rows as they are at that moment. Only the rows that changed are
+copied, while your app stays connected to base and keeps writing. On a 5 GB database `new`
+takes 3 to 8 seconds in all, and about 15 after rows were deleted from its largest table.
+
+When that can't be done, Branchkit makes a full copy and says why, for example after a
+migration on base, or when more than a third of the data changed. With nothing connected to
+base that is a copy of its files, which takes seconds. Otherwise it is a `pg_dump | pg_restore`,
+which takes 40 seconds to 2 minutes at 5 GB. The new copy is built beside the snapshot and
+swapped in, so a failed one leaves the old snapshot intact, and the branch database then gets
+that one, with a warning.
+
+Copying only the changed rows needs a superuser, which the default role of a Homebrew or
+Docker Postgres is. With another role every `new` and `reset` makes a full copy.
 
 **`diff` shows what a branch changed.** It compares this worktree's database with the base as they
 both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
@@ -387,6 +395,9 @@ on your machine, also when Postgres itself runs in Docker. The server's own majo
 works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
 versions can be installed side by side; Branchkit picks the right one.
 
+`new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
+snapshot. Without the tools they still work, with a warning that the data can be older.
+
 - **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
 - **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
   that version, add PostgreSQL's own repository first:
@@ -496,7 +507,7 @@ flowchart LR
         c3["shop_dev_…"]
     end
 
-    base -- "pg_dump → pg_restore<br/>(live-safe copy)" --> snap
+    base -- "changed rows only<br/>(base stays in use)" --> snap
     snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
     snap ==> c2
     snap ==> c3
@@ -506,7 +517,8 @@ flowchart LR
   `pg_dump`/`pg_restore` per branch. It copies the whole database, so a small one takes a
   moment and a large one takes longer.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
-  dev server is always attached to base, so the snapshot is kept idle for exactly this.
+  dev server is always attached to base, so the snapshot is kept idle for exactly this, and
+  every clone brings it up to date first.
 - **Provenance lives in the databases**, as a JSON `COMMENT ON DATABASE`. There is no datastore:
   what you see is read live from git and Postgres.
 

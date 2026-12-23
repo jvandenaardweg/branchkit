@@ -349,24 +349,13 @@ async function provision(target: Target, io: Io, destructive: boolean): Promise<
 }
 
 /**
- * Before a clone from the snapshot: with `fresh`, refresh it from base first; without,
- * say so when base has data written since the snapshot was taken. Returns the
- * snapshot's freshness as the clone will see it (null when there is no snapshot yet —
- * the clone builds one from base).
+ * The state of the snapshot that a clone started at `startedAt` was made of. Up to date when the
+ * clone brought it up to date, whatever Postgres' write statistics say: they lag some seconds.
  */
-async function prepareSnapshot(target: Target, io: Io, fresh: boolean): Promise<SnapshotDataFreshness | null> {
-  if (fresh) {
-    await refreshSnapshot(target.ctx);
-    return readSnapshotDataFreshness(target.ctx.connector, target.naming);
-  }
+async function clonedSnapshot(target: Target, startedAt: number): Promise<SnapshotDataFreshness | null> {
   const freshness = await readSnapshotDataFreshness(target.ctx.connector, target.naming);
-  if (freshness?.state === "stale") {
-    const taken = freshness.snapshotAt === null ? "" : ` (taken ${formatAge(freshness.snapshotAt, Date.now())})`;
-    io.err(
-      `warning: base has ~${freshness.changedRows} rows written since the snapshot${taken} — ${target.dbName} will not have them. Pass --fresh to refresh the snapshot first.`
-    );
-  }
-  return freshness;
+  const updated = freshness?.snapshotAt && Date.parse(freshness.snapshotAt) >= startedAt;
+  return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
 }
 
 /**
@@ -423,7 +412,7 @@ async function currentWorktreeDb(
 /**
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
- * `--fresh` refreshes the snapshot from base before cloning it.
+ * `--fresh` rebuilds the snapshot in full first, where a clone copies only base's changed rows into it.
  */
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
   return withTarget(globals, io, async (target) => {
@@ -433,7 +422,6 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     if (from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
     }
-    let snapshot: SnapshotDataFreshness | null = null;
     // When it was there already, since when: `new` is run again to make sure, and has to say it made nothing.
     const existing = from === undefined ? (await readDbMetas(target.ctx.connector, [target.dbName])).get(target.dbName) : undefined;
     if (from !== undefined) {
@@ -442,10 +430,12 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
       if (opts.fresh) {
         throw new RefusalError(`${target.dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`);
       }
-    } else {
-      snapshot = await prepareSnapshot(target, io, Boolean(opts.fresh));
+    } else if (opts.fresh) {
+      await refreshSnapshot(target.ctx);
     }
+    const startedAt = Date.now();
     const result = await provision(target, io, false);
+    const snapshot = from === undefined && !existing ? await clonedSnapshot(target, startedAt) : null;
     const key = target.injection.key ?? "DATABASE_URL";
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = result.envFile && tilde(result.envFile, homedir());
@@ -542,7 +532,6 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
       }
       dbName = baseDbName;
       if (answer === "own") {
-        await prepareSnapshot(target, io, false);
         await provision(target, io, false);
         dbName = target.dbName;
       } else if (answer === "base") {
@@ -656,7 +645,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
   });
 }
 
-/** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: refreshed from base first). */
+/** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: rebuilt in full first). */
 export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {}): Promise<void> {
   return withTarget(globals, io, async (target) => {
     assertBranchWorktree(target);
@@ -667,8 +656,12 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
     if (!(await confirmed(globals, io, `This REPLACES database "${target.dbName}" with a fresh clone — its current data is lost.`))) {
       return;
     }
-    const snapshot = await prepareSnapshot(target, io, Boolean(opts.fresh));
+    if (opts.fresh) {
+      await refreshSnapshot(target.ctx);
+    }
+    const startedAt = Date.now();
     const result = await provision(target, io, true);
+    const snapshot = await clonedSnapshot(target, startedAt);
     print(globals, io, { ...result, snapshot }, `${result.name} reset`);
   });
 }

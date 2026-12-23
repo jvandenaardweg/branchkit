@@ -11,11 +11,13 @@
  * The invariant naming + migration-assessment logic is imported from the shared
  * modules — this module only owns orchestration.
  */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs } from "./db-catalog";
 import { type DbMeta, dbCommentSql, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
-import type { DbLock, OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
+import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
 import { hasWorktreeLink, linkedRepo, type WorktreeLink } from "./worktree-link";
@@ -64,6 +66,11 @@ export interface WorktreeOpsContext {
    * attribute them to the snapshot.
    */
   onSnapshotRebuildStart?: () => void;
+  /**
+   * Brings the snapshot up to date with base before every clone (the standalone CLI).
+   * Without it a clone gets the data of the last refresh (the desktop app).
+   */
+  snapshotSync?: SnapshotSync;
   tools: PgToolRunner;
   /** Serializes work on the snapshot across processes; without it (tests) nothing is locked. */
   withLock?: DbLock;
@@ -127,6 +134,10 @@ async function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>
       ctx.onEvent({ type: "step:start", ...waiting });
     }
   );
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function nowIso(): string {
@@ -239,8 +250,58 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await ctx.connector.withClient("postgres", async (client) => {
+    const option = await fileCopyOption(client);
     await client.query(disconnectClientsSql(fromDb));
-    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}";`);
+    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${option};`);
+  });
+}
+
+/**
+ * Makes `CREATE DATABASE … TEMPLATE` copy files instead of pages through the WAL, the default
+ * since Postgres 15: seconds instead of up to a minute at 5 GB, and no slower for a small
+ * database. Older versions always copy files and don't know the option.
+ */
+async function fileCopyOption(client: SqlClient): Promise<string> {
+  const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num");
+  return Number(rows[0]?.server_version_num) >= 150_000 ? " STRATEGY FILE_COPY" : "";
+}
+
+/** Whether anyone is connected to `dbName`. Half a second's patience: our own last connection may still be closing. */
+async function hasClients(client: SqlClient, dbName: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { rows } = await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' LIMIT 1", [
+      dbName,
+    ]);
+    if (rows.length === 0) {
+      return false;
+    }
+    await sleep(100);
+  }
+  return true;
+}
+
+/**
+ * Replace `toDb` with a file copy of the live `fromDb` while nobody uses it, disconnecting no
+ * one: false when a client is connected, since Postgres then refuses. A client that connects
+ * during the copy waits for it to finish.
+ */
+async function cloneViaTemplateIfIdle(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<boolean> {
+  assertSafeIdentifier("source database", fromDb);
+  assertSafeIdentifier("target database", toDb);
+  await dropDatabase(ctx.connector, toDb);
+  return ctx.connector.withClient("postgres", async (client) => {
+    // Asked first: CREATE DATABASE waits 5 seconds for clients to leave before it refuses.
+    if (await hasClients(client, fromDb)) {
+      return false;
+    }
+    try {
+      await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${await fileCopyOption(client)};`);
+      return true;
+    } catch (error) {
+      // A client connected just now, the role does not own `fromDb`, its collation version changed, …
+      log(ctx, `could not copy the files of ${fromDb}: ${errorText(error)}`);
+      return false;
+    }
   });
 }
 
@@ -249,8 +310,8 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   await withSnapshotLock(ctx, () => refreshSnapshotLocked(ctx));
 }
 
-/** {@link refreshSnapshot} for callers that hold the snapshot lock. */
-async function refreshSnapshotLocked(ctx: WorktreeOpsContext): Promise<void> {
+/** {@link refreshSnapshot} for callers that hold the snapshot lock. `why` a full copy is needed, for its label. */
+async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
@@ -258,25 +319,41 @@ async function refreshSnapshotLocked(ctx: WorktreeOpsContext): Promise<void> {
   const staging = stagingTargets(ctx.naming);
   // As large as base, and listed nowhere: left behind by a promote that was cut short.
   await dropDatabase(ctx.connector, staging.base);
-  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (pg_dump | pg_restore)`, async () => {
+  // With a snapshotSync it can be a file copy too, which is only known halfway.
+  const method = ctx.snapshotSync ? `full copy${why ? `: ${why}` : ""}` : "pg_dump | pg_restore";
+  await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (${method})`, async () => {
     // Read before the copy: a write landing during it then reads as "base changed",
     // never as a snapshot that silently lacks it.
     const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
+    // Without a point (no pg_dump, say) the next clone makes a full copy again.
+    const syncPoint = await readSyncPoint(ctx, baseDbName);
     // Build beside the snapshot, then swap: a failed or interrupted copy leaves the
     // current snapshot in place (a leftover staging DB is dropped by the next copy).
-    await cloneViaDump(ctx, baseDbName, staging.snapshot);
-    await stampSnapshot(ctx, staging.snapshot, baseWrites);
+    if (!(ctx.snapshotSync && (await cloneViaTemplateIfIdle(ctx, baseDbName, staging.snapshot)))) {
+      await cloneViaDump(ctx, baseDbName, staging.snapshot);
+    }
+    await stampSnapshot(ctx, staging.snapshot, { baseWrites, syncPoint });
     await installSnapshot(ctx, staging.snapshot);
   });
   log(ctx, `snapshot ready: ${snapshotDbName}`);
 }
 
-/** Record on the finished copy in `staging` what it is a snapshot of. `baseWrites` is base's write counter as of that copy. */
-async function stampSnapshot(ctx: WorktreeOpsContext, staging: string, baseWrites: string | null): Promise<void> {
+/** Where `dbName` stands now, for a later {@link updateSnapshot}. Undefined without a snapshotSync, or when it can't be read. */
+async function readSyncPoint(ctx: WorktreeOpsContext, dbName: string): Promise<string | undefined> {
+  return ctx.snapshotSync?.readPoint(dbName).catch(() => undefined);
+}
+
+/** Record on the finished copy in `staging` what it is a snapshot of. `at` is where base stood as of that copy. */
+async function stampSnapshot(
+  ctx: WorktreeOpsContext,
+  staging: string,
+  at: { baseWrites: string | null; syncPoint: string | undefined }
+): Promise<void> {
   await setDbComment(ctx.connector, staging, {
-    baseWrites: baseWrites ?? undefined,
+    baseWrites: at.baseWrites ?? undefined,
     clonedFrom: ctx.naming.baseDbName,
     snapshotAt: nowIso(),
+    syncPoint: at.syncPoint,
   });
 }
 
@@ -606,8 +683,13 @@ async function replaceBaseAndSnapshot(
     );
     // The snapshot's copy, not base's: the swap would wait for the connection this opens to be gone.
     await opts.recheck?.(next.snapshot);
-    // The counter moves along with the database, and nothing writes to it before it is base.
-    await stampSnapshot(ctx, next.snapshot, await readDbWriteCount(ctx.connector, next.base));
+    // Both move along with the database, and nothing writes to it before it is base.
+    const syncPoint = await readSyncPoint(ctx, next.base);
+    await stampSnapshot(ctx, next.snapshot, { baseWrites: await readDbWriteCount(ctx.connector, next.base), syncPoint });
+    if (syncPoint !== undefined) {
+      // Reading it connected to the copy: wait until that is gone here, not in the swap.
+      await ctx.connector.withClient("postgres", (client) => hasClients(client, next.base));
+    }
 
     if (await databaseExists(ctx.connector, baseDbName)) {
       backup = await freeBackupDbName(ctx);
@@ -737,7 +819,50 @@ export async function assertPromoteSafe(
 }
 
 /**
- * Ensure the snapshot DB matches base before cloning from it. Snapshot must match
+ * Bring the snapshot up to date with base: only the changed rows when that is possible, else a
+ * full copy, saying why. When that fails too the clone gets the snapshot as it is, with a
+ * warning: it is as complete as it was, only older.
+ */
+async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta: DbMeta): Promise<void> {
+  const { baseDbName, snapshotDbName } = ctx.naming;
+  const { syncPoint } = meta;
+  const why =
+    syncPoint === undefined
+      ? "the snapshot has no record of where base stood"
+      : await step(ctx, "sync-snapshot", `update ${snapshotDbName} from ${baseDbName} (changed rows)`, async () => {
+          try {
+            // Before the sync, for the reason in refreshSnapshotLocked.
+            const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
+            const next = await sync.update(baseDbName, snapshotDbName, syncPoint);
+            // Only now: until this is written the older point stands, which only means more rows to compare.
+            await setDbComment(ctx.connector, snapshotDbName, {
+              ...meta,
+              baseWrites: baseWrites ?? undefined,
+              snapshotAt: nowIso(),
+              syncPoint: next,
+            });
+            return null;
+          } catch (error) {
+            return errorText(error).split("\n")[0];
+          }
+        });
+  if (why === null) {
+    return;
+  }
+  try {
+    await refreshSnapshotLocked(ctx, why);
+  } catch (error) {
+    warn(
+      ctx,
+      `could not update ${snapshotDbName}, so it is used as it is, with ${baseDbName}'s data from ${meta.snapshotAt ?? "an unknown time"}: ${errorText(error)}`
+    );
+  }
+}
+
+/**
+ * Ensure the snapshot DB matches base before cloning from it. With a
+ * {@link WorktreeOpsContext.snapshotSync} that means base's schema and data as they are now;
+ * without one only the migrations are compared, as follows. Snapshot must match
  * base in BOTH directions: `behind` (base has migrations snapshot lacks) and
  * `ahead` (snapshot carries migrations base no longer has). Either way the fix is
  * a fresh refresh. A snapshot recorded as a copy of another base is rebuilt too; for
@@ -755,10 +880,15 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     return;
   }
   // `shop` and `shop_development` derive the same snapshot name: one taken of the other holds the wrong data.
-  const { clonedFrom } = await readDbMeta(ctx.connector, snapshotDbName);
+  const meta = await readDbMeta(ctx.connector, snapshotDbName);
+  const { clonedFrom } = meta;
   if (clonedFrom !== undefined && clonedFrom !== baseDbName) {
     log(ctx, `snapshot "${snapshotDbName}" is a copy of ${clonedFrom}, not ${baseDbName} — rebuilding it first`);
     await refreshSnapshotLocked(ctx);
+    return;
+  }
+  if (ctx.snapshotSync) {
+    await updateSnapshot(ctx, ctx.snapshotSync, meta);
     return;
   }
   if (!ctx.migrations.guardsPromote) {

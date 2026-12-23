@@ -142,13 +142,12 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
 - **The first `new` in a project is slow**: it builds the clone template with
-  `pg_dump | pg_restore`, which must be the same major version as the server. Every later
-  command is a fast template copy.
-- **"base has ~N rows written since the snapshot"** (stderr, on `new` or `reset`) means
-  the clone template is older than the base's data: the new database lacks those rows.
-  The schema is never stale — that is refreshed automatically. When the task needs the
-  base's latest data, rerun with `--fresh` (`reset --fresh --yes` for an existing
-  database): it refreshes the template first, which takes as long as the first `new`.
+  `pg_dump | pg_restore`, which must be the same major version as the server. Later ones
+  copy only what changed.
+- **A new or reset database has the base's schema and rows as of that moment.** `new` and
+  `reset` first copy what changed in the base into the clone template. "full copy: …"
+  (stderr) names why that took a copy of everything, for example a migration on the base.
+  Only "warning: could not update …" means the new database has older data; it says from when.
 - **`reset` goes back to the base's data, not to your last good state.** To undo your own
   changes, restore a checkpoint.
 - **"points at a remote host"** means the connection string is not this machine. The
