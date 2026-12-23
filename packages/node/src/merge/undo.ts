@@ -1,6 +1,6 @@
 /**
- * Undoes the last merge. The start keeps the rows that the merge replaced, its own and the target's,
- * in a schema that the next merge replaces. Undoing it is putting those back.
+ * Moves the start on after a merge, and undoes the last one. The start keeps the rows that the merge replaced, its
+ * own and the target's, in a schema that the next merge replaces. Undoing it is putting those back.
  */
 import { RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
