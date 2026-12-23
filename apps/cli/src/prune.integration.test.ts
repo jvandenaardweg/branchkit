@@ -1,5 +1,5 @@
 /**
- * `branchkit cleanup` end to end: the real `runCli()` against a real Postgres of its own (testcontainers) and real
+ * `branchkit prune` end to end: the real `runCli()` against a real Postgres of its own (testcontainers) and real
  * git worktrees. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
@@ -13,9 +13,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Orphan, Skipped } from "./cleanup";
 import type { Io } from "./commands";
 import { runCli } from "./program";
+import type { Orphan, Skipped } from "./prune";
 import { systemPgMajor } from "./testing/system-pg";
 
 interface Result {
@@ -28,7 +28,7 @@ interface Result {
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
-suite("cleanup against a real Postgres", () => {
+suite("prune against a real Postgres", () => {
   let container: StartedPostgreSqlContainer;
   let tmp: string;
   let repo: string;
@@ -74,8 +74,8 @@ suite("cleanup against a real Postgres", () => {
     return { code, err: err.join("\n"), out: out.join("\n") };
   }
 
-  async function cleanup(...flags: string[]): Promise<Result & { code: number }> {
-    const { code, err, out } = await cli(["cleanup", "--json", "--worktree", repo, ...flags]);
+  async function prune(...flags: string[]): Promise<Result & { code: number }> {
+    const { code, err, out } = await cli(["prune", "--json", "--worktree", repo, ...flags]);
     expect(out, err).not.toBe("");
     return { code, ...(JSON.parse(out) as Result) };
   }
@@ -116,7 +116,7 @@ suite("cleanup against a real Postgres", () => {
   });
 
   beforeEach(async () => {
-    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-cleanup-")));
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-prune-")));
     vi.stubEnv("HOME", join(tmp, "home"));
     vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
     repo = join(tmp, "repo");
@@ -145,7 +145,7 @@ suite("cleanup against a real Postgres", () => {
     const before = await branchDbs();
     expect(before).toEqual(["ckpt_shop_dev_fork_mine", "ckpt_shop_dev_old_before", "shop_dev_fork", "shop_dev_old"]);
 
-    const listed = await cleanup("--dry-run");
+    const listed = await prune("--dry-run");
     expect(listed).toMatchObject({ code: 0, dropped: [], failed: [], skipped: [] });
     expect(listed.orphans).toEqual([
       {
@@ -159,20 +159,20 @@ suite("cleanup against a real Postgres", () => {
       },
     ]);
 
-    const refused = await cli(["cleanup", "--worktree", repo]);
+    const refused = await cli(["prune", "--worktree", repo]);
     expect(refused).toMatchObject({ code: 2, out: "" });
     expect(refused.err).toMatch(
       /^1 database whose worktree is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
     );
-    expect(await cli(["cleanup", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
+    expect(await cli(["prune", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 
-    const done = await cli(["cleanup", "--worktree", repo], () => Promise.resolve(true));
+    const done = await cli(["prune", "--worktree", repo], () => Promise.resolve(true));
     expect(done).toMatchObject({ code: 0, out: "dropped 1 database and 1 checkpoint\n  shop_dev_old with checkpoints: before" });
     expect(done.err).toMatch(/\n→ drop 1 database and 1 checkpoint$/);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
     expect(await sql("SELECT 1 FROM pg_database WHERE datname IN ('shop_development', 'shop_snapshot')")).toHaveLength(2);
-    expect((await cli(["cleanup", "--yes", "--worktree", repo])).out).toBe("nothing to clean up: no branch database has lost its worktree");
+    expect((await cli(["prune", "--yes", "--worktree", repo])).out).toBe("nothing to prune: no branch database has lost its worktree");
   }, 90_000);
 
   it("leaves alone what is not certainly left over, and says why", async () => {
@@ -203,7 +203,7 @@ suite("cleanup against a real Postgres", () => {
     await client.connect();
     const before = await branchDbs();
 
-    const result = await cleanup("--yes");
+    const result = await prune("--yes");
 
     expect(result).toMatchObject({ code: 0, dropped: [], orphans: [] });
     expect(reasons(result.skipped)).toEqual({
@@ -220,7 +220,7 @@ suite("cleanup against a real Postgres", () => {
 
     await client.end();
     git(repo, "worktree", "prune");
-    expect((await cleanup("--yes")).dropped.map(({ name }) => name)).toEqual(["shop_dev_busy", "shop_dev_deleted"]);
+    expect((await prune("--yes")).dropped.map(({ name }) => name)).toEqual(["shop_dev_busy", "shop_dev_deleted"]);
   }, 120_000);
 
   it("leaves alone what a worktree of another clone uses too, or a new one on the same branch", async () => {
@@ -233,7 +233,7 @@ suite("cleanup against a real Postgres", () => {
     git(clone, "worktree", "add", "-q", "-b", "shared", theirs);
     await ok("env", "--worktree", theirs);
     git(clone, "worktree", "remove", "--force", theirs);
-    const inClone = await cli(["cleanup", "--yes", "--json", "--worktree", clone]);
+    const inClone = await cli(["prune", "--yes", "--json", "--worktree", clone]);
     expect((JSON.parse(inClone.out) as Result).skipped).toEqual([
       { message: "another clone of the repo may use it too", name: "shop_dev_shared", reason: "clone" },
     ]);
@@ -244,7 +244,7 @@ suite("cleanup against a real Postgres", () => {
     git(repo, "worktree", "add", "-q", next, "reused");
     await ok("env", "--worktree", next);
     git(next, "switch", "-q", "--detach");
-    expect(await cleanup("--yes")).toMatchObject({ dropped: [], orphans: [] });
+    expect(await prune("--yes")).toMatchObject({ dropped: [], orphans: [] });
     expect(await branchDbs()).toEqual(["shop_dev_reused", "shop_dev_shared"]);
   }, 90_000);
 
@@ -254,7 +254,7 @@ suite("cleanup against a real Postgres", () => {
     }
     await worktree("c");
 
-    const result = await cleanup("shop_dev_a", "shop_dev_c", "shop_dev_typo", "--yes");
+    const result = await prune("shop_dev_a", "shop_dev_c", "shop_dev_typo", "--yes");
 
     expect(result.orphans.map(({ name }) => name)).toEqual(["shop_dev_a"]);
     expect(result.dropped).toEqual([{ checkpoints: [], name: "shop_dev_a" }]);
@@ -267,7 +267,7 @@ suite("cleanup against a real Postgres", () => {
     const unrelated = join(tmp, "unrelated");
     execFileSync("git", ["init", "-q", "-b", "main", unrelated]);
 
-    const { code, out } = await cli(["cleanup", "--yes", "--json", "--worktree", unrelated, "--url", uriFor("shop_development")]);
+    const { code, out } = await cli(["prune", "--yes", "--json", "--worktree", unrelated, "--url", uriFor("shop_development")]);
 
     expect(code).toBe(0);
     expect(reasons((JSON.parse(out) as Result).skipped)).toEqual({ shop_dev_feature: "clone" });
@@ -279,7 +279,7 @@ suite("cleanup against a real Postgres", () => {
     const records = join(repo, ".git", "worktrees");
     chmodSync(records, 0o000);
     try {
-      expect((await cli(["cleanup", "--yes", "--worktree", repo])).code).toBe(1);
+      expect((await cli(["prune", "--yes", "--worktree", repo])).code).toBe(1);
     } finally {
       chmodSync(records, 0o755);
     }
@@ -291,7 +291,7 @@ suite("cleanup against a real Postgres", () => {
       removeWorktree(await worktree(branch));
     }
 
-    const done = await cli(["cleanup", "--worktree", repo], async () => {
+    const done = await cli(["prune", "--worktree", repo], async () => {
       git(repo, "worktree", "add", "-q", join(tmp, "taken"), "taken");
       await ok("new", "--worktree", join(tmp, "taken"));
       // From the interactive view, or the desktop app.
@@ -328,7 +328,7 @@ suite("cleanup against a real Postgres", () => {
     );
     await Promise.all(clients.map((client) => client.connect()));
 
-    const { dropped, skipped } = await cleanup("--yes");
+    const { dropped, skipped } = await prune("--yes");
 
     expect(dropped).toEqual([]);
     expect(skipped).toEqual([
@@ -337,7 +337,7 @@ suite("cleanup against a real Postgres", () => {
     ]);
     expect(await branchDbs()).toEqual(before);
     await Promise.all(clients.map((client) => client.end()));
-    expect((await cleanup("--yes")).dropped).toHaveLength(2);
+    expect((await prune("--yes")).dropped).toHaveLength(2);
     expect(await branchDbs()).toEqual([]);
   }, 90_000);
 
@@ -352,7 +352,7 @@ suite("cleanup against a real Postgres", () => {
     url.username = "dev";
     url.password = "dev";
 
-    const { code, out } = await cli(["cleanup", "--yes", "--json", "--worktree", repo, "--url", url.toString()]);
+    const { code, out } = await cli(["prune", "--yes", "--json", "--worktree", repo, "--url", url.toString()]);
 
     const result = JSON.parse(out) as Result;
     expect([code, result.orphans.length, result.dropped, reasons(result.skipped)]).toEqual([0, 1, [], { shop_dev_busy: "in-use" }]);
@@ -364,7 +364,7 @@ suite("cleanup against a real Postgres", () => {
     removeWorktree(await worktree("old"));
     await sql('ALTER DATABASE "shop_dev_old" RENAME TO "shop_dev_old\u001B[2J"');
 
-    const { code, err, out } = await cli(["cleanup", "--yes", "--worktree", repo]);
+    const { code, err, out } = await cli(["prune", "--yes", "--worktree", repo]);
 
     expect(code).toBe(1);
     expect(err).toContain("shop_dev_old");
@@ -382,7 +382,7 @@ suite("cleanup against a real Postgres", () => {
     await sql('ALTER DATABASE "shop_dev_a" IS_TEMPLATE true');
     await sql('ALTER DATABASE "ckpt_shop_dev_b_one" IS_TEMPLATE true');
 
-    const result = await cleanup("--yes");
+    const result = await prune("--yes");
 
     expect(result.code).toBe(1);
     expect(result.dropped).toEqual([
