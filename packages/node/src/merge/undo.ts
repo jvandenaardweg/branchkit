@@ -1,3 +1,4 @@
+import type { StartCopy } from "@branchkit/core/db-catalog";
 /**
  * Moves the start on after a merge, and undoes the last one. The start keeps the rows that the merge replaced, its
  * own and the target's, in a schema that the next merge replaces. Undoing it is putting those back.
@@ -95,19 +96,36 @@ export interface UndoRequest {
   connectionString: string;
   /** What the target's comment says of the last merge into it. */
   mergedAt: string;
-  start: string;
+  /** The copies to undo it in, one of which is what `branch` began with: what a branch brought into base is gone for all that have it. */
+  starts: Pick<StartCopy, "dbName" | "usedBy">[];
   target: string;
-  /** All that began with `start`, when undoing it holds for each of them: what a branch brought into base is gone for all. */
-  users?: string[];
 }
+
+async function readRecord(start: Client): Promise<MergeRecord | null> {
+  const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
+  return found ? (await queryRow<{ record: MergeRecord }>(start, `SELECT record FROM ${U}.merge`)).record : null;
+}
+
+/** Whether the merge into `target` of `mergedAt` can be undone in the starting copy `start`. */
+export const hasMerge = (
+  connectionString: string,
+  start: string,
+  { mergedAt, target }: Pick<UndoRequest, "mergedAt" | "target">
+): Promise<boolean> =>
+  withClients(connectionString, [start], async (client) => {
+    const record = await readRecord(client);
+    return record?.into === target && record.mergedAt === mergedAt;
+  });
 
 /** Puts back what the target had before the last merge into it, and returns what that did to its tables. */
 export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
-  const { branch, connectionString, mergedAt, start: startDb, target: targetDb, users } = request;
-  return withClients(connectionString, [startDb, targetDb], async (start, target) => {
-    await keepQuiet(start, target);
-    const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
-    const record = found ? (await queryRow<{ record: MergeRecord }>(start, `SELECT record FROM ${U}.merge`)).record : null;
+  const { branch, connectionString, mergedAt, target: targetDb } = request;
+  // The branch's own copy first.
+  const starts = request.starts.toSorted((a, b) => Number(b.usedBy.includes(branch)) - Number(a.usedBy.includes(branch)));
+  return withClients(connectionString, [targetDb, ...starts.map(({ dbName }) => dbName)], async (target, ...clients) => {
+    await keepQuiet(target, ...clients);
+    const [start] = clients;
+    const record = starts[0]?.usedBy.includes(branch) ? await readRecord(start) : null;
     if (record?.into !== targetDb || record.mergedAt !== mergedAt) {
       throw new RefusalError(
         `the last merge into ${targetDb} can't be undone any more: only the last one of a branch, until its next migration`
@@ -168,17 +186,22 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       await writeRows(target, change);
     }
 
-    // The start first: should this stop before the target commits, undoing it again does the same to the start once more.
-    await start.query("BEGIN");
-    for (const [{ table }, rows] of copies) {
-      await replaceRows(start, table, [rows.after, rows.before], rows.before);
+    // The starts first: should this stop before the target commits, undoing it again does the same to them once more.
+    for (const [index, { dbName, usedBy }] of starts.entries()) {
+      const client = clients[index];
+      await client.query("BEGIN");
+      for (const [{ table }, rows] of copies) {
+        await replaceRows(client, table, [rows.after, rows.before], rows.before);
+      }
+      await client.query(`TRUNCATE ${S}.merged; INSERT INTO ${S}.merged TABLE ${U}.merged`);
+      await writePoints(client, { branch, start: dbName, users: usedBy }, pointsOf(record.start));
+      await client.query("COMMIT");
     }
-    await start.query(`TRUNCATE ${S}.merged; INSERT INTO ${S}.merged TABLE ${U}.merged`);
-    await writePoints(start, { branch, start: startDb, users }, pointsOf(record.start));
-    await start.query("COMMIT");
     await noteMerge(target, targetDb, null);
     await target.query("COMMIT");
-    await start.query(`DROP SCHEMA ${U} CASCADE`);
+    for (const client of clients) {
+      await client.query(`DROP SCHEMA ${U} CASCADE`);
+    }
     return undone;
   });
 }

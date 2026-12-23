@@ -6,14 +6,14 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withSharedStart } from "@branchkit/core/worktree-ops";
+import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
 import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
-import { undoMerge } from "@branchkit/node/merge/undo";
+import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
@@ -373,11 +373,15 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   if (!isPrimaryCheckout) {
     await assertNotProtectedDb(ctx.connector, into);
   }
-  const takeBack = (start: string, users?: string[]): ReturnType<typeof undoMerge> =>
-    undoMerge({ branch, connectionString: context.connectionStringForDb(naming.baseDbName), mergedAt, start, target: into, users });
+  const connectionString = context.connectionStringForDb(naming.baseDbName);
+  const merge = { mergedAt, target: into };
+  const takeBack = (starts: UndoRequest["starts"]): ReturnType<typeof undoMerge> =>
+    undoMerge({ ...merge, branch, connectionString, starts });
   const tables = await withBranchLock(ctx, branch, async () =>
     // A checkpoint or a fork that was made since has what came out of base again as a change of its own.
-    isPrimaryCheckout ? withSharedStart(ctx, branch, takeBack) : takeBack((await privateStart(ctx, branch)).dbName)
+    isPrimaryCheckout
+      ? withStartCopies(ctx, branch, (copy) => hasMerge(connectionString, copy, merge), takeBack)
+      : takeBack([{ dbName: (await privateStart(ctx, branch)).dbName, usedBy: [branch] }])
   );
   const human = [`took the merge of ${mergedFrom} out of ${into}`, "", ...changedTables(tables, painter(io.color))];
   print(globals, io, { from: mergedFrom, into, tables, undone: true }, human.join("\n"));

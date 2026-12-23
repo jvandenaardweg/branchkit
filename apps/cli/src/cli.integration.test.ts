@@ -1616,7 +1616,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   For a whole table: --take item=base. For everything: --take base, or --take branch
 
-1 new row stays in ${branchDb}: an id never changes, and ${BASE} gave the number to another row
+1 new row stays in ${branchDb}: an id never changes, and ${BASE} gave out the number already
   item 5  its number is taken
 
 warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, merge with --ref note.item_id=item`);
@@ -1656,7 +1656,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
 1 conflict settled:
   item 2  the branch wins
 
-2 new rows stay in ${branchDb}: an id never changes, and ${BASE} gave the number to another row
+2 new rows stay in ${branchDb}: an id never changes, and ${BASE} gave out the number already
   item 5                                     its number is taken
   note ${(await sql(branchDb, "SELECT id FROM note"))[0].id}  it points at item`,
       });
@@ -1820,6 +1820,23 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       expect((await cli("checkpoint", "restore", "after", ...at, "--yes")).code).toBe(0);
       // What was undone in the base is a change of the branch again, not one that the base took back.
       expect(await changes()).toEqual(before);
+      expect((await cli("checkpoint", "rm", "after", ...at, "--yes")).code).toBe(0);
+    });
+
+    it("undoes a merge for a checkpoint too when the branch has another copy of what it began with since", async () => {
+      const at = ["--worktree", worktree, "--url", uriFor(BASE)];
+      await sql(branchDb, "INSERT INTO note (body) VALUES ('kept')");
+      const kept = (): Promise<unknown[]> => sql(branchDb, "SELECT body FROM note WHERE body = 'kept'");
+      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+      expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
+      // A merge only writes to a copy that no checkpoint has, so this makes one, also when it changes nothing.
+      expect((await mergeIn(main, "prices", "--dry-run")).code).toBe(0);
+      expect((await mergeIn(main, "--undo", "--yes")).code).toBe(0);
+      expect((await cli("checkpoint", "restore", "after", ...at, "--yes")).code).toBe(0);
+      expect((await mergeIn(worktree, "main", "--take", "branch", "--yes")).code).toBe(0);
+      expect(await kept()).toHaveLength(1);
+      const { tables } = (await mergeIn(main, "prices", "--take", "base", "--dry-run")).json as { tables: unknown[] };
+      expect(tables).toContainEqual({ deleted: 0, inserted: 1, table: "note", updated: 0 });
       expect((await cli("checkpoint", "rm", "after", ...at, "--yes")).code).toBe(0);
     });
 

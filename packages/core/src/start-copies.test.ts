@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NoneAdapter } from "./adapters/none";
-import { listStartUsers } from "./db-catalog";
+import { listStartUsers, type StartCopy } from "./db-catalog";
 import type { DbLock, PgConnector, SnapshotSync, WorktreeOpEvent } from "./pg-ports";
 import { FakePg, interceptQueries } from "./testing/fake-pg";
 import { type NamingConfig, startDbName } from "./worktree-naming";
@@ -25,12 +25,12 @@ import {
   setWorktreeDbProtected,
   sweepOrphanDbs,
   withBranchLock,
-  withSharedStart,
+  withStartCopies,
   type WorktreeOpsContext,
 } from "./worktree-ops";
 
 const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "app_dev", devDbPrefix: "app_dev_wt_", snapshotDbName: "app_snap" };
-const [A, B] = ["app_dev_wt_a", "app_dev_wt_b"];
+const [A, B, OTHER] = ["app_dev_wt_a", "app_dev_wt_b", "app_dev_wt_other"];
 const promoteRequest = (source: string) => ({ mainWorktreePath: "/main", source, worktreePath: "/wt" });
 
 /**
@@ -354,17 +354,40 @@ describe("the start a merge writes to", () => {
     expect(pg.comments.get(A)?.protectedAt).toBeDefined();
   });
 
-  it("is the one that others share as well, for what holds for all of them", async () => {
+  it("can be written to together with the copies that others have, while none of those is used", async () => {
     const { ctx, pg } = project();
     await createWorktreeDb(ctx, A);
-    const { dbName } = await privateStart(ctx, A);
+    const shared = await privateStart(ctx, A);
     await saveCheckpoint(ctx, A, "one");
+    await forkWorktreeDb(ctx, A, B);
     const checkpoint = [...pg.dbs].find((name) => pg.comments.get(name)?.checkpointOf === A);
-    expect(await withSharedStart(ctx, A, (start, users) => Promise.resolve({ start, users }))).toEqual({
-      start: dbName,
-      users: [A, checkpoint],
-    });
-    await expect(withSharedStart(ctx, "app_dev", () => Promise.resolve())).rejects.toThrow(/it is the base database/);
+    // Both get a copy of their own, and the checkpoint keeps the first one.
+    const [ofA, ofB] = [await privateStart(ctx, A), await privateStart(ctx, B)];
+    await createWorktreeDb(ctx, OTHER);
+    const other = await privateStart(ctx, OTHER);
+
+    const locks: string[] = [];
+    const locking: WorktreeOpsContext = {
+      ...ctx,
+      withLock: async (key, fn) => {
+        locks.push(key);
+        return fn();
+      },
+    };
+    const run = <T>(dbName: string, fn: (copies: StartCopy[]) => Promise<T>): Promise<T> =>
+      withStartCopies(locking, dbName, (copy) => Promise.resolve(copy !== other.dbName), fn);
+    const copies = await run(A, (found) => Promise.resolve(found.map(({ dbName, usedBy }) => ({ dbName, usedBy }))));
+    expect(copies).toHaveLength(3);
+    expect(copies).toEqual(
+      expect.arrayContaining([
+        { dbName: shared.dbName, usedBy: [checkpoint] },
+        { dbName: ofA.dbName, usedBy: [A] },
+        { dbName: ofB.dbName, usedBy: [B] },
+      ])
+    );
+    // The caller has the lock of A. The snapshot's comes last.
+    expect(locks).toEqual([`branchkit:${B}`, "branchkit:app_snap"]);
+    await expect(run("app_dev", () => Promise.resolve())).rejects.toThrow(/it is the base database/);
   });
 
   it("is refused when there is none, saying what does work", async () => {

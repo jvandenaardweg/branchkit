@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
-import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers } from "./db-catalog";
+import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
 import { type DbMeta, dbCommentSql, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
@@ -546,20 +546,33 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
 }
 
 /**
- * Runs `fn` with the start of `dbName` as it is, and with all databases that began with it (`users`): what `fn` writes to
- * it has to hold for each of them. None of them can copy it meanwhile. Runs inside {@link withBranchLock}.
+ * Runs `fn` with the starting copies that `isWanted`: what it writes to one has to hold for all that began with it. None of
+ * those can be merged or copied meanwhile. Runs inside {@link withBranchLock} for `dbName`, one of them.
  */
-export async function withSharedStart<T>(
+export async function withStartCopies<T>(
   ctx: WorktreeOpsContext,
   dbName: string,
-  fn: (start: string, users: string[]) => Promise<T>
+  isWanted: (copy: string) => Promise<boolean>,
+  fn: (copies: StartCopy[]) => Promise<T>
 ): Promise<T> {
   assertNotReservedDb(ctx.naming, dbName);
-  return withSnapshotLock(ctx, async () => {
-    const meta = await readDbMeta(ctx.connector, dbName);
-    const start = await findStart(ctx, dbName, meta);
-    return fn(start.dbName, await listStartUsers(ctx.connector, String(meta.start)));
-  });
+  const find = async (): Promise<StartCopy[]> => {
+    const wanted: StartCopy[] = [];
+    for (const copy of await listStartCopies(ctx.connector, ctx.naming)) {
+      if (await isWanted(copy.dbName)) {
+        wanted.push(copy);
+      }
+    }
+    return wanted;
+  };
+  const users = new Set((await find()).flatMap(({ usedBy }) => usedBy));
+  const branches = [...users].filter((name) => name !== dbName && isWorktreeCloneDbName(name, ctx.naming)).sort();
+  // Asked again once they are all locked.
+  const run = branches.reduce(
+    (next, name) => () => withBranchLock(ctx, name, next),
+    () => withSnapshotLock(ctx, async () => fn(await find()))
+  );
+  return run();
 }
 
 /**
