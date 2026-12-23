@@ -3,7 +3,7 @@
  * from. Pure — {@link buildTree} turns catalog rows and git worktrees into flat rows
  * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
  */
-import type { LocalBranches } from "@branchkit/core/branch-id";
+import { branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import {
   type MigrationStatus,
   migrationPillLabel,
@@ -61,7 +61,7 @@ export interface TreeDb {
   orphan: boolean;
   /** The database it is drawn under — always one in the tree, or null for base. */
   parent: string | null;
-  /** The worktree's directory. */
+  /** The directory it is used in; null for a branch that is not checked out, too. */
   path: string | null;
   pinned: boolean;
   /** `worktree`: no database, but a linked worktree without one of its own, drawn under the base it works on. */
@@ -77,7 +77,7 @@ export interface TreeInput {
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
-  /** The invoking worktree's root, to mark its row when it has no database; undefined in the primary checkout. */
+  /** The invoking worktree's root, to mark its row when it has no database. */
   herePath?: string;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
   localBranches?: LocalBranches;
@@ -162,7 +162,8 @@ export function buildTree({ catalog, checkpoints, currentDb, herePath, localBran
     ...fields,
   });
 
-  const primary = worktrees.find((w) => w.isMain);
+  // While the primary checkout is on a branch with a database of its own, none has the base.
+  const primary = listed.find((w) => w.isMain && w.token === null);
   const base = row(naming.baseDbName, "base", {
     branch: primary?.branch ?? null,
     path: primary?.path ?? null,
@@ -188,6 +189,7 @@ export function buildTree({ catalog, checkpoints, currentDb, herePath, localBran
     .map((db) =>
       row(db.name, "branch", {
         at: db.meta.clonedAt ?? null,
+        branch: branchOfPrimary(db.name, db.meta, localBranches) ?? null,
         from: db.meta.clonedFrom ?? null,
         orphan: orphans.has(db.name),
         pinned: Boolean(db.meta.protectedAt),
@@ -302,7 +304,7 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
     base: ["base", db.branch, path, db.sizeBytes === null && "database not found"],
     branch: [
       db.orphan ? "no worktree" : db.branch,
-      db.orphan ? age && `created ${age}` : path,
+      db.orphan ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
       db.pinned && "pinned",
     ],

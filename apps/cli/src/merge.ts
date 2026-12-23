@@ -7,7 +7,6 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
-import { getBranchForPath } from "@branchkit/node/git";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
@@ -25,7 +24,10 @@ import {
   type Io,
   isBaseName,
   namedBranchDb,
+  mainBranch,
   noOwnDb,
+  onTheBase,
+  primaryOnBase,
   print,
   progress,
   resolveOwnDb,
@@ -102,11 +104,11 @@ interface Place {
 
 /** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
 async function resolvePlace(context: CliContext, name: string | undefined): Promise<Place> {
-  const { isPrimaryCheckout, mainWorktreeRoot, naming, worktreePath } = context;
+  const { naming, worksOnBase, worktreePath } = context;
   const { baseDbName } = naming;
-  const intoBase = (branch: string): string => `\`branchkit merge ${quoted(branch)} --worktree ${quoted(mainWorktreeRoot)}\``;
+  const intoBase = (branch: string): Promise<string> => onTheBase(context, `branchkit merge ${quoted(branch)}`);
 
-  if (isPrimaryCheckout) {
+  if (worksOnBase) {
     const { dbName, path } = await namedBranchDb(context, name, {
       base: `To bring its changes into a branch, run \`branchkit merge ${quoted(name ?? baseDbName)}\` in that branch's worktree`,
       none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
@@ -123,15 +125,16 @@ async function resolvePlace(context: CliContext, name: string | undefined): Prom
     return { branchDb: own, branchPath: worktreePath, from: "base" };
   }
   const branch = (await readWorktreeIdentity(worktreePath)).branch ?? own;
-  const fromBase = `\`branchkit merge ${quoted((await getBranchForPath(mainWorktreeRoot)) ?? baseDbName)}\``;
+  const baseBranch = (await primaryOnBase(context))?.branch ?? (await mainBranch(context));
+  const fromBase = `\`branchkit merge ${quoted(baseBranch ?? baseDbName)}\``;
   if (name === undefined) {
     throw new RefusalError(
-      `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${intoBase(branch)}`
+      `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${await intoBase(branch)}`
     );
   }
   if (name === branch || name === own) {
     throw new RefusalError(
-      `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${intoBase(branch)}`
+      `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`
     );
   }
   const { dbName, exists } = await findBranchDb(context, name, own);
@@ -140,18 +143,19 @@ async function resolvePlace(context: CliContext, name: string | undefined): Prom
       `branch "${name}" has no database to merge (${dbName} does not exist)\nHere, ${fromBase} brings in the changes of ${baseDbName}`
     );
   }
-  throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${intoBase(name)}, then ${fromBase} here`);
+  throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${await intoBase(name)}, then ${fromBase} here`);
 }
 
 /** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
   const migrations = await compareMigrations(context, branchDb, journals);
+  const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
   const run = ctx.migrations.migrateCommand === null ? "run them" : `run \`${ctx.migrations.migrateCommand}\``;
   const lines = [
     ...(migrations?.onlyInBranch.length
       ? [
-          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${migrations.onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainWorktreeRoot}, then merge the data`,
+          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${migrations.onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
         ]
       : []),
     ...(migrations?.onlyInBase.length
@@ -227,8 +231,8 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
   }
 }
 
-const shownSettings = (path: string, { isPrimaryCheckout, mainWorktreeRoot }: CliContext): string =>
-  tilde(shownSettingsPath(path, mainWorktreeRoot, isPrimaryCheckout), homedir());
+const shownSettings = (path: string, { inPrimary, mainWorktreeRoot }: CliContext): string =>
+  tilde(shownSettingsPath(path, mainWorktreeRoot, inPrimary), homedir());
 
 /** Remembers `refs` and `skip` in the saved setup, and says so. */
 async function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): Promise<void> {
@@ -350,14 +354,14 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   if (given.length > 0) {
     throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);
   }
-  const { ctx, isPrimaryCheckout, naming } = context;
-  const into = isPrimaryCheckout ? naming.baseDbName : (await resolveOwnDb(context)).dbName;
+  const { ctx, naming, worksOnBase } = context;
+  const into = worksOnBase ? naming.baseDbName : (await resolveOwnDb(context)).dbName;
   const metas = await readDbMetas(ctx.connector, [into]);
   const { mergedAt, mergedFrom } = metas.get(into) ?? {};
   if (mergedAt === undefined || mergedFrom === undefined) {
     throw new RefusalError(`there is no merge into ${into} to undo`);
   }
-  const branch = isPrimaryCheckout ? mergedFrom : into;
+  const branch = worksOnBase ? mergedFrom : into;
   if (!(await hasOwnDb({ ...context, dbName: branch }))) {
     throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`);
   }
@@ -370,7 +374,7 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   ) {
     return;
   }
-  if (!isPrimaryCheckout) {
+  if (!worksOnBase) {
     await assertNotProtectedDb(ctx.connector, into);
   }
   const connectionString = context.connectionStringForDb(naming.baseDbName);
@@ -379,7 +383,7 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
     undoMerge({ ...merge, branch, connectionString, starts });
   const tables = await withBranchLock(ctx, branch, async () =>
     // A checkpoint or a fork that was made since has what came out of base again as a change of its own.
-    isPrimaryCheckout
+    worksOnBase
       ? withStartCopies(ctx, branch, (copy) => hasMerge(connectionString, copy, merge), takeBack)
       : takeBack([{ dbName: (await privateStart(ctx, branch)).dbName, usedBy: [branch] }])
   );

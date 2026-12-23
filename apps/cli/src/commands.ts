@@ -5,13 +5,12 @@
  *
  * stdout carries the result (one JSON object with --json); progress goes to stderr.
  */
-import { spawn } from "node:child_process";
 import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { constants, homedir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { branchById, branchNow } from "@branchkit/core/branch-id";
+import { branchById, branchNow, branchOfPrimary } from "@branchkit/core/branch-id";
 import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
@@ -49,27 +48,56 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
+import { findMainBranch } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import {
+  forgetBranchDb,
   listLocalBranches,
   listWorktreesWithTokens,
   liveWorktreeAdminDirs,
   readWorktreeIdentity,
+  recordBranchDb,
+  recordedBranchDbs,
+  releaseBranchDb,
   resolveWorktreeDb,
   worktreeLinkAt,
 } from "@branchkit/node/worktree-link";
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
-import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
+import {
+  type CliContext,
+  connectionTargets,
+  type EnvContext,
+  isDerivedDb,
+  isLocalTargets,
+  locateRepo,
+  placeOf,
+  type RepoPlace,
+  savedEnvContext,
+  withContext,
+} from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
 import { diffCommand, escaped, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { otherBranchLines, otherSettings } from "./env-owner";
-import { envFor, envSpot, envSpotProblem, familyOf, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
+import {
+  envFor,
+  envSpot,
+  envSpotProblem,
+  type Family,
+  familyOf,
+  findEnvRefs,
+  findVariables,
+  isProjectDb,
+  readEnvValue,
+  type RedirectResult,
+  redirectEnvFiles,
+} from "./env-refs";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
+import { runCommand, runInPrimary } from "./run-command";
+import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 import { painter, table } from "./text-width";
 import { buildTree, formatAge, plural, renderTree, type StartCopyRow, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
@@ -98,6 +126,8 @@ export interface Io {
 export interface Globals {
   allowRemote?: boolean;
   json: boolean;
+  /** Where `worktree` is, for a command that looked that up already. */
+  place?: RepoPlace;
   url?: string;
   worktree?: string;
   yes: boolean;
@@ -111,28 +141,6 @@ interface Target extends CliContext {
 /** `check` found something other than a correct connection; its result, already printed, says what. */
 export class CheckFailedError extends Error {
   override readonly name = "CheckFailedError";
-}
-
-/** Run `command` in the foreground and resolve to its exit code, as a shell would report it. */
-function runCommand(command: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  return new Promise((done, fail) => {
-    const child = spawn(command[0], command.slice(1), { env, stdio: "inherit" });
-    // ctrl+c reaches the command through the terminal; a signal sent to this process has to be passed on.
-    const forward = (signal: NodeJS.Signals): void => void child.kill(signal);
-    // Any end still on the terminal means that: `run -- app </dev/null` gets the key press too.
-    const onTerminal = process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY;
-    const interrupt = onTerminal ? (): void => undefined : forward;
-    process.on("SIGTERM", forward).on("SIGHUP", forward).on("SIGINT", interrupt);
-    const settle = (): void => void process.off("SIGTERM", forward).off("SIGHUP", forward).off("SIGINT", interrupt);
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      settle();
-      fail(error.code === "ENOENT" ? new Error(`command not found: ${command[0]}`) : error);
-    });
-    child.on("close", (code, signal) => {
-      settle();
-      done(code ?? 128 + (signal === null ? 1 : constants.signals[signal]));
-    });
-  });
 }
 
 /**
@@ -175,6 +183,11 @@ export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch
   return match;
 }
 
+/** The branch whose work the base has, as far as git can tell. */
+export async function mainBranch({ mainWorktreeRoot }: CliContext): Promise<string | null> {
+  return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
+}
+
 /** This invocation's worktree database as what a command acts on. */
 async function ownTarget(context: CliContext, io: Io): Promise<Target> {
   const match = await resolveOwnDb(context);
@@ -185,7 +198,7 @@ async function ownTarget(context: CliContext, io: Io): Promise<Target> {
 }
 
 /** Run `fn` against this invocation's worktree database. */
-function withTarget(globals: Globals, io: Io, fn: (target: Target) => Promise<void>): Promise<void> {
+function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
   return withContext(globals, progress(io), async (context) => fn(await ownTarget(context, io)));
 }
 
@@ -202,16 +215,21 @@ export function print(globals: Globals, io: Io, result: Record<string, unknown>,
   io.out(globals.json ? JSON.stringify(result) : human);
 }
 
-/**
- * The primary checkout works on the base database. Provisioning there would create a
- * branch database for the default branch and repoint the checkout's .env.local at it.
- */
-function assertBranchWorktree(target: Target): void {
-  if (target.isPrimaryCheckout) {
-    // Two lines: why not, then what to do instead.
-    throw new RefusalError(
-      `${target.worktreePath} is the primary checkout, which works on the base database ${target.naming.baseDbName}\nBranch databases belong to worktrees: \`git worktree add <path> -b <branch>\`, then run this there or pass --worktree <path>`
-    );
+/** Two lines: that this branch works on the base, then what to do instead. */
+const worksOnBaseError = ({ naming, worktreePath }: CliContext, branch: string | null, instead: string): RefusalError =>
+  new RefusalError(
+    `${worktreePath} is the primary checkout, where ${branch ?? "a detached HEAD"} works on the base database ${naming.baseDbName}\n${instead}`
+  );
+
+const OTHER_BRANCH =
+  "Any other branch can have its own: `git switch -c <branch>` here, or `git worktree add <path> -b <branch>`, then `branchkit new` on it";
+
+/** What acts on a branch's database refuses in the primary checkout, until `new` gave its branch one. */
+async function assertBranchWorktree(target: Target): Promise<void> {
+  if (target.worksOnBase) {
+    const { branch } = await readWorktreeIdentity(target.worktreePath);
+    const isMain = branch === null || branch === (await mainBranch(target));
+    throw worksOnBaseError(target, branch, isMain ? OTHER_BRANCH : `\`branchkit new\` gives ${branch} a database of its own`);
   }
 }
 
@@ -246,11 +264,11 @@ export const noOwnDb = (what: string): RefusalError =>
  */
 async function baseHasNoCheckpoints(target: Target): Promise<string | null> {
   const none =
-    target.isPrimaryCheckout &&
+    target.worksOnBase &&
     !(await hasOwnDb(target)) &&
     (await listCheckpoints(target.ctx.connector, target.naming, target.dbName)).length === 0;
   return none
-    ? `the primary checkout works on the base database ${target.naming.baseDbName}, which has no checkpoints — they belong to a worktree's own database`
+    ? `the primary checkout works on the base database ${target.naming.baseDbName}, which has no checkpoints — they belong to a branch's own database`
     : null;
 }
 
@@ -274,6 +292,11 @@ async function chosenDb(target: Target): Promise<string | null> {
 
 /** Remember that the worktree at `worktreePath` uses the base, and point its settings there. */
 export async function shareBaseAt(context: CliContext, worktreePath: string): Promise<RedirectResult> {
+  if (worktreePath === context.mainWorktreeRoot) {
+    const { branch } = await readWorktreeIdentity(worktreePath);
+    await forgetBranchDb(worktreePath, branch ?? "");
+    return pointPrimaryAt(context, context.naming.baseDbName);
+  }
   writeFileSync(await sharedChoiceFile(worktreePath), "");
   return redirectWorktree(context, context.naming.baseDbName, worktreePath);
 }
@@ -308,11 +331,36 @@ export interface Provisioned extends RedirectResult {
   url: string;
 }
 
-/** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. */
-function redirectWorktree(context: CliContext, dbName: string, worktreePath: string): RedirectResult {
+/** What leads to another of the project's databases than the base: variables of this shell, then the env files at `root`. */
+const strays = (root: string, family: Family): Array<{ database: string; file?: string; key: string }> =>
+  [...findVariables(process.env, family), ...findEnvRefs(root, family)].filter(({ database }) => database !== family.naming.baseDbName);
+
+/**
+ * The project's databases, for the settings of the checkout at `worktreePath`. Those of the primary checkout are the
+ * user's own, and no copy as in a worktree: a database that only has the name of a branch database is left out there. With
+ * the server at hand that is one that was not cloned by Branchkit, else one that no branch has.
+ */
+async function familyAt(context: EnvContext, worktreePath = context.worktreePath): Promise<Family> {
+  const { ctx, mainWorktreeRoot, naming } = context;
+  const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
+  const named = worktreePath === mainWorktreeRoot ? strays(mainWorktreeRoot, family).map(({ database }) => database) : [];
+  if (named.length === 0) {
+    return family;
+  }
+  const [metas, recorded] = await Promise.all([ctx && readDbMetas(ctx.connector, named), recordedBranchDbs(mainWorktreeRoot)]);
+  const known = new Set(recorded.values());
+  const isOther = (name: string): boolean => {
+    const meta = metas?.get(name);
+    return !known.has(name) && (metas === undefined || (meta !== undefined && !isDerivedDb(meta)));
+  };
+  return { ...family, others: new Set(named.filter(isOther)) };
+}
+
+/** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. `family`: when known. */
+async function redirectWorktree(context: EnvContext, dbName: string, worktreePath: string, family?: Family): Promise<RedirectResult> {
   return redirectEnvFiles({
     database: dbName,
-    family: familyOf(context.connectionStringForDb(dbName), context.naming),
+    family: family ?? (await familyAt(context, worktreePath)),
     injection: context.injection,
     mainWorktreeRoot: context.mainWorktreeRoot,
     worktreePath,
@@ -320,7 +368,7 @@ function redirectWorktree(context: CliContext, dbName: string, worktreePath: str
 }
 
 /** Refuse a worktree whose env file can't take the URL. Before anything is cloned: another branch can track the file the setup names, or lack its folder. */
-export function assertEnvWritable(context: CliContext, worktreePath: string): void {
+export function assertEnvWritable(context: EnvContext, worktreePath: string): void {
   const problem = envSpotProblem(worktreePath, envSpot(worktreePath, context.injection).file);
   if (problem !== null) {
     throw new RefusalError(`refusing to write the connection string: ${problem} — \`branchkit init\` picks another env file`);
@@ -334,30 +382,73 @@ export async function pointWorktreeAt(
   worktreePath: string
 ): Promise<RedirectResult & { envFile: string | null }> {
   assertEnvWritable(context, worktreePath);
+  if (worktreePath === context.mainWorktreeRoot) {
+    return pointPrimaryAt(context, dbName);
+  }
   const { wroteFile } = await injectConnection(context.injection, worktreePath, context.connectionStringForDb(dbName));
-  return { envFile: wroteFile ?? null, ...redirectWorktree(context, dbName, worktreePath) };
+  return { envFile: wroteFile ?? null, ...(await redirectWorktree(context, dbName, worktreePath)) };
+}
+
+/**
+ * Point the env files of the primary checkout to `dbName`. Only the database's name changes in what is there, so that
+ * going back to the base gives the user's own settings back. `envFile`: the one with the URL; null for the base, which
+ * gets no line of its own.
+ */
+export async function pointPrimaryAt(context: EnvContext, dbName: string): Promise<RedirectResult & { envFile: string | null }> {
+  const { injection, mainWorktreeRoot, naming } = context;
+  const family = await familyAt(context, mainWorktreeRoot);
+  const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
+  if (dbName === naming.baseDbName) {
+    return { envFile: null, ...redirect };
+  }
+  const { file, key } = envSpot(mainWorktreeRoot, injection);
+  const beside = findEnvRefs(mainWorktreeRoot, family).filter(
+    (ref) => ref.key === key && ref.database === dbName && dirname(ref.file) === dirname(file)
+  );
+  const there = beside.find((ref) => ref.file === file) ?? beside.at(0);
+  if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
+    redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
+  } else if (there === undefined) {
+    await injectConnection(injection, mainWorktreeRoot, context.connectionStringForDb(dbName));
+    redirect.changed.push({ file, keys: [key] });
+  }
+  return { envFile: join(mainWorktreeRoot, there?.file ?? file), ...redirect };
 }
 
 /** Clone (or with `destructive`, re-clone) `dbName` and point the env files of the worktree at `worktreePath` to it. */
 export async function provisionAt(context: CliContext, dbName: string, worktreePath: string, destructive: boolean): Promise<Provisioned> {
   assertEnvWritable(context, worktreePath);
   const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
+  const { branch, branchDb, isPrimary } = await readWorktreeIdentity(worktreePath);
+  if (isPrimary) {
+    if (branch === null || branchDb === null) {
+      // Only `new` settles that it gets one. In the interactive view the branch can have changed meanwhile.
+      throw worksOnBaseError(context, branch, OTHER_BRANCH);
+    }
+    if (branchDb !== dbName) {
+      // First: it is what ties the database to the branch.
+      await recordBranchDb(worktreePath, branch, dbs, dbName);
+    }
+  }
   const link = (await worktreeLinkAt(worktreePath, dbs, dbName)) ?? undefined;
   const outcome = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
-    injection: context.injection,
+    injection: isPrimary ? { mode: "display" } : context.injection,
     link,
     shadowDb: false,
     worktreePath,
   });
-  const redirect = redirectWorktree(context, dbName, worktreePath);
+  if (isPrimary) {
+    return { name: dbName, url: outcome.connectionString, ...(await pointPrimaryAt(context, dbName)) };
+  }
+  const redirect = await redirectWorktree(context, dbName, worktreePath);
   rmSync(await sharedChoiceFile(worktreePath), { force: true });
   return { envFile: outcome.wroteFile ?? null, name: dbName, url: outcome.connectionString, ...redirect };
 }
 
 /** Say which settings were changed and which could not be. */
-function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
+export function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
   for (const { file, keys } of result.changed) {
     io.err(`${file}: ${keys.join(", ")} → ${dbName}`);
   }
@@ -388,7 +479,7 @@ async function clonedSnapshot(target: Target, startedAt: number): Promise<Snapsh
 }
 
 export interface BranchDb {
-  /** The other branches that have one, and a worktree. A worktree without a branch is there by its database's name. */
+  /** The other branches that have one, and a worktree or the primary checkout. A worktree without a branch is there by its database's name. */
   branches: string[];
   dbName: string;
   exists: boolean;
@@ -422,22 +513,39 @@ export async function findBranchDb(context: CliContext, branch: string, own?: st
     (![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
       (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
   return {
-    branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
+    branches: dbs.flatMap(({ meta, name }) => {
+      const worktree = assigned.get(name);
+      const holder = worktree ? (worktree.branch ?? name) : branchOfPrimary(name, meta, localBranches);
+      return name === own || holder === undefined ? [] : [holder];
+    }),
     dbName,
     exists: has(dbName) && !isOthers,
-    isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain),
+    isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain && worktree.token === null),
     path: assigned.get(dbName)?.path ?? null,
   };
 }
 
+/** What the primary checkout is on while that works on the base; null when its branch has a database of its own. */
+export async function primaryOnBase({ mainWorktreeRoot }: CliContext): Promise<{ branch: string | null } | null> {
+  const { branch, token } = await readWorktreeIdentity(mainWorktreeRoot);
+  return token === null ? { branch } : null;
+}
+
+/** How to run `command` where the base is used, from a checkout that has its own database. */
+export async function onTheBase(context: CliContext, command: string): Promise<string> {
+  const { mainWorktreeRoot } = context;
+  return (await primaryOnBase(context)) === null
+    ? `\`git switch ${await mainBranch(context)}\` in ${mainWorktreeRoot}, and then \`${command}\` there`
+    : `\`${command} --worktree ${quoted(mainWorktreeRoot)}\``;
+}
+
 /** Whether `name` means the base: its own name, or the main branch's. */
-export async function isBaseName({ mainWorktreeRoot, naming }: CliContext, name: string): Promise<boolean> {
-  const [mainBranch, defaultBranch] = await Promise.all([getBranchForPath(mainWorktreeRoot), defaultBranchRef(mainWorktreeRoot)]);
-  return [naming.baseDbName, mainBranch, defaultBranch?.replace(/^origin\//, "")].includes(name);
+export async function isBaseName(context: CliContext, name: string): Promise<boolean> {
+  return [context.naming.baseDbName, (await primaryOnBase(context))?.branch, await mainBranch(context)].includes(name);
 }
 
 /**
- * The database of the branch `name`, for a command that takes one in the primary checkout, which has none of its own.
+ * The database of the branch `name`, for a command that takes one in the primary checkout while that works on the base.
  * `words` for its refusals: what to do when no branch is named (`none`) or the base is (`base`), and what it does (`verb`).
  */
 export async function namedBranchDb(
@@ -482,21 +590,51 @@ async function branchDbName(context: CliContext, branch: string, own: string): P
 
 /**
  * The database this invocation's worktree has (or would get), judged as every command
- * judges it, without writing a token; null in the primary checkout or on a refusal.
+ * judges it, without writing a token: the base while the primary checkout works on that; null on a refusal.
  */
 async function currentWorktreeDb(
   context: CliContext,
   dbs: Parameters<typeof matchWorktreeDb>[1],
   links: LinkContext
 ): Promise<string | null> {
-  if (context.isPrimaryCheckout) {
-    return context.naming.baseDbName;
-  }
   try {
-    return matchWorktreeDb(await readWorktreeIdentity(context.worktreePath), dbs, links, context.naming).dbName;
+    // Not from the context: in the interactive view the checkout can be on another branch by now.
+    const identity = await readWorktreeIdentity(context.worktreePath);
+    return identity.isPrimary && identity.token === null
+      ? context.naming.baseDbName
+      : matchWorktreeDb(identity, dbs, links, context.naming).dbName;
   } catch {
     return null;
   }
+}
+
+/**
+ * What `new` settles first in the primary checkout: that its branch gets a database there, and is not the one whose work
+ * the base has. Returns that branch.
+ */
+async function claimBranch(context: CliContext, globals: Globals, io: Io): Promise<string> {
+  const { mainWorktreeRoot, naming } = context;
+  const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
+  const main = await mainBranch(context);
+  if (branch === null || branch === main) {
+    throw worksOnBaseError(context, branch, OTHER_BRANCH);
+  }
+  if (main === null) {
+    throw new RefusalError(
+      `git doesn't say which branch is the main one, and that one keeps the base database ${naming.baseDbName}\nTell it once: \`git config init.defaultBranch <branch>\``
+    );
+  }
+  assertEnvWritable(context, mainWorktreeRoot);
+  const settings = await settingsPath(mainWorktreeRoot);
+  if (readSettings(settings) === null) {
+    // The env file that changes now can be the only one that names the base.
+    const url = context.connectionStringForDb(naming.baseDbName);
+    writeSettings(settings, { allowRemote: globals.allowRemote || undefined, injection: context.injection, url });
+    io.err(`saved the setup in ${shownSettingsPath(settings, mainWorktreeRoot, true)}: the env file here goes with the branch from now on`);
+  }
+  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, naming);
+  await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
+  return branch;
 }
 
 /**
@@ -505,50 +643,63 @@ async function currentWorktreeDb(
  * `--fresh` rebuilds the snapshot in full first, where a clone copies only base's changed rows into it.
  */
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
-  return withTarget(globals, io, async (target) => {
-    assertBranchWorktree(target);
-    assertEnvWritable(target, target.worktreePath);
-    const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, target.dbName);
-    if (from !== undefined && opts.fresh) {
-      throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
+  return withContext(globals, progress(io), async (context) => {
+    const make = async (): Promise<void> => makeOwnDb(await ownTarget(context, io), globals, io, opts);
+    if (!context.worksOnBase) {
+      await make();
+      return;
     }
-    // When it was there already, since when: `new` is run again to make sure, and has to say it made nothing.
-    const existing = from === undefined ? (await readDbMetas(target.ctx.connector, [target.dbName])).get(target.dbName) : undefined;
-    if (from !== undefined) {
-      await forkWorktreeDb(target.ctx, from, target.dbName);
-    } else if (existing) {
-      if (opts.fresh) {
-        throw new RefusalError(`${target.dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`);
-      }
-    } else if (opts.fresh) {
-      await refreshSnapshot(target.ctx);
+    const branch = await claimBranch(context, globals, io);
+    try {
+      await make();
+    } catch (error) {
+      await forgetBranchDb(context.mainWorktreeRoot, branch);
+      throw error;
     }
-    const startedAt = Date.now();
-    const result = await provision(target, io, false);
-    const snapshot = from === undefined && !existing ? await clonedSnapshot(target, startedAt) : null;
-    const key = target.injection.key ?? "DATABASE_URL";
-    const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
-    const file = result.envFile && tilde(result.envFile, homedir());
-    const human = existing
-      ? [
-          `${result.name} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,
-          ...(file ? [`  ${key} in ${file} points to it`] : []),
-        ]
-      : [
-          `created ${result.name}`,
-          `  a copy of ${from ?? `${target.naming.baseDbName}${taken}`}`,
-          ...(file ? [`  ${key} written to ${file}`] : []),
-          "  Restart your app, or start it with: branchkit run -- <command>",
-        ];
-    print(globals, io, { ...result, created: !existing, from, snapshot }, human.join("\n"));
   });
+}
+
+async function makeOwnDb(target: Target, globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
+  assertEnvWritable(target, target.worktreePath);
+  const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, target.dbName);
+  if (from !== undefined && opts.fresh) {
+    throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
+  }
+  // When it was there already, since when: `new` is run again to make sure, and has to say it made nothing.
+  const existing = from === undefined ? (await readDbMetas(target.ctx.connector, [target.dbName])).get(target.dbName) : undefined;
+  if (from !== undefined) {
+    await forkWorktreeDb(target.ctx, from, target.dbName);
+  } else if (existing) {
+    if (opts.fresh) {
+      throw new RefusalError(`${target.dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`);
+    }
+  } else if (opts.fresh) {
+    await refreshSnapshot(target.ctx);
+  }
+  const startedAt = Date.now();
+  const result = await provision(target, io, false);
+  const snapshot = from === undefined && !existing ? await clonedSnapshot(target, startedAt) : null;
+  const key = target.injection.key ?? "DATABASE_URL";
+  const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
+  const file = result.envFile && tilde(result.envFile, homedir());
+  const human = existing
+    ? [
+        `${result.name} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,
+        ...(file ? [`  ${key} in ${file} points to it`] : []),
+      ]
+    : [
+        `created ${result.name}`,
+        `  a copy of ${from ?? `${target.naming.baseDbName}${taken}`}`,
+        ...(file ? [`  ${key} written to ${file}`] : []),
+        "  Restart your app, or start it with: branchkit run -- <command>",
+      ];
+  print(globals, io, { ...result, created: !existing, from, snapshot }, human.join("\n"));
 }
 
 /** `use-base` — keep this worktree on the shared base database, and remember that so nothing asks again. */
 export function runUseBase(globals: Globals, io: Io): Promise<void> {
   return withTarget(globals, io, async (target) => {
-    assertBranchWorktree(target);
-    if ((await chosenDb(target)) === target.dbName) {
+    if (!target.worksOnBase && (await chosenDb(target)) === target.dbName) {
       throw new RefusalError(`this worktree has its own database, ${target.dbName} — \`branchkit rm\` drops it first`);
     }
     const result = await chooseBase(target, io);
@@ -557,49 +708,117 @@ export function runUseBase(globals: Globals, io: Io): Promise<void> {
       globals,
       io,
       { name: baseDbName, ...result },
-      `this worktree uses the shared ${baseDbName} — \`branchkit new\` gives it its own database`
+      target.worksOnBase
+        ? `this checkout uses the base database ${baseDbName}`
+        : `this worktree uses the shared ${baseDbName} — \`branchkit new\` gives it its own database`
     );
   });
 }
 
-/** The variables that lead a command started in `cwd` to `target`'s database. */
-function branchEnv(target: Target, cwd: string, io: Io): Record<string, string> {
-  const url = target.connectionStringForDb(target.dbName);
+/** The variables that lead a command started here to `dbName`. `family`: when known. */
+async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Family): Promise<Record<string, string>> {
   const { worktreePath } = target;
+  const cwd = process.cwd();
   const { env, kept, overridden } = envFor({
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
-    database: target.dbName,
+    database: dbName,
     environment: process.env,
-    family: familyOf(url, target.naming),
+    family: family ?? (await familyAt(target)),
     key: target.injection.key ?? "DATABASE_URL",
     mainWorktreeRoot: target.mainWorktreeRoot,
-    url,
+    url: target.connectionStringForDb(dbName),
     worktreePath,
   });
   for (const { file, key } of overridden) {
-    io.err(`warning: ${key} in ${file} names another database, but this command gets ${target.dbName}`);
+    io.err(`warning: ${key} in ${file} names another database, but this command gets ${dbName}`);
   }
   if (kept !== null) {
-    io.err(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${target.dbName}`);
+    io.err(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${dbName}`);
   }
   return env;
+}
+
+/**
+ * What still leads to a branch's database while the primary checkout works on the base: its env files after a
+ * `git switch`, or a variable of the shell. Null when nothing does, and what is started there can be
+ * left as it is.
+ */
+async function leftBehind(
+  globals: Globals & { place: RepoPlace },
+  io: Io
+): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
+  const saved = savedEnvContext(globals.place);
+  if (saved === null) {
+    return null;
+  }
+  const { baseDbName } = saved.naming;
+  if (strays(saved.worktreePath, familyOf(saved.connectionStringForDb(baseDbName), saved.naming)).length === 0) {
+    return null;
+  }
+  // What starts Postgres has to start without it.
+  const family = await withContext(globals, progress(io), familyAt).catch(() => familyAt(saved));
+  const left = strays(saved.worktreePath, family).at(0);
+  if (left === undefined) {
+    return null;
+  }
+  const leads = `leads to ${left.database}, not to ${baseDbName}`;
+  return {
+    base: baseDbName,
+    env: await branchEnv(saved, baseDbName, io, family),
+    warning:
+      left.file === undefined
+        ? `${left.key} in this shell ${leads}`
+        : `${left.key} in ${left.file} ${leads}. Apps started without \`branchkit run\` use that one: ${pointBack(baseDbName, baseDbName)}`,
+  };
+}
+
+/** What a command gets that is led to `dbName` by `env`. */
+function commandEnv(env: Record<string, string>, dbName: string): NodeJS.ProcessEnv {
+  // Unless the user named it: lets `check` recognize its connections on a server in a container.
+  const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
+  return { ...process.env, ...env, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
+}
+
+/** The environment for a command in the primary checkout while it works on the base: as it is, unless something leads elsewhere. */
+async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
+  const left = await leftBehind(globals, io);
+  if (left === null) {
+    return process.env;
+  }
+  io.err(`warning: ${left.warning}`);
+  io.err(`${command[0]} runs with ${Object.keys(left.env).join(", ")} set to the base`);
+  return commandEnv(left.env, left.base);
 }
 
 /**
  * `run -- <command>` — start a command with every variable that leads to this project's
  * database leading to the one this worktree uses. While that is undecided it asks (own,
  * shared, or not now: the base this once), and refuses when there is no terminal to ask on. In the primary checkout it starts the
- * command as it is, so a shared script can always use it.
+ * command as it is while that works on the base, so a shared script can always use it, and starts it again after a
+ * switch to a branch with another database.
  * Resolves to the command's own exit code.
  */
 export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
-  if (await isPrimaryCheckout(globals.worktree ?? process.cwd())) {
-    return runCommand(command, process.env);
+  const dir = globals.worktree ?? process.cwd();
+  const place = await locateRepo(dir);
+  if (!place.inPrimary) {
+    return runCommand(command, await ownEnv({ ...globals, place }, io, command));
   }
-  let env: Record<string, string> = {};
-  let tag = "";
+  return runInPrimary(
+    dir,
+    command,
+    (line) => io.err(line),
+    async (identity) => {
+      const now = await placeOf(identity);
+      return (now.worksOnBase ? baseEnv : ownEnv)({ ...globals, place: now }, io, command);
+    }
+  );
+}
+
+/** The environment for a command on the database this worktree uses. */
+function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
   // The connection is closed before the command starts: it may run for hours.
-  await withTarget(globals, io, async (target) => {
+  return withTarget(globals, io, async (target) => {
     let dbName = await chosenDb(target);
     if (dbName === null) {
       if (!(io.interactive && io.choose)) {
@@ -633,32 +852,32 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
         io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, target.naming.baseDbName)}`);
       }
     }
-    env = branchEnv({ ...target, dbName }, process.cwd(), io);
-    tag = runTag(dbName);
-    const keys = Object.keys(env);
+    const own = await branchEnv(target, dbName, io);
+    const keys = Object.keys(own);
     io.err(keys.length === 0 ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys.join(", ")})`);
+    return commandEnv(own, dbName);
   });
-  // Unless the user named it: lets `check` recognize its connections on a server in a container.
-  const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
-  return runCommand(command, { ...process.env, ...env, ...(named ? {} : { PGAPPNAME: tag }) });
 }
 
 /** `env` — print the variables `run` would set, for a shell to evaluate. Never creates anything: direnv runs it on every `cd`. */
 export async function runEnv(globals: Globals, io: Io): Promise<void> {
-  if (await isPrimaryCheckout(globals.worktree ?? process.cwd())) {
-    print(globals, io, { database: null, env: {} }, "");
+  // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
+  const show = (database: string | null, env: Record<string, string>): void => {
+    const settable = Object.entries(env).filter(([key]) => !key.includes("."));
+    const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
+    print(globals, io, { database, env }, lines.join("\n"));
+  };
+  const place = await locateRepo(globals.worktree ?? process.cwd());
+  if (place.worksOnBase) {
+    show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
     return;
   }
-  await withTarget(globals, io, async (target) => {
+  await withTarget({ ...globals, place }, io, async (target) => {
     const dbName = await chosenDb(target);
     if (dbName === null) {
       throw await undecided(target, io);
     }
-    const env = branchEnv({ ...target, dbName }, process.cwd(), io);
-    // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
-    const settable = Object.entries(env).filter(([key]) => !key.includes("."));
-    const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
-    print(globals, io, { database: dbName, env }, lines.join("\n"));
+    show(dbName, await branchEnv(target, dbName, io));
   });
 }
 
@@ -694,7 +913,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
     const { worktreePath: worktree } = context;
     const checkouts = (await listWorktreesWithTokens(context.mainWorktreeRoot)).map((entry) => entry.path);
     let expected = naming.baseDbName;
-    if (!context.isPrimaryCheckout) {
+    if (!context.worksOnBase) {
       const match = await resolveOwnDb(context);
       const target = { ...context, dbName: match.dbName };
       const chosen = await chosenDb(target);
@@ -743,7 +962,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
 /** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: rebuilt in full first). */
 export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {}): Promise<void> {
   return withTarget(globals, io, async (target) => {
-    assertBranchWorktree(target);
+    await assertBranchWorktree(target);
     // Without one there is nothing to replace, and creating it is `new`'s job: the user is asked first.
     if (!(await hasOwnDb(target))) {
       throw noOwnDb("reset");
@@ -770,7 +989,7 @@ const DIFF_ROWS_JSON = 1000;
 
 /** The database `diff` compares with the base: in the primary checkout that of the branch it is given, as with `merge`, elsewhere the worktree's own. */
 async function comparedDb(context: CliContext, io: Io, name: string | undefined): Promise<Pick<BranchDb, "dbName" | "path">> {
-  if (context.isPrimaryCheckout) {
+  if (context.worksOnBase) {
     const { baseDbName } = context.naming;
     return namedBranchDb(context, name, {
       base: "Name the branch to compare with it: `branchkit diff <branch>`",
@@ -789,20 +1008,20 @@ async function comparedDb(context: CliContext, io: Io, name: string | undefined)
  * `diff` — what a branch's database has that the base has not, and the other way round, in three steps:
  * the tables that differ, one table, and one row of it by its primary key. Only reads.
  * Row values are printed only for that one row: agents may run the bare command unasked.
- * `typed`: the branch, the table and the key. The branch is only needed in the primary checkout.
+ * `typed`: the branch, the table and the key. The branch is only needed while the primary checkout works on the base.
  */
 export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { ctx, mainWorktreeRoot, naming } = context;
+    const { ctx, naming } = context;
     const [first] = typed;
     const { dbName, path } = await comparedDb(context, io, first);
     const columns = io.columns ?? DIFF_COLUMNS;
     const show = (json: object, lines: string[]): void => print(globals, io, { ...json }, lines.join("\n"));
     const { comparison, tables } = await compareSchemas(context, dbName, path);
-    const branchArg = context.isPrimaryCheckout ? [first] : [];
+    const branchArg = context.worksOnBase ? [first] : [];
     // In a worktree `diff main` is what `diff` does anyway, and so is its own branch or database. A table with that name comes first.
     const hasBranch =
-      context.isPrimaryCheckout ||
+      context.worksOnBase ||
       (first !== undefined &&
         findTable(tables, first) === undefined &&
         ([comparison.branch, dbName].includes(first) || (await isBaseName(context, first))));
@@ -817,10 +1036,10 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
     }
     const ref = findTable(tables, wanted);
     if (ref === undefined) {
-      const other = !context.isPrimaryCheckout && (await findBranchDb(context, wanted)).exists;
+      const other = !context.worksOnBase && (await findBranchDb(context, wanted)).exists;
       throw new RefusalError(
         other
-          ? `here \`branchkit diff\` compares ${dbName} with ${naming.baseDbName}. For ${wanted}: \`${diffCommand([wanted])} --worktree ${quoted(mainWorktreeRoot)}\``
+          ? `here \`branchkit diff\` compares ${dbName} with ${naming.baseDbName}. For ${wanted}: ${await onTheBase(context, diffCommand([wanted]))}`
           : `neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`
       );
     }
@@ -858,6 +1077,7 @@ export async function promoteRequest(context: CliContext, source: string, worktr
   const origin = await resolveOriginMigrations(context.ctx.migrations, mainWorktreeRoot);
   return {
     defaultBranch: origin.defaultBranch,
+    mainBranch: origin.mainBranch,
     mainWorktreePath: mainWorktreeRoot,
     originMigrations: origin.migrations,
     source,
@@ -928,7 +1148,7 @@ async function promoteToTheEnd(ctx: WorktreeOpsContext, request: PromoteRequest,
  */
 export function runPromote(globals: Globals, io: Io): Promise<void> {
   return withTarget(globals, io, async (target) => {
-    assertBranchWorktree(target);
+    await assertBranchWorktree(target);
     if (!(await hasOwnDb(target))) {
       throw noOwnDb("promote");
     }
@@ -956,11 +1176,18 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
   });
 }
 
-/** Drop a branch database and its checkpoints, whose names it returns. */
-export async function dropBranch(ctx: WorktreeOpsContext, dbName: string): ReturnType<typeof dropCheckpointsOf> {
+/** Drop a branch database and its checkpoints, whose names it returns. When the primary checkout uses it, that works on the base again. */
+export async function dropBranch(context: CliContext, dbName: string): ReturnType<typeof dropCheckpointsOf> {
+  const { ctx, mainWorktreeRoot, naming } = context;
   // The database first: its pin guard must refuse before any checkpoint is lost.
   await dropWorktreeDb(ctx, dbName);
-  return dropCheckpointsOf(ctx, dbName);
+  const checkpoints = await dropCheckpointsOf(ctx, dbName);
+  const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
+  await releaseBranchDb(mainWorktreeRoot, dbName);
+  if (branchDb === dbName) {
+    await pointPrimaryAt(context, naming.baseDbName);
+  }
+  return checkpoints;
 }
 
 /** `rm` — destructive: drop this worktree's database and its checkpoints. */
@@ -969,7 +1196,7 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
     // Checkpoints can outlive their database (the desktop app drops only the database): those are still dropped.
     const exists = await hasOwnDb(target);
     if (!exists && (await listCheckpoints(target.ctx.connector, target.naming, target.dbName)).length === 0) {
-      const why = target.isPrimaryCheckout
+      const why = target.worksOnBase
         ? `the primary checkout works on the base database ${target.naming.baseDbName}, which is never dropped`
         : "this worktree has no database of its own";
       print(globals, io, { checkpoints: [], dropped: null }, `nothing to drop — ${why}`);
@@ -978,12 +1205,13 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
     if (!(await confirmed(globals, io, `This DROPS database "${target.dbName}" and its checkpoints.`))) {
       return;
     }
-    const checkpoints = await dropBranch(target.ctx, target.dbName);
+    const checkpoints = await dropBranch(target, target.dbName);
+    const gone = exists ? `dropped ${target.dbName}` : `dropped the checkpoints of ${target.dbName}, which was already gone`;
     print(
       globals,
       io,
       { checkpoints, dropped: exists ? target.dbName : null },
-      exists ? `dropped ${target.dbName}` : `dropped the checkpoints of ${target.dbName}, which was already gone`
+      target.inPrimary ? `${gone}\n  this branch works on the base database ${target.naming.baseDbName} again` : gone
     );
   });
 }
@@ -1002,13 +1230,12 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
     const branchByDb = new Map([...assigned].map(([dbName, w]) => [dbName, w.branch]));
     const uses = worktreeUses(worktrees, assigned, sharing);
-    // Its worktree is there, but on another branch.
-    const switchedFrom = new Map(
+    // Its worktree is there, but on another branch, or it is a branch's from the primary checkout.
+    const notCheckedOut = new Map(
       dbs.flatMap(({ meta, name }) => {
-        const branch = branchNow(meta, localBranches);
-        return branch !== undefined && worktrees.some(({ token }) => token !== null && token === meta.worktreeToken)
-          ? [[name, branch]]
-          : [];
+        const isLinked = worktrees.some(({ token }) => token !== null && token === meta.worktreeToken);
+        const branch = isLinked ? branchNow(meta, localBranches) : branchOfPrimary(name, meta, localBranches);
+        return branch === undefined ? [] : [[name, branch]];
       })
     );
     const databases = dbs
@@ -1024,7 +1251,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
       }));
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
-      db.branch ?? (switchedFrom.has(db.name) ? `${switchedFrom.get(db.name)} (not checked out)` : "(no worktree)"),
+      db.branch ?? (notCheckedOut.has(db.name) ? `${notCheckedOut.get(db.name)} (not checked out)` : "(no worktree)"),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",
     ]);
@@ -1032,7 +1259,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const human = [
       databases.length > 0
         ? table([["  NAME", "BRANCH", "FROM", "CHECKPOINTS"], ...rows])
-        : "no branch databases yet — run `new` in a worktree",
+        : "no branch databases yet — run `branchkit new` on a branch",
       ...(without.length > 0
         ? [
             `\nWorktrees without a database of their own (on ${context.naming.baseDbName}):`,
@@ -1056,10 +1283,11 @@ export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promis
   if (!migrations.guardsPromote) {
     return;
   }
-  const [mainOnDisk, origin] = await Promise.all([
+  const [inMainFolder, origin] = await Promise.all([
     migrations.listOnDiskMigrations(context.mainWorktreeRoot),
     resolveOriginMigrations(migrations, context.mainWorktreeRoot),
   ]);
+  const mainOnDisk = origin.mainBranch?.migrations ?? inMainFolder;
   await Promise.all(
     dbs.map(async (db) => {
       if (db.role !== "branch" || db.path === null) {
@@ -1099,7 +1327,7 @@ async function assessSnapshot(context: CliContext, dbs: TreeDb[]): Promise<void>
 }
 
 export interface LoadedTree {
-  /** The database the invoking worktree works on (base in the primary checkout); null when none can be told. */
+  /** The database the invoking worktree works on (the base while the primary checkout works on that); null when none can be told. */
   currentDb: string | null;
   /** Every row of the tree: the databases, and a row for each worktree that has none of its own. */
   databases: TreeDb[];
@@ -1123,13 +1351,12 @@ export async function placeTree(context: CliContext): Promise<Pick<LoadedTree, "
     worktreesOnBase(context.mainWorktreeRoot),
   ]);
   const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
-  // The primary checkout works on the base database, whatever branch it has checked out.
   const currentDb = await currentWorktreeDb(context, rows, linkContextOf(worktrees, localBranches));
   const databases = buildTree({
     catalog: rows,
     checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
     currentDb,
-    herePath: context.isPrimaryCheckout ? undefined : context.worktreePath,
+    herePath: context.worktreePath,
     localBranches,
     naming: context.naming,
     sharing,

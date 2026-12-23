@@ -47,11 +47,12 @@ export function nearestVerb(typed: string, verbs: string[]): string | null {
   return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
 }
 
-const NEW_WORKTREE = "A database belongs to a worktree: `git worktree add <path> -b <branch>`, then `branchkit new` in it";
+const NEW_BRANCH =
+  "Git makes the branch: `git switch -c <branch>`, or `git worktree add <path> -b <branch>` for a folder of its own. Then `branchkit new` on it";
 
 /** Words of git, and like them, that are no verb here, with what does that to a database. */
 const OTHER_WORDS: Array<[words: string[], instead: string]> = [
-  [["add", "branch", "checkout", "clone", "create", "switch"], NEW_WORKTREE],
+  [["add", "branch", "checkout", "clone", "create", "switch"], NEW_BRANCH],
   [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
   [["branches", "list", "log"], "`branchkit ls` lists the branch databases, `branchkit tree` shows which was copied from which"],
   [["commit", "save", "snapshot", "stash"], "`branchkit checkpoint save <name>` keeps the database as it is now, to go back to"],
@@ -59,10 +60,13 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
     ["restore", "revert", "undo"],
     "`branchkit checkpoint restore <name>` goes back to a checkpoint, `branchkit merge --undo` takes the last merge back",
   ],
-  [["fetch", "pull", "rebase", "sync"], "`branchkit merge main`, in a worktree, brings what the base changed into its database"],
-  [["push"], "`branchkit merge <branch>`, in the primary checkout, brings what a branch changed into the base"],
-  [["delete", "drop", "remove"], "`branchkit rm` drops this worktree's database, `branchkit prune` those of worktrees that are gone"],
-  [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees that are gone"],
+  [["fetch", "pull", "rebase", "sync"], "`branchkit merge main`, on a branch, brings what the base changed into its database"],
+  [["push"], "`branchkit merge <branch>`, on the main branch, brings what a branch changed into the base"],
+  [
+    ["delete", "drop", "remove"],
+    "`branchkit rm` drops this branch's database, `branchkit prune` those of worktrees and branches that are gone",
+  ],
+  [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees and branches that are gone"],
 ];
 
 function unknownVerbText(program: Command, typed: string): string {
@@ -91,7 +95,7 @@ function withAdvice(program: Command, error: string): string {
     return error;
   }
   if (typed === "new") {
-    return `${error}${NEW_WORKTREE}`;
+    return `${error}${NEW_BRANCH}`;
   }
   const gone = typed === "rm" ? ". When that worktree is gone, `branchkit prune` drops its database" : "";
   return `${error}It acts on the worktree it runs in: run it in the one of that branch, or pass --worktree <path>${gone}`;
@@ -156,7 +160,9 @@ export function buildProgram(io: Io): Command {
   program
     .name("branchkit")
     .version(VERSION, "-v, --version", "print the version")
-    .description("Database branching for local Postgres: any git worktree can get its own database, cloned from your dev database.")
+    .description(
+      "Database branching for local Postgres: any git worktree or branch can get its own database, cloned from your dev database."
+    )
     .option("--worktree <path>", "the worktree to act on (default: the current directory)")
     .option(
       "--url <connection-string>",
@@ -325,7 +331,9 @@ export function buildProgram(io: Io): Command {
   program
     .command("prune")
     .argument("[database...]", "only these, by the names it lists")
-    .description("list the branch databases whose worktree is gone, and drop them with their checkpoints after a yes (destructive)")
+    .description(
+      "list the branch databases whose worktree or branch is gone, and drop them with their checkpoints after a yes (destructive)"
+    )
     .option("--dry-run", "only list them")
     .action(
       run<[string[], { dryRun?: boolean }]>(async (_cmds, globals, databases, opts) => {

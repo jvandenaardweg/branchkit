@@ -67,7 +67,7 @@ describe("help", () => {
     const checkout = await cli("checkout", "feature/x");
     expect(checkout).toEqual({
       code: 2,
-      err: "error: unknown command 'checkout' (`branchkit help` lists the commands)\nA database belongs to a worktree: `git worktree add <path> -b <branch>`, then `branchkit new` in it",
+      err: "error: unknown command 'checkout' (`branchkit help` lists the commands)\nGit makes the branch: `git switch -c <branch>`, or `git worktree add <path> -b <branch>` for a folder of its own. Then `branchkit new` on it",
       out: "",
     });
     // With an option that no verb has either.
@@ -80,7 +80,7 @@ describe("help", () => {
   it("refuses a branch after a verb for the worktree it runs in, and says where to run that", async () => {
     expect(await cli("new", "feature/x")).toMatchObject({
       code: 2,
-      err: expect.stringMatching(/^error: too many arguments for 'new'.*\nA database belongs to a worktree: /),
+      err: expect.stringMatching(/^error: too many arguments for 'new'.*\nGit makes the branch: /),
     });
     for (const verb of ["use-base", "env", "status", "check", "reset", "promote", "rm"]) {
       expect(await cli(verb, "feature/x", "--yes")).toMatchObject({

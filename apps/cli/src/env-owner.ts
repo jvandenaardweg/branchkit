@@ -17,13 +17,13 @@ export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> 
 
 /** The settings in this worktree's env files that don't lead to `expected`. `here`: the branch it is on, read only when one can be another branch's. */
 export async function otherSettings(context: CliContext, expected: string): Promise<{ here: string | null; settings: OtherSetting[] }> {
-  const { ctx, isPrimaryCheckout, naming, worktreePath } = context;
+  const { ctx, naming, worktreePath } = context;
   const refs = findEnvRefs(worktreePath, familyOf(context.connectionStringForDb(naming.baseDbName), naming)).filter(
     (ref) => ref.database !== expected
   );
   const owners = new Map<string, string>();
   let here: string | null = null;
-  if (!isPrimaryCheckout && refs.some((ref) => ref.database !== naming.baseDbName)) {
+  if (refs.some((ref) => ref.database !== naming.baseDbName)) {
     const [identity, dbs, localBranches] = await Promise.all([
       readWorktreeIdentity(worktreePath),
       listWorktreeDbsWithMeta(ctx.connector, naming),

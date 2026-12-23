@@ -64,9 +64,9 @@ const keys = (db: TreeDb, scope: Scope): string =>
     .map((action) => `${action.key}:${action.id}`)
     .join(" ");
 
-const fresh: Scope = { currentDb: "shop_dev_new", isPrimaryCheckout: false };
-const provisioned: Scope = { currentDb: "shop_dev_feature", isPrimaryCheckout: false };
-const primary: Scope = { currentDb: "shop_development", isPrimaryCheckout: true };
+const fresh: Scope = { currentDb: "shop_dev_new" };
+const provisioned: Scope = { currentDb: "shop_dev_feature" };
+const primary: Scope = { currentDb: "shop_development" };
 
 describe("actionsFor", () => {
   it("offers copy and back up on base, and nothing that would drop it", () => {
@@ -100,7 +100,7 @@ describe("actionsFor", () => {
     expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
-    expect(canProvisionHere(dbs, { currentDb: null, isPrimaryCheckout: false })).toBe(false);
+    expect(canProvisionHere(dbs, { currentDb: null })).toBe(false);
   });
 
   it("offers a worktree without a database its own two choices, whichever worktree the view was opened in", () => {

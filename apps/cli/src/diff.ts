@@ -3,11 +3,13 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
+import { branchOfPrimary } from "@branchkit/core/branch-id";
 import { computeDataDiff, type DataDiff, type DataDiffDetail, type DataDiffTableRef, type TableDataDiff } from "@branchkit/core/data-diff";
 import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
-import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
+import { readDbMeta } from "@branchkit/core/worktree-ops";
+import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
 import { comparedSoFar, tableName } from "./diff-lines";
@@ -46,12 +48,15 @@ export async function compareSchemas(
   worktreePath: string | null
 ): Promise<{ comparison: SchemaComparison; tables: DataDiffTableRef[] }> {
   const { ctx, mainWorktreeRoot, naming } = context;
-  const [identity, migrations, { diff, tables }] = await Promise.all([
-    worktreePath === null ? null : readWorktreeIdentity(worktreePath),
+  // A branch that is not checked out has no worktree, but can have a database from the primary checkout.
+  const notCheckedOut = async (): Promise<string | undefined> =>
+    branchOfPrimary(name, await readDbMeta(ctx.connector, name), await listLocalBranches(mainWorktreeRoot));
+  const [branch = null, migrations, { diff, tables }] = await Promise.all([
+    worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
     compareMigrations(context, name, worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot]),
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
-  return { comparison: { base: naming.baseDbName, branch: identity?.branch ?? null, migrations, name, schema: diff }, tables };
+  return { comparison: { base: naming.baseDbName, branch, migrations, name, schema: diff }, tables };
 }
 
 interface CompareOptions {

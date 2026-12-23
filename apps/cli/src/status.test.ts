@@ -40,8 +40,15 @@ const none: Status = {
   state: "undecided",
 };
 
-const lines = (status: Status, branchDbs = 1): string[] =>
-  statusLines(status, { branchDbs, color: false, naming: defaultNamingForBase("shop_development"), now: NOW });
+const lines = (status: Status, branchDbs = 1, inPrimary = false): string[] =>
+  statusLines(status, {
+    branchDbs,
+    color: false,
+    inPrimary,
+    isMainBranch: status.branch === "main",
+    naming: defaultNamingForBase("shop_development"),
+    now: NOW,
+  });
 /** What it says of the apps. */
 const app = (apps: Status["apps"]): string | undefined =>
   lines({ ...own, apps })
@@ -117,7 +124,13 @@ describe("statusLines", () => {
       "See them all: branchkit tree",
     ]);
     expect(lines(primary, 0).join("\n")).not.toContain("Branches");
-    expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new in it");
+    expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new on it");
+    expect(lines({ ...primary, branch: "feature/search" }, 3).at(-1)).toBe("Give this branch its own database: branchkit new");
+  });
+
+  it("speaks of the branch in the primary checkout, where the database goes with that", () => {
+    expect(lines(own, 1, true)[0]).toBe("This branch has its own database: shop_dev_feature_checkout");
+    expect(lines(none, 1, true)[0]).toBe("This branch has no database of its own yet");
   });
 
   it("names the apps that are on another database, and says so when that can't be seen", () => {

@@ -40,6 +40,9 @@ export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrim
   return !inPrimary || inside.startsWith("..") || isAbsolute(inside) ? path : inside;
 }
 
+/** The settings file of the clone whose shared git dir is `commonDir`. */
+export const settingsIn = (commonDir: string): string => join(commonDir, SETTINGS_FILENAME);
+
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
   if (commonDir === null) {
@@ -47,7 +50,7 @@ export async function settingsPath(repoDir: string): Promise<string> {
       `${repoDir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
     );
   }
-  return join(commonDir, SETTINGS_FILENAME);
+  return settingsIn(commonDir);
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
