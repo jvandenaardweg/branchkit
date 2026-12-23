@@ -2,11 +2,12 @@
  * `branchkit status` — which database this worktree uses and how that one is doing, on one screen, as `git status`
  * is for the code. An app on the wrong database, or none chosen yet, is an answer here: `check` is the one that fails.
  */
-import { type MigrationStatus, migrationPillLabel } from "@branchkit/core/promote-presentation";
+import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, usedDb } from "@branchkit/node/checkout";
 
-import { assessBranches, type Globals, type Io, lookAtApps, mainBranch, placeTree, pointBack, print, progress } from "./commands";
+import { mainBranch } from "./actions/branch-db";
+import { assessBranches, type Globals, type Io, lookAtApps, placeTree, pointBack, print, progress } from "./commands";
 import type { Verdict } from "./connections";
 import { withContext } from "./context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "./env-owner";

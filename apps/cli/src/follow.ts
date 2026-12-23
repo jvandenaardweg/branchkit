@@ -5,7 +5,8 @@
 import { holdersOf } from "@branchkit/core/branch-id";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { type Io, pointPrimaryAt, reportRedirect } from "./commands";
+import { pointPrimaryAt } from "./actions/env-files";
+import { type Io, reportRedirect } from "./commands";
 import { placeOf, savedEnvContext } from "./context";
 
 /** `isBranchSwitch`: false when git only checked out files. Does nothing in a linked worktree, whose env file is its own, nor on a detached HEAD. */

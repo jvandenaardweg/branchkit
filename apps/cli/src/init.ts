@@ -15,23 +15,24 @@ import { listCheckpoints, listManagedDbs, listStartCopies } from "@branchkit/cor
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { defaultNamingForBase, dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
+import { dbNameFromConnectionString, defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { type DbMeta, parseDbMeta, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { connectionStringForDb, createConnector, databaseSizeBytes, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
+import { pointWorktreeAt } from "./actions/env-files";
 import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "./agents";
-import { type Globals, type Io, loadTree, pointWorktreeAt, progress } from "./commands";
+import { type Globals, type Io, loadTree, progress } from "./commands";
 import {
   assertBaseUrl,
   buildContext,
   type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
-  migrationToolName,
   isBranchNameOf,
   isDerivedDb,
   locateRepo,
+  migrationToolName,
   namingFor,
   serverAddress,
   withContext,
@@ -51,7 +52,7 @@ import {
 import { isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
 import { applyEvent, busyLines, editField, failureText, type Field, startActivity } from "./interactive-model";
 import { FRAME_MS } from "./loading";
-import { installedToolMajors, localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
+import { installedToolMajors, localToolsIssue, majorOfTool, toolDirsByMajor, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import { painter } from "./text-width";

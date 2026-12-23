@@ -64,9 +64,11 @@ const keys = (db: TreeDb, scope: Scope): string =>
     .map((action) => `${action.key}:${action.id}`)
     .join(" ");
 
-const fresh: Scope = { currentDb: "shop_dev_new" };
-const provisioned: Scope = { currentDb: "shop_dev_feature" };
-const primary: Scope = { currentDb: "shop_development" };
+const fresh: Scope = { branchWithoutDb: null, currentDb: "shop_dev_new" };
+const provisioned: Scope = { branchWithoutDb: null, currentDb: "shop_dev_feature" };
+const primary: Scope = { branchWithoutDb: null, currentDb: "shop_development" };
+/** The primary checkout, on another branch than the main one. */
+const primaryBranch: Scope = { branchWithoutDb: "feat/x", currentDb: "shop_development" };
 
 describe("actionsFor", () => {
   it("offers copy and back up on base, and nothing that would drop it", () => {
@@ -100,7 +102,14 @@ describe("actionsFor", () => {
     expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
-    expect(canProvisionHere(dbs, { currentDb: null })).toBe(false);
+    expect(canProvisionHere(dbs, { branchWithoutDb: null, currentDb: null })).toBe(false);
+  });
+
+  it("offers them to a branch in the primary checkout too, by its name", () => {
+    expect(canProvisionHere(dbs, primaryBranch)).toBe(true);
+    const labels = (db: TreeDb): string[] => actionsFor(db, dbs, primaryBranch).map((action) => action.label);
+    expect(labels(byName("shop_development"))).toEqual(["copy URL", "back up", "new database for feat/x"]);
+    expect(labels(byName("shop_dev_feature"))).toContain("fork for feat/x");
   });
 
   it("offers a worktree without a database its own two choices, whichever worktree the view was opened in", () => {
@@ -176,15 +185,22 @@ describe("layoutFrame", () => {
         { branch: "checkout", isMain: false, path: "/code/pay" },
       ],
     });
-    expect(emptyHint(dbs)).toEqual([]);
-    expect(emptyHint(none)).toEqual([
+    expect(emptyHint(dbs, primary)).toEqual([]);
+    expect(emptyHint(none, primary)).toEqual([
       "No branch databases yet.",
-      "They belong to git worktrees: in one, run `branchkit new`.",
+      "Any branch but the main one can have its own: run `branchkit new` on it.",
       "This checkout keeps using shop_development.",
     ]);
-    expect(emptyHint(withWorktree)).toEqual(["No branch databases yet.", "Select a worktree and press n, or run `branchkit new` in it."]);
+    expect(emptyHint(withWorktree, primaryBranch)).toEqual([
+      "No branch databases yet.",
+      "Press n to give feat/x its own, or run `branchkit new`.",
+    ]);
+    expect(emptyHint(withWorktree, primary)).toEqual([
+      "No branch databases yet.",
+      "Select a worktree and press n, or run `branchkit new` in it.",
+    ]);
 
-    const two = { ...frame(0), empty: emptyHint(withWorktree), rows: ["row 0", "row 1"] };
+    const two = { ...frame(0), empty: emptyHint(withWorktree, primary), rows: ["row 0", "row 1"] };
     const roomy = layoutFrame(two, 40).lines;
     expect(roomy.slice(3, 9)).toEqual([
       "❯   row 0",

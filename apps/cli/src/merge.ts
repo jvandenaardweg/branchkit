@@ -16,12 +16,12 @@ import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
+import { mainBranch } from "./actions/branch-db";
 import {
   confirmed,
   type Globals,
   type Io,
   isBaseName,
-  mainBranch,
   namedBranchDb,
   onTheBase,
   ownDb,

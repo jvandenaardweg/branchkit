@@ -40,13 +40,15 @@ export interface Action {
 
 /** Where the invoking worktree stands, which decides whether it can still get a database. */
 export interface Scope {
+  /** The branch of the primary checkout, when that works on the base and `new` can give it a database; null anywhere else. */
+  branchWithoutDb: string | null;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
 }
 
-/** True when this checkout is to have a database of its own that does not exist yet. */
+/** True when this checkout can get a database of its own that does not exist yet. */
 export function canProvisionHere(dbs: TreeDb[], scope: Scope): boolean {
-  return scope.currentDb !== null && !dbs.some((db) => db.name === scope.currentDb);
+  return scope.branchWithoutDb !== null || (scope.currentDb !== null && !dbs.some((db) => db.name === scope.currentDb));
 }
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
@@ -143,6 +145,7 @@ const isLostCheckpoint = (db: TreeDb): boolean => db.role === "checkpoint" && db
 /** The actions the selected row offers, in footer order. `n` (this worktree's database) is offered on every row but another worktree's. */
 export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope): Action[] {
   const here = canProvisionHere(dbs, scope);
+  const into = scope.branchWithoutDb === null ? "into this worktree" : `for ${scope.branchWithoutDb}`;
   const actions: Array<Action | false> = [];
   switch (db?.role) {
     case "base":
@@ -169,7 +172,7 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
         { id: "copy", key: "c", label: "copy URL" },
         live && { id: "env", key: "e", label: "write to env file" },
         { id: "checkpoint", key: "s", label: "save checkpoint" },
-        here && db.name !== scope.currentDb && { id: "fork", key: "f", label: "fork into this worktree" },
+        here && db.name !== scope.currentDb && { id: "fork", key: "f", label: `fork ${into}` },
         live && { id: "reset", key: "r", label: "reset" },
         // Only with a worktree: its migrations are judged against the main checkout's.
         live && { id: "promote", key: "b", label: "promote to base" },
@@ -191,7 +194,7 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
       break;
   }
   if (here && db?.role !== "worktree") {
-    actions.push({ id: "new", key: "n", label: "new database here" });
+    actions.push({ id: "new", key: "n", label: scope.branchWithoutDb === null ? "new database here" : `new database ${into}` });
   }
   return actions.filter((action): action is Action => action !== false);
 }
@@ -282,7 +285,7 @@ export interface Activity {
   title: string;
   /** The latest `pg_dump: error: …`/`pg_restore: error: …` line: why a copy failed, which its exit code alone never says. */
   toolError: string | null;
-  /** The latest warning core reported. */
+  /** The latest warning or note there was. */
   warning: string | null;
 }
 
@@ -312,7 +315,7 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
       activity.failure = event.data;
       return false;
     default:
-      if (event.data.startsWith("warning:")) {
+      if (/^(?:warning|note):/.test(event.data)) {
         activity.warning = event.data;
         return true;
       }
@@ -426,15 +429,18 @@ export type Prompt =
   | { kind: "status"; text: string; tone: "error" | "info" | "loading" | "ok" };
 
 /** What the view says where the branch databases will be, while there are none; empty once there is one. */
-export function emptyHint(dbs: TreeDb[]): string[] {
+export function emptyHint(dbs: TreeDb[], { branchWithoutDb }: Pick<Scope, "branchWithoutDb">): string[] {
   if (dbs.some((db) => db.role === "branch")) {
     return [];
+  }
+  if (branchWithoutDb !== null) {
+    return ["No branch databases yet.", `Press n to give ${branchWithoutDb} its own, or run \`branchkit new\`.`];
   }
   return dbs.some((db) => db.role === "worktree")
     ? ["No branch databases yet.", "Select a worktree and press n, or run `branchkit new` in it."]
     : [
         "No branch databases yet.",
-        "They belong to git worktrees: in one, run `branchkit new`.",
+        "Any branch but the main one can have its own: run `branchkit new` on it.",
         `This checkout keeps using ${dbs.find((db) => db.role === "base")?.name ?? "the base"}.`,
       ];
 }

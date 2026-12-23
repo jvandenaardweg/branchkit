@@ -126,7 +126,7 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
 | worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
-| any other row | `n` create this worktree's database, while it has none |
+| any other row | `n` create this worktree's database, or that of the branch in the primary checkout, while it has none |
 
 `enter` on a branch opens the comparison with the base: the tables that differ. `enter` on a table
 shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back

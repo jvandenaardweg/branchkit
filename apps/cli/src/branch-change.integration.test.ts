@@ -15,10 +15,11 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Io, provisionAt } from "./commands";
+import type { Io } from "./commands";
 import { buildContext } from "./context";
 import { interact, type Key } from "./interactive";
 import { runCli } from "./program";
+import { readSettings } from "./settings";
 import { systemPgMajor } from "./testing/system-pg";
 
 const major = systemPgMajor();
@@ -580,34 +581,61 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
     }, 60_000);
 
-    it("the interactive view goes along with a switch, and gives the main branch no database", async () => {
-      git(repo, "switch", "-q", "-c", "feature/a");
-      await json("new", "--worktree", repo);
+    /** Press `keys` in the interactive view, and return all it drew. `before`: what happens elsewhere ahead of the first one. */
+    async function view(keys: Key[], before: () => void = () => undefined): Promise<string> {
       const frames: string[] = [];
-      const keys: Key[] = [{ ctrl: true, name: "r" }, { name: "n" }, { name: "q" }];
       clearGitCaches();
       const context = await buildContext({ worktree: repo }, () => undefined);
+      let isFirst = true;
       try {
-        await interact(context, {
+        const jobs = await interact(context, {
           color: false,
-          columns: () => 140,
+          columns: () => 200,
           copy: () => Promise.resolve("tool"),
           enter: () => undefined,
           leave: () => undefined,
           readKey: () => {
-            if (keys.length === 3) {
-              git(repo, "switch", "-q", "main");
+            if (isFirst) {
+              isFirst = false;
+              before();
               clearGitCaches();
             }
-            return Promise.resolve(keys.shift() ?? { name: "q" });
+            return Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" });
           },
           rows: () => 40,
           write: (text) => frames.push(text),
         });
-        await expect(provisionAt(context, "shop_dev_main", repo, false)).rejects.toThrow("where main works on the base database");
+        await Promise.all(jobs.map((job) => job.done));
       } finally {
         await context.dispose();
       }
+      return frames.join("\n");
+    }
+
+    it("the interactive view gives a branch a database as `new` does, and none to the main branch", async () => {
+      expect(await view([])).not.toContain("new database");
+
+      git(repo, "switch", "-q", "-c", "feature/a");
+      const drawn = await view([{ name: "n" }]);
+      expect(drawn).toContain("[n] new database for feature/a");
+      expect(drawn).not.toContain("u to use the shared base");
+      expect(await branchDbs()).toEqual([A_DB]);
+      expect(envFile()).toContain(uriFor(A_DB));
+      expect(await json("status", "--worktree", repo)).toMatchObject({ database: A_DB, state: "own" });
+      expect(readSettings(join(repo, ".git", "branchkit.json"))).not.toBeNull();
+      expect(await view([])).not.toContain("new database");
+    }, 60_000);
+
+    it("the interactive view does nothing for a branch that was switched away from", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await view([{ name: "n" }], () => git(repo, "switch", "-q", "-c", "feature/b"));
+      expect(await branchDbs()).toEqual([]);
+    }, 60_000);
+
+    it("the interactive view goes along with a switch", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      await view([{ ctrl: true, name: "r" }, { name: "n" }], () => git(repo, "switch", "-q", "main"));
       expect(await branchDbs()).toEqual([A_DB]);
       expect(git(repo, "config", "--get-regexp", "branchkitdb").trim()).toBe(`branch.feature/a.branchkitdb ${A_DB} feature/a`);
     }, 60_000);

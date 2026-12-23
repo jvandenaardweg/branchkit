@@ -30,6 +30,8 @@ import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
 export interface CliContext {
+  /** The server may be another machine: asked for now, or saved by `init`. */
+  allowRemote: boolean;
   connectionStringForDb(dbName: string): string;
   ctx: WorktreeOpsContext;
   /** Close the pooled maintenance connection. */
@@ -334,6 +336,7 @@ export async function buildContext(
   }
   serverMajor = await serverMajorVersion(connector);
   return {
+    allowRemote,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
     toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),

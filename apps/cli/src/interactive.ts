@@ -20,30 +20,19 @@ import {
   backupBase,
   dropBackupDb,
   dropCheckpoint,
-  forkWorktreeDb,
-  promoteWorktreeDb,
   refreshSnapshot,
   restoreBackupDb,
   restoreCheckpoint,
   saveCheckpoint,
   setWorktreeDbProtected,
 } from "@branchkit/core/worktree-ops";
-import { settleCheckout } from "@branchkit/node/checkout";
+import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
 
+import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./actions/branch-db";
+import { pointWorktreeAt } from "./actions/env-files";
+import { planPromote, promoteBranchDb } from "./actions/promote";
 import { copyToClipboard } from "./clipboard";
-import {
-  assertEnvWritable,
-  dropBranch,
-  type Globals,
-  type Io,
-  type LoadedTree,
-  loadTree,
-  planPromote,
-  promoteRequest,
-  provisionAt,
-  pointWorktreeAt,
-  shareBaseAt,
-} from "./commands";
+import { type Globals, type Io, type LoadedTree, loadTree, progress } from "./commands";
 import { buildContext, type CliContext } from "./context";
 import { compareWithBase } from "./diff";
 import { lostDataLine, overviewLines } from "./diff-lines";
@@ -51,9 +40,10 @@ import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
 import {
   type Action,
-  type Activity,
   actionsFor,
+  type Activity,
   applyEvent,
+  busyLines,
   canProvisionHere,
   confirmationFor,
   defaultCheckpointName,
@@ -61,18 +51,17 @@ import {
   editField,
   emptyHint,
   type EnvState,
-  type Field,
   failureText,
+  type Field,
   foldActions,
   helpLines,
   howFar,
   layoutFrame,
   lineWidth,
   needsPgTools,
+  promoteLines,
   type PromoteView,
   type Prompt,
-  promoteLines,
-  busyLines,
   startActivity,
   toolsIssueText,
   touchedBy,
@@ -182,6 +171,10 @@ const isQuit = (key: Key): boolean => key.name === "q" || (key.ctrl === true && 
 export const isEnter = (key: Key): boolean => key.name === "return" || key.name === "enter";
 export const isCancel = (key: Key): boolean => key.name === "escape" || (key.ctrl === true && key.name === "c");
 
+/** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
+const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
+  dbName === null ? identity.branch === tree.branchWithoutDb : dbName === tree.currentDb;
+
 /** Run one action against the selected database; returns the line to show when it succeeds. */
 async function execute(
   action: Action,
@@ -196,12 +189,6 @@ async function execute(
   const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
   const leftNote = ({ left }: RedirectResult): string =>
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
-  /** The worktree at `path` can have switched branches since the tree was read: `expected` is then another branch's database. */
-  const assertStillOn = async (path: string, expected: string): Promise<void> => {
-    if ((await settleCheckout(ctx, path)).dbName !== expected) {
-      throw new RefusalError(`${tilde(path, home)} is on another branch now — nothing done, ctrl+r reloads the tree`);
-    }
-  };
   // A worktree's row is no database: what it copies or writes is the base it shares.
   const worksOn = db.role === "worktree" ? context.naming.baseDbName : db.name;
   switch (action.id) {
@@ -211,43 +198,35 @@ async function execute(
     }
     case "env": {
       if (db.role === "branch") {
-        await assertStillOn(db.path ?? "", db.name);
+        await assertStillOn(context, db.path ?? "", db.name);
       }
       const result = await pointWorktreeAt(context, worksOn, db.path ?? "");
       return result.envFile ? `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}` : "nothing written";
     }
     case "use-base": {
-      const kept = leftNote(await shareBaseAt(context, db.path ?? ""));
+      const kept = leftNote(await chooseBase(context, await settleCheckout(ctx, db.path ?? "")));
       return `${rowLabel(db)} now uses the shared ${context.naming.baseDbName}${kept}`;
     }
     case "new":
     case "fork": {
-      if (db.role === "worktree") {
-        const { dbName } = await settleCheckout(ctx, db.path ?? "");
-        const result = await provisionAt(context, dbName ?? "", db.path ?? "", false);
-        return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}`;
+      const checkout = await settleCheckout(ctx, db.role === "worktree" ? (db.path ?? "") : context.worktreePath);
+      if (db.role !== "worktree" && !isStillHere(checkout, tree)) {
+        throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`);
       }
-      const dbName = tree.currentDb ?? "";
-      await assertStillOn(context.worktreePath, dbName);
-      if (action.id === "fork") {
-        assertEnvWritable(context, context.worktreePath);
-        await forkWorktreeDb(ctx, db.name, dbName);
-      }
-      const result = await provisionAt(context, dbName, context.worktreePath, false);
-      return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}`;
+      const result = await createBranchDb(context, checkout, { from: action.id === "fork" ? db.name : undefined });
+      const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";
+      return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
     }
     case "checkpoint": {
       await saveCheckpoint(ctx, db.name, input);
       return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
-      await assertStillOn(db.path ?? "", db.name);
-      const result = await provisionAt(context, db.name, db.path ?? "", true);
+      const result = await resetBranchDb(context, db.name, db.path ?? "");
       return `${result.name} reset${envNote(result.envFile)}${leftNote(result)}`;
     }
     case "promote": {
-      await assertStillOn(db.path ?? "", db.name);
-      const backup = await promoteWorktreeDb(ctx, await promoteRequest(context, db.name, db.path ?? ""));
+      const backup = await promoteBranchDb(context, db.name, db.path ?? "");
       return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}`}`;
     }
     case "restore":
@@ -271,7 +250,7 @@ async function execute(
       } else if (db.role === "checkpoint") {
         await dropCheckpoint(ctx, db.from ?? "", db.checkpoint ?? "");
       } else {
-        await dropBranch(context, db.name);
+        await dropBranchDb(context, db.name);
       }
       return `dropped ${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}`;
     default:
@@ -341,6 +320,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   let ticker: ReturnType<typeof setInterval> | undefined;
   // Through the tree, which a reload replaces.
   const scope = {
+    get branchWithoutDb() {
+      return tree.branchWithoutDb;
+    },
     get currentDb() {
       return tree.currentDb;
     },
@@ -351,7 +333,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   let prompt: Prompt | null = toolsIssue
     ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
     : opening === undefined
-      ? canProvisionHere(tree.databases, scope) && !tree.databases.some((db) => db.current && db.usesBase)
+      ? tree.branchWithoutDb === null && canProvisionHere(tree.databases, scope) && !tree.databases.some((db) => db.current && db.usesBase)
         ? {
             kind: "status",
             text: "This worktree has no database yet — press n to create it, u to use the shared base, or f on a branch to fork it.",
@@ -436,7 +418,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           url,
         }),
         columns: view.columns,
-        empty: emptyHint(tree.databases),
+        empty: emptyHint(tree.databases, scope),
         header: view.facts,
         prompt,
         rows: view.rows.map((row) => row.text),
@@ -511,7 +493,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   /** The context with an event sink of its own, so concurrent actions never mix up each other's steps. */
   const reportingTo = (activity: Activity): CliContext => ({
     ...context,
-    ctx: { ...context.ctx, onEvent: (event) => applyEvent(activity, event) },
+    ctx: {
+      ...context.ctx,
+      onEvent: (event) => {
+        applyEvent(activity, event);
+        context.ctx.onEvent(event);
+      },
+    },
   });
 
   /** Run work in the background: the loop keeps taking keys while it works. */
@@ -910,8 +898,9 @@ export async function runInteractive(
   /** A line the view opens with, in place of its own hint: what the setup before it just did. */
   opening?: string
 ): Promise<void> {
-  // Each action reports through its own sink (see interact); nothing before it is worth showing.
-  const context = await buildContext(globals, () => undefined);
+  // Each action reports through its own sink too (see interact). What still runs once the view is closed goes on here.
+  let onEvent: OnEvent = () => undefined;
+  const context = await buildContext(globals, (event) => onEvent(event));
   let running: Job[] = [];
   terminal.enter();
   try {
@@ -922,6 +911,7 @@ export async function runInteractive(
     const clones = running.filter((job) => !job.usesTools);
     if (clones.length > 0) {
       const titles = clones.map((job) => job.activity.title).join(", ");
+      onEvent = progress(io);
       await whileLoading(io, `finishing ${titles} (ctrl+c stops waiting)`, () => Promise.all(clones.map((job) => job.done)));
     }
     await context.dispose();
