@@ -233,8 +233,13 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
     const rules = uniqueRows.get(name) ?? [];
     // Rows are told apart by a rule that always holds: a NULL is not unique, and a generated value can't be written.
     const keyRule = rules.find((rule) => rule.columns.every(({ generated, notNull }) => notNull && !generated));
+    // Where nothing is empty that rule is about nothing, and Postgres can't join by it.
     const quoted = (rule: UniqueRow): KeyColumn[] =>
-      rule.columns.map(({ equals, name: column, nullsEqual }) => ({ equals, name: quoteIdent(column), nullsEqual }));
+      rule.columns.map(({ equals, name: column, notNull, nullsEqual }) => ({
+        equals,
+        name: quoteIdent(column),
+        nullsEqual: nullsEqual && !notNull,
+      }));
     const key = keyRule ? quoted(keyRule) : [];
     const uniques = rules.filter((rule) => rule !== keyRule).map(quoted);
     const references = foreignKeyRows.filter((row) => qualified(row.child_schema, row.child) === name).flatMap((row) => row.columns);

@@ -960,6 +960,18 @@ suite("a merge on a real Postgres", () => {
     expect(await db.run("base", "SELECT hall, seat FROM bookings")).toEqual([{ hall: 1, seat: 2 }]);
   });
 
+  it("tells rows apart by a rule that says NULLS NOT DISTINCT about a column that is never empty", async (context) => {
+    const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+    if (Number(version) < 150_000) {
+      context.skip();
+    }
+    const db = await shop(
+      "CREATE TABLE seats (email text NOT NULL, n int); CREATE UNIQUE INDEX ON seats (email) NULLS NOT DISTINCT; INSERT INTO seats VALUES ('a', 1), ('b', 1);"
+    );
+    await db.run("branch", "UPDATE seats SET n = 2 WHERE email = 'a'; INSERT INTO seats VALUES ('c', 3)");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 1, table: "seats", updated: 1 }]);
+  });
+
   it("finds a second row without a value where only one may be without it", async (context) => {
     const db = await shop();
     const [{ version }] = await db.admin("SELECT current_setting('server_version_num')::int AS version");
