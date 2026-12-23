@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
 import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
-import { differences, keepBehind, mergeStates, nameOf, readState, type State } from "../testing/merge-oracle";
+import { differences, keepBehind, mergeStates, nameOf, readState, type Rows, type State } from "../testing/merge-oracle";
 import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
@@ -85,20 +85,34 @@ suite("random work, merged", () => {
   /** Every conflict as the oracle writes it. */
   const conflictsOf = ({ conflicts }: MergePlan): string[] =>
     unique(conflicts.map(({ key, kind, table }) => `${kind} ${rowName(table, key)}`));
-  const isAboutData = (conflict: string): boolean => /^(both|changed|deleted)-/.test(conflict);
+  const isAboutData = (conflict: string): boolean => /^(both|changed|deleted|replaced)-/.test(conflict);
 
   interface Run {
     clients: Record<Which, Client>;
     count: (what: string, times?: number) => void;
-    /** `table number` of every row that is the same one in both databases, kept up here without asking the merge. */
+    /** `table number` of every other row than the start's that is the same one in both databases, kept up here without asking the merge. */
     own: Record<MergeSide, Set<string>>;
     random: Random;
+    /** Tables that base got something of from the branch, before another database took its place. */
+    replaced: Set<string>;
+    /** Tables that base got something of from the branch. */
+    shared: Set<string>;
   }
 
   /** Random work on both sides, and one merge with all that can go wrong. False when it was refused, for a reason that is known. */
-  async function runRound({ clients, count, own, random }: Run, round: string): Promise<boolean> {
+  async function runRound({ clients, count, own, random, replaced, shared }: Run, round: string): Promise<boolean> {
     const read = (which: Which): Promise<State> => readState(clients[which], ORACLE_SCHEMA);
     const much = random.chance(0.2) ? 80 : 14;
+    if (random.chance(0.15)) {
+      count("replaced");
+      await clients.base.end();
+      await databases.replaceBase();
+      clients.base = await databases.connect("base");
+      own.base.clear();
+      for (const name of shared) {
+        replaced.add(name);
+      }
+    }
     await work(clients.branch, random, random.below(much));
     await work(clients.base, random, random.below(much));
     const from: MergeSide = random.chance(0.65) ? "branch" : "base";
@@ -117,12 +131,13 @@ suite("random work, merged", () => {
       count("points", [basePoint, branchPoint].filter(Boolean).length);
     };
     const states = { source: await read(from), start: await read("start"), target: await read(into) };
-    for (const { counted, ...table } of ORACLE_SCHEMA.tables) {
-      for (const { values } of counted ? (states.start.get(nameOf(table))?.values() ?? []) : []) {
-        own.base.add(`${nameOf(table)} ${values[(counted as NonNullable<typeof counted>).column]}`);
-        own.branch.add(`${nameOf(table)} ${values[(counted as NonNullable<typeof counted>).column]}`);
-      }
-    }
+    /** `table number` of the rows that a state has. */
+    const numbersOf = (state: State): Set<string> =>
+      new Set(
+        ORACLE_SCHEMA.tables.flatMap(({ counted, ...table }) =>
+          counted ? [...(state.get(nameOf(table))?.values() ?? [])].map(({ values }) => `${nameOf(table)} ${values[counted.column]}`) : []
+        )
+      );
     const counters = async (which: Which): Promise<Map<string, bigint | null>> => {
       const last = new Map<string, bigint | null>();
       for (const table of ORACLE_SCHEMA.tables) {
@@ -135,8 +150,15 @@ suite("random work, merged", () => {
     };
     /** What the merge should do now. */
     const expected = async (side: "source" | "target" | null): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
-      const kept = keepBehind(ORACLE_SCHEMA, states, own[into], await counters(into), await counters(from), new Set(skip));
-      return { ...kept, ...mergeStates(ORACLE_SCHEMA, { ...states, source: kept.source }, side) };
+      const kept = keepBehind(
+        ORACLE_SCHEMA,
+        states,
+        own[into].union(numbersOf(states.start)),
+        await counters(into),
+        await counters(from),
+        new Set(skip)
+      );
+      return { ...kept, ...mergeStates(ORACLE_SCHEMA, { ...states, source: kept.source }, side, from === "base" ? replaced : new Set()) };
     };
     const merge = (side: "source" | "target" | null): ReturnType<MergeDatabases["merge"]> =>
       databases.merge(from, { skip, take: side === null ? undefined : take(side) });
@@ -235,6 +257,22 @@ suite("random work, merged", () => {
       expect(differences(wanted.result, await read(into)), label).toEqual([]);
       expect(differences(wanted.source, await read("start")), label).toEqual([]);
     }
+    // Should one that is only left in the target come back, it is the same row. A new base may never have had it.
+    const [inSource, inTarget] = [numbersOf(states.source), numbersOf(wanted.result)];
+    for (const row of numbersOf(states.start).difference(inSource).intersection(inTarget)) {
+      if (from === "branch" || !replaced.has(row.split(" ")[0])) {
+        own[from].add(row);
+      }
+    }
+    const differs = (name: string): boolean =>
+      differences(new Map([[name, wanted.source.get(name) as Rows]]), new Map([[name, states.start.get(name) as Rows]])).length > 0;
+    for (const table of ORACLE_SCHEMA.tables.map(nameOf).filter((name) => !skip.includes(name))) {
+      if (from === "base") {
+        replaced.delete(table);
+      } else if (differs(table)) {
+        shared.add(table);
+      }
+    }
     const again = await databases.merge(from, { skip });
     expect({ conflicts: again.conflicts, tables: again.tables }, label).toEqual({ conflicts: [], tables: [] });
     return true;
@@ -250,7 +288,14 @@ suite("random work, merged", () => {
     const count = (what: string, times = 1): void => {
       stats[what] = (stats[what] ?? 0) + times;
     };
-    const state: Run = { clients, count, own: { base: new Set(), branch: new Set() }, random: createRandom(seed) };
+    const state: Run = {
+      clients,
+      count,
+      own: { base: new Set(), branch: new Set() },
+      random: createRandom(seed),
+      replaced: new Set(),
+      shared: new Set(),
+    };
     try {
       for (let round = 1; round <= ROUNDS; round++) {
         if (!(await runRound(state, `seed ${seed}, round ${round}`))) {

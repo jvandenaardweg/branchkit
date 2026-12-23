@@ -87,8 +87,8 @@ changes into the branch's database.
 2. **Look**: `branchkit merge <branch> --dry-run --json` writes nothing. `tables` is what would change,
    `stayed` the new rows that can't come over because the other side gave out their number, and `heldBack` the
    references that keep their old value for that reason.
-3. **Ask about every entry in `conflicts`**: both sides changed that row, or it would break a rule there (`kind` and
-   `because` say which). Show the user `values` (`start` is what it was, then `base` and `branch`) and ask which side
+3. **Ask about every entry in `conflicts`**: both sides changed that row, the base was replaced and lacks what this branch
+   had brought there (`replaced-…`), or it would break a rule (`kind` and `because` say which). Show the user `values` (`start` is what it was, then `base` and `branch`) and ask which side
    wins. With only one side in `choices`, that row can't come over as it is: taking that side leaves it out. Never pick one yourself, and never pass
    `--take base` or `--take branch` for everything unless they said that. Pass each answer as
    `--take <take>=<side>`, with the entry's `take` and one of its `choices`.

@@ -54,17 +54,19 @@ async function describeBroken(target: Client, found: Found[]): Promise<void> {
 
 /**
  * Fills `merged`, `gone` and `added` of every change. What the source did to a row where nobody chose a side is
- * left out, and stays in the conflicts it returns with `taken` null: the merge can't be written then.
+ * left out, and stays in the conflicts it returns with `taken` null: the merge can't be written then. `replaced`: the
+ * tables for which the source is another database than the one that the target was merged into.
  */
 export async function planChanges(
   target: Client,
   catalog: Catalog,
   changes: Map<string, Change>,
+  replaced: Set<string>,
   take: Take
 ): Promise<{ conflicts: Conflict[]; tables: TablePlan[] }> {
   const conflicts: Conflict[] = [];
   for (const change of changes.values()) {
-    await compareVersions(target, change);
+    await compareVersions(target, change, replaced.has(change.table.name));
     const found = await dataConflicts(target, change);
     for (const one of found) {
       one.conflict.taken = sideOf(take, one);

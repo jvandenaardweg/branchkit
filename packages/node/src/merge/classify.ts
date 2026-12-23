@@ -27,6 +27,10 @@ export type ConflictKind =
   | "duplicate"
   /** The row points at one that the target does not have. */
   | "missing-parent"
+  /** Only the source changed the row, but it is another database than the one that the target was merged into. */
+  | "replaced-changed"
+  /** The same, and the source does not have the row. */
+  | "replaced-deleted"
   /** The source deleted the row, or changed its key, and a row of the target points at it. */
   | "still-used";
 
@@ -78,25 +82,30 @@ const CONTENT = "branchkit_content";
 const THERE = "branchkit_there";
 const WANTED = "branchkit_wanted";
 
-const DATA_CONFLICTS = "('both-added', 'both-changed', 'changed-deleted', 'deleted-changed')";
+const DELETES = "('deleted-changed', 'replaced-deleted')";
+const CHANGES = "('both-changed', 'replaced-changed')";
+const DATA_CONFLICTS = "('both-added', 'both-changed', 'changed-deleted', 'deleted-changed', 'replaced-changed', 'replaced-deleted')";
 
 /** Without a key a row is its content, and what changed is how many there are of it. */
-function countContents(target: Client, { after, before, merged, table }: Change): Promise<unknown> {
+function countContents(target: Client, { after, before, merged, table }: Change, isReplaced: boolean): Promise<unknown> {
   const counted = (rows: string): string => `(SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
   return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
-      CASE WHEN source = target THEN 'same' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
-      CASE WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
+      CASE WHEN source = target THEN 'same' WHEN ${isReplaced} AND source < start THEN 'replaced-deleted' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
+      CASE WHEN ${isReplaced} AND source < start THEN target WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
         WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
     FROM (SELECT content, coalesce(b.rows, 0) AS start, coalesce(a.rows, 0) AS source, coalesce(t.rows, 0) AS target
       FROM ${counted(before)} b FULL JOIN ${counted(after)} a USING (content) LEFT JOIN ${counted(table.from)} t USING (content)) counts`);
 }
 
-/** Fills `merged`: one row for every row that the source changed, with the merged values. */
-export async function compareVersions(target: Client, change: Change): Promise<void> {
+/**
+ * Fills `merged`: one row for every row that the source changed, with the merged values. `isReplaced`: the source is another
+ * database than the one that the target was merged into. What it changed can be older then, and is not taken over just like that.
+ */
+export async function compareVersions(target: Client, change: Change, isReplaced: boolean): Promise<void> {
   const { after, before, merged, table } = change;
   const { columns, compared, from, key, touched } = table;
   if (key.length === 0) {
-    await countContents(target, change);
+    await countContents(target, change, isReplaced);
     return;
   }
   const [inStart, inSource, inTarget] = ["b", "a", "t"].map((alias) => `${alias}.${key[0].name} IS NOT NULL`);
@@ -107,24 +116,22 @@ export async function compareVersions(target: Client, change: Change): Promise<v
       return `CASE WHEN ${inTarget} THEN ${t} WHEN ${inSource} THEN ${a} ELSE ${b} END`;
     }
     return `CASE WHEN NOT ${inSource} THEN CASE WHEN ${inTarget} THEN ${t} ELSE ${b} END WHEN NOT ${inTarget} THEN ${a} WHEN NOT ${inStart} THEN ${t}
-      WHEN ${sameValue(a, b)} THEN ${t} WHEN ${sameValue(t, b)} THEN ${a} ELSE ${touched.includes(column) ? `greatest(${t}, ${a})` : t} END`;
+      WHEN ${sameValue(a, b)} THEN ${t} WHEN ${!isReplaced} AND ${sameValue(t, b)} THEN ${a} ELSE ${touched.includes(column) ? `greatest(${t}, ${a})` : t} END`;
   };
   const clashes = compared
     .filter((column) => !touched.includes(column))
     .map((column) => {
-      const differ = [
-        ["a", "b"],
-        ["t", "b"],
-        ["a", "t"],
-      ].map(([one, other]) => `NOT (${sameValue(`${one}.${column}`, `${other}.${column}`)})`);
+      const differ = [["a", "b"], ["a", "t"], ...(isReplaced ? [] : [["t", "b"]])].map(
+        ([one, other]) => `NOT (${sameValue(`${one}.${column}`, `${other}.${column}`)})`
+      );
       return `CASE WHEN ${differ.join(" AND ")} THEN ${target.escapeLiteral(column)} END`;
     });
   await target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, *,
       CASE WHEN ${KIND} IN ('insert', 'update', 'delete') THEN ${KIND} END AS ${ACTION}
     FROM (SELECT ${columns.map((column) => `${mergedValue(column)} AS ${column}`).join(", ")}, c.${CLASHES},
       CASE WHEN NOT ${inStart} THEN CASE WHEN NOT ${inTarget} THEN 'insert' WHEN ${sameRows("a", "t")} THEN 'same' ELSE 'both-added' END
-        WHEN NOT ${inSource} THEN CASE WHEN NOT ${inTarget} THEN 'same' WHEN ${sameRows("b", "t")} THEN 'delete' ELSE 'deleted-changed' END
-        WHEN ${sameRows("a", "b")} THEN 'same' WHEN NOT ${inTarget} THEN 'changed-deleted' WHEN c.${CLASHES} <> '{}' THEN 'both-changed'
+        WHEN NOT ${inSource} THEN CASE WHEN NOT ${inTarget} THEN 'same' WHEN ${sameRows("b", "t")} THEN '${isReplaced ? "replaced-deleted" : "delete"}' ELSE 'deleted-changed' END
+        WHEN ${sameRows("a", "b")} THEN 'same' WHEN NOT ${inTarget} THEN 'changed-deleted' WHEN c.${CLASHES} <> '{}' THEN CASE WHEN ${sameRows("b", "t")} THEN 'replaced-changed' ELSE 'both-changed' END
         WHEN ${columns.map((column) => sameValue(`t.${column}`, mergedValue(column))).join(" AND ")} THEN 'same' ELSE 'update' END AS ${KIND}
       FROM ${before} b FULL JOIN ${after} a ON ${sameKey("b", "a", key)}
       LEFT JOIN ${from} t ON ${key.map(({ equals, name }) => `t.${name} ${equals} coalesce(b.${name}, a.${name})`).join(" AND ")}
@@ -156,6 +163,7 @@ export async function dataConflicts(target: Client, change: Change): Promise<Fou
         case "changed-deleted":
           return source !== start;
         case "deleted-changed":
+        case "replaced-deleted":
           return there !== start;
         default:
           return clashes.includes(column);
@@ -205,21 +213,21 @@ export async function settle(target: Client, { after, merged, table }: Change, n
     // Of a row that both changed, the columns that don't clash still come over.
     await target.query(
       `UPDATE ${merged} m SET ${ACTION} = 'update' FROM ${from} t
-        WHERE ${chosen} AND m.${KIND} = 'both-changed' AND ${sameKey("t", "m", key)} AND ${rowText("t", table)} <> ${rowText("m", table)}`,
+        WHERE ${chosen} AND m.${KIND} IN ${CHANGES} AND ${sameKey("t", "m", key)} AND ${rowText("t", table)} <> ${rowText("m", table)}`,
       [numbers]
     );
     return;
   }
   const values = compared.map(
     (column) =>
-      `${column} = CASE WHEN m.${KIND} <> 'both-changed' OR ${target.escapeLiteral(column)} = ANY (m.${CLASHES}) THEN a.${column} ELSE m.${column} END`
+      `${column} = CASE WHEN m.${KIND} NOT IN ${CHANGES} OR ${target.escapeLiteral(column)} = ANY (m.${CLASHES}) THEN a.${column} ELSE m.${column} END`
   );
   await target.query(
     `UPDATE ${merged} m SET ${ACTION} = CASE m.${KIND} WHEN 'changed-deleted' THEN 'insert' ELSE 'update' END, ${values.join(", ")}
-      FROM ${after} a WHERE ${chosen} AND m.${KIND} <> 'deleted-changed' AND ${sameKey("a", "m", key)}`,
+      FROM ${after} a WHERE ${chosen} AND m.${KIND} NOT IN ${DELETES} AND ${sameKey("a", "m", key)}`,
     [numbers]
   );
-  await target.query(`UPDATE ${merged} m SET ${ACTION} = 'delete' WHERE ${chosen} AND m.${KIND} = 'deleted-changed'`, [numbers]);
+  await target.query(`UPDATE ${merged} m SET ${ACTION} = 'delete' WHERE ${chosen} AND m.${KIND} IN ${DELETES}`, [numbers]);
 }
 
 /** Fills `gone` and `added`: the rows to take out of the target and to put in. */

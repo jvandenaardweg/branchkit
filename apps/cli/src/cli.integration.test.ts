@@ -7,7 +7,7 @@
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -1783,6 +1783,32 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       // What was undone in the base is a change of the branch again, not one that the base took back.
       expect(await changes()).toEqual(before);
       expect((await cli("checkpoint", "rm", "after", ...at, "--yes")).code).toBe(0);
+    });
+
+    it("asks before the work of a branch goes when a promote put a base without it in place", async () => {
+      const older = join(tmp, "older");
+      execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "older", older]);
+      cpSync(join(main, "prisma"), join(older, "prisma"), { recursive: true });
+      const promote = (checkout: string): ReturnType<typeof cli> => cli("promote", "--yes", "--worktree", checkout, "--url", uriFor(BASE));
+      try {
+        expect((await cli("new", "--worktree", older, "--url", uriFor(BASE))).code).toBe(0);
+        await sql(branchDb, "INSERT INTO note (body) VALUES ('of the branch')");
+        expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+        expect((await promote(older)).code).toBe(0);
+
+        const asked = await mergeText(worktree, true, "main");
+        expect(asked.code).toBe(2);
+        expect(asked.out).toContain(": the base was replaced, and does not have it\n    --take note:");
+        expect(asked.out).toContain(`warning: ${BASE} was replaced since ${branchDb} was merged into it`);
+        expect(await sql(branchDb, "SELECT body FROM note WHERE body = 'of the branch'")).toHaveLength(1);
+
+        // Of the branch's own promote it knows that the base has it all.
+        expect((await promote(worktree)).code).toBe(0);
+        expect((await mergeIn(worktree, "main", "--yes")).json).toMatchObject({ conflicts: [], tables: [], warnings: [] });
+      } finally {
+        await cli("rm", "--worktree", older, "--url", uriFor(BASE), "--yes");
+        execFileSync("git", ["-C", main, "worktree", "remove", "--force", older]);
+      }
     });
 
     it("leaves no copy of what the branch began with once that is dropped", async () => {

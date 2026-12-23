@@ -7,7 +7,7 @@ import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
-import { catalogDifferences, readCatalog, type Table, UNDO_SCHEMA as U } from "./catalog";
+import { catalogDifferences, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA as U } from "./catalog";
 import { type Change, changeOf, createRows, indexRows } from "./changes";
 import { brokenReferences, duplicates } from "./checks";
 import { NUMBER, type RowCounts } from "./classify";
@@ -38,6 +38,7 @@ export async function keepForUndo(start: Client, target: Client, changes: Iterab
   await start.query(`CREATE TABLE ${U}.merge (into_db text, merged_at text, base_point text, branch_point text)`);
   const { basePoint, branchPoint } = record.start;
   await start.query(`INSERT INTO ${U}.merge VALUES ($1, $2, $3, $4)`, [record.into, record.mergedAt, basePoint, branchPoint]);
+  await start.query(`CREATE TABLE ${U}.merged AS TABLE ${S}.merged`);
   await start.query(`CREATE TABLE ${U}.tables (number int, name text, deleted float8, inserted float8, updated float8)`);
   let number = 0;
   for (const change of changes) {
@@ -170,6 +171,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     for (const [{ table }, rows] of copies) {
       await replaceRows(start, table, [rows.after, rows.before], rows.before);
     }
+    await start.query(`TRUNCATE ${S}.merged; INSERT INTO ${S}.merged TABLE ${U}.merged`);
     const points = pointsOf({ basePoint: record.base_point ?? undefined, branchPoint: record.branch_point ?? undefined, dbName: startDb });
     await writePoints(start, { branch, start: startDb, users }, points);
     await start.query("COMMIT");

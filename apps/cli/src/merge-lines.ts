@@ -76,6 +76,10 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
       return `${into} has another row with the same ${columns}`;
     case "missing-parent":
       return `${into} does not have the row that its ${columns} points at`;
+    case "replaced-changed":
+      return "the base was replaced, and has other values";
+    case "replaced-deleted":
+      return "the base was replaced, and does not have it";
     default:
       return `${from} deleted it, or changed its key, and ${escaped(because?.table ?? "")}.${columns} still points at it in ${into}`;
   }

@@ -100,6 +100,12 @@ export class MergeDatabases {
     await this.admin(`COMMENT ON DATABASE ${branch} IS '${JSON.stringify({ start: "s", startPoint: point.branch })}'`);
   }
 
+  /** Puts another database in base's place, as it was when the branch began: a promote or a restore does that. */
+  async replaceBase(): Promise<void> {
+    await this.dropAll([this.names.base]);
+    await this.admin(`CREATE DATABASE ${this.names.base} TEMPLATE ${this.original}`);
+  }
+
   /** What the comment of a database says. */
   async meta(which: Which): Promise<DbMeta> {
     const [{ comment }] = await this.admin(
@@ -138,8 +144,13 @@ export class MergeDatabases {
   async lostChanges(clients: Record<Which, Client>, tables: string[]): Promise<string[]> {
     const { basePoint, branchPoint } = await this.start();
     const lost: string[] = [];
+    // The point is about another database when base was replaced since.
+    const { rows } = await clients.base.query<{ oid: string }>(
+      "SELECT oid::text AS oid FROM pg_database WHERE datname = current_database()"
+    );
+    const isKnown = basePoint?.split("/")[1] === rows[0].oid;
     for (const [side, xid] of [
-      ["base", basePoint?.split("/")[2]],
+      ["base", isKnown ? basePoint?.split("/")[2] : undefined],
       ["branch", branchPoint?.split("/")[1]],
     ] as const) {
       for (const table of xid === undefined ? [] : tables) {

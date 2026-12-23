@@ -32,8 +32,8 @@ runtime dependency; this package is where pg-composing infra lives.
 - `merge/` — `branchkit merge` (only `apps/cli` uses it). `merge.ts` is the way in and runs inside core's
   `withBranchLock`; `changes.ts` loads what the source changed since the start into temp tables of the
   target, `stays.ts` takes out the new rows whose number is taken, `classify.ts` and `checks.ts` find the
-  conflicts, `write.ts` writes and moves the start on, `undo.ts` takes that back, and `start-schema.ts` runs new
-  migrations on the start. Rules to keep: an id never changes; nothing is written while a conflict is open;
+  conflicts, `write.ts` writes and moves the start on, `undo.ts` takes that back, `start-schema.ts` runs new
+  migrations on the start, and `migrated-rows.ts` finds out which rows those added are the same everywhere. Rules to keep: an id never changes; nothing is written while a conflict is open;
   the target commits before the start, so a merge that is cut short is finished by the next one; and a row older
   than the start's `syncPoint` or the branch's `startPoint` is the same as in the start, or that point is
   removed. `merge-random.integration.test.ts` compares random merges with

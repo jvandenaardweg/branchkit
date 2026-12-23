@@ -21,7 +21,18 @@ import { findLooseIds, type LooseId } from "./loose-ids";
 import { findDoubled } from "./migrated-rows";
 import { planChanges, type TablePlan } from "./plan";
 import { queryRows, withClients } from "./session";
-import { addIds, CREATE_STATE_SQL, type MergeSide, type Point, pointsOf, readIds, readOwnColumns, writePoints } from "./state";
+import {
+  addIds,
+  CREATE_STATE_SQL,
+  type MergeSide,
+  noteBase,
+  type Point,
+  pointsOf,
+  readIds,
+  readOwnColumns,
+  readReplaced,
+  writePoints,
+} from "./state";
 import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
 import { keepForUndo } from "./undo";
 import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, readNotes, writeRows } from "./write";
@@ -189,6 +200,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const before = Object.entries(remembered.refs ?? {}).filter(([column]) => !(column in refs));
     const links = [...catalog.foreignKeys, ...Object.entries(refs).map(toLink), ...known(before, toLink)];
     const loader = { source, start, target };
+    const { database } = await queryRow<{ database: string }>(from === "base" ? source : target, POINT_SQL);
+    const idsOf = { base: database, branch: "branch" };
+    const replaced = await readReplaced(start, database);
+    const same: string[] = [];
     const loaded = new Map<string, Change>();
     const leftOut = new Map<string, Change>();
     for (const [index, table] of [...catalog.tables.values()].entries()) {
@@ -206,8 +221,14 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             `${table.label} has changes, but it ${table.obstacle}, so they can't be merged. --skip ${table.label} leaves it alone`
           );
         }
+      } else if (!isSkipped) {
+        same.push(table.name);
       }
     }
+    if (from === "base") {
+      await noteBase(start, from, same, database);
+    }
+    const isReplaced = [...(from === "base" ? loaded : catalog.tables).keys()].some((name) => replaced.has(name) && !skipped.has(name));
     const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
     const warnings = [
       ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>
@@ -215,6 +236,13 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           .filter((column) => !compared.includes(column))
           .map((column) => `a migration gave ${label}.${plain(column)} other values in every database, so ${targetDb} keeps its own`)
       ),
+      ...(isReplaced
+        ? [
+            `${base} was replaced since ${branch} was merged into it, so ${
+              from === "base" ? "it can be older: what it changed or lacks is a conflict" : "what came over then can be missing there"
+            }`,
+          ]
+        : []),
       ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
       ...((await readNotes(target)) === null
         ? [`${targetDb} has a comment of its own, which branchkit leaves alone, so this can't be undone`]
@@ -232,14 +260,20 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       const doubled = (await findDoubled(target, start, changes.values())).map(
         (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
       );
-      return { held, loose, stayed, warnings: [...warnings, ...doubled], ...(await planChanges(target, catalog, changes, take)) };
+      return {
+        held,
+        loose,
+        stayed,
+        warnings: [...warnings, ...doubled],
+        ...(await planChanges(target, catalog, changes, from === "base" ? replaced : new Set(), take)),
+      };
     }
 
     return fn({
       plan: async (take) => {
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
-          await createOwnIds(target, await readIds(start, into));
+          await createOwnIds(target, await readIds(start, idsOf[into]));
           return await work(new Map(loaded), take);
         } finally {
           await target.query("ROLLBACK");
@@ -258,9 +292,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           if (!isSameCatalog(catalog, await readCatalog(target, own))) {
             throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`);
           }
-          await createOwnIds(target, await readIds(start, into));
+          await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
-          await addIds(start, into, await reserveIds(target, changes, links, given));
+          await addIds(start, idsOf[into], await reserveIds(target, changes, links, given));
           const plan = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {
@@ -297,12 +331,16 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             now[from] = view.now;
           }
           for (const change of changes.values()) {
-            await addIds(start, from, await keptIds(target, change));
+            // A new base may never have had the row, and can give its number to another one.
+            if (from === "branch" || !replaced.has(change.table.name)) {
+              await addIds(start, idsOf[from], await keptIds(target, change));
+            }
             if (await keepsOldRows(target, change)) {
               now[into] = null;
             }
           }
           await moveStart(start, target, changes.values());
+          await noteBase(start, from, [...(from === "base" ? loaded : changes).keys()], database);
           // Should this stop between the two, the next merge finds the target's rows as they should be, and moves the start.
           await target.query("COMMIT");
           isWritten = true;

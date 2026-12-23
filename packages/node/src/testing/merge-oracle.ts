@@ -27,7 +27,7 @@ export interface OracleSchema {
 
 type Values = Record<string, string | null>;
 /** A row by its key. Without a key, a row by its content, and how many there are. */
-type Rows = Map<string, { count: number; values: Values }>;
+export type Rows = Map<string, { count: number; values: Values }>;
 export type State = Map<string, Rows>;
 
 /** With its schema, as a merge reports it. */
@@ -70,11 +70,16 @@ export interface States {
   target: State;
 }
 
-/** What the target should be after the merge, and every conflict as `kind table key`. Without a side, the target's is used where they clash. */
+/**
+ * What the target should be after the merge, and every conflict as `kind table key`. Without a side, the target's is used
+ * where they clash. `replaced`: tables of which the source is not the database that the target was merged into, so that
+ * what it changed or lacks is a conflict.
+ */
 export function mergeStates(
   schema: OracleSchema,
   { source, start, target }: States,
-  side: Side | null
+  side: Side | null,
+  replaced: Set<string>
 ): { conflicts: string[]; result: State } {
   const result: State = new Map();
   const touched = new Map<string, Set<string>>();
@@ -106,6 +111,10 @@ export function mergeStates(
         if (old === wanted || wanted === have) {
           continue;
         }
+        if (replaced.has(name) && wanted < old) {
+          conflict("replaced-deleted", key);
+          continue;
+        }
         if (have !== old && wanted > old !== have > old) {
           conflict("both-changed", key);
           continue;
@@ -134,10 +143,11 @@ export function mergeStates(
         }
       } else if (now === undefined) {
         const isUntouched = here && isSame(table, was.values, here.values);
-        if (here && !isUntouched) {
-          conflict("deleted-changed", key);
+        const isAsked = !isUntouched || replaced.has(name);
+        if (here && isAsked) {
+          conflict(isUntouched ? "replaced-deleted" : "deleted-changed", key);
         }
-        if (here && (isUntouched || side === "source")) {
+        if (here && (!isAsked || side === "source")) {
           remove(key);
         }
       } else if (here === undefined) {
@@ -152,7 +162,7 @@ export function mergeStates(
           const [old, theirs, ours] = [was.values[column], now.values[column], here.values[column]];
           if (theirs === old || theirs === ours) {
             merged[column] = ours;
-          } else if (ours === old) {
+          } else if (ours === old && !replaced.has(name)) {
             merged[column] = theirs;
           } else if (column === "updated_at") {
             merged[column] = String(theirs) > String(ours) ? theirs : ours;
@@ -162,7 +172,7 @@ export function mergeStates(
           }
         }
         if (isClash) {
-          conflict("both-changed", key);
+          conflict(isSame(table, was.values, here.values) ? "replaced-changed" : "both-changed", key);
         }
         if (!isSame(table, merged, here.values)) {
           put(key, merged);

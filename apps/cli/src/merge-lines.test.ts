@@ -40,6 +40,8 @@ describe("mergeLines", () => {
       "merged with what the base has, it breaks the rule low_first"
     );
     expect(says({ because, kind: "missing-parent" })).toBe("the base does not have the row that its email, team points at");
+    expect(says({ kind: "replaced-changed" }, false)).toBe("the base was replaced, and has other values");
+    expect(says({ kind: "replaced-deleted" }, false)).toBe("the base was replaced, and does not have it");
     expect(says({ because, kind: "still-used" })).toBe(
       "the branch deleted it, or changed its key, and users.email, team still points at it in the base"
     );

@@ -290,7 +290,11 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
 - **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
   are then run on the data the branch began with as well, so what a migration changed is not taken for a change
-  of yours.
+  of yours. A row that a migration added is the same row when it got the same number in both databases. Otherwise
+  it is new in both, and a warning says when one of them can have it twice.
+- **When the base was replaced** after the branch was merged into it, by a promote of another branch or by a backup,
+  `merge main` does not take over just like that what the base lacks or has other values for: that can be work
+  of this branch. Each of those rows is a conflict then.
 - It shows what it will do and asks, and then writes everything in one transaction. Apps stay connected. Until
   it is done, their writes to those tables wait.
 - `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It

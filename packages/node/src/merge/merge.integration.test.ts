@@ -778,6 +778,128 @@ suite("a merge on a real Postgres", () => {
     expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
   });
 
+  describe("when base was replaced since the branch was merged into it", () => {
+    const missing = (db: MergeDatabases): string =>
+      `${db.names.base} was replaced since ${db.names.branch} was merged into it, so what came over then can be missing there`;
+    const asked = (db: MergeDatabases): string =>
+      `${db.names.base} was replaced since ${db.names.branch} was merged into it, so it can be older: what it changed or lacks is a conflict`;
+    const LOG = "CREATE TABLE lines (line text); INSERT INTO lines VALUES ('one'), ('two');";
+    const mine = (db: MergeDatabases): Promise<Row[]> =>
+      db.run("branch", "SELECT id, name, plan FROM customers WHERE id IN (2, 3, 11) ORDER BY id");
+
+    /** A shop with work of the branch that base got, and lost again. */
+    async function replaced(): Promise<MergeDatabases> {
+      const db = await shop(LOG);
+      await db.run(
+        "branch",
+        `INSERT INTO customers (email, name) VALUES ('mine@x.dev', 'Mine'); UPDATE customers SET name = 'My edit' WHERE id = 2;
+          DELETE FROM orders WHERE id = 7; INSERT INTO lines VALUES ('mine')`
+      );
+      await db.merge("branch");
+      await db.replaceBase();
+      return db;
+    }
+
+    it("does not take the work of the branch away again without asking", async () => {
+      const db = await replaced();
+      await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
+      await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 3; INSERT INTO products (name) VALUES ('New in base')");
+      const before = await mine(db);
+      const { conflicts, merged, warnings } = await db.merge("base");
+      expect({ merged, warnings }).toEqual({ merged: false, warnings: [asked(db)] });
+      expect(conflicts).toMatchObject([
+        { key: ["2"], kind: "replaced-changed", values: [{ column: "name", source: "Customer 2", start: "My edit", target: "My edit" }] },
+        { key: ["3"], kind: "both-changed", values: [{ column: "name", source: "Renamed", start: "Customer 3", target: "Customer 3" }] },
+        { key: ["11"], kind: "replaced-deleted", values: [] },
+        { key: ["(mine)"], kind: "replaced-deleted", oneSided: true },
+      ]);
+      expect(await mine(db)).toEqual(before);
+
+      // The order that the branch deleted is back in base, and stays there.
+      expect(await db.merge("base", { take: take("target") })).toMatchObject({
+        merged: true,
+        stayed: [{ key: ["7"], table: "orders" }],
+        tables: [{ deleted: 0, inserted: 1, table: "products", updated: 0 }],
+      });
+      expect(await mine(db)).toEqual(before);
+
+      // Now it is the branch that has something new, and base's next edits are edits like any other.
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: [
+          { deleted: 0, inserted: 1, table: "customers", updated: 2 },
+          { inserted: 1, table: "lines" },
+        ],
+        warnings: [],
+      });
+      await db.run("base", "UPDATE customers SET plan = 'team' WHERE id = 2; DELETE FROM customers WHERE id = 11");
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ deleted: 1, updated: 1 }], warnings: [] });
+    });
+
+    it("follows base when that is what one asks for", async () => {
+      const db = await replaced();
+      await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 2");
+      expect(await db.merge("base", { take: take("source") })).toMatchObject({ merged: true });
+      expect(await mine(db)).toEqual([
+        { id: 2, name: "Customer 2", plan: "pro" },
+        { id: 3, name: "Customer 3", plan: "free" },
+      ]);
+      expect(await db.run("branch", "SELECT line FROM lines ORDER BY line")).toEqual([{ line: "mine" }, { line: "one" }, { line: "two" }]);
+    });
+
+    it("keeps asking after another merge into base, and after an undo", async () => {
+      const db = await replaced();
+      await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }], warnings: [missing(db)] });
+      expect((await db.plan("base")).conflicts).toHaveLength(3);
+      await db.merge("base", { take: take("target") });
+      await db.undo("branch");
+      expect((await db.plan("base")).conflicts).toHaveLength(3);
+      // Of a table that was left alone, nothing was settled.
+      await db.merge("base", { skip: ["customers"], take: take("target") });
+      expect((await db.plan("base")).conflicts).toMatchObject([{ key: ["2"] }, { key: ["11"] }]);
+    });
+
+    it("does not ask when base never got anything from the branch, or has it all", async () => {
+      const db = await shop(LOG);
+      await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
+      await db.replaceBase();
+      await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 2; DELETE FROM orders WHERE id = 7");
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }, { deleted: 1 }], warnings: [] });
+
+      await db.merge("branch");
+      await db.replaceBase();
+      await db.run(
+        "base",
+        "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE customers SET plan = 'pro' WHERE id = 3; DELETE FROM orders WHERE id = 7"
+      );
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [], warnings: [] });
+      await db.run("base", "UPDATE customers SET name = 'Renamed again' WHERE id = 2");
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }], warnings: [] });
+    });
+
+    it("does not know a number again that the new base gave to another row", async () => {
+      const db = await shop();
+      await db.run(
+        "branch",
+        "INSERT INTO customers (email, name) VALUES ('mine@x.dev', 'Mine'); UPDATE customers SET name = 'a' WHERE id = 1"
+      );
+      await db.run("base", "UPDATE customers SET name = 'b' WHERE id = 1");
+      // It is refused, but number 11 is set apart for it in base.
+      expect(await db.merge("branch")).toMatchObject({ merged: false });
+      await db.replaceBase();
+      await db.run("base", "INSERT INTO customers (email, name) VALUES ('other@x.dev', 'Of base')");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["11"], table: "customers" }] });
+    });
+
+    it("does not know the number of a row that the new base never had", async () => {
+      const db = await replaced();
+      await db.merge("base", { take: take("target") });
+      await db.run("base", "INSERT INTO customers (email, name) VALUES ('other@x.dev', 'Of base')");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["11"], table: "customers" }] });
+    });
+  });
+
   it("does not take two new rows that look the same for one, when something else belongs to them", async () => {
     const db = await shop(`CREATE TABLE chats (id serial PRIMARY KEY, customer_id int);
       CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id int REFERENCES chats, body text);`);
