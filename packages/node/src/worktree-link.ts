@@ -73,8 +73,30 @@ async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
     ),
   ]);
   // The HEAD of a bare repository names a branch too, but none is checked out there.
-  const branch = root === gitDir ? null : head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
+  const named = root === gitDir ? null : head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
+  const branch = named === null ? null : await storedBranch(worktreePath, named);
   return { branch, commonDir, gitDir, root };
+}
+
+/**
+ * `branch` with the capitals it is stored with. Where the disk ignores those, as on macOS, `git switch -c Feat/x` beside
+ * `feat/y` puts `Feat/x` in HEAD and makes `feat/x`, and git lists only that one.
+ */
+async function storedBranch(repoDir: string, branch: string): Promise<string> {
+  const ref = `refs/heads/${branch}`;
+  try {
+    const list = ["for-each-ref", "--ignore-case", "--format=%(refname:lstrip=2)", ref];
+    const { stdout } = await execFileAsync("git", ["-C", repoDir, ...list]);
+    const names = stdout.split("\n").filter((name) => name.toLowerCase() === branch.toLowerCase());
+    if (names.length !== 1 || names[0] === branch) {
+      return branch;
+    }
+    // Fails where capitals count: then HEAD names a branch without commits, and the one that is listed is another.
+    await execFileAsync("git", ["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
+    return names[0];
+  } catch {
+    return branch;
+  }
 }
 
 /** The branch a full ref names; null for anything else. */
@@ -466,7 +488,8 @@ export async function listWorktreesWithTokens(repoDir: string): Promise<Array<Wo
   // Mid-rebase git lists a worktree as detached: it keeps its branch here, so listings match resolveWorktreeDb.
   return worktrees.map((worktree) => {
     const found = worktree.isMain ? primary : byRoot.get(worktree.path);
-    return { ...worktree, branch: worktree.branch ?? found?.branch ?? null, token: found?.token ?? null };
+    const branch = (worktree.isMain ? found?.branch : null) ?? worktree.branch ?? found?.branch ?? null;
+    return { ...worktree, branch, token: found?.token ?? null };
   });
 }
 
