@@ -18,6 +18,7 @@ import { type Change, changeOf, loadChange } from "./changes";
 import { brokenReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
 import { findLooseIds, type LooseId } from "./loose-ids";
+import { findDoubled } from "./migrated-rows";
 import { planChanges, type TablePlan } from "./plan";
 import { queryRows, withClients } from "./session";
 import { addIds, CREATE_STATE_SQL, type MergeSide, type Point, pointsOf, readIds, readOwnColumns, writePoints } from "./state";
@@ -228,7 +229,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     async function work(changes: Map<string, Change>, take: Take): Promise<MergePlan> {
       const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links);
       const loose = await findLooseIds(target, catalog, changes.values(), links, numbers);
-      return { held, loose, stayed, warnings, ...(await planChanges(target, catalog, changes, take)) };
+      const doubled = (await findDoubled(target, start, changes.values())).map(
+        (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
+      );
+      return { held, loose, stayed, warnings: [...warnings, ...doubled], ...(await planChanges(target, catalog, changes, take)) };
     }
 
     return fn({

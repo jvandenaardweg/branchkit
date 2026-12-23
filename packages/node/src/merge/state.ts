@@ -34,12 +34,17 @@ const S = STATE_SCHEMA;
  * Creates what is not there yet. `ids`: numbers that `side`'s counter is past, but that no other row got, so
  * a row with that number is the same row on both sides. `added_columns`: what migrations
  * added since the branch began, and whether every database filled it with values of its own; NULL while that
- * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of.
+ * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of. `migrated`
+ * and `numbers`: since when migrations added rows, and the numbers they gave out, until it is known which of those
+ * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows.
  */
 export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.ids (side text, name text, id bigint, PRIMARY KEY (side, name, id));
   CREATE TABLE IF NOT EXISTS ${S}.added_columns (table_id oid, number int2, own boolean, PRIMARY KEY (table_id, number));
-  CREATE TABLE IF NOT EXISTS ${S}.migrations (name text PRIMARY KEY);`;
+  CREATE TABLE IF NOT EXISTS ${S}.migrations (name text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS ${S}.migrated (since xid);
+  CREATE TABLE IF NOT EXISTS ${S}.numbers (sequence oid, above bigint, upto bigint, several boolean);
+  CREATE TABLE IF NOT EXISTS ${S}.added_rows (name text, row jsonb);`;
 
 /** Null: only comparing all rows tells what changed on that side. */
 export type Points = Record<MergeSide, Point | null>;

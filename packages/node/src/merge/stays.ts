@@ -15,7 +15,7 @@ import { queryRows, rowKey, rowOrder, rowText, sameKey, sameRow, sameValue } fro
 import type { RowId } from "./state";
 
 /** Columns that `after` has besides the table's own. */
-const IS_NEW = "branchkit_new";
+export const IS_NEW = "branchkit_new";
 const WHY = "branchkit_why";
 
 /** Why a row stays, when it is not for another one that does. */

@@ -48,8 +48,8 @@ suite("the start of a branch, and migrations", () => {
     await rm(dir, { force: true, recursive: true });
   }, 120_000);
 
-  async function create(): Promise<MergeDatabases> {
-    const databases = await MergeDatabases.create(server.url, `migrate_${process.pid}_${made.length}`, SCHEMA);
+  async function create(extra = ""): Promise<MergeDatabases> {
+    const databases = await MergeDatabases.create(server.url, `migrate_${process.pid}_${made.length}`, SCHEMA + extra);
     made.push(databases);
     return databases;
   }
@@ -76,6 +76,14 @@ suite("the start of a branch, and migrations", () => {
       await db.start(),
       db.names
     );
+
+  /** A command of a project that runs `sql`. */
+  function runs(sql: string): string {
+    const pg = createRequire(import.meta.url).resolve("pg");
+    const script = `const { Client } = require(${JSON.stringify(pg)}); const c = new Client(process.env.DATABASE_URL);
+      c.connect().then(() => c.query(Buffer.from("${Buffer.from(sql).toString("base64")}", "base64").toString())).then(() => c.end())`;
+    return `"${process.execPath}" -e 'eval(Buffer.from("${Buffer.from(script).toString("base64")}", "base64").toString())'`;
+  }
 
   it("runs what both databases have, so that only what people changed is merged", async () => {
     const db = await create();
@@ -222,6 +230,172 @@ suite("the start of a branch, and migrations", () => {
     expect(await db.run("start", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 12 }]);
   });
 
+  describe("and rows that a migration adds", () => {
+    const ROLES = `CREATE TABLE roles (id serial PRIMARY KEY, name text, created_at timestamptz DEFAULT clock_timestamp());
+      CREATE TABLE members (customer_id int PRIMARY KEY REFERENCES customers, role_id int REFERENCES roles);
+      CREATE TABLE rights (role_id int REFERENCES roles, what text, PRIMARY KEY (role_id, what)); INSERT INTO roles (name) VALUES ('owner'), ('reader');`;
+    const ADD_AUDITOR = `WITH added AS (INSERT INTO roles (name) VALUES ('auditor') RETURNING id) INSERT INTO rights SELECT id, 'read' FROM added`;
+    const withRoles = (): Promise<MergeDatabases> => create(ROLES);
+    const roles = async (db: MergeDatabases, which: Which): Promise<string> =>
+      (
+        await db.run(
+          which,
+          "SELECT id, name, (SELECT string_agg(what, '+') FROM rights WHERE role_id = id) AS rights FROM roles ORDER BY id"
+        )
+      )
+        .map(({ id, name, rights }) => `${id} ${name}${rights ? ` ${rights}` : ""}`)
+        .join(", ");
+
+    it("takes one with the same number everywhere for one row", async () => {
+      const db = await withRoles();
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      await db.run("branch", "INSERT INTO members VALUES (1, 3)");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        stayed: [],
+        tables: [{ inserted: 1, table: "members" }],
+        warnings: [],
+      });
+      // What somebody did to it since is a change like any other.
+      await db.run("branch", "UPDATE roles SET name = 'inspector' WHERE id = 3");
+      await db.run("base", "DELETE FROM rights WHERE role_id = 3");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ table: "roles", updated: 1 }] });
+      // The time of base's row is another one, and comes along.
+      expect(await db.merge("base")).toMatchObject({
+        conflicts: [],
+        tables: [
+          { table: "roles", updated: 1 },
+          { deleted: 1, table: "rights" },
+        ],
+      });
+      expect([await roles(db, "base"), await roles(db, "branch")]).toEqual([
+        "1 owner, 2 reader, 3 inspector",
+        "1 owner, 2 reader, 3 inspector",
+      ]);
+    });
+
+    it("does not take what the branch added for one of the migration, when that has another number there", async () => {
+      const db = await withRoles();
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor'); INSERT INTO members VALUES (1, 3)");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      await bringAlong(db);
+      const merged = await db.merge("branch");
+      expect(merged.stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["roles 3", "members 1"]);
+      expect(merged.warnings).toEqual([
+        `a migration added roles 4 to both databases, with another key in each, so ${db.names.base} can have it twice now`,
+      ]);
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor read, 4 auditor read");
+      // And the other way round, where nothing gets lost either.
+      const back = await db.merge("base");
+      expect(back).toMatchObject({ conflicts: [], tables: [], warnings: [] });
+      expect(back.stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["roles 3", "rights 3,read"]);
+      expect(await roles(db, "branch")).toBe("1 owner, 2 reader, 3 editor, 4 auditor read");
+    });
+
+    it("tells that per migration, as something can be added in between", async () => {
+      const db = await withRoles();
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", "INSERT INTO roles (name) VALUES ('auditor')");
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await migrate(db, ["base", "branch"], "20260211000000_viewer", "INSERT INTO roles (name) VALUES ('viewer')");
+      await bringAlong(db);
+      expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["4"], table: "roles" }]);
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor, 4 viewer, 5 viewer");
+    });
+
+    it("gives the number that follows on what earlier merges brought", async () => {
+      const db = await withRoles();
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await db.merge("branch");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [] });
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 editor, 4 auditor read");
+    });
+
+    it("merges what people changed in the rows of a new table", async () => {
+      const db = await withRoles();
+      const sql =
+        "CREATE TABLE plans (id serial PRIMARY KEY, name text, price int); INSERT INTO plans (name, price) VALUES ('free', 0), ('pro', 10), ('team', 20)";
+      await migrate(db, ["base", "branch"], "20260210000000_plans", sql);
+      await db.run("branch", "UPDATE plans SET price = 12 WHERE id = 2");
+      await db.run("base", "UPDATE plans SET price = 25 WHERE id = 3; DELETE FROM plans WHERE id = 1");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [{ deleted: 0, inserted: 0, updated: 1 }] });
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], stayed: [], tables: [{ deleted: 1, inserted: 0, updated: 1 }] });
+      expect(await db.run("branch", "SELECT price FROM plans ORDER BY id")).toEqual([{ price: 12 }, { price: 25 }]);
+    });
+
+    it("sees that a migration numbered the rows of another table in another order", async () => {
+      const db = await withRoles();
+      await db.run("branch", "UPDATE customers SET name = 'renamed' WHERE id = 2");
+      const sql =
+        "CREATE TABLE profiles (id serial PRIMARY KEY, customer_id int); INSERT INTO profiles (customer_id) SELECT id FROM customers";
+      await migrate(db, ["base", "branch"], "20260210000000_profiles", sql);
+      const profiles = (): Promise<unknown> => db.run("base", "SELECT * FROM profiles ORDER BY id");
+      const before = await profiles();
+      await bringAlong(db);
+      const { conflicts, stayed, tables } = await db.merge("branch");
+      expect({ conflicts, tables }).toEqual({ conflicts: [], tables: [{ deleted: 0, inserted: 0, table: "customers", updated: 1 }] });
+      expect(stayed.length).toBeGreaterThan(5);
+      expect(await profiles()).toEqual(before);
+    });
+
+    it("warns about rows with a random id, which are other ones everywhere", async () => {
+      const db = await create("CREATE TABLE teams (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text);");
+      await db.run("branch", "INSERT INTO teams (name) VALUES ('mine')");
+      const sql = `CREATE TABLE seats (id serial PRIMARY KEY, team_id uuid REFERENCES teams); INSERT INTO teams (name) VALUES ('support');
+        INSERT INTO seats (team_id) SELECT id FROM teams WHERE name = 'support'`;
+      await migrate(db, ["base", "branch"], "20260210000000_support", sql);
+      await bringAlong(db);
+      const [{ id }] = await db.run("branch", "SELECT id FROM teams WHERE name = 'support'");
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        stayed: [],
+        tables: [{ inserted: 2, table: "teams" }],
+        warnings: [`a migration added teams ${id} to both databases, with another key in each, so ${db.names.base} can have it twice now`],
+      });
+      expect((await db.merge("base")).warnings).toHaveLength(1);
+    });
+
+    it("does not mix up the rows of migrations that one command ran", async () => {
+      const db = await withRoles();
+      const prisma = new PrismaMigrationAdapter();
+      const names = ["20260210000000_auditor", "20260211000000_viewer"];
+      const [auditor, viewer] = ["auditor", "viewer"].map((name) => `INSERT INTO roles (name) VALUES ('${name}')`);
+      await migrate(db, ["base", "branch"], names[0], auditor);
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await migrate(db, ["base", "branch"], names[1], viewer);
+      const adapter = Object.assign(Object.create(prisma) as MigrationAdapter, {
+        listAppliedMigrations: prisma.listAppliedMigrations.bind(prisma),
+        migrateCommand: runs(
+          [auditor, viewer, ...names.map((name) => `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`)].join("; ")
+        ),
+        migrationsDir: () => null,
+      });
+      await bringAlong(db, adapter);
+      expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["4"], table: "roles" }]);
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor, 4 viewer, 5 viewer");
+    });
+
+    it("finishes that at the next merge when it was cut short", async () => {
+      const db = await withRoles();
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      const names = { ...db.names, base: "gone" };
+      const request = {
+        adapter: new PrismaMigrationAdapter(),
+        connectionString: server.url,
+        connector: createConnector(server.url),
+        dirs: [dir],
+        onEvent: () => {},
+      };
+      await expect(migrateStart(request, await db.start(), names)).rejects.toThrow('database "gone" does not exist');
+      await bringAlong(db);
+      expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["3"], table: "roles" }]);
+    });
+  });
+
   it("says so when a migration can't be found, or fails", async () => {
     const db = await create();
     for (const which of ["base", "branch"] as const) {
@@ -246,12 +420,7 @@ suite("the start of a branch, and migrations", () => {
       });
     await expect(bringAlong(db, adapter("true"))).rejects.toThrow("true did not run 20260207000000_note on the data the branch began with");
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);
-    const pg = createRequire(import.meta.url).resolve("pg");
-    await writeFile(
-      join(dir, "migrate.cjs"),
-      `const { Client } = require(${JSON.stringify(pg)}); const c = new Client(process.env.DATABASE_URL); c.connect().then(() => c.query(${JSON.stringify(sql)})).then(() => c.end())`
-    );
-    await bringAlong(db, adapter(`"${process.execPath}" migrate.cjs`));
+    await bringAlong(db, adapter(runs(sql)));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
   });
 

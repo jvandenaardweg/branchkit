@@ -5,14 +5,17 @@
  *
  *   MERGE_TEST_URL=postgres://… MERGE_RANDOM_SECONDS=600 MERGE_RANDOM_SEED=1000 vitest run merge-random
  */
+import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { RefusalError } from "@branchkit/core/errors";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { createConnector } from "../pg-client";
 import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
 import { differences, keepBehind, mergeStates, nameOf, readState, type State } from "../testing/merge-oracle";
 import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
+import { migrateStart } from "./start-schema";
 import type { MergeSide } from "./state";
 
 const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 15);
@@ -272,6 +275,82 @@ suite("random work, merged", () => {
         console.log(`seeds ${FIRST_SEED} to ${seed - 1}: ${JSON.stringify(stats)}`);
       }
       expect(stats.merges).toBeGreaterThan(0);
+    },
+    (SECONDS + 60) * 1000
+  );
+
+  /** Migrations and people add rows to one table, with values so few that they are often alike. */
+  async function mixRows(mixed: MergeDatabases, seed: number): Promise<void> {
+    const random = createRandom(seed);
+    await mixed.reset();
+    const values = (): string => `('${random.pick(["a", "b", "c"])}', ${random.below(2)})`;
+    /** What made the row with a number. */
+    const madeBy = { base: new Map<unknown, string>(), branch: new Map<unknown, string>() };
+    const add = async (side: MergeSide, who: string, rows: string[]): Promise<void> => {
+      const added = await mixed.run(side, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")} RETURNING id`);
+      added.forEach(({ id }, i) => madeBy[side].set(id, `${who} ${i}`));
+    };
+    const people = async (times: number): Promise<void> => {
+      for (let i = 0; i < times; i++) {
+        const side = random.pick<MergeSide>(["base", "branch"]);
+        const id = 1 + random.below(8);
+        if (random.chance(0.5)) {
+          await add(side, `${side} ${i} of ${times}`, [values()]);
+        } else {
+          await mixed.run(side, random.chance(0.5) ? `UPDATE roles SET name = 'b' WHERE id = ${id}` : `DELETE FROM roles WHERE id = ${id}`);
+        }
+      }
+    };
+
+    const migrations = new Map<string, string>();
+    for (const name of ["one", "two"].slice(random.below(2))) {
+      await people(random.below(5));
+      const rows = Array.from({ length: 1 + random.below(3) }, values);
+      migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}`);
+      for (const side of ["base", "branch"] as const) {
+        await add(side, name, rows);
+        await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
+      }
+    }
+    await people(random.below(5));
+
+    const adapter = Object.assign(new PrismaMigrationAdapter(), {
+      readMigrationSql: (_dir: string, name: string) => Promise.resolve(migrations.get(name) ?? null),
+    });
+    const { url } = mixed;
+    await migrateStart(
+      { adapter, connectionString: url, connector: createConnector(url), dirs: ["."], onEvent: () => {} },
+      await mixed.start(),
+      mixed.names
+    );
+    const read = async (which: Which): Promise<Map<unknown, string>> =>
+      new Map((await mixed.run(which, "SELECT id, name || level AS value FROM roles")).map(({ id, value }) => [id, String(value)]));
+    const [base, branch] = [await read("base"), await read("branch")];
+    const { stayed } = await mixed.merge("branch", { take: take("source") });
+    const after = await read("base");
+    const isMixedUp = [...base].filter(([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id));
+    expect(isMixedUp, `seed ${seed}`).toEqual([]);
+    const behind = new Set(stayed.map(({ key }) => key[0]));
+    const isLost = [...branch].filter(
+      ([id, value]) => madeBy.branch.get(id)?.startsWith("branch") && after.get(id) !== value && !behind.has(String(id))
+    );
+    expect(isLost, `seed ${seed}`).toEqual([]);
+  }
+
+  it(
+    "never takes a row that somebody added for one of a migration",
+    async () => {
+      const mixed = await MergeDatabases.create(
+        server.url,
+        `mixed_${process.pid}`,
+        `CREATE TABLE _prisma_migrations (migration_name text PRIMARY KEY, started_at timestamptz DEFAULT now(), finished_at timestamptz DEFAULT now(), rolled_back_at timestamptz);
+          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`
+      );
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      for (let seed = FIRST_SEED; Date.now() < until; seed++) {
+        await mixRows(mixed, seed);
+      }
+      await mixed.drop();
     },
     (SECONDS + 60) * 1000
   );
