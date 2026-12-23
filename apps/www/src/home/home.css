@@ -149,10 +149,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
 .ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
-/* The outline behind a label keeps lines from running through it. */
-.pic text { font: var(--text, 14px) var(--mono); letter-spacing: -.03em; fill: currentColor; stroke: var(--panel); stroke-width: 9; paint-order: stroke; }
+/* The outline behind a label keeps lines from running through it. No letter-spacing here: with it, Safari puts
+   the outline of each letter over the letter before it. */
+.pic text { font: var(--text, 14px) var(--mono); fill: currentColor; stroke: var(--panel); stroke-width: 9; paint-order: stroke; }
 .pic .bare text { stroke: none; } .patch { fill: var(--panel); stroke: none; }
-.pic .big { font: 500 var(--big, 19px) var(--sans); letter-spacing: -.01em; }
+.pic .big { font: 500 var(--big, 19px) var(--sans); }
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
 @media (max-width: 999px) { .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
