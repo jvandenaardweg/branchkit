@@ -73,16 +73,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .sec-head { padding: 98px 24px; text-align: center; }
 .sec-head p { margin: 16px auto 0; max-width: 36em; font-size: 19px; color: var(--quiet); text-wrap: balance; }
 
-/* ---------- The problem next to the solution ---------- */
-.split { display: grid; grid-template-columns: 1fr 1fr; }
-.split .cell { --back: var(--ground); padding-block: 34px 44px; }
-.split .cell + .cell { margin-left: -1px; }
-.split .pic { margin-bottom: 30px; }
-.split h3, .split p { padding: 0 44px; }
-.split h3 { font-size: 27px; line-height: 1.3; letter-spacing: -.024em; }
-.split p { margin-top: 6px; font-size: 18px; color: var(--quiet); text-wrap: balance; }
-.split .own { --back: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #7cc4a0; background: var(--green); }
-
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-right: 1px; }
@@ -91,6 +81,16 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .card > div { padding: 28px 30px 32px; }
 .card h3 { font-size: 18px; font-weight: 400; line-height: 1.3; } .card code { letter-spacing: -.03em; }
 .card p { margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
+
+/* ---------- The problem and the solution: cards that are one sentence together ---------- */
+.lead { padding-inline: 44px; text-align: left; }
+.lead h2 { font-size: clamp(34px, 3.9vw, 56px); line-height: 1.08; letter-spacing: -.032em; }
+.lead p { margin: 26px 0 0; max-width: 33em; line-height: 1.55; text-wrap: pretty; }
+.lead .over { margin: 0 0 18px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
+.steps .card { background: var(--panel); } .steps .card .pic { border: 0; }
+.steps .card > div { padding: 14px 44px 48px; }
+.steps .card h3 { font-size: 27px; line-height: 1.25; letter-spacing: -.024em; } .steps .card p { margin-top: 12px; font-size: 17.5px; line-height: 1.55; }
+.own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; }
 
 /* ---------- One-line rows ---------- */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px 40px; min-height: 88px; margin-top: -1px; padding: 18px 30px; color: var(--quiet); }
@@ -143,22 +143,20 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
 .q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .75; }
-.tile, .dot { fill: var(--back, var(--panel)); }
+.tile, .dot { fill: var(--panel); }
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
 .ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
-.pic text { font: var(--text, 14px) var(--mono); letter-spacing: -.03em; fill: currentColor; stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
-.pic .bare text { stroke: none; } .patch { fill: var(--back, var(--panel)); stroke: none; }
+.pic text { font: var(--text, 14px) var(--mono); letter-spacing: -.03em; fill: currentColor; stroke: var(--panel); stroke-width: 9; paint-order: stroke; }
+.pic .bare text { stroke: none; } .patch { fill: var(--panel); stroke: none; }
 .pic .big { font: 500 var(--big, 19px) var(--sans); letter-spacing: -.01em; }
-.split { --text: 15px; }
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
-@media (max-width: 999px) { .split { --text: 21px; } .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
+@media (max-width: 999px) { .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
 /* Below each other, but not yet on a phone, the pictures are large. */
-@media (min-width: 520px) and (max-width: 760px) { .split { --text: 15px; } }
 @media (min-width: 520px) and (max-width: 640px) { .cards { --text: 13px; } }
 @media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
@@ -197,7 +195,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 /* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {
-  .split .own { --o: .9s; }
+  .steps .card:nth-child(2) { --o: 1s; } .steps .card:nth-child(3) { --o: 3s; }
   #start .card:nth-child(2) { --o: 1.2s; } #start .card:nth-child(3) { --o: 2.5s; }
   #keep .card:nth-child(2) { --o: 1.3s; } #keep .card:nth-child(3) { --o: 2.9s; }
 }
@@ -232,21 +230,20 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line, .turn { transition: none; } }
 
 /* ---------- Smaller screens ---------- */
-@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row { padding-inline: 22px; } .card h3 { font-size: 16px; } }
+@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 28px; } .card h3 { font-size: 16px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
   .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
   .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .term { margin: -1px 0 0; padding-inline: 30px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
+  .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
 @media (min-width: 761px) { .install wbr { display: none; } }
 @media (max-width: 760px) {
   body { font-size: 16.5px; }
   .hero-in { padding-block: 52px; } .lede { margin-top: 18px; font-size: 17px; }
-  .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; font-size: 17px; }
+  .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; font-size: 17px; } .lead { padding-inline: 20px; } .lead p { margin-top: 18px; } .lead .over { margin: 0 0 12px; font-size: 14px; }
   .body { padding-bottom: 92px; }
-  .split { grid-template-columns: minmax(0, 1fr); } .split .cell { padding-block: 20px 30px; } .split .cell + .cell { margin: -1px 0 0; } .split .pic { margin-bottom: 14px; }
-  .split h3, .split p { padding: 0 20px; } .split h3 { font-size: 23px; } .split p { font-size: 17px; }
   .demo .panel { padding: 34px 16px; } .window { padding: 56px 14px 18px; font-size: 13.5px; } .moment { padding: 22px 20px 24px; }
   .beside { padding-top: 96px; } .beside > div { padding: 28px 20px 24px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
   .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
@@ -258,7 +255,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 }
 @media (min-width: 641px) and (max-width: 760px) { .card h3 { font-size: 16px; } }
 @media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
-@media (max-width: 640px) { .card { display: block; } .card .pic { border-width: 0 0 1px; } }
+@media (max-width: 640px) { .card { display: block; } .card .pic { border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card h3 { font-size: 24px; } .steps .card p { margin-top: 8px; font-size: 17px; } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
@@ -267,7 +264,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
   .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
-@media (max-width: 400px) { .sec-head br { display: none; } }
+@media (max-width: 480px) { .sec-head br { display: none; } }
 @media (max-width: 379px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } .card h3 { font-size: 15px; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {

@@ -1,5 +1,5 @@
 import { AGENTS } from "./agents";
-import { Appear, AppWindow, BranchTile, Dash, Database, DatabaseTile, Dot, Gone, Halo, Label, Picture, Tile, Wire } from "./drawing";
+import { Appear, AppWindow, Dash, Database, DatabaseTile, Dot, Gone, Halo, Icon, Label, Picture, Tile, Wire } from "./drawing";
 
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
 
@@ -89,65 +89,94 @@ export const Overview = () => (
   </>
 );
 
-/* ---------- The problem and the solution: the same two branches, the same migration ---------- */
+/* ---------- The problem and the solution: the same three branches, and what is under them ---------- */
+
+const BRANCHES = [
+  { name: "checkout", x: 82 },
+  { name: "search", x: 206 },
+  { name: "emails", x: 330 },
+];
+
+/** A branch: its name over a square with a solid middle. */
+const Branch = ({ name, x }: { name: string; x: number }) => (
+  <g className="w">
+    <Label x={x} y={62} ink="w">
+      {name}
+    </Label>
+    <rect className="tile" x={x - 20} y={80} width={40} height={40} rx={3} />
+    <rect className="solid" x={x - 7} y={93} width={14} height={14} rx={1} />
+  </g>
+);
+
+/** The same branch, once it has stopped working. */
+const BrokenBranch = ({ name, x, at }: { name: string; x: number; at: number }) => (
+  <Appear at={at}>
+    <Label x={x} y={62} ink="r">
+      {name}
+    </Label>
+    <g className="r">
+      <rect className="tile" x={x - 20} y={80} width={40} height={40} rx={3} />
+      <path d={`M${x - 7} 93l14 14M${x + 7} 93l-14 14`} />
+    </g>
+  </Appear>
+);
+
+export function CodePerBranch() {
+  return (
+    <Picture size={[412, 280]}>
+      {BRANCHES.map(({ name, x }, i) => (
+        <g key={name}>
+          <Branch name={name} x={x} />
+          <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
+          <Icon name="file" x={x} y={204} size={53} ink="w" at={0.5 + i * 0.15} />
+        </g>
+      ))}
+    </Picture>
+  );
+}
 
 export function SharedDatabase() {
   return (
-    <Picture size={[560, 300]}>
-      <Dash d="M0 84H70M0 216H70M422 0V92M422 208V300M480 150H560" />
-      <Wire d="M154 84H276C340 84 306 150 364 150" ink="w" at={0.2} takes={0.8} light={0.4} />
-      <Wire d="M364 150C306 150 340 216 276 216H154" ink="r" at={1.5} takes={0.8} light={0.4} />
-      <BranchTile x={112} y={84} ink="w" />
-      <BranchTile x={112} y={216} ink="q" />
-      <DatabaseTile x={422} y={150} size={116} ink="q" />
-      <Appear at={1.1}>
-        <DatabaseTile x={422} y={150} size={116} ink="w" />
+    <Picture size={[412, 280]}>
+      {BRANCHES.map(({ name, x }, i) => {
+        const end = 206 + (i - 1) * 12;
+        const down = i === 1 ? "M206 120V185" : `M${x} 120C${x} 162 ${end} 140 ${end} 186`;
+        const up = i === 1 ? "M206 185V120" : `M${end} 186C${end} 140 ${x} 162 ${x} 120`;
+        const before = (
+          <>
+            <Branch name={name} x={x} />
+            <Wire d={down} ink="w" at={0.2 + i * 0.15} takes={0.4} light={i === 0 ? 0.4 : undefined} />
+          </>
+        );
+        const breaks = 1.4 + i * 0.2;
+        return i === 0 ? (
+          <g key={name}>{before}</g>
+        ) : (
+          <g key={name}>
+            <Gone at={breaks + 0.2}>{before}</Gone>
+            <Wire d={up} ink="r" at={breaks} takes={0.4} />
+            <BrokenBranch name={name} x={x} at={breaks + 0.2} />
+          </g>
+        );
+      })}
+      <Gone at={1.4}>
+        <Database x={206} y={204} width={42} ink="w" at={0.5} />
+      </Gone>
+      <Appear at={1.4}>
+        <Database x={206} y={204} width={42} ink="r" />
       </Appear>
-      <Appear at={1.5}>
-        <DatabaseTile x={422} y={150} size={116} ink="r" />
-      </Appear>
-      <Appear at={2.2}>
-        <BranchTile x={112} y={216} ink="r" />
-      </Appear>
-      <Dot x={154} y={84} ink="w" />
-      <Dot x={154} y={216} ink="r" at={2.2} />
-      <Dot x={364} y={150} ink="r" at={1.5} />
-      <Label x={168} y={66} ink="w" anchor="start">
-        checkout
-      </Label>
-      <Label x={168} y={116} at={1.1} anchor="start">
-        Migrated.
-      </Label>
-      <Label x={168} y={198} ink="w" anchor="start">
-        search
-      </Label>
-      <Label x={168} y={248} ink="r" at={2.3} anchor="start">
-        Drift detected.
-      </Label>
     </Picture>
   );
 }
 
 export function DatabasePerBranch() {
   return (
-    <Picture size={[560, 300]}>
-      <Dash d="M0 84H70M0 216H70M480 84H560M480 216H560" />
-      {[
-        { name: "checkout", y: 84, at: 0.2, result: "Migrated." },
-        { name: "search", y: 216, at: 0.4, result: "Nothing changed." },
-      ].map(({ name, y, at, result }) => (
+    <Picture size={[412, 280]}>
+      {BRANCHES.map(({ name, x }, i) => (
         <g key={name}>
-          <Wire d={`M154 ${y}H380`} ink="w" at={at} takes={0.7} light={name === "checkout" ? 0.4 : undefined} />
-          <BranchTile x={112} y={y} ink="w" />
-          <DatabaseTile x={422} y={y} size={84} ink="w" />
-          <Dot x={154} y={y} ink="w" />
-          <Dot x={380} y={y} ink="w" />
-          <Label x={168} y={y - 18} ink="w" anchor="start">
-            {name}
-          </Label>
-          <Label x={168} y={y + 32} at={at + 0.9} anchor="start">
-            {result}
-          </Label>
+          <Branch name={name} x={x} />
+          <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} light={i === 0 ? 0.9 : undefined} />
+          <Database x={x} y={204} width={42} ink="w" at={0.5 + i * 0.15} />
         </g>
       ))}
     </Picture>

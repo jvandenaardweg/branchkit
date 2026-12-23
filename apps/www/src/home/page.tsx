@@ -9,6 +9,7 @@ import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
 import {
   CheckPicture,
+  CodePerBranch,
   DatabasePerBranch,
   DiffPicture,
   InitPicture,
@@ -113,30 +114,41 @@ function Hero() {
   );
 }
 
+function Step({ picture, title, own, children }: { picture: ReactNode; title: string; own?: boolean; children: string }) {
+  return (
+    <li className={own ? "cell card own" : "cell card"}>
+      {picture}
+      <div>
+        <h3>{title}</h3>
+        <p>{children}</p>
+      </div>
+    </li>
+  );
+}
+
 function Problem() {
   return (
-    <Section
-      id="problem"
-      title={
-        <>
-          Git keeps your files apart. <br />
-          The database is still shared.
-        </>
-      }
-    >
-      <div className="split">
-        <div className="cell">
-          <SharedDatabase />
-          <h3>One shared database</h3>
-          <p>One branch migrates, the other breaks.</p>
-        </div>
-        <div className="cell own">
-          <DatabasePerBranch />
-          <h3>A database per branch</h3>
-          <p>Same migration. The other carries on.</p>
-        </div>
+    <section id="problem" aria-labelledby="h-problem">
+      <div className="sec-head lead">
+        <p className="over">Why Branchkit</p>
+        <h2 id="h-problem">
+          Your branches aren’t <br />
+          as separate as you think.
+        </h2>
+        <p>Git makes it easy to work on three things at once. Until two of them need a different database.</p>
       </div>
-    </Section>
+      <ul className="cards steps">
+        <Step picture={<CodePerBranch />} title="Git splits your code.">
+          Every branch has its own files. What you change on one stays on that one.
+        </Step>
+        <Step picture={<SharedDatabase />} title="Not your database.">
+          They all run on the same one. Change a table on checkout, and search and emails can stop working.
+        </Step>
+        <Step own picture={<DatabasePerBranch />} title="Branchkit does.">
+          Every branch gets its own copy, with your data in it. Change what you like, the others keep running.
+        </Step>
+      </ul>
+    </section>
   );
 }
 

@@ -236,21 +236,6 @@ export function Layer({
   );
 }
 
-/** A git branch in a box. */
-export function BranchTile({ x, y, ink }: { x: number; y: number; ink: Ink }) {
-  return (
-    <>
-      <Tile x={x} y={y} size={84} ink={ink} />
-      <g className={ink}>
-        <circle cx={x - 10.1} cy={y - 12.1} r={4.4} />
-        <circle cx={x - 10.1} cy={y + 12.1} r={4.4} />
-        <circle cx={x + 10.1} cy={y - 12.1} r={4.4} />
-        <path d={`M${x - 10.1} ${y - 7.7}v15.4M${x + 10.1} ${y - 7.7}c0 11.7 -20.2 6 -20.2 13.7`} />
-      </g>
-    </>
-  );
-}
-
 /** Where a line enters a box. `solid` makes it a commit, a migration or a changed value. */
 export function Dot({ x, y, ink, at, r = 4.5, solid }: { x: number; y: number; ink: Ink; at?: number; r?: number; solid?: boolean }) {
   return <circle className={names(ink, solid ? "solid" : "dot", at !== undefined && "f")} cx={x} cy={y} r={r} style={time(at)} />;
