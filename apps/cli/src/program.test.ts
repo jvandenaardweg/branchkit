@@ -63,6 +63,48 @@ describe("help", () => {
     });
   });
 
+  it("says for a git word that is no verb here what does that to a database", async () => {
+    const checkout = await cli("checkout", "feature/x");
+    expect(checkout).toEqual({
+      code: 2,
+      err: "error: unknown command 'checkout' (`branchkit help` lists the commands)\nA database belongs to a worktree: `git worktree add <path> -b <branch>`, then `branchkit new` in it",
+      out: "",
+    });
+    // With an option that no verb has either.
+    expect(await cli("checkout", "-b", "feature/x")).toEqual(checkout);
+    expect((await cli("new", "-b", "feature/x")).err).toBe("error: unknown option '-b'");
+    expect((await cli("-b")).err).toBe("error: unknown option '-b'");
+    expect((await cli("help", "stash")).err).toContain("\n`branchkit checkpoint save <name>` keeps the database");
+  });
+
+  it("refuses a branch after a verb for the worktree it runs in, and says where to run that", async () => {
+    expect(await cli("new", "feature/x")).toMatchObject({
+      code: 2,
+      err: expect.stringMatching(/^error: too many arguments for 'new'.*\nA database belongs to a worktree: /),
+    });
+    for (const verb of ["use-base", "env", "status", "check", "reset", "promote", "rm"]) {
+      expect(await cli(verb, "feature/x", "--yes")).toMatchObject({
+        code: 2,
+        err: expect.stringMatching(/\nIt acts on the worktree it runs in: .* or pass --worktree <path>/),
+      });
+    }
+    expect((await cli("ls", "feature/x")).err).toBe("error: too many arguments for 'ls'. Expected 0 arguments but got 1: feature/x.");
+    // Another `rm`, of which commander says the same.
+    expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
+  });
+
+  it("only names verbs that exist in what it says instead of another word", async () => {
+    const named = new Set<string>();
+    for (const word of ["add", "list", "drop", "save", "undo", "pull", "push", "clean", "fork"]) {
+      for (const [, verb] of (await cli(word)).err.matchAll(/`branchkit ([a-z-]+)/g)) {
+        named.add(verb);
+      }
+    }
+    const verbs = new Set(buildProgram(io).commands.map((command) => command.name()));
+    expect([...named].filter((verb) => !verbs.has(verb))).toEqual([]);
+    expect(named.size).toBeGreaterThan(5);
+  });
+
   it("only suggests a verb that is close", () => {
     const verbs = ["init", "new", "use-base", "run", "env", "check", "diff", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
 

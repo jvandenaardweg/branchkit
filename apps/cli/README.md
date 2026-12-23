@@ -54,6 +54,28 @@ branchkit rm                     # drop the database and its checkpoints
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
+### If you know git
+
+A command has git's name where it does to your data what git does to your code, and its own name elsewhere:
+
+| git | Branchkit | |
+|---|---|---|
+| `git worktree add`, `git checkout -b` | `new` | Run it in the new worktree. Git makes the branch, Branchkit its database. |
+| `git status` | `status` | |
+| `git diff main` | `diff`, `diff main` | In the primary checkout: `diff <branch>`. |
+| `git merge <branch>` | `merge <branch>` | It goes into the database of the checkout you run it in. `merge --undo` takes it back. |
+| `git stash`, `git commit` | `checkpoint save <name>` | A database has no history: only a checkpoint can bring back what was in it. |
+| `git restore`, `git stash apply` | `checkpoint restore <name>` | |
+| `git reset --hard main` | `reset` | You get the base's data as it is now, not as it was when the branch began. |
+| `git branch`, `git log --graph` | `ls`, `tree` | |
+| `git branch -D` | `rm` | It drops the database of the worktree you are in. The branch itself stays. |
+| `git worktree prune` | `prune` | It drops the databases of worktrees that are gone. |
+| `git config` | `config` | It only shows the setup. `init` changes it. |
+
+Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
+the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
+`branchkit checkout`, and it says what to use.
+
 ## Setup
 
 `branchkit init` looks for the base database, migrations, env file and pg tools, shows

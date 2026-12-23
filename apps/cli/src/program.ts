@@ -47,6 +47,56 @@ export function nearestVerb(typed: string, verbs: string[]): string | null {
   return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
 }
 
+const NEW_WORKTREE = "A database belongs to a worktree: `git worktree add <path> -b <branch>`, then `branchkit new` in it";
+
+/** Words of git, and like them, that are no verb here, with what does that to a database. */
+const OTHER_WORDS: Array<[words: string[], instead: string]> = [
+  [["add", "branch", "checkout", "clone", "create", "switch"], NEW_WORKTREE],
+  [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
+  [["branches", "list", "log"], "`branchkit ls` lists the branch databases, `branchkit tree` shows which was copied from which"],
+  [["commit", "save", "snapshot", "stash"], "`branchkit checkpoint save <name>` keeps the database as it is now, to go back to"],
+  [
+    ["restore", "revert", "undo"],
+    "`branchkit checkpoint restore <name>` goes back to a checkpoint, `branchkit merge --undo` takes the last merge back",
+  ],
+  [["fetch", "pull", "rebase", "sync"], "`branchkit merge main`, in a worktree, brings what the base changed into its database"],
+  [["push"], "`branchkit merge <branch>`, in the primary checkout, brings what a branch changed into the base"],
+  [["delete", "drop", "remove"], "`branchkit rm` drops this worktree's database, `branchkit prune` those of worktrees that are gone"],
+  [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees that are gone"],
+];
+
+function unknownVerbText(program: Command, typed: string): string {
+  const instead = OTHER_WORDS.find(([words]) => words.includes(typed))?.[1];
+  const verbs = program.commands.map((command) => command.name()).filter((name) => name !== "check-for-update");
+  const meant = instead === undefined ? nearestVerb(typed, verbs) : null;
+  const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
+  const error = `error: unknown command '${typed}'${guess} (\`branchkit help\` lists the commands)`;
+  return instead === undefined ? error : `${error}\n${instead}`;
+}
+
+/** The verbs that act on the worktree they run in, and take no name. */
+const ACTS_HERE = new Set(["new", "use-base", "env", "status", "check", "reset", "promote", "rm"]);
+
+/** Commander's `error`, with what to do instead for a word that is no verb here, and for a branch after a verb that takes none. */
+function withAdvice(program: Command, error: string): string {
+  const [typed] = program.args;
+  if (typed === undefined || typed.startsWith("-")) {
+    return error;
+  }
+  // Of `checkout -b x` commander only says that there is no `-b`.
+  if (error.startsWith("error: unknown option") && !program.commands.some((command) => command.name() === typed)) {
+    return unknownVerbText(program, typed);
+  }
+  if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
+    return error;
+  }
+  if (typed === "new") {
+    return `${error}${NEW_WORKTREE}`;
+  }
+  const gone = typed === "rm" ? ". When that worktree is gone, `branchkit prune` drops its database" : "";
+  return `${error}It acts on the worktree it runs in: run it in the one of that branch, or pass --worktree <path>${gone}`;
+}
+
 const EXAMPLES = `
 Examples:
   branchkit                      browse this project's databases and act on them
@@ -116,7 +166,11 @@ export function buildProgram(io: Io): Command {
     .option("--json", "print the result as one JSON object on stdout", false)
     .option("-y, --yes", "skip the confirmation of destructive commands", false)
     .exitOverride()
-    .configureOutput({ writeErr: (text) => io.err(text.trimEnd()), writeOut: (text) => io.out(text.trimEnd()) })
+    .configureOutput({
+      outputError: (text, write) => write(withAdvice(program, text)),
+      writeErr: (text) => io.err(text.trimEnd()),
+      writeOut: (text) => io.out(text.trimEnd()),
+    })
     .hook("preAction", (_program, command) => {
       if (command.optsWithGlobals<Globals>().json) {
         // Its reader is a program, also when that runs in a terminal.
@@ -356,16 +410,8 @@ export function buildProgram(io: Io): Command {
     await (await import("./update")).check();
   });
 
-  const unknownVerb = (typed: string): never => {
-    const meant = nearestVerb(
-      typed,
-      program.commands.map((command) => command.name()).filter((name) => name !== "check-for-update")
-    );
-    return program.error(
-      `error: unknown command '${typed}'${meant === null ? "" : ` — did you mean \`${meant}\`?`} (\`branchkit help\` lists the commands)`,
-      { code: "commander.unknownCommand", exitCode: 2 }
-    );
-  };
+  const unknownVerb = (typed: string): never =>
+    program.error(unknownVerbText(program, typed), { code: "commander.unknownCommand", exitCode: 2 });
 
   // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
   program
