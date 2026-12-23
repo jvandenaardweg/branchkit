@@ -73,16 +73,20 @@ export const NUMBER = "branchkit_number";
 const ACTION = "branchkit_action";
 const CLASHES = "branchkit_clashes";
 const KIND = "branchkit_kind";
+/** In `merged` of a table without a key: a content, how many rows of it the target has, and how many it should have. */
+const CONTENT = "branchkit_content";
+const THERE = "branchkit_there";
+const WANTED = "branchkit_wanted";
 
 const DATA_CONFLICTS = "('both-added', 'both-changed', 'changed-deleted', 'deleted-changed')";
 
 /** Without a key a row is its content, and what changed is how many there are of it. */
 function countContents(target: Client, { after, before, merged, table }: Change): Promise<unknown> {
   const counted = (rows: string): string => `(SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
-  return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content, target, '{}'::text[] AS ${CLASHES},
+  return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
       CASE WHEN source = target THEN 'same' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
       CASE WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
-        WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS wanted
+        WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
     FROM (SELECT content, coalesce(b.rows, 0) AS start, coalesce(a.rows, 0) AS source, coalesce(t.rows, 0) AS target
       FROM ${counted(before)} b FULL JOIN ${counted(after)} a USING (content) LEFT JOIN ${counted(table.from)} t USING (content)) counts`);
 }
@@ -135,8 +139,8 @@ export async function dataConflicts(target: Client, change: Change): Promise<Fou
   const keyed = table.key.length > 0;
   const rows = await queryRows<{ clashes: string[]; key: string[]; kind: ConflictKind; number: number }>(
     target,
-    `SELECT ${NUMBER}::int AS number, ${keyed ? rowKey("m", table) : "ARRAY[content::text]"} AS key, ${KIND} AS kind, ${CLASHES} AS clashes
-      FROM ${merged} m WHERE ${KIND} IN ${DATA_CONFLICTS} ORDER BY ${keyed ? rowOrder("m", table) : "content"}`
+    `SELECT ${NUMBER}::int AS number, ${keyed ? rowKey("m", table) : `ARRAY[${CONTENT}::text]`} AS key, ${KIND} AS kind, ${CLASHES} AS clashes
+      FROM ${merged} m WHERE ${KIND} IN ${DATA_CONFLICTS} ORDER BY ${keyed ? rowOrder("m", table) : CONTENT}`
   );
   const versions = await readVersions(
     target,
@@ -233,11 +237,11 @@ export async function planRows(target: Client, { added, after, gone, merged, tab
     await target.query(`${add} SELECT ${columnList(columns)}, ${NUMBER} FROM ${merged} WHERE ${ACTION} IN ('insert', 'update')`);
   } else {
     // All rows with a content of which the number changes, and as many as there should be.
-    const changes = `m.wanted <> m.target AND m.content = ${rowText("t", table)}`;
+    const changes = `m.${WANTED} <> m.${THERE} AND m.${CONTENT} = ${rowText("t", table)}`;
     await target.query(`CREATE TEMP TABLE ${gone} AS SELECT ${all}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${changes}`);
     await target.query(`${add} SELECT ${columnList(columns, "t")}, t.${NUMBER} FROM (
-        SELECT DISTINCT ON (m.${NUMBER}) ${columnList(columns, "t")}, m.${NUMBER}, m.wanted FROM ${after} t JOIN ${merged} m ON ${changes}
-      ) t CROSS JOIN LATERAL generate_series(1, t.wanted)`);
+        SELECT DISTINCT ON (m.${NUMBER}) ${columnList(columns, "t")}, m.${NUMBER}, m.${WANTED} FROM ${after} t JOIN ${merged} m ON ${changes}
+      ) t CROSS JOIN LATERAL generate_series(1, t.${WANTED})`);
   }
   await target.query(`ANALYZE ${gone}`);
   await target.query(`ANALYZE ${added}`);
@@ -248,9 +252,10 @@ export async function leaveOut(target: Client, { added, gone, merged, table }: C
   for (const rows of [added, gone]) {
     await target.query(`DELETE FROM ${rows} WHERE ${NUMBER} = ANY ($1)`, [numbers]);
   }
-  await target.query(`UPDATE ${merged} SET ${table.key.length > 0 ? `${ACTION} = NULL` : "wanted = target"} WHERE ${NUMBER} = ANY ($1)`, [
-    numbers,
-  ]);
+  await target.query(
+    `UPDATE ${merged} SET ${table.key.length > 0 ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`} WHERE ${NUMBER} = ANY ($1)`,
+    [numbers]
+  );
 }
 
 export async function countRows(target: Client, { merged, table }: Change): Promise<RowCounts> {
@@ -258,6 +263,10 @@ export async function countRows(target: Client, { merged, table }: Change): Prom
   const [inserted, updated, deleted] =
     table.key.length > 0
       ? ["insert", "update", "delete"].map(action)
-      : ["coalesce(sum(greatest(wanted - target, 0)), 0)::float8", "0::float8", "coalesce(sum(greatest(target - wanted, 0)), 0)::float8"];
+      : [
+          `coalesce(sum(greatest(${WANTED} - ${THERE}, 0)), 0)::float8`,
+          "0::float8",
+          `coalesce(sum(greatest(${THERE} - ${WANTED}, 0)), 0)::float8`,
+        ];
   return queryRow(target, `SELECT ${inserted} AS inserted, ${updated} AS updated, ${deleted} AS deleted FROM ${merged}`);
 }

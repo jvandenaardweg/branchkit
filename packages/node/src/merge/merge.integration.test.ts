@@ -581,6 +581,14 @@ suite("a merge on a real Postgres", () => {
     ]);
   });
 
+  it("merges columns with the names of its own ones", async () => {
+    const columns = "content int, target int, wanted int, rows int, number int, bucket int";
+    const db = await shop(`CREATE TABLE odd (${columns}); INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (2, 2, 2, 2, 2, 2);`);
+    await db.run("branch", "INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (3, 3, 3, 3, 3, 3); DELETE FROM odd WHERE wanted = 2");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 1, inserted: 2, table: "odd", updated: 0 }]);
+    expect(await db.run("base", "SELECT string_agg(wanted::text, ' ' ORDER BY wanted) AS all FROM odd")).toEqual([{ all: "1 1 3" }]);
+  });
+
   it("brings back the target's old row when the source's version could not go in", async () => {
     const db = await shop();
     // From here on, only rows that base writes count as changed there.
