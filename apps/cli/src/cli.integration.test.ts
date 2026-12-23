@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
 import type { Io } from "./commands";
-import { buildContext } from "./context";
+import { buildContext, type CliContext } from "./context";
 import { runInit } from "./init";
 import { interact, type Key, runInteractive, type Terminal } from "./interactive";
 import { parsePgMajor } from "./pg-tools";
@@ -1078,6 +1078,38 @@ suite("standalone CLI against a real Postgres", () => {
       (await sql(db, "SELECT id || name AS row FROM item ORDER BY id")).map((row) => String(row.row)).join(" ");
     const backups = async (): Promise<string[]> => (await dbNames()).filter((db) => db.startsWith("e2e_promote_bak_")).sort();
 
+    /** Presses `pressed` in the view, each once nothing is compared or run anymore, and returns every frame drawn. */
+    const pressIn = async (pressed: string[], change: (context: CliContext) => CliContext = (context) => context): Promise<string[]> => {
+      const keys = key(...pressed);
+      const frames: string[] = [];
+      clearGitCaches();
+      const context = await buildContext({ url: uriFor("e2e_promote"), worktree }, () => undefined);
+      try {
+        await interact(change(context), {
+          color: false,
+          columns: () => 140,
+          copy: () => Promise.resolve("tool"),
+          enter: () => undefined,
+          leave: () => undefined,
+          readKey: async () => {
+            const next = keys.shift() ?? { name: "q" };
+            if (next.name === "early y") {
+              return { name: "y" };
+            }
+            while (/running:|Comparing/.test(frames.at(-1) ?? "")) {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            return next;
+          },
+          rows: () => 40,
+          write: (text) => frames.push(text),
+        });
+      } finally {
+        await context.dispose();
+      }
+      return frames;
+    };
+
     beforeAll(async () => {
       worktree = join(tmp, "coupons");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "coupons", worktree]);
@@ -1155,44 +1187,14 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("interactive: b shows the comparison, replaces the base on y only, and r on the backup undoes it", async () => {
       await sql(branchDb, "INSERT INTO item VALUES (4, 'd')");
-      const pressIn = async (...pressed: string[]): Promise<string[]> => {
-        const keys = key(...pressed);
-        const frames: string[] = [];
-        clearGitCaches();
-        await runInteractive(
-          { json: false, url: uriFor("e2e_promote"), worktree, yes: false },
-          { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
-          {
-            color: false,
-            columns: () => 140,
-            copy: () => Promise.resolve("tool"),
-            enter: () => undefined,
-            leave: () => undefined,
-            readKey: async () => {
-              const next = keys.shift() ?? { name: "q" };
-              if (next.name === "early y") {
-                return { name: "y" };
-              }
-              while (/running:|Comparing/.test(frames.at(-1) ?? "")) {
-                await new Promise((resolve) => setTimeout(resolve, 20));
-              }
-              return next;
-            },
-            rows: () => 40,
-            write: (text) => frames.push(text),
-          }
-        );
-        return frames;
-      };
-
       // A y typed while it still compares is no answer.
-      const declined = await pressIn("b", "early y", "n");
+      const declined = await pressIn(["b", "early y", "n"]);
       expect(declined.some((frame) => frame.includes("Comparing"))).toBe(true);
       expect(declined.some((frame) => /1 table differs[^]*This REPLACES e2e_promote .*\[y\/N\]/.test(frame))).toBe(true);
       expect(declined.at(-1)).toContain("cancelled");
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
 
-      const promoted = await pressIn("b", "y");
+      const promoted = await pressIn(["b", "y"]);
       expect(promoted.at(-1)).toContain(`promoted ${branchDb} into e2e_promote`);
       expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
       expect(await backups()).toHaveLength(2);
@@ -1202,7 +1204,7 @@ suite("standalone CLI against a real Postgres", () => {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const lines = (promoted.at(-1) ?? "").split("\r\n");
       const down = lines.findIndex((line) => line.includes(undo)) - lines.findIndex((line) => line.includes("● e2e_promote "));
-      await pressIn("home", ...Array.from({ length: down }, () => "down"), "r", "y");
+      await pressIn(["home", ...Array.from({ length: down }, () => "down"), "r", "y"]);
       expect(await comment("e2e_promote")).toMatchObject({ restoredFrom: undo });
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
     }, 90_000);
@@ -1212,6 +1214,55 @@ suite("standalone CLI against a real Postgres", () => {
       expect([primary.code, primary.err.join("\n")]).toEqual([2, expect.stringContaining("is the primary checkout")]);
       const without = await cli("promote", "--yes", "--worktree", hotfix, "--url", uriFor("e2e_promote"));
       expect([without.code, without.err.join("\n")]).toEqual([2, expect.stringContaining("no database of its own to promote")]);
+    }, 60_000);
+
+    it("finishes on ctrl+c once the base is being replaced, so the snapshot follows it", async () => {
+      const err: string[] = [];
+      const io: Io = {
+        color: false,
+        confirm: () => Promise.resolve(true),
+        err: (line) => {
+          err.push(line);
+          if (line.startsWith("→ replace e2e_promote")) {
+            process.emit("SIGINT");
+          }
+        },
+        out: () => undefined,
+      };
+      const listeners = process.listenerCount("SIGINT");
+      const code = await runCli(["promote", "--worktree", worktree, "--url", uriFor("e2e_promote")], io);
+
+      expect(code, err.join("\n")).toBe(0);
+      expect(err).toContainEqual(expect.stringContaining("finishing the promote first"));
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+      expect(await names(naming.snapshotDbName)).toBe("1a 2B 3c 4d");
+      expect(process.listenerCount("SIGINT")).toBe(listeners);
+    }, 60_000);
+
+    // Last: it leaves the project without a base.
+    it("interactive: a promote that fails halfway names the backup, and the tree shows it", async () => {
+      const failing = ({ ctx, ...context }: CliContext): CliContext => ({
+        ...context,
+        ctx: {
+          ...ctx,
+          connector: {
+            withClient: (database, fn) =>
+              ctx.connector.withClient(database, (client) =>
+                fn({
+                  query: (text, values) =>
+                    text.includes('RENAME TO "e2e_promote"') ? Promise.reject(new Error("connection lost")) : client.query(text, values),
+                })
+              ),
+          },
+        },
+      });
+      const last = (await pressIn(["b", "y"], failing)).at(-1) ?? "";
+
+      const backup = (await backups()).at(-1) ?? "";
+      expect(last).toMatch(/error: connection lost — promote failed after preserving e2e_promote/);
+      expect(last.replaceAll(/\s+/g, " ")).toContain(`restore from "${backup}"`);
+      // Once in the message, and once as a row.
+      expect(last.split("\r\n").some((line) => line.includes(backup) && !line.includes('"'))).toBe(true);
     }, 60_000);
   });
 

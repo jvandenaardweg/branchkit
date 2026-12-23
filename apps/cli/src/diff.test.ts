@@ -2,7 +2,7 @@ import type { TableDataDiff } from "@branchkit/core/data-diff";
 import { rollupTotals } from "@branchkit/core/data-diff";
 import { describe, expect, it } from "vitest";
 
-import { type BranchDiff, diffLines, lostRowsLine } from "./diff";
+import { type BranchDiff, diffLines, lostDataLine } from "./diff";
 
 const entry = (table: string, fields: Partial<TableDataDiff>): TableDataDiff => ({
   columnsOnlyInBase: [],
@@ -53,7 +53,7 @@ describe("diffLines", () => {
       "  coupons  2      -        -",
       "  orders   -      3        1",
     ]);
-    expect(lostRowsLine(diff, false)).toBe("Data: 3 tables differ · 1,201 base rows will be lost");
+    expect(lostDataLine(diff, false)).toBe("Data: 3 tables differ · 1,201 base rows will be lost · base columns lost: users.legacy");
   });
 
   it("names the tables whose rows could not be counted, instead of calling them safe", () => {
@@ -67,11 +67,18 @@ describe("diffLines", () => {
       "  log.events: 2 rows in shop_development, 3 here (no primary key to match them by)",
       "  visits: 600,000 rows in shop_development, 600,001 here (over 500,000 rows)",
     ]);
-    expect(lostRowsLine(diff, false)).toBe("Data: 2 tables differ · not counted: rows of log.events, visits");
+    expect(lostDataLine(diff, false)).toBe("Data: 2 tables differ · not counted: rows of log.events, visits");
+  });
+
+  it("never calls the data identical when the base has a column the branch lacks", () => {
+    const diff = diffOf([entry("users", { columnsOnlyInBase: ["legacy"], status: "identical" })]);
+
+    expect(lostDataLine(diff, false)).toBe("Data: rows match in the columns both have · base columns lost: users.legacy");
+    expect(lostDataLine(diff, true)).toContain("\u001B[31m");
   });
 
   it("has only a title when nothing differs", () => {
     expect(diffLines(diffOf([]), false)).toEqual(["shop_dev_coupons compared with shop_development"]);
-    expect(lostRowsLine(diffOf([]), false)).toBe("Data: identical to base");
+    expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
   });
 });

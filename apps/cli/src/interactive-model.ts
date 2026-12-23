@@ -268,6 +268,8 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
  * minutes visibly moves.
  */
 export interface Activity {
+  /** What core said about a failure beyond the error it threw: which backup to restore. */
+  failure: string | null;
   progress: { bytes: number; text: string; totalBytes: number | null } | null;
   startedAt: number;
   steps: Array<{ done: boolean; id: string; label: string }>;
@@ -279,7 +281,15 @@ export interface Activity {
 }
 
 export function startActivity(title: string, now: number): Activity {
-  return { progress: null, startedAt: now, steps: [], title, toolError: null, warning: null };
+  return {
+    failure: null,
+    progress: null,
+    startedAt: now,
+    steps: [],
+    title,
+    toolError: null,
+    warning: null,
+  };
 }
 
 /** Fold one core event into the activity; returns whether anything visible changed. */
@@ -300,6 +310,9 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
     case "progress":
       activity.progress = { bytes: event.bytes ?? 0, text: event.data, totalBytes: event.totalBytes ?? null };
       return true;
+    case "error":
+      activity.failure = event.data;
+      return false;
     default:
       if (event.data.startsWith("warning:")) {
         activity.warning = event.data;
@@ -369,7 +382,7 @@ export function toolsIssueText(issue: ToolsIssue): string {
   return `Postgres ${issue.serverMajor} client tools missing (${found}) — refresh, backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
 }
 
-/** A failed action's status line: the error, plus the pg tool's own reason when it gave one. */
+/** A failed action's status line: the error, plus the pg tool's own reason and core's way back when they gave one. */
 export function failureText(error: unknown, activity: Activity): string {
   const message = error instanceof Error ? error.message : String(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
@@ -378,7 +391,8 @@ export function failureText(error: unknown, activity: Activity): string {
   const hint = /transaction_timeout/.test(activity.toolError ?? "")
     ? " (pg tools newer than the server: install client tools of its major, e.g. Homebrew postgresql@<major>)"
     : "";
-  return `error: ${message}${reason}${hint}`;
+  const recovery = activity.failure === null ? "" : ` — ${activity.failure}`;
+  return `error: ${message}${reason}${hint}${recovery}`;
 }
 
 /** What a text prompt holds: its value, and where in it the next character goes. */
@@ -432,28 +446,34 @@ export function emptyHint(dbs: TreeDb[]): string[] {
       ];
 }
 
+/** `lines`, with an ellipsis for what `room` has no lines for. */
+const cutTo = (lines: string[], room: number): string[] => (lines.length > room ? [...lines.slice(0, Math.max(0, room - 1)), "…"] : lines);
+
 /** A page in place of the tree: `body`, cut to the height, over a `footer` that always stays in view. */
 function pageLines(body: string[], footer: string[], width: number, height: number): string[] {
-  const fits = Math.max(1, height - footer.length - 1);
-  const shown = body.length > fits ? [...body.slice(0, fits - 1), "…"] : body;
-  return [...shown, "", ...footer].map((line) => clip(` ${line}`, lineWidth(width)));
+  const lines = [...cutTo(body, Math.max(1, height - footer.length - 1)), "", ...footer];
+  return lines.slice(-height).map((line) => clip(` ${line}`, lineWidth(width)));
 }
 
-/** What the page `b` opens shows: `question` is null while the databases are compared, and when a promote is refused. */
+/** What the page `b` opens shows. */
 export interface PromoteView {
   body: string[];
-  /** Above the question, or in its place. */
-  footer: string[];
-  question: string | null;
+  /** Above the prompt: what is lost, the warnings, or why a promote is refused. */
+  notes: string[];
+  /** The question, or a hint while the databases are compared and when a promote is refused. */
+  prompt: Prompt;
 }
 
 /** The page `b` opens: what a promote changes and loses, and whether to do it. */
 export function promoteLines(view: PromoteView, color: boolean, width: number, height: number): string[] {
   const paint = painter(color);
   const room = Math.max(20, lineWidth(width) - 2);
-  const question = view.question === null ? [] : promptLines({ kind: "confirm", question: view.question }, paint, room);
+  const prompt = promptLines(view.prompt, paint, room);
+  const notes = view.notes.flatMap((line) => wrap(line, room));
+  // The notes leave room for the prompt, a line of the body and the blank under it.
+  const footer = [...cutTo(notes, Math.max(1, height - prompt.length - 2)), ...prompt];
   // The lines of the comparison are columns: cut, not folded.
-  return pageLines(view.body, [...view.footer.flatMap((line) => wrap(line, room)), ...question], width, height);
+  return pageLines(view.body, footer, width, height);
 }
 
 /** The page `v` opens: what the new version brings, and whether to install it now. */

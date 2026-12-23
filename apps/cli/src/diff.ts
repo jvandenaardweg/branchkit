@@ -53,12 +53,18 @@ const count = (rows: number): string => rows.toLocaleString("en-US");
 /** Both databases have the table, but which rows differ is not known. */
 const isUncounted = (entry: TableDataDiff): boolean => entry.status === "differs" && entry.counts === null;
 
-/** What a promote loses in rows, in one line, naming the tables it can't speak for. */
-export function lostRowsLine({ data }: BranchDiff, color: boolean): string {
+/** What a promote loses in rows and columns, in one line, naming the tables whose rows it can't speak for. */
+export function lostDataLine({ data }: BranchDiff, color: boolean): string {
   const { text, tone } = dataDiffSummaryLine(data);
   const uncounted = data.tables.filter(isUncounted).map((entry) => tableName(entry.ref));
-  const line = uncounted.length === 0 ? text : `${text} · not counted: rows of ${uncounted.join(", ")}`;
-  return tone === "red" || uncounted.length > 0 ? painter(color)("red", line) : line;
+  const columns = data.tables.flatMap(({ columnsOnlyInBase, ref }) => columnsOnlyInBase.map((column) => `${tableName(ref)}.${column}`));
+  const line = [
+    // Rows are compared by the columns both have, so equal rows are not all there is to lose.
+    data.totals.tablesDiffering === 0 && columns.length > 0 ? "Data: rows match in the columns both have" : text,
+    ...(columns.length > 0 ? [`base columns lost: ${columns.join(", ")}`] : []),
+    ...(uncounted.length > 0 ? [`not counted: rows of ${uncounted.join(", ")}`] : []),
+  ].join(" · ");
+  return tone === "red" || uncounted.length + columns.length > 0 ? painter(color)("red", line) : line;
 }
 
 /** The comparison as text: the schema, then the rows per table. */

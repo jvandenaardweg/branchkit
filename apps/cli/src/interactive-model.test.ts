@@ -571,6 +571,18 @@ describe("failureText", () => {
     expect(failureText(new Error("refusing: pinned"), activity)).toBe("error: refusing: pinned");
   });
 
+  it("adds core's way back when a promote failed halfway", () => {
+    const activity = startActivity("promote to base: shop_dev_feature", 0);
+    applyEvent(activity, {
+      data: 'restore from "shop_development_bak_20261223060457".',
+      type: "error",
+    });
+
+    expect(failureText(new Error("connection lost"), activity)).toBe(
+      'error: connection lost — restore from "shop_development_bak_20261223060457".'
+    );
+  });
+
   it("hints at matching tools when newer pg_restore trips an older server", () => {
     const activity = startActivity("refresh from base: shop_snapshot", 0);
     applyEvent(activity, {
@@ -611,8 +623,11 @@ describe("updateLines", () => {
 describe("promoteLines", () => {
   const view = {
     body: Array.from({ length: 30 }, (_, index) => `  table_${index}  1  -  -`),
-    footer: ["Data: 30 tables differ · 4 base rows will be lost"],
-    question: "This REPLACES shop_development with a copy of shop_dev_feature.",
+    notes: ["Data: 30 tables differ · 4 base rows will be lost"],
+    prompt: {
+      kind: "confirm" as const,
+      question: "This REPLACES shop_development with a copy of shop_dev_feature.",
+    },
   };
 
   it("keeps what is lost and the question on screen, however many tables differ", () => {
@@ -626,8 +641,19 @@ describe("promoteLines", () => {
     ]);
   });
 
-  it("asks nothing without a question", () => {
-    expect(promoteLines({ body: ["Comparing…"], footer: ["Press Esc to cancel."], question: null }, false, 100, 10)).toEqual([
+  it("cuts notes that are taller than the screen, never the question", () => {
+    const notes = [`not counted: rows of ${Array.from({ length: 80 }, (_, index) => `some_table_${index}`).join(", ")}`];
+    for (const height of [24, 10, 3, 1]) {
+      const lines = promoteLines({ ...view, notes }, false, 80, height);
+      expect(lines.length).toBeLessThanOrEqual(height);
+      expect(lines.at(-1)).toContain("[y/N]");
+    }
+    expect(promoteLines({ ...view, notes }, false, 80, 10).at(-2)).toBe(" …");
+  });
+
+  it("asks nothing while there is no question", () => {
+    const prompt = { kind: "status" as const, text: "Press Esc to cancel.", tone: "info" as const };
+    expect(promoteLines({ body: ["Comparing…"], notes: [], prompt }, false, 100, 10)).toEqual([
       " Comparing…",
       " ",
       " Press Esc to cancel.",

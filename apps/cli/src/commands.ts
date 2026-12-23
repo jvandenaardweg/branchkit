@@ -51,7 +51,7 @@ import {
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
-import { type BranchDiff, compareWithBase, diffLines, lostRowsLine } from "./diff";
+import { type BranchDiff, compareWithBase, diffLines, lostDataLine } from "./diff";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { table } from "./text-width";
 import { buildTree, formatAge, plural, renderTree, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
@@ -705,6 +705,23 @@ export async function planPromote(
   return { diff, notes, question, request };
 }
 
+/** Core's promote, which ctrl+c or a kill no longer ends once it replaces the base: the snapshot would keep the old data, unnoticed. A second one does. */
+async function promoteToTheEnd(ctx: WorktreeOpsContext, request: PromoteRequest, io: Io): Promise<string | null> {
+  const hold = (): void =>
+    io.err("finishing the promote first — press ctrl+c again to quit anyway, with the base and its snapshot out of step");
+  const onEvent: OnEvent = (event) => {
+    if (event.type === "step:start" && event.step === "replace-base") {
+      process.once("SIGINT", hold).once("SIGTERM", hold);
+    }
+    ctx.onEvent(event);
+  };
+  try {
+    return await promoteWorktreeDb({ ...ctx, onEvent }, request);
+  } finally {
+    process.off("SIGINT", hold).off("SIGTERM", hold);
+  }
+}
+
 /**
  * `promote` — destructive: replace the base (and the snapshot) with a copy of this worktree's database.
  * Core refuses it while the migrations are not in line with the main checkout, and backs the base up first.
@@ -724,14 +741,14 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
     const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath, {
       onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
     });
-    const shown = diff === null ? [] : [...diffLines(diff, io.color), "", lostRowsLine(diff, io.color)];
+    const shown = diff === null ? [] : [...diffLines(diff, io.color), "", lostDataLine(diff, io.color)];
     for (const line of [...shown, ...notes]) {
       io.err(line);
     }
     if (!(await confirmed(globals, io, question))) {
       return;
     }
-    const backup = await promoteWorktreeDb(ctx, request);
+    const backup = await promoteToTheEnd(ctx, request, io);
     const human = [
       `promoted ${dbName} into ${naming.baseDbName}`,
       ...(backup === null

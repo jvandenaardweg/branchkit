@@ -43,7 +43,7 @@ import {
   shareBaseAt,
 } from "./commands";
 import { buildContext, type CliContext } from "./context";
-import { diffLines, lostRowsLine } from "./diff";
+import { diffLines, lostDataLine } from "./diff";
 import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
 import {
   type Action,
@@ -73,7 +73,6 @@ import {
   updateLines,
 } from "./interactive-model";
 import type { ToolsIssue } from "./pg-tools";
-import { painter } from "./text-width";
 import { rowLabel, tableView, tilde, type TreeDb } from "./tree";
 import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "./update";
 import { VERSION } from "./version";
@@ -510,6 +509,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           text: refusedForTools && toolsIssue ? toolsIssueText(toolsIssue) : failureText(error, job.activity),
           tone: "error",
         });
+        // What failed halfway can have changed the databases, such as a backup that is there now.
+        await reload().catch(() => undefined);
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
         if (jobs.length === 0) {
@@ -632,18 +633,22 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const confirmPromote = async (db: TreeDb): Promise<boolean> => {
     const { baseDbName } = context.naming;
     const cancel = new AbortController();
-    const dim = (text: string): string => painter(terminal.color)("dim", text);
+    const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
     let done = false;
-    let view: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], footer: [dim("Press Esc to cancel.")], question: null };
+    let view: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], notes: [], prompt: hint("Press Esc to cancel.") };
     void planPromote(context, db.name, db.path ?? "", { signal: cancel.signal })
       .then(
         ({ diff, notes, question }) => {
-          const lost = diff === null ? [] : [lostRowsLine(diff, terminal.color)];
-          view = { body: diff === null ? [] : diffLines(diff, terminal.color), footer: [...lost, ...notes], question };
+          const lost = diff === null ? [] : [lostDataLine(diff, terminal.color)];
+          view = {
+            body: diff === null ? [] : diffLines(diff, terminal.color),
+            notes: [...lost, ...notes],
+            prompt: { kind: "confirm", question },
+          };
         },
         (error: unknown) => {
           const why = failureText(error, startActivity("", 0)).split("\n");
-          view = { body: [`${db.name} was not promoted`], footer: [...why, "", dim("Press any key to go back.")], question: null };
+          view = { body: [`${db.name} was not promoted`], notes: [...why, ""], prompt: hint("Press any key to go back.") };
         }
       )
       .then(() => {
@@ -653,7 +658,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     // What is on screen when a key is pressed: a `y` typed while it still compares is no answer.
     let drawn = { asks: false, done };
     const lines = (): string[] => {
-      drawn = { asks: view.question !== null, done };
+      drawn = { asks: view.prompt.kind === "confirm", done };
       return promoteLines(view, terminal.color, terminal.columns(), terminal.rows());
     };
     let key: Key;
