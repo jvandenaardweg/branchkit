@@ -1980,6 +1980,12 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
 
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
+      // The plan is for who reads along: with --json, stdout only has the refusal.
+      expect(await mergeIn(main, "prices", "--take", "base")).toMatchObject({
+        code: 2,
+        json: { error: expect.stringContaining("pass --yes"), refused: true },
+        out: { length: 1 },
+      });
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
       expect(await starts()).toHaveLength(1);
       expect((await cli("rm", "--worktree", worktree, "--url", uriFor(BASE), "--yes")).code).toBe(0);
@@ -1989,6 +1995,20 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       );
     });
   });
+
+  it("--json never asks: without --yes, what loses data only says that it refuses", async () => {
+    const before = await dbNames();
+    const lossy = [["rm"], ["reset"], ["promote"], ["checkpoint", "restore", "before"], ["checkpoint", "rm", "before"]];
+    for (const command of lossy) {
+      const { code, json, out } = await cli(...command, "--worktree", feature);
+      expect({ code, json, objects: out.length }, command.join(" ")).toEqual({
+        code: 2,
+        json: { error: expect.stringContaining("pass --yes"), refused: true },
+        objects: 1,
+      });
+    }
+    expect(await dbNames()).toEqual(before);
+  }, 60_000);
 
   it("rm: drops the database together with its checkpoints", async () => {
     const result = await cli("rm", "--yes", "--worktree", feature);

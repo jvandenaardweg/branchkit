@@ -167,6 +167,9 @@ suite("prune against a real Postgres", () => {
     expect(refused.err).toMatch(
       /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
     );
+    const asJson = await cli(["prune", "--json", "--worktree", repo], () => Promise.resolve(true));
+    expect(asJson.code).toBe(2);
+    expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringContaining("pass --yes"), refused: true });
     expect(await cli(["prune", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 
