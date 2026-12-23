@@ -1,7 +1,7 @@
 /**
  * `branchkit feedback`: a GitHub issue with the text and versions filled in, for the user to submit there.
- * The command sends nothing itself. Issues are public, so apart from what the user typed the text holds
- * only versions: no names, paths or error messages.
+ * The command sends nothing itself. Users can put anything in their text, an error message included. The
+ * command adds only versions to it: issues are public, and names or paths could be private.
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";

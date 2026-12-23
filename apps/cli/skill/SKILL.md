@@ -92,9 +92,9 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 ## Feedback about Branchkit
 
 When Branchkit itself has a bug or lacks something, offer to report it. Ask the user before you run
-`branchkit feedback "<text>"`: the issue is public. Describe the problem in general words, without
-names, data, connection strings, paths or raw error output. Off a terminal it only prints the text and
-a link: give the user both. They submit it on GitHub, so never submit it for them.
+`branchkit feedback "<text>"`: the issue is public. Describe the problem, with the error message
+when there is one, and take out names, data, connection strings and paths. Off a terminal it only prints
+the text and a link: give the user both. They submit it on GitHub, so never submit it for them.
 
 ## Reading the result
 
