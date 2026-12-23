@@ -425,7 +425,7 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
   // They take space, so what they are for is said, below the tree they are no part of.
   const kept = options.startCopies.map(
     ({ name, sizeBytes, usedBy }) =>
-      `Kept for merge: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, the data ${usedBy.join(", ") || "no branch"} began with`
+      `Kept snapshot: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, the data ${usedBy.join(", ") || "no branch"} began with`
   );
   return [
     headerLine(headerFacts(dbs, options), paint),
