@@ -14,6 +14,7 @@ so both derive the same database names.
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
 branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
@@ -34,6 +35,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
+| `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
 | `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
@@ -532,8 +534,8 @@ the desktop app, its UI package or the website release nothing.
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
-run `new`, `use-base`, `env`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without asking,
-bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
+run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without
+asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. It then offers a
 short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
@@ -682,5 +684,5 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that
   names another database. In a package whose own env file sets the variable to another
   database, `run` leaves it alone and says so.
-- **Not here yet**: `status`, backups as a verb (the interactive view has them), agent hooks, custom
+- **Not here yet**: backups as a verb (the interactive view has them), agent hooks, custom
   naming, shadow DB, expiry (`--delete-after`). The desktop app's own CLI, `branchkit-desktop`, has most of these.

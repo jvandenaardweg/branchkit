@@ -43,7 +43,7 @@ export function nearestVerb(typed: string, verbs: string[]): string | null {
     return row[b.length];
   };
   const [best] = verbs.map((verb) => ({ away: distance(typed, verb), verb })).sort((a, b) => a.away - b.away);
-  // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `status` is another word.
+  // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `stash` is another word.
   return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
 }
 
@@ -174,6 +174,15 @@ export function buildProgram(io: Io): Command {
 
   program
     .commandsGroup("Inspect:")
+    .command("status")
+    .description("show which database this worktree uses, what it was copied from, its migrations, app and checkpoints")
+    .action(
+      run(async (_cmds, globals) => {
+        await (await import("./status")).runStatus(globals, io);
+      })
+    );
+
+  program
     .command("check")
     .description(
       "ask Postgres which database the apps running in this worktree really use; fails unless it is the one chosen for this worktree"

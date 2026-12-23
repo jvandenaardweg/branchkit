@@ -125,8 +125,9 @@ without a backup, also those of other sessions. So ask the user first, every tim
 ## Other commands
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
-in the new worktree. To see what exists: `branchkit ls --json`, or
-`branchkit tree --json` for sizes, worktree paths and each branch's migration state.
+in the new worktree. `branchkit status --json` says how this checkout's database is doing. To see what
+exists: `branchkit ls --json`, or `branchkit tree --json` for sizes, worktree paths and each branch's
+migration state.
 
 ## Feedback about Branchkit
 
@@ -139,7 +140,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
   object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
-  database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
+  database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `status` → `{state, database, base,
+  branch, worktree, from, clonedAt, migrations, checkpoints, apps}`: `state` is `own`, `base` (the user chose the shared one),
+  `undecided` (ask) or `primary`, and `apps` is what `check` finds, null when that can't be seen; `check` → `{state, expected, wrong, clients,
   settings}`; `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
   this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
   `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
