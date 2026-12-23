@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { findTable, showingProgress } from "./diff";
+import type { CliContext } from "./context";
+import { compareData, compareWithBase, findTable } from "./diff";
 
 describe("findTable", () => {
   const ref = (schema: string, table: string) => ({ schema, table });
@@ -21,37 +22,27 @@ describe("findTable", () => {
   });
 });
 
-describe("showingProgress", () => {
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
+/** After these fail, a promote goes on and asks: no moving line may be left to run through its question. */
+describe("a comparison that fails", () => {
+  const failing = (): Promise<never> => Promise.reject(new Error("permission denied"));
+  const contextOf = (parts: Partial<Record<"listAppliedMigrations" | "query", () => Promise<unknown>>>) => {
+    const { listAppliedMigrations, query = () => Promise.resolve({ rows: [] }) } = parts;
+    const onEvent = vi.fn();
+    const connector = { withClient: (_: string, work: (client: object) => unknown) => work({ query }) };
+    const ctx = { connector, migrations: { guardsPromote: true, listAppliedMigrations }, onEvent };
+    return { context: { ctx, naming: { baseDbName: "shop_development" } } as unknown as CliContext, onEvent };
+  };
 
-  it("shows the table it is at once there is one, and takes the line away at the end", async () => {
-    const shown: Array<string | null> = [];
-    const result = showingProgress(
-      (line) => shown.push(line),
-      async (onProgress) => {
-        await vi.advanceTimersByTimeAsync(5000);
-        expect(shown).toEqual([]);
-        onProgress({ phase: "fingerprint", table: "orders", tablesDone: 1, tablesTotal: 3 });
-        await vi.advanceTimersByTimeAsync(2000);
-        expect(shown.at(-1)).toMatch(/^. table 2 of 3: orders {2}· {2}2s$/u);
-        return "done";
-      }
-    );
-    expect(await result).toBe("done");
-    expect(shown.at(-1)).toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+  it("does not start on the rows after the schemas", async () => {
+    const { context, onEvent } = contextOf({ listAppliedMigrations: failing });
+    await expect(compareWithBase(context, "shop_dev_coupons", null)).rejects.toThrow("permission denied");
+    expect(onEvent).not.toHaveBeenCalled();
   });
 
-  it("takes the line away when the comparison fails", async () => {
-    const shown: Array<string | null> = [];
-    await expect(
-      showingProgress(
-        (line) => shown.push(line),
-        () => Promise.reject(new Error("no such luck"))
-      )
-    ).rejects.toThrow("no such luck");
-    expect(shown).toEqual([null]);
-    expect(vi.getTimerCount()).toBe(0);
+  it("ends its step", async () => {
+    const { context, onEvent } = contextOf({ query: failing });
+    await expect(compareData(context, "shop_dev_coupons")).rejects.toThrow("permission denied");
+    const data = "compare shop_dev_coupons with shop_development";
+    expect(onEvent.mock.calls).toEqual([[{ data, type: "step:start" }], [{ data, type: "step:done" }]]);
   });
 });

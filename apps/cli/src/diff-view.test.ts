@@ -60,6 +60,7 @@ const row: RowDiff = {
 };
 
 const SIZE = { height: 14, width: 70 };
+const NOW = 5000;
 
 const openView = (fields: Partial<DiffView> = {}): DiffView => ({
   ...openDiff({ detail: {}, diff }, "shop"),
@@ -72,7 +73,7 @@ const openView = (fields: Partial<DiffView> = {}): DiffView => ({
 
 /** The page as the loop in ./interactive draws it: where it then is counts for the next key. */
 const draw = (view: DiffView, { height, width } = SIZE): string[] => {
-  const { lines, ...drawn } = diffPage(view, false, width, height);
+  const { lines, ...drawn } = diffPage(view, false, width, height, NOW);
   Object.assign(view, drawn);
   return lines;
 };
@@ -137,7 +138,7 @@ describe("the steps", () => {
     const view = openView();
     press(view, "down down enter enter");
     expect(view.row).toBe(orders[0]);
-    expect(draw(view)).toContain("  reading the row…");
+    expect(draw(view)).toContain("  ⠋ read the row  ·  5s");
 
     view.values = row;
     const lines = press(view, "down down");
@@ -216,7 +217,7 @@ describe("diffPage", () => {
 
   it("says when rows are being read, why they could not be, and why there are none", () => {
     const customers = tableKey(ref("customers"));
-    expect(press(openView(), "enter")).toContain("  reading the rows…");
+    expect(press(openView(), "enter")).toContain("  ⠋ read the rows  ·  5s");
     expect(press(openView({ rows: new Map([[customers, "error: gone"]]) }), "enter")).toContain("  error: gone");
     expect(press(openView(), "down enter").join("\n")).toContain("  Rows: 6 instead of 5. They can't be listed without a primary key");
     const [table] = tables;
