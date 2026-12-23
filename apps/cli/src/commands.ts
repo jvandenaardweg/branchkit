@@ -373,10 +373,12 @@ export async function findBranchDb(context: CliContext, branch: string, own?: st
   const dbName =
     [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
     (has(branch) ? branch : devDbNameForBranch(branch, context.naming));
+  // The names of two branches can make the same one.
+  const isOthers = dbName !== branch && ![null, undefined, branch].includes(assigned.get(dbName)?.branch);
   return {
     branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
     dbName,
-    exists: has(dbName),
+    exists: has(dbName) && !isOthers,
     isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain),
     path: assigned.get(dbName)?.path ?? null,
   };

@@ -1657,6 +1657,27 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       }
     });
 
+    it("does not take the database of another branch, whose name makes the same one", async () => {
+      const paths = ["x-y", "x_y"].map((name) => join(tmp, `twin-${name}`));
+      for (const [i, name] of ["twin/x-y", "twin/x_y"].entries()) {
+        execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", name, paths[i]]);
+      }
+      try {
+        expect((await cli("new", "--worktree", paths[0], "--url", uriFor(BASE))).code).toBe(0);
+        expect((await mergeIn(main, "twin/x-y", "--dry-run")).code).toBe(0);
+        const { code, err } = await mergeIn(main, "twin/x_y", "--dry-run");
+        expect({ code, err: err.join("\n") }).toEqual({
+          code: 2,
+          err: expect.stringContaining('branch "twin/x_y" has no database to merge'),
+        });
+      } finally {
+        await cli("rm", "--worktree", paths[0], "--url", uriFor(BASE), "--yes");
+        for (const path of paths) {
+          execFileSync("git", ["-C", main, "worktree", "remove", "--force", path]);
+        }
+      }
+    });
+
     it("does not write to a branch database that is pinned", async () => {
       const pin = (value: boolean): Promise<void> =>
         setWorktreeDbProtected(createConnector(uriFor(BASE)), defaultNamingForBase(BASE), branchDb, value);
