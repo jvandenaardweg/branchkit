@@ -52,6 +52,15 @@ export function Lit({ at, ink, children }: { at: number; ink: Ink; children: Rea
   );
 }
 
+/** For what has colors of its own, like a logo: it stays dim until `at`. */
+export function Wake({ at, children }: { at?: number; children: ReactNode }) {
+  return (
+    <g className={names(at !== undefined && "wake")} style={time(at)}>
+      {children}
+    </g>
+  );
+}
+
 /** The opposite of `Appear`: it is there first and leaves at `at`. */
 export function Gone({ at, children }: { at: number; children: ReactNode }) {
   return (
@@ -381,9 +390,7 @@ export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APP
   const { x, y, width, height } = place;
   return (
     <Window {...place} at={at}>
-      <g className={names(at !== undefined && "wake")} style={time(at)}>
-        {APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}
-      </g>
+      <Wake at={at}>{APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}</Wake>
     </Window>
   );
 }

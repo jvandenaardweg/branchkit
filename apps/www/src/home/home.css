@@ -96,8 +96,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- One-line rows ---------- */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px 40px; min-height: 88px; margin-top: -1px; padding: 18px 30px; color: var(--quiet); }
 .row p { text-wrap: pretty; } .row b { font-weight: 500; color: var(--ink); } .row .btn { flex: none; }
-.row a { padding-block: 11px; color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; text-decoration-thickness: 1px; }   /* a 44px target; padding on inline text moves nothing */
-@media (hover: hover) { .row a:hover { text-decoration-color: currentColor; } }
+.row a, .more a { padding-block: 11px; color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; text-decoration-thickness: 1px; }   /* a 44px target; padding on inline text moves nothing */
+@media (hover: hover) { :is(.row, .more) a:hover { text-decoration-color: currentColor; } }
 .row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .row .see { white-space: nowrap; }
 .orms { display: flex; align-items: center; gap: 12px; }
@@ -108,7 +108,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .beside h2 { font-size: clamp(27px, 2.5vw, 36px); }
 .beside h2 + p { margin-top: 16px; font-size: 18px; color: var(--quiet); text-wrap: pretty; }
 .beside .orms { margin-top: auto; padding-top: 48px; color: var(--quiet); }
-.beside .term { margin-left: -1px; padding: 30px 44px 26px; font: 17px/1.5 var(--mono); letter-spacing: -.03em; }
+.beside .more { margin-top: auto; padding-top: 32px; } .beside .panel { justify-content: center; margin-left: -1px; padding: 0; }
+.beside .term { padding: 30px 44px 26px; font: 17px/1.5 var(--mono); letter-spacing: -.03em; }
 .term p { padding-bottom: 20px; } .term span { color: var(--quiet); }
 .term li { display: grid; grid-template-columns: 1fr 1.3fr 7em; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
 .term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
@@ -156,7 +157,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .pic .big { font: 500 19px var(--sans); }
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
-@media (max-width: 999px) { .wide { --text: 23px; } }
+@media (max-width: 999px) { .wide { --text: 23px; } .beside .wide { --text: 15px; } }
 /* Below each other, but not yet on a phone, the pictures are large. */
 @media (min-width: 520px) and (max-width: 640px) { .cards { --text: 13px; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
@@ -261,7 +262,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
   .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
-  .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .term { margin: -1px 0 0; padding-inline: 30px; }
+  .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .panel { margin: -1px 0 0; } .beside .term { padding-inline: 30px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }

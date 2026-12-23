@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 
+import { AGENTS } from "./agents";
 import {
   Appear,
   AppWindow,
@@ -9,6 +10,7 @@ import {
   Dot,
   Gone,
   Icon,
+  IconTile,
   Label,
   Line,
   Lit,
@@ -17,6 +19,7 @@ import {
   Picture,
   Tile,
   Tip,
+  Wake,
   Wire,
 } from "./drawing";
 
@@ -540,4 +543,48 @@ export const OneFailsPicture = () => (
       }
     />
   </Picture>
+);
+
+/* ---------- One skill for every agent ---------- */
+
+/** The skill at x, and the agents that read it under each other at `to`. */
+function SkillLines({ size, className, x, to, tile }: { size: [number, number]; className: string; x: number; to: number; tile: number }) {
+  const middle = size[1] / 2;
+  const [start, end] = [x + tile / 2, to - 20];
+  const bend = (end - start) * 0.55;
+  return (
+    <Picture size={size} className={className}>
+      <Dash d={`M0 ${middle}H${x - tile / 2}M${x} 0V${middle - tile / 2}M${x} ${middle + tile / 2 + 34}V${size[1]}`} />
+      {AGENTS.map(({ name, logo, width, height }, i) => {
+        const y = middle + (i - 2.5) * 52;
+        const takes = Math.hypot(end - start, y - middle) / PACE;
+        const at = 0.3 + takes;
+        const [w, h] = [width * 0.56, height * 0.56];
+        return (
+          <g key={name}>
+            <Wire d={`M${start} ${middle}C${start + bend} ${middle} ${end - bend} ${y} ${end} ${y}`} ink="w" at={0.3} takes={takes} />
+            <Tile x={to} y={y} size={40} ink="w" at={at} />
+            <Wake at={at}>
+              <image href={logo} x={to - w / 2} y={y - h / 2} width={w} height={h} />
+            </Wake>
+            <Label x={to + 32} y={y + 5} ink="w" at={at} anchor="start">
+              {name}
+            </Label>
+          </g>
+        );
+      })}
+      <IconTile icon="file" x={x} y={middle} size={tile} ink="w" />
+      <Dot x={start} y={middle} ink="w" />
+      <Label x={x} y={middle + tile / 2 + 24}>
+        SKILL.md
+      </Label>
+    </Picture>
+  );
+}
+
+export const SkillPicture = () => (
+  <>
+    <SkillLines className="wide" size={[826, 356]} x={200} to={516} tile={96} />
+    <SkillLines className="narrow" size={[358, 336]} x={58} to={190} tile={72} />
+  </>
 );

@@ -21,6 +21,7 @@ import {
   RunPicture,
   SharedDatabase,
   SideBySidePicture,
+  SkillPicture,
 } from "./pictures";
 import { startHome } from "./start";
 
@@ -269,13 +270,31 @@ function Agents() {
           />
         </Step>
       </ul>
+    </section>
+  );
+}
+
+function Skill() {
+  return (
+    <section id="skill" aria-labelledby="h-skill">
+      <div className="beside">
+        <div className="cell">
+          <h2 id="h-skill">Teach your agent once.</h2>
+          <p>One skill tells it when to ask you, how to work on a database of its own, and when to save a checkpoint.</p>
+          <p className="more">
+            <External className="see" href={SKILL}>
+              Read the skill
+            </External>
+          </p>
+        </div>
+        <div className="cell panel">
+          <SkillPicture />
+          <p className="sr">It works in {AGENTS.map(({ name }) => name).join(", ")}.</p>
+        </div>
+      </div>
       <div className="cell row">
         <p>
-          <b>Teach your agent once.</b> <code>{SKILL_INSTALL}</code> adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity
-          and GitHub Copilot.{" "}
-          <External className="see" href={SKILL}>
-            Read the skill
-          </External>
+          <code>{SKILL_INSTALL}</code> adds it. The Branchkit installer already does this for you.
         </p>
         <CopyButton kind="skill">Copy the command</CopyButton>
       </div>
@@ -337,6 +356,7 @@ export function HomePage() {
           <Keep />
           <Cli />
           <Agents />
+          <Skill />
           <Install />
         </div>
       </main>
