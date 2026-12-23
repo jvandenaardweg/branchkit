@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.2.0](https://github.com/jvandenaardweg/branchkit/compare/v0.1.1...v0.2.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** with `--json`, `database` is now the key for the database's name in every command: it replaces `name` in `new`, `reset`, `use-base` and `diff`, `expected` in `check`, `promoted` in `promote`, and `of` and `restored` in `checkpoint` (where `save` had the name of the copy there). `rm` gives `database`, a boolean `dropped`, and its checkpoints by the name you gave them. The row of `diff` has `branch` instead of `worktree`, `config` has `base` instead of `baseDatabase`, and `init` has `file` instead of `settings`. A command that fails prints `{error, refused}`, and a destructive one needs `--yes`.
+
+### Features
+
+* change the license to Apache-2.0 ([#56](https://github.com/jvandenaardweg/branchkit/issues/56)) ([d7b1edb](https://github.com/jvandenaardweg/branchkit/commit/d7b1edbff7dc2beaacb1e99b0daa24f6aaa01be0))
+* **cli:** add a git hook that keeps the env file on the branch's database ([9694f97](https://github.com/jvandenaardweg/branchkit/commit/9694f973547151c086acc1ee53ed4149ce4c4c01))
+* **cli:** add prune to drop the databases of removed worktrees ([#48](https://github.com/jvandenaardweg/branchkit/issues/48)) ([40934e6](https://github.com/jvandenaardweg/branchkit/commit/40934e6c44eca75e7eef5ffa5db4c47960401b73))
+* **cli:** add diff to see what a branch changed in its database ([45a4133](https://github.com/jvandenaardweg/branchkit/commit/45a413387a396273d392b0b796d61e5260f892bb))
+* **cli:** add feedback to report a problem or idea on GitHub ([#47](https://github.com/jvandenaardweg/branchkit/issues/47)) ([eb5b997](https://github.com/jvandenaardweg/branchkit/commit/eb5b997aa3c9443e1a22fb96b6a957470676c572))
+* **cli:** add merge to bring over only what a branch changed ([#40](https://github.com/jvandenaardweg/branchkit/issues/40)) ([085388e](https://github.com/jvandenaardweg/branchkit/commit/085388e1179a194a41b024d9bcd614956d92cffe))
+* **cli:** add promote to make a branch's database the new base ([#30](https://github.com/jvandenaardweg/branchkit/issues/30)) ([b67522a](https://github.com/jvandenaardweg/branchkit/commit/b67522a971288f724e0cda2ccb6c5883704b5463))
+* **cli:** add status to show which database a worktree uses ([0842008](https://github.com/jvandenaardweg/branchkit/commit/084200834d012a39a25ccb78bd5a28bb90b357d6))
+* **cli:** give a branch without a worktree a database of its own ([b444cbe](https://github.com/jvandenaardweg/branchkit/commit/b444cbedd691d456f783afcb54050f0cf83c80d7))
+* **cli:** give every command the same kind of JSON ([40a71f0](https://github.com/jvandenaardweg/branchkit/commit/40a71f03d75666095191246fb84d46c13cc9c97c))
+* **cli:** give new and reset base's data as it is at that moment ([#20](https://github.com/jvandenaardweg/branchkit/issues/20)) ([27e33aa](https://github.com/jvandenaardweg/branchkit/commit/27e33aa96323f40d63ee4acbc5acad18da9353c2))
+* **cli:** let diff take a branch name, as merge does ([609ef37](https://github.com/jvandenaardweg/branchkit/commit/609ef37f699f9b702f44347c37341e838757038d))
+* **cli:** point git words and branch names to the right command ([d870acb](https://github.com/jvandenaardweg/branchkit/commit/d870acbe9c5ac8276595d262cf8929a45d30c704))
+* **cli:** show every loading indicator in the same style ([a8655ed](https://github.com/jvandenaardweg/branchkit/commit/a8655ed8ebc33ba4193157fb708f6fdcfb1706c0))
+* **cli:** show how far diff and promote are while they compare ([49c9c29](https://github.com/jvandenaardweg/branchkit/commit/49c9c29ada700ddf66d027e4e5cd518d4a390742))
+
+
+### Bug Fixes
+
+* **cli:** ask nothing in `run --json`, and refuse until a database is chosen ([40a71f0](https://github.com/jvandenaardweg/branchkit/commit/40a71f03d75666095191246fb84d46c13cc9c97c))
+* **cli:** find node from the git hook in git apps with a short PATH ([8038c77](https://github.com/jvandenaardweg/branchkit/commit/8038c7716df1a9294f682bc3de4ec35939906312))
+* **cli:** find the worktrees of a bare repository and the folder of a submodule ([110fae3](https://github.com/jvandenaardweg/branchkit/commit/110fae33b300ba731dbc9dcbfc16f8adf32cf863))
+* **cli:** keep the database of a branch that is renamed ([#53](https://github.com/jvandenaardweg/branchkit/issues/53)) ([e5d45b4](https://github.com/jvandenaardweg/branchkit/commit/e5d45b4ad816787cf780c8bc3ab482f4cc6d011e))
+* **cli:** warn when env files lead to another branch's database ([#53](https://github.com/jvandenaardweg/branchkit/issues/53)) ([e5d45b4](https://github.com/jvandenaardweg/branchkit/commit/e5d45b4ad816787cf780c8bc3ab482f4cc6d011e))
+* **cli:** show in ls which branch a database is of after a switch ([#53](https://github.com/jvandenaardweg/branchkit/issues/53)) ([e5d45b4](https://github.com/jvandenaardweg/branchkit/commit/e5d45b4ad816787cf780c8bc3ab482f4cc6d011e))
+* **cli:** keep the database of a branch stored with other capitals ([339a12d](https://github.com/jvandenaardweg/branchkit/commit/339a12d6734d1bfeb7e8f4cc19e7b37b88730180))
+* **cli:** leave a database of another project alone when its name looks like one of this project ([40a71f0](https://github.com/jvandenaardweg/branchkit/commit/40a71f03d75666095191246fb84d46c13cc9c97c))
+* **cli:** leave a leftover database alone in a primary checkout that works on the base ([40a71f0](https://github.com/jvandenaardweg/branchkit/commit/40a71f03d75666095191246fb84d46c13cc9c97c))
+* **cli:** let the interactive view create and fork a database for a branch in the primary checkout ([40a71f0](https://github.com/jvandenaardweg/branchkit/commit/40a71f03d75666095191246fb84d46c13cc9c97c))
+* **cli:** never call another clone's live database an orphan ([#62](https://github.com/jvandenaardweg/branchkit/issues/62)) ([7af8951](https://github.com/jvandenaardweg/branchkit/commit/7af8951909ebde50cc643fc7584d8be468be2dd8))
+* **cli:** see a running Next.js 16 app in check on Ubuntu ([a64caa2](https://github.com/jvandenaardweg/branchkit/commit/a64caa2dae135e86df3fc52dc82c30f0312032b6))
+* **cli:** warn when a branch's env file still leads to the base ([d2dd6b0](https://github.com/jvandenaardweg/branchkit/commit/d2dd6b072e91922006d2b91cf458f88d159a00f9))
+* **core:** leave out the tables that Prisma 8.0 keeps for itself ([8a66e69](https://github.com/jvandenaardweg/branchkit/commit/8a66e6903e2d3f718b909b2eb49b6da9de97f09d))
+* **core:** report a lost database connection instead of crashing ([80009e2](https://github.com/jvandenaardweg/branchkit/commit/80009e2894b9e1de4a7b7e3aabcefa069ce5936d))
+* **core:** stop the comparison in Postgres too on ctrl+c ([aedcf6e](https://github.com/jvandenaardweg/branchkit/commit/aedcf6e1398fd49857c7a00641c72d931ae9eae0))
+
+
+### Performance Improvements
+
+* **core:** compare databases with large tables faster ([45e1d6b](https://github.com/jvandenaardweg/branchkit/commit/45e1d6beaa7db093d0dd8f0d120514c0b46cf59e))
+* **core:** share files between databases on Postgres 18 and later ([b1fc07b](https://github.com/jvandenaardweg/branchkit/commit/b1fc07b0c6ff60b54895cb09c9afc68e822778a5))
+* **core:** swap a promoted database in with renames ([78b046e](https://github.com/jvandenaardweg/branchkit/commit/78b046e6bccc9111166c88100e8d350c1728923d))
+
 ## [0.1.1](https://github.com/jvandenaardweg/branchkit/compare/v0.1.0...v0.1.1) (2026-12-22)
 
 
