@@ -13,11 +13,19 @@ import { writeConfig } from "@branchkit/node/worktree-link";
 const NAME = "hook.branchkit";
 const MARK = "branchkit hook post-checkout";
 /**
- * Nothing to do when git only checked out files (0). The exit code of this hook becomes that of `git switch`. A git client
- * that is no shell's child has a shorter PATH.
+ * Nothing to do when git only checked out files (0). The exit code of this hook becomes that of `git switch`. A git app
+ * that is no shell's child has a shorter PATH: `more` is added to its end.
  */
-const COMMAND = `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin" ${MARK} "$@" || true`;
-const FILE = `#!/bin/sh\n${COMMAND}\n`;
+const commandWith = (more = ""): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin"${more} ${MARK} "$@" || true`;
+/** For a hook file of the user's, which can be shared: nothing of this computer is in it. */
+const SHARED_COMMAND = commandWith();
+
+const shellQuoted = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
+/** `branchkit` is started by the Node on PATH. Where version managers and Homebrew put it, only a shell's PATH leads. */
+const ownCommand = (): string => commandWith(shellQuoted(`:${dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin`));
+/** Whether `text` is a hook file that `installHook` wrote, for any Node. */
+const isOwnFile = (text: string): boolean =>
+  /^#!\/bin\/sh\n\[ "\$3" = 0 \] \|\| PATH=.* branchkit hook post-checkout "\$@" \|\| true\n$/.test(text);
 
 export const HOOK_HINT =
   "The env file does not follow yet when you switch branches: `branchkit hook install` adds a git hook that points it to the right database";
@@ -51,14 +59,22 @@ export async function hasHook(repoDir: string): Promise<boolean> {
   return [dir, dirname(dir)].some((folder) => readText(join(folder, "post-checkout")).includes(MARK));
 }
 
-/** Add the hook, and say where. Refuses with the line to add by hand where it can't be added without changing somebody else's hook. */
+/** Add the hook, or renew it when Node is somewhere else now, and say where. Refuses with the line to add by hand where it can't be added without changing somebody else's hook. */
 export async function installHook(repoDir: string): Promise<string> {
+  const command = ownCommand();
+  const configured = await askGit(repoDir, "config", `${NAME}.command`);
+  if (configured !== null && configured !== command) {
+    if (!(await writeConfig(repoDir, ["--replace-all", `${NAME}.command`, command]))) {
+      throw new Error(`could not write to the git config of ${repoDir}`);
+    }
+    return "renewed the git hook";
+  }
   if (await hasHook(repoDir)) {
     return "the git hook is there already";
   }
   if (hasConfigHooks((await askGit(repoDir, "version")) ?? "")) {
     const isAdded =
-      (await writeConfig(repoDir, [`${NAME}.command`, COMMAND])) && (await writeConfig(repoDir, [`${NAME}.event`, "post-checkout"]));
+      (await writeConfig(repoDir, [`${NAME}.command`, command])) && (await writeConfig(repoDir, [`${NAME}.event`, "post-checkout"]));
     if (!isAdded) {
       throw new Error(`could not write to the git config of ${repoDir}`);
     }
@@ -68,10 +84,10 @@ export async function installHook(repoDir: string): Promise<string> {
   const file = join(dir, "post-checkout");
   if (isSet || existsSync(file)) {
     throw new RefusalError(
-      `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${COMMAND}`
+      `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${SHARED_COMMAND}`
     );
   }
-  writeFileSync(file, FILE, { mode: 0o755 });
+  writeFileSync(file, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
   return `added a git hook, ${file}: when you switch branches, the env file leads to the right database`;
 }
 
@@ -79,7 +95,7 @@ export async function installHook(repoDir: string): Promise<string> {
 export async function removeHook(repoDir: string): Promise<string> {
   const isInConfig = await writeConfig(repoDir, ["--remove-section", NAME]);
   const file = join((await hooksDir(repoDir)).dir, "post-checkout");
-  const isFile = readText(file) === FILE;
+  const isFile = isOwnFile(readText(file));
   if (isFile) {
     rmSync(file);
   }
