@@ -8,7 +8,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
 import { hasServer, MergeDatabases, startServer, type Which } from "../testing/merge-databases";
@@ -38,8 +38,11 @@ suite("the start of a branch, and migrations", () => {
     dir = await mkdtemp(join(tmpdir(), "branchkit-merge-"));
   }, 120_000);
 
+  afterEach(async () => {
+    await Promise.all(made.splice(0).map((databases) => databases.drop()));
+  }, 60_000);
+
   afterAll(async () => {
-    await Promise.all(made.map((databases) => databases.drop()));
     await server?.stop();
     await rm(dir, { force: true, recursive: true });
   }, 120_000);

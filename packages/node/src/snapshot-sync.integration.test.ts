@@ -121,7 +121,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   afterAll(async () => {
     await container?.stop();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     for (const db of [BASE, SNAPSHOT]) {

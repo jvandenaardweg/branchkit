@@ -30,8 +30,11 @@ export async function startServer(): Promise<{ stop(): Promise<unknown>; url: st
   if (OWN_SERVER) {
     return { stop: () => Promise.resolve(), url: OWN_SERVER };
   }
-  // Nothing here has to survive a crash.
-  const container = await new PostgreSqlContainer("postgres:16").withCommand(["postgres", "-c", "fsync=off"]).start();
+  // Nothing here has to survive a crash. Kept in memory, as other suites use the disk at the same time.
+  const container = await new PostgreSqlContainer("postgres:16")
+    .withCommand(["postgres", "-c", "fsync=off"])
+    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
+    .start();
   return { stop: () => container.stop(), url: container.getConnectionUri() };
 }
 

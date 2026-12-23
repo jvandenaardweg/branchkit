@@ -1,5 +1,5 @@
 /** Runs {@link ./merge} on a real Postgres, on a small shop. Skipped without Docker. */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { connect, hasServer, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
 import { withMerge } from "./merge";
@@ -41,8 +41,11 @@ suite("a merge on a real Postgres", () => {
     server = await startServer();
   }, 120_000);
 
+  afterEach(async () => {
+    await Promise.all(made.splice(0).map((databases) => databases.drop()));
+  }, 60_000);
+
   afterAll(async () => {
-    await Promise.all(made.map((databases) => databases.drop()));
     await server?.stop();
   }, 120_000);
 

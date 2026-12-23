@@ -100,7 +100,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
 
   afterAll(async () => {
     await container?.stop();
-  });
+  }, 120_000);
 
   async function run(db: string, sql: string, values?: unknown[]): Promise<Record<string, unknown>[]> {
     return connector.withClient(db, async (client) => (await client.query(sql, values)).rows);
