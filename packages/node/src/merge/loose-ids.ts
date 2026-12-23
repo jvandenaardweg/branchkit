@@ -1,0 +1,91 @@
+/**
+ * Looks for the numbers of rows that stayed behind in what does come over, where no foreign key says that
+ * it is one: a plain number column, JSON, a link. It only warns: nobody but the user can tell whether it is.
+ */
+import type { Client } from "pg";
+
+import { type Catalog, plain, type Table } from "./catalog";
+import type { Change } from "./changes";
+import { queryRows } from "./session";
+import type { RowId } from "./state";
+import type { Link } from "./stays";
+
+export interface LooseId {
+  column: string;
+  example: string;
+  /** The table that the number seems to be of. */
+  of: string;
+  rows: number;
+  table: string;
+}
+
+const flat = (name: string): string => name.replaceAll("_", "").toLowerCase();
+
+/** `orders` and `order`, for a table of orders. */
+function namesOf(table: Table): string[] {
+  const many = flat(plain(table.name.slice(table.name.lastIndexOf('."') + 1)));
+  return [
+    many,
+    many
+      .replace(/ies$/, "y")
+      .replace(/(ss|x|ch|sh)es$/, "$1")
+      .replace(/s$/, ""),
+  ];
+}
+
+/** The numbers in `value`, of the column `column` of `row`, that are written like the id of a row of `names`. */
+function idsIn(value: string, column: string, row: Record<string, string | null>, [many, one]: string[]): string[] {
+  if (/^-?\d+$/.test(value)) {
+    // `order_id`, or `subject_id` next to a `subject_type` that says Order.
+    const typeColumn = Object.keys(row).find((name) => flat(name) === flat(column).replace(/id$/, "type"));
+    const type = flat((/id$/i.test(column) && typeColumn !== undefined && row[typeColumn]) || "");
+    return flat(column).endsWith(`${one}id`) || type === one || type === many ? [value] : [];
+  }
+  const written = new RegExp(`(?:${one}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${many}|${one})/)(\\d+)`, "gi");
+  return [...value.matchAll(written)].map((match) => match[1]);
+}
+
+export async function findLooseIds(
+  target: Client,
+  { tables }: Catalog,
+  changes: Iterable<Change>,
+  links: Link[],
+  stayed: RowId[]
+): Promise<LooseId[]> {
+  const idsPerTable = new Map<string, Set<string>>();
+  for (const { id, table } of stayed) {
+    idsPerTable.set(table, (idsPerTable.get(table) ?? new Set()).add(id));
+  }
+  const loose = new Map<string, LooseId>();
+  for (const { after, table } of changes) {
+    const known = new Set([
+      ...links.filter(({ child }) => child === table.name).flatMap(({ childColumns }) => childColumns),
+      table.counted?.column,
+    ]);
+    const columns = table.columns.filter(
+      (column) => !known.has(column) && /^(integer|bigint|text|character varying|jsonb?)/.test(table.types.get(column) ?? "")
+    );
+    if (columns.length === 0) {
+      continue;
+    }
+    const rows = await queryRows<Record<string, string | null>>(
+      target,
+      `SELECT ${columns.map((column) => `${column}::text AS ${column}`).join(", ")} FROM ${after}`
+    );
+    for (const row of rows) {
+      for (const column of columns.map(plain)) {
+        const value = row[column];
+        for (const [name, ids] of value === null ? [] : idsPerTable) {
+          const of = tables.get(name) as Table;
+          const hits = idsIn(value as string, column, row, namesOf(of)).filter((id) => ids.has(id));
+          if (hits.length > 0) {
+            const key = JSON.stringify([table.name, column, name]);
+            const found = loose.get(key) ?? { column, example: (value as string).slice(0, 80), of: of.label, rows: 0, table: table.label };
+            loose.set(key, { ...found, rows: found.rows + 1 });
+          }
+        }
+      }
+    }
+  }
+  return [...loose.values()];
+}

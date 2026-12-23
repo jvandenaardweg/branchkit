@@ -59,14 +59,14 @@ export interface Changed extends Table {
 const ATTEMPTS = 3;
 /** From here on, copying more than a third of base row by row takes longer than a full copy. */
 const LARGE_BYTES = 100_000_000;
-const XIDS = 2n ** 32n;
+export const XIDS = 2n ** 32n;
 
 /** Base is busy in a way that passes: another try may work. */
 class BusyError extends Error {
   override name = "BusyError";
 }
 
-const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
+export const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
   FROM pg_control_system() s, pg_database d WHERE d.datname = current_database()`;
 
@@ -74,7 +74,7 @@ const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
 /** What pg_dump and pg_restore set, so that a value reads the same in both databases, whatever their own settings. */
-const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
+export const SETTINGS_SQL = `SELECT set_config(name, value, false) FROM (VALUES ('search_path', ''), ('datestyle', 'ISO'), ('intervalstyle', 'postgres'),
   ('timezone', 'UTC'), ('bytea_output', 'hex'), ('extra_float_digits', '3'), ('xmloption', 'content'), ('row_security', 'off'),
   ('statement_timeout', '0'), ('idle_in_transaction_session_timeout', '0'), ('lock_timeout', '2s')) AS settings(name, value)`;
 
@@ -124,13 +124,13 @@ function tablesSql(isFresh: (xmin: string) => string): string {
     ORDER BY c.oid`;
 }
 
-async function queryRow<R extends QueryResultRow>(client: Client, sql: string): Promise<R> {
+export async function queryRow<R extends QueryResultRow>(client: Client, sql: string): Promise<R> {
   return (await client.query<R>(sql)).rows[0];
 }
 
-/** Copies the rows of `select`, run on base, into `target`, a table of the snapshot. As text: types get other ids in another database. */
-async function copyRows(base: Client, select: string, snapshot: Client, target: string): Promise<void> {
-  await pipeline(base.query(copyTo(`COPY (${select}) TO STDOUT`)), snapshot.query(copyFrom(`COPY ${target} FROM STDIN`)));
+/** Copies the rows of `select`, run on `source`, into `table` of `target`. As text: types get other ids in another database. */
+export async function copyRows(source: Client, select: string, target: Client, table: string): Promise<void> {
+  await pipeline(source.query(copyTo(`COPY (${select}) TO STDOUT`)), target.query(copyFrom(`COPY ${table} FROM STDIN`)));
 }
 
 /** Empties a table of the snapshot and copies all of base's rows into it. */
