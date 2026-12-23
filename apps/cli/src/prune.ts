@@ -1,5 +1,5 @@
 /**
- * `branchkit cleanup` — list the branch databases whose worktree is gone, and drop them with their checkpoints
+ * `branchkit prune` — list the branch databases whose worktree is gone, and drop them with their checkpoints
  * after a yes. Which ones those are is core's decision (`judgeOrphans`), made again for each right before its
  * drop: the question can stay open for a long time.
  */
@@ -178,7 +178,7 @@ function count(dbs: Array<{ checkpoints: string[] }>): string {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Drops all it finds, or only the databases called `names`: so that a yes to an earlier list is not one to what came after it. */
-export function runCleanup(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
+export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
     const [all, localBranches] = await Promise.all([look(context), listLocalBranches(context.mainWorktreeRoot)]);
@@ -196,7 +196,7 @@ export function runCleanup(globals: Globals, io: Io, names: string[], opts: { dr
     );
     const listing = [
       ...(orphans.length === 0
-        ? [found.skipped.length === 0 ? "nothing to clean up: no branch database has lost its worktree" : "nothing to drop"]
+        ? [found.skipped.length === 0 ? "nothing to prune: no branch database has lost its worktree" : "nothing to drop"]
         : [`${plural(orphans.length, "database")} whose worktree is gone:`, "", ...describeOrphans(orphans, homedir(), Date.now())]),
       ...describeSkipped(found.skipped),
     ];
