@@ -899,6 +899,28 @@ suite("a merge on a real Postgres", () => {
       await app.end();
     });
 
+    it("does not wait for an autovacuum, which can take hours", async () => {
+      const db = await shop(`CREATE TABLE big (id int PRIMARY KEY, x text) WITH (autovacuum_enabled = false);
+        INSERT INTO big SELECT g, repeat('x', 500) FROM generate_series(1, 20000) g;`);
+      await db.run("branch", "UPDATE big SET x = 'new' WHERE id = 1");
+      await admin("ALTER SYSTEM SET autovacuum_naptime = '1s'");
+      await admin("SELECT pg_reload_conf()");
+      try {
+        await db.run(
+          "base",
+          `ALTER TABLE big SET (autovacuum_enabled = true, autovacuum_vacuum_threshold = 1, autovacuum_vacuum_scale_factor = 0,
+            autovacuum_vacuum_cost_limit = 1, autovacuum_vacuum_cost_delay = 100)`
+        );
+        await db.run("base", "UPDATE big SET x = x || 'y' WHERE id > 10000");
+        const workers = `SELECT FROM pg_stat_activity WHERE backend_type = 'autovacuum worker' AND datname = '${db.names.base}' AND query LIKE '%public.big'`;
+        await vi.waitFor(async () => expect(await admin(workers)).toHaveLength(1), { interval: 100, timeout: 40_000 });
+        expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "big", updated: 1 }] });
+      } finally {
+        await admin("ALTER SYSTEM RESET autovacuum_naptime");
+        await admin("SELECT pg_reload_conf()");
+      }
+    });
+
     it("does not take a table that is being filled again for an empty one", async () => {
       const db = await shop();
       const app = await db.connect("branch");

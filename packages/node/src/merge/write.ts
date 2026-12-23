@@ -32,8 +32,8 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
       await target.query(`LOCK TABLE ${names.join(", ")} IN SHARE ROW EXCLUSIVE MODE`);
       break;
     } catch (error) {
-      // 57014: the time ran out; 55P03: the session has a shorter lock_timeout.
-      if (!["55P03", "57014"].includes(String((error as { code?: unknown }).code))) {
+      // 57014: the time ran out; 55P03: the session has a shorter lock_timeout; 40P01: an app waits for us as well.
+      if (!["40P01", "55P03", "57014"].includes(String((error as { code?: unknown }).code))) {
         throw error;
       }
       if (attempt === LOCK_TRIES) {
@@ -160,6 +160,8 @@ export function assertCanMerge(connectionString: string, database: string): Prom
 export async function keepQuiet(target: Client): Promise<void> {
   try {
     await target.query("SET LOCAL session_replication_role = replica");
+    // After this long, Postgres has an autovacuum give way to who waits for it. Its default is longer than one try to lock.
+    await target.query(`SET LOCAL deadlock_timeout = ${LOCK_TRY_MS / 5}`);
   } catch (error) {
     throw new RefusalError("a merge writes with triggers and foreign keys switched off, which only a superuser may do", { cause: error });
   }
