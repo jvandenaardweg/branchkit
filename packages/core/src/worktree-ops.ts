@@ -530,11 +530,13 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
     const staging = stagingTargets(ctx.naming).snapshot;
     await step(ctx, "copy-start", `copy the data ${dbName} began with to ${name}`, async () => {
       await cloneViaTemplate(ctx, start.dbName, staging);
+      // Read again: a pin or a link can have been written while this one waited, and copied.
+      const now = await readDbMeta(ctx.connector, dbName);
       // One string, so one transaction: the copy is never without the database it is for.
       const statements = [
         renameDatabaseSql(staging, name),
         dbCommentSql(name, { ...start.meta, startId }),
-        dbCommentSql(dbName, { ...meta, start: startId }),
+        dbCommentSql(dbName, { ...now, start: startId }),
       ];
       const swap = () => swapIn(ctx, staging, name, [statements.join("\n")]);
       await swap().catch(retryWhenInUse(swap));

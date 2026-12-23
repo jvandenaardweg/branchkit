@@ -22,6 +22,7 @@ import {
   restoreBackupDb,
   restoreCheckpoint,
   saveCheckpoint,
+  setWorktreeDbProtected,
   sweepOrphanDbs,
   withBranchLock,
   type WorktreeOpsContext,
@@ -336,6 +337,20 @@ describe("the start a merge writes to", () => {
     expect(startData(A)).toEqual(["v1"]);
     await dropCheckpointsOf(ctx, A);
     expect(copies()).toEqual([second.dbName]);
+  });
+
+  it("keeps what was noted on the branch while it was copied", async () => {
+    const { ctx, pg } = project();
+    await createWorktreeDb(ctx, A);
+    const connector = interceptQueries(pg, async (run, text, values) => {
+      if (/^CREATE DATABASE .* TEMPLATE/.test(text)) {
+        await setWorktreeDbProtected(pg, NAMING, A, true);
+      }
+      return run(text, values);
+    });
+    const { dbName } = await privateStart({ ...ctx, connector }, A);
+    expect(dbName).toBe(startDbName("app_dev", String(pg.comments.get(A)?.start)));
+    expect(pg.comments.get(A)?.protectedAt).toBeDefined();
   });
 
   it("is refused when there is none, saying what does work", async () => {
