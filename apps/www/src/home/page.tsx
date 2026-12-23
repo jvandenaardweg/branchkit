@@ -192,6 +192,82 @@ function Start() {
   );
 }
 
+function DiffLine({ mark, item, total }: { mark: "+" | "-"; item: string; total: string }) {
+  return (
+    <span className={mark === "+" ? "pr-line add" : "pr-line del"}>
+      <i>{mark}</i>
+      <span>{item}</span>
+      <span>{total}</span>
+    </span>
+  );
+}
+
+function Promote() {
+  return (
+    <section id="promote" aria-labelledby="h-promote">
+      <div className="sec-head">
+        <h2 id="h-promote">
+          See what the branch changed. <span>Then make it your dev database.</span>
+        </h2>
+      </div>
+      <div className="cell pr" id="rows">
+        <p className="sr">
+          <code>branchkit diff</code> shows what differs from your dev database. <code>branchkit promote</code> makes the branch’s copy your
+          dev database.
+        </p>
+        <div aria-hidden="true">
+          <div className="pr-cmd">
+            <code>
+              <span className="sigil">$ </span>
+              branchkit <b>diff</b>
+              <i />
+            </code>
+            <p>
+              <span>
+                <strong>3</strong> of <span className="pr-total">1,292</span> rows differ
+              </span>
+              <span className="pr-done">The new values are in your dev database.</span>
+            </p>
+          </div>
+          <div className="pr-pic">
+            <canvas />
+            <div className="pr-field" />
+            <div className="pr-tag off">
+              <DiffLine mark="+" item="Gift card" total="25.00" />
+            </div>
+            <div className="pr-tag off">
+              <DiffLine mark="-" item="Notebook" total="12.00" />
+              <DiffLine mark="+" item="Notebook" total="15.00" />
+            </div>
+            <div className="pr-tag off">
+              <DiffLine mark="-" item="Old mug" total="8.00" />
+            </div>
+          </div>
+          <div className="pr-key">
+            <p>Every line is one row.</p>
+            <div>
+              <ul>
+                <li>same</li>
+                <li className="add">added</li>
+                <li className="del">removed</li>
+              </ul>
+              <ul className="pr-after">
+                <li>new from the branch</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <PauseButton />
+      </div>
+      <div className="cell row pr-more">
+        <p>
+          <b>Promote replaces your dev database with the branch’s copy.</b> The old one is kept as a backup.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function Agents() {
   return (
     <section id="agents" aria-labelledby="h-agents">
@@ -323,6 +399,7 @@ export function HomePage() {
         <div className="body">
           <Problem />
           <Start />
+          <Promote />
           <Agents />
           <Install />
         </div>

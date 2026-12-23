@@ -1,6 +1,7 @@
 import { startCopy } from "./copy";
 import { startHero } from "./hero-picture";
 import { startAgents, startClose, startComparison } from "./pictures";
+import { startPromote } from "./promote";
 import { $, $$, attempt, createStage } from "./scenes";
 import type { Stage } from "./scenes";
 
@@ -54,6 +55,7 @@ export function startHome() {
   });
   attempt("close", () => startClose(stage));
   attempt("comparison", () => startComparison(stage));
+  attempt("promote", () => startPromote(stage));
   attempt("agents", () => startAgents(stage));
   attempt("copy", () => startCopy(stage, (el) => makeRoom(el)));
   attempt("header", () => startHeader(stage));
