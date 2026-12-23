@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "test:coverage": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tests/fixtures/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tests/fixtures/**", "!$TURBO_ROOT$/tests/fixtures/**/node_modules/**"]
     }
   }
 }
