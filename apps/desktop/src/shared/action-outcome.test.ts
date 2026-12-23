@@ -10,7 +10,7 @@ describe("notificationFor", () => {
     });
     expect(notificationFor("promote", 1)).toEqual({
       title: "Promote failed",
-      body: "The base may be partially replaced — check the backups.",
+      body: "The base is as it was, or was replaced with the old one kept as a backup.",
     });
   });
 
@@ -21,7 +21,7 @@ describe("notificationFor", () => {
     });
     expect(notificationFor("restoreBackup", 1)).toEqual({
       title: "Restore failed",
-      body: "The base may be partially replaced — check the backups.",
+      body: "The base is as it was, or was replaced with the old one kept as a backup.",
     });
   });
 

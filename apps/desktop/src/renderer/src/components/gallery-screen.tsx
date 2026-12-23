@@ -1057,7 +1057,11 @@ function ToastSection() {
         </Button>
         <Button
           onClick={() =>
-            toast({ description: "The base may be partially replaced — check the backups.", title: "Promote failed", type: "error" })
+            toast({
+              description: "The base is as it was, or was replaced with the old one kept as a backup.",
+              title: "Promote failed",
+              type: "error",
+            })
           }
           variant="outline"
         >

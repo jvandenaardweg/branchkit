@@ -5,7 +5,7 @@
  */
 import { type DbMeta, parseDbMeta } from "./db-meta";
 import type { PgConnector } from "./pg-ports";
-import { backupDbPrefix, CHECKPOINT_DB_PREFIX, isWorktreeCloneDbName, type NamingConfig, snapshotStagingDbName } from "./worktree-naming";
+import { backupDbPrefix, CHECKPOINT_DB_PREFIX, isWorktreeCloneDbName, type NamingConfig, stagingDbNames } from "./worktree-naming";
 
 /**
  * Escape a literal prefix for use in a LIKE pattern: backslashes first (the LIKE
@@ -91,8 +91,8 @@ export interface ManagedDb {
 }
 
 /**
- * Every database this tool manages for a project EXCEPT base: the snapshot (and a
- * staging copy an interrupted refresh left behind), all
+ * Every database this tool manages for a project EXCEPT base: the snapshot (and the
+ * staging copies an interrupted refresh or promote left behind), all
  * dev-prefix clones (shadows share the prefix, so they're included), and promote
  * backups. One catalog query, ordered by name — the enumeration behind
  * purgeProjectDbs and the delete-project preview.
@@ -104,7 +104,7 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
     const { rows } = await client.query<{ comment: string | null; datname: string }>(
       `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
        WHERE datname <> $1 AND (datname = ANY($2) OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
-      [naming.baseDbName, [naming.snapshotDbName, snapshotStagingDbName(naming)], devPattern, backupPattern]
+      [naming.baseDbName, [naming.snapshotDbName, ...Object.values(stagingDbNames(naming))], devPattern, backupPattern]
     );
     return rows.map((row) => ({ name: row.datname, pinned: Boolean(parseDbMeta(row.comment).protectedAt) }));
   });
