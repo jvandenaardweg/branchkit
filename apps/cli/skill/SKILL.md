@@ -126,6 +126,13 @@ To start from a sibling branch's data instead of the base: `branchkit new --from
 in the new worktree. To see what exists: `branchkit ls --json`, or
 `branchkit tree --json` for sizes, worktree paths and each branch's migration state.
 
+## Feedback about Branchkit
+
+When Branchkit itself has a bug or lacks something, offer to report it. Ask the user before you run
+`branchkit feedback "<text>"`: the issue is public. Describe the problem, with the error message
+when there is one, and take out names, data, connection strings and paths. Off a terminal it only prints
+the text and a link: give the user both. They submit it on GitHub, so never submit it for them.
+
 ## Reading the result
 
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON

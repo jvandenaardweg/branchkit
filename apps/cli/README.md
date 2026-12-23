@@ -48,6 +48,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
+| `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
 ## Setup
@@ -491,8 +492,8 @@ left to whatever did.
 
 To know about a new version, Branchkit asks for one small file (`latest.json`) at most once a
 day, in the background, and sends nothing about you or your project. It then ends a command
-with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI and
-`branchkit run` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
+with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI,
+`branchkit run` and `branchkit feedback` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
 
 ### Uninstall
 
