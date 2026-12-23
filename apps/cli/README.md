@@ -180,6 +180,13 @@ that one, with a warning.
 Copying only the changed rows needs a superuser, which the default role of a Homebrew or
 Docker Postgres is. With another role every `new` and `reset` makes a full copy.
 
+Branchkit also keeps the data each branch database began with, which is what tells later which
+side changed a row. While base stays the same, that is the snapshot itself. Once base has
+changed, the next `new` or `reset` keeps the old snapshot as `start_<base>_<id>`, until the last
+branch database and checkpoint that began with it are gone. On Postgres 18 and later, on a disk
+that can share files between copies (APFS, XFS, Btrfs), that takes no time and no space.
+Elsewhere it is one more copy of base. `tree` names these copies and counts them in its total.
+
 **`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
 database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
 its versions of rows that differ. So it shows the comparison first, and asks:
