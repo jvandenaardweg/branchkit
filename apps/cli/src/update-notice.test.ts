@@ -25,6 +25,12 @@ it("ends a command on a terminal with the update line, and no other", async () =
   expect(await cli(true, "skill", "--json")).toEqual({ code: 0, err: "" });
 });
 
+it("asks for no update after `feedback`, which sends nothing", async () => {
+  vi.mocked(updateNotice).mockClear();
+  expect(await cli(true, "--worktree", "/nowhere", "feedback", "x")).toEqual({ code: 0, err: "aborted" });
+  expect(updateNotice).not.toHaveBeenCalled();
+});
+
 it("never fails a command that succeeded", async () => {
   vi.mocked(updateNotice).mockImplementationOnce(() => {
     throw new Error("spawn failed");
