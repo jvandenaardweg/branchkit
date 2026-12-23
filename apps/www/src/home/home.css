@@ -80,7 +80,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .split .pic { margin-bottom: 30px; }
 .split h3, .split p { padding: 0 44px; }
 .split h3 { font-size: 27px; line-height: 1.3; letter-spacing: -.024em; }
-.split p { margin-top: 6px; font-size: 18px; color: var(--quiet); }
+.split p { margin-top: 6px; font-size: 18px; color: var(--quiet); text-wrap: balance; }
 .split .own { --back: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #7cc4a0; background: var(--green); }
 
 /* ---------- Cards: a picture with a command under it ---------- */
@@ -97,7 +97,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .row p { text-wrap: pretty; } .row b { font-weight: 500; color: var(--ink); } .row .btn { flex: none; }
 .row a { padding-block: 11px; color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; text-decoration-thickness: 1px; }   /* a 44px target; padding on inline text moves nothing */
 @media (hover: hover) { .row a:hover { text-decoration-color: currentColor; } }
-.row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); }
+.row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .row .see { white-space: nowrap; }
 .row .note { font-size: 15px; color: #8f8e87; }
 .orms { display: flex; align-items: center; gap: 12px; }
@@ -132,6 +132,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
 @media (max-width: 999px) { .split { --text: 21px; } .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
+/* Below each other, but not yet on a phone, the pictures are large. */
+@media (min-width: 520px) and (max-width: 760px) { .split { --text: 15px; } }
+@media (min-width: 520px) and (max-width: 640px) { .cards { --text: 13px; } }
 @media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
 
@@ -171,7 +174,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
 .top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(460px, 100vw - 2 * var(--gutter)); }
 /* A dark edge, so the green bar stands out on a green block. */
-.top .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
+.top .said, .row .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 .said canvas { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; }
 .said-head { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 12px 55px 12px 20px; box-shadow: 0 1px var(--edge); color: #fff; }
@@ -198,31 +201,34 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (min-width: 1000px) and (max-width: 1239px) { .card > div, .row { padding-inline: 22px; } .card h3 { font-size: 16px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
-  .card { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
+  .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
   .after { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; }
 }
 @media (min-width: 761px) { .install wbr { display: none; } }
 @media (max-width: 760px) {
   body { font-size: 16.5px; }
   .hero-in { padding-block: 52px; } .lede { margin-top: 18px; font-size: 17px; }
-  .sec-head { padding: 96px 8px 44px; } .sec-head br { display: none; } .sec-head p { margin-top: 12px; font-size: 17px; }
+  .sec-head { padding: 96px 8px 44px; } .sec-head p { margin-top: 12px; font-size: 17px; }
   .body { padding-bottom: 92px; }
   .split { grid-template-columns: minmax(0, 1fr); } .split .cell { padding-block: 20px 30px; } .split .cell + .cell { margin: -1px 0 0; } .split .pic { margin-bottom: 14px; }
   .split h3, .split p { padding: 0 20px; } .split h3 { font-size: 23px; } .split p { font-size: 17px; }
-  .card { display: block; } .card .pic { border-width: 0 0 1px; } .card > div { padding: 24px 20px; }
+  .card > div { padding: 24px 20px; } .row { column-gap: 24px; padding-inline: 20px; }
   .close { margin: 0 8px 8px; padding: 84px 14px 76px; }
   /* The whole install command, over as many lines as it needs. */
   .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px 28px; font-size: 14px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; }
 }
+@media (min-width: 641px) and (max-width: 760px) { .card h3 { font-size: 16px; } }
+@media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
+@media (max-width: 640px) { .card { display: block; } .card .pic { border-width: 0 0 1px; } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
-  .row { flex-direction: column; align-items: flex-start; justify-content: center; padding: 22px 20px; } .row .btn { width: 100%; } .row code { white-space: nowrap; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
   .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
   .foot { padding: 0 16px; gap: 6px 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
   .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
+@media (max-width: 400px) { .sec-head br { display: none; } }
 @media (max-width: 379px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } .card h3 { font-size: 15px; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {
