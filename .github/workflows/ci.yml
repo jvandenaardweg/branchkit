@@ -15,10 +15,8 @@ permissions:
 
 jobs:
   check:
-    # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
-    # present on ubuntu runners and absent on the macOS ones.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -31,14 +29,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Restore turbo's task cache so unchanged packages skip type-check/test
-      # entirely; the sha-keyed save still hits via the restore-keys prefix.
+      # Restore turbo's task cache so unchanged packages skip type-check entirely;
+      # the sha-keyed save still hits via the restore-keys prefix.
       - name: Cache turbo outputs
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-
+          key: turbo-check-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-check-${{ runner.os }}-
 
       # Non-mutating checks (the workspace `lint`/`format` scripts run `--fix`/write
       # mode, which would rewrite files — never run those in CI).
@@ -51,19 +49,6 @@ jobs:
       # type-check depends on ^build, so core/ui dists are built first.
       - name: Type-check
         run: pnpm turbo run type-check --cache-dir=.turbo
-
-      # test:coverage enforces the 95% statement/branch/function/line thresholds
-      # declared in each package's vitest config (turbo skips packages without the
-      # script). Plain `test` stays for local iteration.
-      - name: Test (with coverage thresholds)
-        run: pnpm turbo run test:coverage --cache-dir=.turbo
-
-      # The CLI has no coverage thresholds, so the step above skips it. Its end-to-end
-      # suite skips itself without pg_dump, which must not pass for a green run here.
-      - name: Test the CLI
-        run: |
-          pg_dump --version
-          pnpm --filter=@branchkit/cli test
 
       - name: Bundle the CLI and install it
         env:
@@ -79,6 +64,52 @@ jobs:
 
       - name: Bundle and start the CLI on Node 22
         run: node apps/cli/scripts/bundle.mjs
+
+  # One runner per package: the suites start their own Postgres servers, and on one
+  # runner they take about twice as long because they wait for each other.
+  test:
+    name: test (${{ matrix.package }})
+    # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
+    # present on ubuntu runners and absent on the macOS ones.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # test:coverage enforces the thresholds declared in each package's vitest config.
+        # The CLI has none, so it runs plain `test`.
+        include:
+          - { package: core, task: "test:coverage" }
+          - { package: node, task: "test:coverage" }
+          - { package: desktop, task: "test:coverage" }
+          - { package: cli, task: "test" }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A package whose files and workspace dependencies did not change replays its last
+      # passing run.
+      - name: Cache turbo outputs
+        uses: actions/cache@v6
+        with:
+          path: .turbo
+          key: turbo-test-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-test-${{ matrix.package }}-${{ runner.os }}-
+
+      # The end-to-end suites skip themselves without pg_dump, which must not pass for a
+      # green run here.
+      - name: Test
+        run: |
+          pg_dump --version
+          pnpm turbo run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
 
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor

@@ -18,8 +18,9 @@ import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 
 import { clearDrizzleAdapterCaches } from "@branchkit/core/adapters/drizzle";
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { clearGitCaches } from "@branchkit/node/git";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { vi } from "vitest";
 
@@ -52,7 +53,7 @@ export interface E2eServer {
 
 /** Start a `postgres:<imageMajor>` testcontainer and expose test-side query helpers. */
 export async function startServer(imageMajor: number): Promise<E2eServer> {
-  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer(`postgres:${imageMajor}`).start();
+  const container: StartedPostgreSqlContainer = await startPostgres(imageMajor);
   const baseUri = container.getConnectionUri();
   const uriFor = (db: string): string => {
     const url = new URL(baseUri);

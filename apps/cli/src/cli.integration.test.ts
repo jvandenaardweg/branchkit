@@ -12,11 +12,12 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
 import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { clearGitCaches } from "@branchkit/node/git";
 import { createConnector } from "@branchkit/node/pg-client";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -92,7 +93,7 @@ suite("standalone CLI against a real Postgres", () => {
   const key = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer(`postgres:${major}`).start();
+    container = await startPostgres(major as number);
     await sql("postgres", 'CREATE DATABASE "e2e_app"');
     // Another project's, with a name Branchkit can't work with: it must not get in the way of anything.
     await sql("postgres", 'CREATE DATABASE "other-app"');

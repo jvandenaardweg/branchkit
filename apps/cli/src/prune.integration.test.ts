@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { clearGitCaches } from "@branchkit/node/git";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,7 +106,7 @@ suite("prune against a real Postgres", () => {
   const removeWorktree = (path: string): string => git(repo, "worktree", "remove", "--force", path);
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer(`postgres:${major}`).start();
+    container = await startPostgres(major as number);
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("BRANCHKIT_PG_DIR", "");
   }, 180_000);

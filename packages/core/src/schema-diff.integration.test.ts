@@ -4,12 +4,13 @@
  */
 import { execFileSync } from "node:child_process";
 
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { PgConnector } from "./pg-ports";
 import { computeSchemaDiff, type SchemaDiffResult, type TableSchemaDiff } from "./schema-diff";
+import { startPostgres } from "./testing/postgres-container";
 
 function hasDocker(): boolean {
   try {
@@ -35,7 +36,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
 
   beforeAll(async () => {
     // The newest major: from 18 on, Postgres also lists every NOT NULL as a constraint.
-    container = await new PostgreSqlContainer("postgres:18").start();
+    container = await startPostgres(18);
     connector = {
       async withClient(database, fn) {
         const url = new URL(container.getConnectionUri());

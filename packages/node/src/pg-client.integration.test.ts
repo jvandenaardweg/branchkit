@@ -12,8 +12,9 @@
 import { execFileSync } from "node:child_process";
 import type { Socket } from "node:net";
 
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createConnector, createDbLock, createPooledConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
@@ -43,7 +44,7 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
   let baseUri: string;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
+    container = await startPostgres(16);
     baseUri = container.getConnectionUri();
 
     // Seed the project's namespace plus one unrelated DB the filter must ignore.
