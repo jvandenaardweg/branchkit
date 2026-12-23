@@ -98,8 +98,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .row p { text-wrap: pretty; } .row > p b { font-weight: 500; color: var(--ink); } .row .btn { flex: none; }
 .row a, .more a { padding-block: 11px; color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; text-decoration-thickness: 1px; }   /* a 44px target; padding on inline text moves nothing */
 @media (hover: hover) { :is(.row, .more) a:hover { text-decoration-color: currentColor; } }
-.row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
-.row .see { white-space: nowrap; }
+.row > p code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
+.row > p .prompt { font-size: 15px; line-height: 1.65; white-space: normal; overflow-wrap: anywhere; } .prompt::before { content: "❯ "; color: var(--leaf); }
 .orms { display: flex; align-items: center; gap: 12px; }
 
 /* ---------- Text next to what the command shows ---------- */
@@ -233,7 +233,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .hero:has(.said:not(.leaving)) .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
 .body:has(.said) { z-index: 4; }   /* over the footer, when the panel reaches it */
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
-.top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(460px, 100vw - 2 * var(--gutter)); }
+.top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(510px, 100vw - 2 * var(--gutter)); }
 /* A dark edge, so the green bar stands out on a green block. */
 .top .said, .row .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
@@ -245,7 +245,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .said-head svg path { stroke-dasharray: 1; animation: tick .35s .12s ease-out both; }
 @keyframes tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.said-body { padding: 16px 20px 18px; }
+.said-body { padding: 16px 20px 18px; } .row .said:not(.failed) .said-body { display: none; }   /* the row above it already shows the text */
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-text::selection, .said-text *::selection { background: var(--green); color: #fff; }
 .said-x { position: absolute; top: 2px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; }
@@ -300,6 +300,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {
   .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; }
-  .row code { white-space: normal; } .duo .btn, .install .btn, .row .btn { min-width: 0; padding: 8px 10px; white-space: normal; line-height: 1.2; }
+  .row > p code { white-space: normal; } .duo .btn, .install .btn, .row .btn { min-width: 0; padding: 8px 10px; white-space: normal; line-height: 1.2; }
 }
 @media (max-width: 280px) { .gh span { display: none; } }

@@ -1,7 +1,7 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says.
 import { readFileSync } from "node:fs";
 
-import { INSTALL, SKILL_INSTALL } from "../src/home/commands.ts";
+import { INSTALL } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
 const page = readFileSync(new URL(".cloudflare/output/v1/workers/default/assets/index.html", root), "utf-8")
@@ -17,7 +17,7 @@ const facts = [/Node \d+ or newer/, /Postgres \d+ or newer/, /AGPL-[\d.]+/].map(
   return found;
 });
 
-const missing = [INSTALL, SKILL_INSTALL, ...facts].filter((text) => !markdown.includes(text));
+const missing = [INSTALL, ...facts].filter((text) => !markdown.includes(text));
 if (missing.length > 0) {
   throw new Error(`public/index.md differs from the homepage. It should say:\n${missing.join("\n")}`);
 }

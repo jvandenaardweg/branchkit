@@ -1,11 +1,10 @@
-import { INSTALL, PROMPT, SKILL_INSTALL } from "./commands";
+import { INSTALL, PROMPT } from "./commands";
 import { $ } from "./stage";
 import type { Stage } from "./stage";
 
 const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
   install: { text: INSTALL, title: "Install command copied.", next: "Run it in your terminal." },
-  skill: { text: SKILL_INSTALL, title: "Command copied.", next: "Run it in your terminal." },
 };
 export type CopyKind = keyof typeof COPIES;
 
