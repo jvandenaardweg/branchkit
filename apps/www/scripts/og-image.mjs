@@ -9,15 +9,17 @@ import { SITE } from "../src/home/commands.ts";
 
 const ASSETS = join(import.meta.dirname, "../.cloudflare/output/v1/workers/default/assets");
 
-/** Leaves out what only makes sense on the page, and makes the text large enough for a small preview. */
+/** Leaves out what only makes sense on the page, makes the text large enough for a small preview, and ends the picture under the dev database. */
 const STYLE = `
-  .top .gh, .top .btn, .duo, .agent-line { display: none !important; }
-  .top { height: 88px !important; padding: 0 40px !important; }
+  .top .gh, .top .btn, .duo, .agent-line, .lede > span + span { display: none !important; }
+  .top { position: absolute !important; inset: 0 0 auto; height: 88px !important; padding: 0 40px !important; background: none !important; }
   .brand { gap: 14px !important; font-size: 26px !important; }
   .brand svg { width: 34px !important; height: 34px !important; }
-  .hero-in { padding: 28px 0 44px !important; }
-  h1 { font-size: 66px !important; }
-  .lede { max-width: 34em !important; font-size: 25px !important; }
+  .hero-in { padding: 82px 0 44px !important; }
+  h1 { font-size: 64px !important; }
+  .lede { margin-top: 16px !important; max-width: none !important; font-size: 25px !important; }
+  .body > .panel .wide { --text: 19px !important; width: 88%; margin: 0 auto; overflow: visible; clip-path: inset(0 -6.8%); }
+  .wide > .dash { clip-path: inset(0 0 90px); }   /* no loose dash under the name at the bottom */
 `;
 
 // Chrome's software renderer gives the same picture on every computer.
