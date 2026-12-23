@@ -30,6 +30,7 @@ import { runCli } from "./program";
 import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import { systemPgMajor } from "./testing/system-pg";
+import type { TreeDb } from "./tree";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
@@ -1096,9 +1097,12 @@ suite("standalone CLI against a real Postgres", () => {
     expect(created.json).toMatchObject({ name: `${NAMING.devDbPrefix}wt_grok_1` });
 
     rmSync(detached, { force: true, recursive: true });
-    const tree = (await cli("tree", "--worktree", hotfix)).json.databases as Array<{ name: string; orphan: boolean }>;
-    expect(tree.find((db) => db.name === `${NAMING.devDbPrefix}wt_grok_1`)).toMatchObject({ orphan: true });
+    const inTree = async (): Promise<TreeDb | undefined> =>
+      ((await cli("tree", "--worktree", hotfix)).json.databases as TreeDb[]).find((db) => db.name === `${NAMING.devDbPrefix}wt_grok_1`);
+    // Git still has its record: the folder may have been moved.
+    expect(await inTree()).toMatchObject({ doubt: { reason: "unpruned" }, orphan: false });
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "prune"]);
+    expect(await inTree()).toMatchObject({ doubt: null, orphan: true });
   }, 60_000);
 
   it("reset: replaces the database with a fresh clone of the snapshot", async () => {

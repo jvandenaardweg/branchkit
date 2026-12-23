@@ -6,6 +6,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { isRefusalError } from "@branchkit/core/errors";
+import type { Doubt } from "@branchkit/core/orphans";
 import type { PgConnector, PgToolRunner, WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
@@ -83,6 +84,14 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
 
 const PROVISIONING: ProvisioningSettings = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
 
+const LEFT_OVER = new Map<string, Doubt | null>([
+  ["app_dev_wt_dead_a", null],
+  ["app_dev_wt_dead_b", null],
+  ["app_dev_wt_gone", null],
+  ["app_dev_wt_theirs", { message: "made for a worktree of another clone: /x", reason: "clone" }],
+  ["app_dev_wt_unknown", { message: "git failed", reason: "unknown" }],
+]);
+
 function makeDeps({ ctx, ...overrides }: Partial<Omit<RunActionDeps, "ctx">> & { ctx?: Partial<WorktreeOpsContext> } = {}): RunActionDeps {
   return {
     ctx: {
@@ -97,6 +106,7 @@ function makeDeps({ ctx, ...overrides }: Partial<Omit<RunActionDeps, "ctx">> & {
     provisioning: PROVISIONING,
     getBranchForPath: () => Promise.resolve("feature/foo"),
     getMainWorktreeRoot: () => Promise.resolve("/repo"),
+    leftOver: (_repoDir, _naming, dbs) => Promise.resolve(new Map([...LEFT_OVER].filter(([name]) => dbs.some((db) => db.name === name)))),
     linkState: (path) => Promise.resolve({ context: { liveWorktrees: new Map() }, identity: { branch: null, path, token: null } }),
     listWorktrees: () =>
       Promise.resolve([
@@ -354,42 +364,42 @@ describe("runAction", () => {
   });
 
   it("dropOrphan refuses a database a live worktree claims (stale renderer)", async () => {
-    // The graph said orphaned, but by execution time a worktree on "gone" exists again.
-    const { ops, calls } = fakeOps(["app_dev_wt_gone"]);
+    // The graph said orphaned, but by execution time a worktree has it again.
+    const { ops, calls } = fakeOps(["app_dev_wt_main"]);
     const { onEvent } = collect();
-    const deps = makeDeps({
-      listWorktrees: () => Promise.resolve([{ path: "/repo/wt", branch: "gone", isMain: false, head: "bbb" }]),
-    });
 
-    await expect(runAction(deps, { kind: "dropOrphan", dbName: "app_dev_wt_gone" }, onEvent, undefined, ops)).rejects.toThrow(
+    await expect(runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev_wt_main" }, onEvent, undefined, ops)).rejects.toThrow(
       /a live worktree claims it/
     );
     expect(calls.some(([name]) => name === "drop")).toBe(false);
   });
 
-  it("sweepOrphans passes the freshly recomputed orphan set", async () => {
-    const { ops, calls } = fakeOps(["app_dev_wt_dead_a", "app_dev_wt_dead_b", "app_dev_wt_main"]);
+  it("dropOrphan drops one that may still be in use only when that was accepted, and none when git can't say", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_theirs", "app_dev_wt_unknown"]);
+    const { onEvent } = collect();
+    const drop = (dbName: string, acceptDoubt?: boolean): Promise<void> =>
+      runAction(makeDeps(), { acceptDoubt, dbName, kind: "dropOrphan" }, onEvent, undefined, ops);
+
+    await expect(drop("app_dev_wt_theirs")).rejects.toThrow(/may still be in use: made for a worktree of another clone/);
+    await expect(drop("app_dev_wt_unknown", true)).rejects.toThrow(/git failed/);
+    expect(calls.some(([name]) => name === "drop")).toBe(false);
+    await drop("app_dev_wt_theirs", true);
+    expect(calls).toContainEqual(["drop", "app_dev_wt_theirs"]);
+  });
+
+  it("sweepOrphans passes only what is left over for certain, looked up again", async () => {
+    const { ops, calls } = fakeOps([
+      "app_dev_wt_dead_a",
+      "app_dev_wt_dead_b",
+      "app_dev_wt_main",
+      "app_dev_wt_theirs",
+      "app_dev_wt_unknown",
+    ]);
     const { onEvent } = collect();
 
     await runAction(makeDeps(), { kind: "sweepOrphans" }, onEvent, undefined, ops);
 
     expect(calls).toContainEqual(["sweep", ["app_dev_wt_dead_a", "app_dev_wt_dead_b"]]);
-  });
-
-  it("sweepOrphans ignores branchless (detached) worktrees when recomputing orphans", async () => {
-    const { ops, calls } = fakeOps(["app_dev_wt_dead_a", "app_dev_wt_main"]);
-    const { onEvent } = collect();
-    const deps = makeDeps({
-      listWorktrees: () =>
-        Promise.resolve([
-          { path: "/repo", branch: "main", isMain: true, head: "aaa" },
-          { path: "/repo/detached", branch: null, isMain: false, head: "ccc" },
-        ]),
-    });
-
-    await runAction(deps, { kind: "sweepOrphans" }, onEvent, undefined, ops);
-
-    expect(calls).toContainEqual(["sweep", ["app_dev_wt_dead_a"]]);
   });
 
   it("sweepOrphans exits cleanly without sweeping when there are no orphans", async () => {

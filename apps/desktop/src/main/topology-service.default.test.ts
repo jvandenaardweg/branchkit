@@ -16,6 +16,7 @@ const H = vi.hoisted(() => {
       baseMigrationStatus: null,
       mainCheckoutStatus: null,
       orphans: [],
+      unclaimed: [],
       snapshot: null,
       worktrees: [],
       reachable: true,
@@ -30,6 +31,7 @@ const H = vi.hoisted(() => {
   };
   const listDatabases = vi.fn(async () => []);
   const listWorktrees = vi.fn(async () => []);
+  const leftOverDbs = vi.fn(async () => new Map());
   const defaultBranchRef = vi.fn(async () => "main");
   const getWorktreeGitInfo = vi.fn(async () => ({}) as never);
   const listTreeDirectories = vi.fn(async () => [] as string[]);
@@ -42,6 +44,7 @@ const H = vi.hoisted(() => {
     // Invoke every deps arrow so topologyDepsFor's closures are covered.
     await deps.listDatabases();
     await deps.listWorktrees();
+    await deps.leftOver([]);
     await deps.getDefaultBranchRef("wt");
     await deps.getWorktreeGitInfo("wt", null);
     await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
@@ -62,6 +65,7 @@ const H = vi.hoisted(() => {
     state,
     listDatabases,
     listWorktrees,
+    leftOverDbs,
     defaultBranchRef,
     getWorktreeGitInfo,
     connectionStringForDb,
@@ -82,6 +86,7 @@ vi.mock("@branchkit/node/git", () => ({
   listWorktrees: H.listWorktrees,
   readTreeFile: H.readTreeFile,
 }));
+vi.mock("@branchkit/node/left-over", () => ({ leftOverDbs: H.leftOverDbs }));
 vi.mock("@branchkit/node/worktree-link", () => ({ listWorktreesWithTokens: H.listWorktrees }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
@@ -110,6 +115,7 @@ function g(reachable: boolean, overrides: Partial<TopologyGraph> = {}): Topology
     baseMigrationStatus: null,
     mainCheckoutStatus: null,
     orphans: [],
+    unclaimed: [],
     snapshot: null,
     worktrees: [],
     reachable,
@@ -180,6 +186,7 @@ describe("topology-service default instance", () => {
     expect(H.buildMigrationAdapter).toHaveBeenCalledTimes(1);
     expect(H.createPooledConnector).toHaveBeenCalledWith("connA", { queryTimeoutMs: 8000 });
     // topologyDepsFor arrows fired.
+    expect(H.leftOverDbs).toHaveBeenCalledWith("/repo/p1", H.state.projectsById.p1?.naming, []);
     expect(H.listDatabases).toHaveBeenCalled();
     expect(H.listWorktrees).toHaveBeenCalledWith("/repo/p1");
     expect(H.defaultBranchRef).toHaveBeenCalledWith("wt");

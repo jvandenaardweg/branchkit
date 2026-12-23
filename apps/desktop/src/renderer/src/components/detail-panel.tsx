@@ -218,6 +218,7 @@ export const DetailPanel = memo(function DetailPanel({
         onSetProtected={onSetProtected}
         orphans={graph.orphans}
         reachable={reachable}
+        unclaimed={graph.unclaimed}
       />
     );
   }

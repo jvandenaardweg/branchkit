@@ -49,6 +49,7 @@ import {
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { findMainBranch } from "@branchkit/node/git";
+import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
@@ -1370,12 +1371,16 @@ export async function placeTree(context: CliContext): Promise<Pick<LoadedTree, "
     worktreesOnBase(context.mainWorktreeRoot),
   ]);
   const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
-  const currentDb = await currentWorktreeDb(context, rows, linkContextOf(worktrees, localBranches));
+  const [currentDb, leftOver] = await Promise.all([
+    currentWorktreeDb(context, rows, linkContextOf(worktrees, localBranches)),
+    leftOverDbs(context.mainWorktreeRoot, context.naming, rows, (path) => tilde(path, homedir())),
+  ]);
   const databases = buildTree({
     catalog: rows,
     checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
     currentDb,
     herePath: context.worktreePath,
+    leftOver,
     localBranches,
     naming: context.naming,
     sharing,

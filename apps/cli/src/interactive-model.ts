@@ -119,9 +119,11 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
     URL: (db.usesBase || hasUrl(db)) && input.url,
     Worktree: db.orphan
       ? "none: its worktree is gone (orphan)"
-      : db.path === null
-        ? db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`
-        : `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
+      : db.doubt
+        ? `none here: ${db.doubt.message}`
+        : db.path === null
+          ? db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`
+          : `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
   };
   const role =
     db.role === "worktree"
@@ -254,7 +256,8 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
       }
       const checkpoints = checkpointsOf(dbs, db.name).length;
       const also = checkpoints === 0 ? "" : ` and its ${checkpoints === 1 ? "checkpoint" : `${checkpoints} checkpoints`}`;
-      return `Drop ${db.name}${also}? Its data is lost.`;
+      const doubt = db.doubt ? ` It may still be in use: ${db.doubt.message}.` : "";
+      return `Drop ${db.name}${also}?${doubt} Its data is lost.`;
     }
     case "reset":
       return `Replace ${db.name} with a fresh clone of the snapshot? Its data is lost.`;

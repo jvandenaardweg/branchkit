@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 
 import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import { messageOf } from "@branchkit/core/errors";
-import { judgeOrphans, type SkipReason } from "@branchkit/core/orphans";
+import { type SkipReason, skipMessage } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
   type CheckpointInfo,
@@ -17,9 +17,8 @@ import {
   listCheckpoints,
   listWorktreeDbsWithMeta,
 } from "@branchkit/core/worktree-ops";
+import { judgeBranchDbs } from "@branchkit/node/left-over";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
-import { listLocalBranches } from "@branchkit/node/worktree-link";
-import { listWorktreeRecords, worktreeStillAt } from "@branchkit/node/worktree-records";
 
 import { confirmed, type Globals, type Io, print, progress } from "./commands";
 import { listBackends } from "./connections";
@@ -61,22 +60,7 @@ interface Found {
   skipped: Skipped[];
 }
 
-/** Why a database is left alone, and what to do about it where there is something. */
-function skipMessage(reason: SkipReason, detail: string | null, clients: string[], home: string): string {
-  const where = tilde(detail ?? "", home);
-  return {
-    absent: `its worktree ${where} is locked, and its folder is not there now`,
-    clone: detail === null ? "another clone of the repo may use it too" : `made for a worktree of another clone: ${where}`,
-    "in-use": `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`,
-    older: "nothing records which clone it was made in, as with an older Branchkit",
-    pinned: "pinned",
-    primary: `the main checkout is on its branch: ${where}`,
-    project: `belongs to another project, whose base is ${where}`,
-    unlinked: "nothing records which worktree it was made for",
-    unpruned: `the folder of its worktree is gone, but git still lists it: ${where}. If you deleted it, run \`git worktree prune\` first`,
-    unreadable: `git can't read what is in the folder of its worktree: ${where}`,
-  }[reason];
-}
+const inUseMessage = (clients: string[]): string => `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`;
 
 /** The state of things right now. The databases are read before the worktrees: one that is made meanwhile then has its worktree too. */
 async function look(context: CliContext): Promise<Found> {
@@ -86,25 +70,6 @@ async function look(context: CliContext): Promise<Found> {
     listCheckpoints(connector, context.naming),
     listBackends(connector),
   ]);
-  const [{ repo, worktrees }, localBranches] = await Promise.all([
-    listWorktreeRecords(context.mainWorktreeRoot),
-    listLocalBranches(context.mainWorktreeRoot),
-  ]);
-  if (localBranches === undefined) {
-    throw new Error(`git can't list the branches of ${context.mainWorktreeRoot}`);
-  }
-  const tokens = new Set(worktrees.map((worktree) => worktree.token));
-  const folders = new Map<string, "clone" | "unreadable">();
-  for (const { meta, name } of dbs) {
-    const { worktreePath, worktreeRepo, worktreeToken } = meta;
-    // One of another clone is left alone whatever is there.
-    if (worktreePath !== undefined && worktreeToken !== undefined && worktreeRepo === repo && !tokens.has(worktreeToken)) {
-      const still = await worktreeStillAt(worktreePath, worktreeToken);
-      if (still !== null) {
-        folders.set(name, still);
-      }
-    }
-  }
   // A connection to what is dropped along with a database, its shadow or a checkpoint, is one to that database.
   const parents = new Map([
     ...checkpoints.map(({ dbName, of }) => [dbName, of] as const),
@@ -116,22 +81,17 @@ async function look(context: CliContext): Promise<Found> {
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
-  const { orphans, skipped } = judgeOrphans({
-    connected: new Set(clients.keys()),
-    dbs,
-    folders,
-    localBranches,
-    naming: context.naming,
-    repo,
-    worktrees,
-  });
+  const { localBranches, orphans, skipped } = await judgeBranchDbs(context.mainWorktreeRoot, context.naming, dbs, new Set(clients.keys()));
   return {
     checkpoints,
     localBranches,
     names: new Set(dbs.map((db) => db.name)),
     orphans,
     skipped: skipped.map(({ db, detail, reason }) => ({
-      message: skipMessage(reason, detail, clients.get(db.name) ?? [], homedir()),
+      message:
+        reason === "in-use"
+          ? inUseMessage(clients.get(db.name) ?? [])
+          : skipMessage(reason, detail === null ? null : tilde(detail, homedir())),
       name: db.name,
       reason,
     })),

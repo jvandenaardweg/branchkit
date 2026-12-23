@@ -22,6 +22,7 @@ const dbs = buildTree({
   ],
   checkpoints: [],
   currentDb: "shop_development",
+  leftOver: new Map([["shop_dev_feat_report_data", null]]),
   naming,
   worktrees: [
     { branch: "main", isMain: true, path: "/Users/me/Projects/shop" },

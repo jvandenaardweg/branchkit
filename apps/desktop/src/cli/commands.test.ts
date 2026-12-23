@@ -270,6 +270,27 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
   });
 
+  it("leaves a database alone that another clone of the repo made or used too", async () => {
+    for (const worktreeRepo of ["several", "bk_other@/theirs/.git"]) {
+      const { deps, pg } = fakeDeps({
+        paths: ["/wt"],
+        entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+        link: { token: "wt_aaaaaaaaaaaa" },
+      });
+      pg.dbs.add("app_wt_feature_foo");
+      // By its name, and by its link.
+      for (const worktreeToken of [undefined, "wt_aaaaaaaaaaaa"]) {
+        const link: Record<string, string> = worktreeToken === undefined ? {} : { worktreeToken };
+        pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreeRepo, ...link });
+
+        await runRemoved({ worktree: "/wt" }, deps);
+
+        expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+        expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+      }
+    }
+  });
+
   it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
     // git lists the canonical path; the hook hands us a symlink to the same directory.
     const real = await realpath(await tmpWorktree());

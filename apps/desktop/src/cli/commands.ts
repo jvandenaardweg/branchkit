@@ -398,7 +398,8 @@ export interface RemovedArgs extends Omit<CommandArgs, "json"> {
  * Handle a removed worktree per the project's policy: `autoDrop` drops the DB,
  * otherwise the DB is kept and marked `worktreeRemovedAt` for a confident drop
  * from the app. Guards mirror the app's drop surfaces: a database a SURVIVING
- * branch still claims (slug collision) is left untouched entirely, the drop is
+ * branch still claims (slug collision), or that another clone of the repo may use,
+ * is left untouched entirely, the drop is
  * provenance-gated to databases this tool cloned (the settings checkbox's exact
  * promise), and pinned databases are kept. Unresolvable situations are notes,
  * not errors — the app's orphan sweep is the backstop.
@@ -420,8 +421,16 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   // A database linked to this worktree is its database whatever the branch is now called.
   const [dbs, state] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
   const linked = linkedRemovedDb(dbs, state, worktree, worktreeExists);
+  const usedElsewhere = (name: string): boolean => {
+    const repo = dbs.find((db) => db.name === name)?.meta.worktreeRepo;
+    return repo !== undefined && repo !== state.identity.repo;
+  };
+  const keptForClone = (dbName: string): RemovedResult => {
+    note(`${dbName} was made or also used in another clone of the repo — leaving it untouched`);
+    return { action: "kept", dbName, reason: "another clone may use it" };
+  };
   if (linked) {
-    return dropOrMarkRemoved(cli, linked);
+    return usedElsewhere(linked) ? keptForClone(linked) : dropOrMarkRemoved(cli, linked);
   }
   const branch = worktreeExists ? await resolveWorktreeBranch(worktree, deps.getBranchForPath) : (records.find(isTarget)?.branch ?? null);
   if (!branch) {
@@ -441,6 +450,9 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   if (owner !== undefined && owner !== branch) {
     note(`${dbName} is the database of the branch ${owner} — leaving it untouched`);
     return { action: "kept", dbName, reason: "belongs to another branch" };
+  }
+  if (usedElsewhere(dbName)) {
+    return keptForClone(dbName);
   }
 
   return dropOrMarkRemoved(cli, dbName);

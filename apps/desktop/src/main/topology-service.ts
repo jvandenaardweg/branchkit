@@ -1,5 +1,6 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { defaultBranchRef, getWorktreeGitInfo, lastFetchAt, listTreeDirectories, readTreeFile } from "@branchkit/node/git";
+import { leftOverDbs } from "@branchkit/node/left-over";
 import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
@@ -395,6 +396,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     connector,
     listDatabases: () => listDatabases(connector, project.naming),
     listWorktrees: () => listWorktreesWithTokens(project.repoDir),
+    leftOver: (dbs) => leftOverDbs(project.repoDir, project.naming, dbs),
     listLocalBranches: () => listLocalBranches(project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),

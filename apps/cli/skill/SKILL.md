@@ -159,6 +159,8 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   `prune` → `{orphans, dropped, skipped, failed}`;
   `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
+  `orphan: true`: its worktree or branch is gone for certain. `doubt: {reason, message}`: no worktree here uses it, but
+  another clone may; never call that one left over.
   `worktrees` (in `ls` and `tree`) → `[{path, branch, database, usesBase}]` for every linked worktree:
   `database: null` with `usesBase: false` is one whose user has not chosen yet.
   `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`,

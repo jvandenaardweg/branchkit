@@ -6,7 +6,7 @@
  */
 import { resolve } from "node:path";
 
-import { findOrphanDbNames, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
+import { parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -18,16 +18,7 @@ import {
   sweepOrphanDbs,
 } from "@branchkit/core/worktree-ops";
 
-import {
-  assertPgToolsAvailable,
-  type CommandArgs,
-  type CommandDeps,
-  confirmOrAbort,
-  contextFor,
-  DEFAULT_DEPS,
-  type Print,
-  worktreeRecords,
-} from "./commands-base";
+import { assertPgToolsAvailable, type CommandArgs, type CommandDeps, confirmOrAbort, DEFAULT_DEPS, type Print } from "./commands-base";
 import type { CliContext } from "./context";
 
 /** Args shared by every project-targeted command. */
@@ -109,33 +100,23 @@ export async function runBackupRestore(
   print(args.json ? JSON.stringify({ restored: args.name }) : `restored ${args.name} over ${baseDbName}`);
 }
 
-/** Worktree databases no live branch claims, with pin tags — never drops anything. */
-async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; orphans: string[] }> {
-  // The porcelain listing is needed for the live branches anyway — its first
-  // record is the primary root, so the context doesn't run a second listing.
-  const startDir = resolve(args.repo ?? process.cwd());
-  const records = await worktreeRecords(deps, startDir);
-  const cli = await contextFor(deps, startDir, records[0]?.path, args);
-  const [dbs, { context }] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
-  const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
-  const links = {
-    liveTokens: new Set(context.liveWorktrees.keys()),
-    localBranches: context.localBranches,
-    metas: dbs.map((db) => [db.name, db.meta] as const),
-  };
+/** The databases that are left over for certain, and why it can't be said of others no worktree uses — never drops anything. */
+async function computeOrphans(
+  args: ServerCommandArgs,
+  deps: CommandDeps
+): Promise<{ cli: CliContext; leftAlone: string[]; orphans: string[] }> {
+  const { cli } = await projectContext(args, deps);
+  const dbs = await listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming);
+  const leftOver = [...(await deps.leftOver(cli.mainWorktreeRoot, cli.entry.naming, dbs))];
   return {
     cli,
-    orphans: findOrphanDbNames(
-      dbs.map((db) => db.name),
-      branches,
-      cli.entry.naming,
-      links
-    ),
+    leftAlone: leftOver.flatMap(([name, doubt]) => (doubt === null ? [] : [`left alone: ${name}  (${doubt.message})`])),
+    orphans: leftOver.flatMap(([name, doubt]) => (doubt === null ? [name] : [])),
   };
 }
 
 export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
-  const { cli, orphans } = await computeOrphans(args, deps);
+  const { cli, leftAlone, orphans } = await computeOrphans(args, deps);
   // One batched pin read instead of one connection per orphan.
   const metas = await readDbMetas(cli.ctx.connector, orphans);
   const rows = orphans.map((name) => ({ name, protected: Boolean(metas.get(name)?.protectedAt) }));
@@ -145,10 +126,9 @@ export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DE
   }
   if (rows.length === 0) {
     print("no orphaned databases found.");
-    return;
   }
-  for (const row of rows) {
-    print(row.protected ? `${row.name}  (protected)` : row.name);
+  for (const line of [...rows.map((row) => (row.protected ? `${row.name}  (protected)` : row.name)), ...leftAlone]) {
+    print(line);
   }
 }
 
@@ -158,14 +138,16 @@ export async function runSweep(
   deps: CommandDeps = DEFAULT_DEPS,
   print: Print = console.log
 ): Promise<void> {
-  const { cli, orphans } = await computeOrphans(args, deps);
+  const { cli, leftAlone, orphans } = await computeOrphans(args, deps);
   if (orphans.length === 0) {
-    print(args.json ? JSON.stringify({ dropped: [], skipped: [] }) : "no orphaned databases found.");
+    for (const line of args.json ? [JSON.stringify({ dropped: [], skipped: [] })] : ["no orphaned databases found.", ...leftAlone]) {
+      print(line);
+    }
     return;
   }
   if (!args.json) {
-    for (const name of orphans) {
-      print(name);
+    for (const line of [...orphans, ...leftAlone]) {
+      print(line);
     }
   }
   if (!(await confirmOrAbort(deps, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
