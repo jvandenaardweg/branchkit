@@ -141,9 +141,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
   object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
   database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `status` → `{state, database, base,
-  branch, worktree, from, clonedAt, migrations, checkpoints, apps}`: `state` is `own`, `base` (the user chose the shared one),
-  `undecided` (ask) or `primary`, and `apps` is what `check` finds, null when that can't be seen; `check` → `{state, expected, wrong, clients,
-  settings}`; `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
+  branch, worktree, from, clonedAt, migrations, checkpoints, settings, apps}`: `state` is `own`, `base` (the user chose the shared one),
+  `undecided` (ask) or `primary`; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen); `check` → `{state, expected, wrong, clients,
+  settings: [{key, file, database, branch}]}` (`settings`: those in env files that lead to another database, and `branch` whose that is); `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
   this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
   `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
   `null` for a side without the row; `merge` → `{merged, from, into, tables: [{table, inserted, updated, deleted}], conflicts, stayed,
@@ -181,6 +181,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 - **`check` exits 1 for anything but `ok`**, and 2 while no database was chosen. `none`: no app of this worktree is connected (start
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
+- **"you're on X, but DATABASE_URL in .env.local leads to …, the database of Y"**: the worktree was
+  switched to another branch, and an app started without `branchkit run` writes to the database of Y. When X has a
+  database, `branchkit new` points the env file to it. When it has none, ask the user which one to use.
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
 - **The first `new` in a project is slow**: it builds the clone template with

@@ -229,6 +229,85 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     }, 90_000);
   });
 
+  describe("a switch inside a worktree", () => {
+    const TO_A = `DATABASE_URL in .env.local leads to ${A_DB}, the database of feature/a`;
+    const NODE = [process.execPath, "-e", ""];
+
+    it("to a branch without a database: says that the env file leads to the other branch's", async () => {
+      const path = await featureA();
+      git(path, "switch", "-q", "-c", "feature/b");
+
+      const question =
+        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development";
+      const refused = {
+        code: 2,
+        err: `error: you're on feature/b, but ${TO_A}\nthis worktree has no database of its own. ${question}`,
+        out: "",
+      };
+      expect(await cli(["check", "--worktree", path])).toEqual(refused);
+      expect(await cli(["env", "--worktree", path])).toEqual(refused);
+      expect(await cli(["--worktree", path, "run", "--", ...NODE])).toEqual(refused);
+      expect(await json("status", "--worktree", path)).toMatchObject({
+        settings: [{ branch: "feature/a", database: A_DB, file: ".env.local", key: "DATABASE_URL" }],
+        state: "undecided",
+      });
+      expect((await cli(["status", "--worktree", path])).out).toContain(`\n! you're on feature/b, but ${TO_A}\n`);
+
+      let asked: string[] = [];
+      const choose: Io["choose"] = (_title, notes) => {
+        asked = notes;
+        return Promise.resolve(null);
+      };
+      await cli(["--worktree", path, "run", "--", ...NODE], { choose, interactive: true });
+      expect(asked).toEqual(["It has none of its own yet.", `you're on feature/b, but ${TO_A}`]);
+
+      // The way out: then there is nothing to say anymore.
+      await json("new", "--worktree", path);
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
+      expect(await branchDbs()).toEqual([A_DB, B_DB]);
+      expect([await isMarked(A_DB), await isMarked(B_DB)]).toEqual([true, false]);
+    }, 90_000);
+
+    it("to a branch that has one: run starts the command on it, and warns of apps that are started without", async () => {
+      const path = await featureA();
+      git(path, "switch", "-q", "-c", "feature/b");
+      await json("new", "--worktree", path);
+      git(path, "switch", "-q", "feature/a");
+      const line = `you're on feature/a, but DATABASE_URL in .env.local leads to ${B_DB}, the database of feature/b`;
+
+      const run = await cli(["--worktree", path, "run", "--", ...NODE]);
+      expect(run).toMatchObject({ code: 0, out: "" });
+      expect(run.err.split("\n")).toEqual([
+        `warning: ${line}. Apps started without \`branchkit run\` use that one: \`branchkit new\` points this worktree to ${A_DB}`,
+        `${NODE[0]} runs on ${A_DB} (DATABASE_URL)`,
+      ]);
+      const check = await cli(["check", "--worktree", path]);
+      expect(check.code).toBe(1);
+      expect(check.out).toContain(`\n  ${line} — \`branchkit new\` points this worktree to ${A_DB}`);
+      expect(JSON.parse((await cli(["check", "--json", "--worktree", path])).out)).toMatchObject({
+        expected: A_DB,
+        settings: [{ branch: "feature/b", database: B_DB, file: ".env.local", key: "DATABASE_URL" }],
+      });
+
+      await json("new", "--worktree", path);
+      expect((await cli(["check", "--worktree", path])).out).not.toContain(B_DB);
+    }, 90_000);
+
+    it("says nothing for the base, in the primary checkout, or after a rename", async () => {
+      const path = await featureA();
+      git(path, "branch", "-m", "feature/login");
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toBe(`${NODE[0]} runs on ${A_DB} (DATABASE_URL)`);
+
+      writeFileSync(join(path, ".env.local"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("warning");
+      expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env.local leads to shop_development");
+
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\nDIRECT_URL=${uriFor(A_DB)}\n`);
+      expect((await cli(["check", "--worktree", repo])).out).not.toContain("you're on");
+    }, 60_000);
+  });
+
   it("a branch that is deleted: prune says so, and one that is made again goes on with its database", async () => {
     const path = await featureA();
     removeWorktree(path);

@@ -5,9 +5,10 @@
 import { type MigrationStatus, migrationPillLabel } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
-import { assessBranches, type Globals, type Io, lookAtApps, placeTree, print, progress, resolveOwnDb } from "./commands";
+import { assessBranches, type Globals, type Io, lookAtApps, placeTree, pointBack, print, progress, resolveOwnDb } from "./commands";
 import type { Verdict } from "./connections";
 import { withContext } from "./context";
+import { otherBranchLines, type OtherSetting, otherSettings } from "./env-owner";
 import { checkpointsOf } from "./interactive-model";
 import { painter, table } from "./text-width";
 import { formatAge, plural, rowLabel, TONE_STYLE } from "./tree";
@@ -25,6 +26,8 @@ export interface Status {
   from: string | null;
   /** Null without a database of its own, or a migration tool. */
   migrations: MigrationStatus | null;
+  /** The settings in its env files that lead to another database than the one it uses. */
+  settings: OtherSetting[];
   /** `base`: a worktree that chose the shared base. `primary`: the primary checkout, which always works on it. */
   state: "base" | "own" | "primary" | "undecided";
   worktree: string;
@@ -91,7 +94,10 @@ export function statusLines(status: Status, { branchDbs, color, naming, now }: S
     ["Branches", state === "primary" && branchDbs > 0 && plural(branchDbs, "database")],
   ];
   const rows = facts.flatMap(([name, value]) => (value ? [[`  ${paint("dim", name)}`, value]] : []));
-  return [title, "", ...table(rows).split("\n"), "", paint("dim", next)];
+  // While that is undecided, the last line says what to do.
+  const fix = status.database === null ? "" : ` — ${pointBack(uses, base)}`;
+  const warnings = otherBranchLines(status.branch, status.settings).map((line) => `${paint("yellow", "!")} ${line}${fix}`);
+  return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
 export function runStatus(globals: Globals, io: Io): Promise<void> {
@@ -120,6 +126,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       database: state === "undecided" ? null : uses,
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
+      settings: await otherSettings(context, uses),
       state,
       worktree: worktreePath,
     };

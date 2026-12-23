@@ -66,7 +66,8 @@ import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdic
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
 import { diffCommand, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
-import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
+import { otherBranchLines, otherSettings } from "./env-owner";
+import { envFor, envSpot, envSpotProblem, familyOf, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
 import { painter, table } from "./text-width";
@@ -284,11 +285,23 @@ async function chooseBase(target: Target, io: Io): Promise<RedirectResult> {
   return result;
 }
 
+/** Says that this worktree's env files lead to another branch's database, not to `expected`: a line for each such database. */
+async function envWarnings(context: CliContext, expected: string): Promise<string[]> {
+  const settings = await otherSettings(context, expected);
+  return settings.some(({ branch }) => branch !== null)
+    ? otherBranchLines((await readWorktreeIdentity(context.worktreePath)).branch, settings)
+    : [];
+}
+
+/** The command that points this worktree's env files to `expected`, the database it uses. */
+export const pointBack = (expected: string, baseDbName: string): string =>
+  `\`branchkit ${expected === baseDbName ? "use-base" : "new"}\` points this worktree to ${expected}`;
+
 /** Off a terminal the reader is an agent, which has to put the question to its user. */
-const undecided = (target: Target, io: Io): RefusalError =>
-  new RefusalError(
-    `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`
-  );
+async function undecided(target: Target, io: Io): Promise<RefusalError> {
+  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  return new RefusalError([...(await envWarnings(target, target.dbName)), question].join("\n"));
+}
 
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
@@ -591,13 +604,13 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
     let dbName = await chosenDb(target);
     if (dbName === null) {
       if (!(io.interactive && io.choose)) {
-        throw undecided(target, io);
+        throw await undecided(target, io);
       }
       const { baseDbName } = target.naming;
       // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
       const answer = await io.choose<"base" | "later" | "own">(
         "Which database should this worktree use?",
-        ["It has none of its own yet."],
+        ["It has none of its own yet.", ...(await envWarnings(target, target.dbName))],
         [
           { label: "Its own database", note: "a copy for this worktree only", value: "own" },
           { label: `The shared ${baseDbName}`, note: "from now on", value: "base" },
@@ -615,6 +628,10 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
       } else if (answer === "base") {
         await chooseBase(target, io);
         io.err("remembered for this worktree — `branchkit new` gives it its own database later");
+      }
+    } else {
+      for (const line of await envWarnings(target, dbName)) {
+        io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, target.naming.baseDbName)}`);
       }
     }
     env = branchEnv({ ...target, dbName }, process.cwd(), io);
@@ -636,7 +653,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   await withTarget(globals, io, async (target) => {
     const dbName = await chosenDb(target);
     if (dbName === null) {
-      throw undecided(target, io);
+      throw await undecided(target, io);
     }
     const env = branchEnv({ ...target, dbName }, process.cwd(), io);
     // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
@@ -683,7 +700,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       const target = { ...context, dbName: match.dbName };
       const chosen = await chosenDb(target);
       if (chosen === null) {
-        throw undecided(target, io);
+        throw await undecided(target, io);
       }
       expected = chosen;
     }
@@ -701,9 +718,8 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const settings = findEnvRefs(worktree, familyOf(context.connectionStringForDb(naming.baseDbName), naming))
-      .filter((ref) => ref.database !== expected)
-      .map(({ database, file, key }) => ({ database, file, key }));
+    const settings = await otherSettings(context, expected);
+    const { branch } = await readWorktreeIdentity(worktree);
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
       ok: `${expected} is what this worktree really uses`,
@@ -716,7 +732,8 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
         (client) =>
           `  ${client.command} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
-      ...settings.map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
+      ...otherBranchLines(branch, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
+      ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
     ];
     print(globals, io, { clients: verdict.clients, expected, settings, state: verdict.state, wrong: verdict.wrong }, lines.join("\n"));
     if (verdict.state !== "ok") {

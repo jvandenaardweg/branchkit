@@ -198,6 +198,17 @@ time to start.
   node (pid 49807)  1 connection  shop_development
 ```
 
+**After `git switch` inside a worktree**, its env files still lead to the database of the branch that was
+checked out before. `check`, `run` and `status` say so:
+
+```text
+you're on feature/b, but DATABASE_URL in .env.local leads to shop_dev_feature_a, the database of feature/a
+```
+
+`run` starts the command on the right database anyway; an app that you start without it uses the other one.
+`branchkit new` points the worktree to the database of the branch it is on now, which it makes when there is none,
+and `branchkit use-base` to the shared one.
+
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
