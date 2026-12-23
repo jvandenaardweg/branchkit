@@ -20,7 +20,15 @@ promote-safety verdict that differs from what the actual DB operations do.
   string: Postgres runs it as one transaction, so a failure or a kill can never leave no base.
   Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
   advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
-  the unlocked functions (`refreshSnapshotLocked`), never the exported ones.
+  the unlocked functions (`refreshSnapshotLocked`), never the exported ones. What copies or
+  replaces a worktree DB holds `withBranchLock` too, always taken before the snapshot's.
+  Also keeps **starting copies**, the data each branch began with (a merge compares against it).
+  The snapshot is that copy until its data changes: then `keepStart` copies it, or
+  `installSnapshot` renames it instead of dropping it, to `start_<base>_<id>`, but only while a
+  branch or checkpoint refers to it (`start` = its `startId`). `dropUnusedStarts` runs after
+  whatever removes a reference. Never change the snapshot's data without a new `startId`.
+  A merge moves its branch's start on, so it gets it from `privateStart`, which first copies one that
+  anything else began with too.
   Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
   `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
   worktree DB, used by the standalone CLI only. Checkpoint databases are named
@@ -29,13 +37,17 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
-  `listWorktreeDbsWithMeta`, `listManagedDbs`) with LIKE-escaped prefixes.
+  `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.
 - `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
   the snapshot records base's `pg_stat_database` row-write counter (`baseWrites`) when
   it is built, and `snapshotDataFreshness` compares it with base's current one (no
-  connection to base). Advisory only — schema drift is repaired before every clone, data
-  is refreshed only on request (`--fresh`, the app's Refresh). A refresh builds into
-  `<snapshot>_next` and swaps it in, so a failed one keeps the old snapshot.
+  connection to base). Advisory only, for `tree` and the app: the counter lags some seconds.
+  What a clone gets is decided by `syncSnapshotBeforeClone` in `worktree-ops.ts`. With a
+  `snapshotSync` in the context (the standalone CLI) it copies base's changed rows into the
+  snapshot, else makes a full copy: base's files while nobody is connected, else a dump.
+  Without one (the app) it repairs schema drift only, and data is refreshed on request.
+  A refresh builds into `<snapshot>_next` and swaps it in, so a failed one keeps the old
+  snapshot.
 - `worktree-link.ts` — which database belongs to which worktree: a random token in the
   worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
   `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`
@@ -43,6 +55,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
   worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
   never map a worktree to a database by `devDbNameForBranch` alone.
+- `orphans.ts` — `judgeOrphans`, which databases may be dropped together without a look at each (the CLI's
+  `cleanup`): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
+  In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,

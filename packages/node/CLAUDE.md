@@ -25,6 +25,22 @@ runtime dependency; this package is where pg-composing infra lives.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
   (`resources/pg/<platform>-<arch>/<major>/`); electron-free path handling (the
   electron path resolution stays in `main/pg-tools.ts`).
+- `snapshot-sync.ts` — core's `SnapshotSync`: finds the rows of base that changed since the
+  snapshot was taken by their transaction id (`xmin`) and copies only those; its header says
+  how and why that is exact. It refuses what it can't do right, and core makes a full copy.
+  Only `apps/cli` passes it to the factory, so the app doesn't bundle `pg-copy-streams`.
+- `merge/` — `branchkit merge` (only `apps/cli` uses it). `merge.ts` is the way in and runs inside core's
+  `withBranchLock`; `changes.ts` loads what the source changed since the start into temp tables of the
+  target, `stays.ts` takes out the new rows whose number is taken, `classify.ts` and `checks.ts` find the
+  conflicts, `write.ts` writes, `undo.ts` moves the start on and can take the merge back, `start-schema.ts` runs new
+  migrations on the start, and `migrated-rows.ts` finds out which rows those added are the same everywhere. Rules to
+  keep: an id never changes; nothing is written while a conflict is open;
+  the target commits before the start, so a merge that is cut short is finished by the next one; and a row older
+  than the start's `syncPoint` or the branch's `startPoint` is the same as in the start, or that point is
+  removed. `merge-random.integration.test.ts` compares random merges with
+  `testing/merge-oracle.ts`, a second merge that shares no code with this one: a new rule goes into both. It runs on
+  Postgres 13, the oldest version there is support for.
+  `MERGE_RANDOM_SECONDS` makes it run longer, and `MERGE_TEST_URL` on a server of your own.
 - `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
   postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.
@@ -36,15 +52,17 @@ runtime dependency; this package is where pg-composing infra lives.
 - `worktree-db-name.ts` — branch resolution shared by the app's actions and the desktop
   CLI (refuses detached HEAD with one shared error).
 - `worktree-link.ts` — git/catalog side of core's worktree-link: reads/writes the token
-  file, `liveWorktreeTokens` (from `<common>/worktrees/*`, no git per worktree),
+  file and the clone's id (`.git/branchkit-repo-id`), `liveWorktreeTokens` (from `<common>/worktrees/*`, no git per worktree),
   `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches, local branches),
   `worktreeLinkState`, `linkedDbFor`, `resolveWorktreeDb`, `listedWorktreeDb` (read-only,
   for the app's diffs). A token write that fails (read-only admin dir) degrades to unlinked.
+- `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
+  folder is gone, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
   (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,
   `CliProjectsFile`); the writer stays in the app (`main/cli-config.ts`).
 - `testing/with-platform.ts` — test helper overriding `process.platform`.
 
-Tests are co-located `*.test.ts`; `pg-client.integration.test.ts` runs against a real
+Tests are co-located `*.test.ts`; `*.integration.test.ts` runs against a real
 Postgres via testcontainers (auto-skipped when Docker is unavailable).

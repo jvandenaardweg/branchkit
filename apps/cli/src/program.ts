@@ -13,11 +13,12 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
 import { movingLine, whileLoading } from "./loading";
+import type { MergeOptions } from "./merge";
 import { VERSION } from "./version";
 
 type Commands = typeof import("./commands");
 
-/** The command `run` started ended with this code; it has said why itself. */
+/** What a command printed says why it ends with this code. */
 class CommandExitError extends Error {
   readonly code: number;
 
@@ -143,7 +144,7 @@ export function buildProgram(io: Io): Command {
     .command("new")
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
-    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean; from?: string }]>((cmds, globals, opts) => cmds.runNew(globals, io, opts)));
 
   program
@@ -210,11 +211,30 @@ export function buildProgram(io: Io): Command {
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
     .action(run((cmds, globals) => cmds.runTree(globals, io)));
 
+  const collect = (value: string, all: string[] = []): string[] => [...all, value];
+  program
+    .command("merge [name]")
+    .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")
+    .helpGroup("Everyday:")
+    .option("--take <side>", "who wins a conflict, base or branch: for everything, or as orders=base or orders:1=branch", collect)
+    .option("--dry-run", "only show what it would do")
+    .option("--undo", "take the last merge into this checkout's database back")
+    .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
+    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. orders.customer=customers", collect)
+    .action(
+      run<[string | undefined, MergeOptions]>(async (_cmds, globals, name, opts) => {
+        const code = await (await import("./merge")).runMerge(globals, io, name, opts);
+        if (code !== 0) {
+          throw new CommandExitError(code);
+        }
+      })
+    );
+
   program
     .commandsGroup("Destructive:")
     .command("reset")
     .description("replace this worktree's database with a fresh clone (destructive)")
-    .option("--fresh", "refresh the snapshot from base first, so the clone has base's latest data (needs pg_dump/pg_restore)")
+    .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean }]>((cmds, globals, opts) => cmds.runReset(globals, io, opts)));
 
   program
@@ -228,6 +248,17 @@ export function buildProgram(io: Io): Command {
     .command("rm")
     .description("drop this worktree's database and its checkpoints (destructive)")
     .action(run((cmds, globals) => cmds.runRm(globals, io)));
+
+  program
+    .command("cleanup")
+    .argument("[database...]", "only these, by the names it lists")
+    .description("list the branch databases whose worktree is gone, and drop them with their checkpoints after a yes (destructive)")
+    .option("--dry-run", "only list them")
+    .action(
+      run<[string[], { dryRun?: boolean }]>(async (_cmds, globals, databases, opts) => {
+        await (await import("./cleanup")).runCleanup(globals, io, databases, opts);
+      })
+    );
 
   const checkpoint = program
     .command("checkpoint")
@@ -410,7 +441,10 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     if (error instanceof Error && error.name === "CheckFailedError") {
       return 1;
     }
-    io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
+    // It can quote what is in a database, which must not steer the terminal.
+    const { escaped } = await import("./diff-lines");
+    const lines = (error instanceof Error ? error.message : String(error)).split("\n");
+    io.err(`error: ${lines.map(escaped).join("\n")}`);
     return isRefusalError(error) ? 2 : 1;
   }
 }

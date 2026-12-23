@@ -47,6 +47,30 @@ export interface PgToolRunner {
   dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void>;
 }
 
+/** Brings a copy of a database up to date by copying only the rows that changed since. */
+export interface SnapshotSync {
+  /**
+   * Where `db` stands now, for a later {@link update}: read it BEFORE copying `db`, so a
+   * write during the copy counts as a change. Opaque to everyone but the implementation.
+   */
+  readPoint(db: string): Promise<string>;
+  /**
+   * Where the server stands now: read it BEFORE cloning a database, to tell later which of the
+   * clone's rows were written after that. Opaque like the others.
+   */
+  readStartPoint(): Promise<string>;
+  /**
+   * The new point when `toDb`, copied from `fromDb` at `point`, still equals it, or null at the first
+   * difference. Changes nothing. Rejects with the reason when an {@link update} would need a full copy.
+   */
+  check(fromDb: string, toDb: string, point: string): Promise<string | null>;
+  /**
+   * Make `toDb`, copied from `fromDb` at `point`, equal to `fromDb` again, and return the new
+   * point. Rejects with the reason, leaving `toDb` as it was, when that needs a full copy.
+   */
+  update(fromDb: string, toDb: string, point: string): Promise<string>;
+}
+
 /**
  * Runs `fn` while holding a server-wide lock named `key`, so separate branchkit
  * processes take turns. `onWait` fires once when another holder is in the way.

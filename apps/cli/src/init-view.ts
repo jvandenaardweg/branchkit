@@ -273,6 +273,8 @@ interface LeftBehind {
   bytes: number;
   checkpoints: number;
   snapshot: string | null;
+  /** Old snapshots, kept because a branch began with their data. */
+  startCopies: number;
 }
 
 /** A worktree's connection string before and after a switch of env file or variable. */
@@ -296,6 +298,7 @@ export function leftBehindText(left: LeftBehind): string | null {
     ...count(left.branches, "branch database"),
     ...count(left.checkpoints, "checkpoint"),
     ...count(left.backups, "backup"),
+    ...count(left.startCopies, "kept snapshot"),
   ];
   if (parts.length === 0) {
     return null;

@@ -19,7 +19,7 @@ import { killProcessGroup } from "./process-tree";
 // (renderer-safe); re-exported here so injector callers keep one import.
 export { DEFAULT_INJECTION, type InjectionFormat, type InjectionMode, type InjectionSettings } from "./injection-settings";
 
-function escapeRegExp(value: string): string {
+export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

@@ -54,7 +54,7 @@ function isUnreachableError(error: unknown): boolean {
   );
 }
 
-function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
+export function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
   const { host, password, port, user } = pgConnectionParams(connectionString);
   return {
     host,

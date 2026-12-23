@@ -6,7 +6,7 @@
  * Electron main process (pg-tools.ts resolves the root via the `app` API) and the
  * standalone CLI (which resolves it relative to its own bundled location).
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -127,12 +127,18 @@ export interface PgToolRunnerOptions {
   sourceSizeBytes?: (dbName: string) => Promise<number | null>;
 }
 
+/** {@link PgToolRunner} plus what only this package needs of pg_dump. */
+export interface NodePgToolRunner extends PgToolRunner {
+  /** The SQL that recreates `db` without its data, owners and grants. Gives up when a table stays locked for a second. */
+  dumpSchema(db: string): Promise<string>;
+}
+
 /**
  * A {@link PgToolRunner} that streams `pg_dump | pg_restore` between two databases
  * using the bundled binaries under `pgRootDir`. The tools major is matched to
  * `options.serverMajor` (see {@link pickPgMajor} for why). Aborting `options.signal` kills both processes.
  */
-export function createPgToolRunnerAt(pgRootDir: string, connectionString: string, options: PgToolRunnerOptions = {}): PgToolRunner {
+export function createPgToolRunnerAt(pgRootDir: string, connectionString: string, options: PgToolRunnerOptions = {}): NodePgToolRunner {
   const { serverMajor = null, signal } = options;
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
@@ -151,6 +157,20 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const progressIntervalMs = options.progressIntervalMs ?? 500;
 
   return {
+    dumpSchema(db: string): Promise<string> {
+      const args = ["-h", host, "-p", port, "-U", user, "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", db];
+      return new Promise((resolve, reject) => {
+        execFile(toolPath(pgRootDir, "pg_dump", major), args, { env, maxBuffer: 1 << 28, signal }, (error, stdout, stderr) => {
+          if (error) {
+            // Not error.message: it repeats the whole command line.
+            reject(new Error(stderr.trim() || error.message));
+          } else {
+            resolve(stdout);
+          }
+        });
+      });
+    },
+
     dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
       onEvent({ type: "log", data: `using bundled pg tools v${major}${serverMajor === null ? "" : ` for server v${serverMajor}`}` });
       // Resolved lazily off the hot path; a failed size probe must never fail the copy.

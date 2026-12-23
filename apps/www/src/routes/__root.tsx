@@ -28,7 +28,19 @@ export const Route = createRootRoute({
     scripts: [{ children: LOAD_FONT }],
   }),
   component: RootDocument,
+  notFoundComponent: NotFound,
 });
+
+function NotFound() {
+  return (
+    <main className="lost">
+      <h1>This page doesn’t exist.</h1>
+      <a className="btn" href="/">
+        Go to the homepage
+      </a>
+    </main>
+  );
+}
 
 function RootDocument() {
   return (

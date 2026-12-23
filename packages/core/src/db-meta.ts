@@ -27,6 +27,10 @@ export interface DbMeta {
    * promotes by other branches — the durable "already promoted" mark.
    */
   lastPromotedAt?: string;
+  /** When the last merge into this database was. */
+  mergedAt?: string;
+  /** The database whose changes that merge brought. */
+  mergedFrom?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -36,10 +40,26 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
+  /** On a worktree or checkpoint database: the {@link startId} of the data it began with. */
+  start?: string;
+  /**
+   * On the snapshot and on a starting copy (see listStartCopies in ./db-catalog): a random id
+   * for its data. The snapshot gets another one whenever its data changes.
+   */
+  startId?: string;
+  /** On a worktree or checkpoint database: where the server stood before it was cloned (see SnapshotSync in ./pg-ports). */
+  startPoint?: string;
+  /** On the snapshot: where base stood when it was copied (see SnapshotSync in ./pg-ports). */
+  syncPoint?: string;
   /** On a worktree DB: the branch its worktree had when the link was last written. */
   worktreeBranch?: string;
   /** On a worktree DB: its worktree's root directory when the link was last written. */
   worktreePath?: string;
+  /**
+   * On a worktree DB: the clone its worktree belongs to (its id and git directory), or `SEVERAL_REPOS`. Two clones of
+   * a repo can share a base.
+   */
+  worktreeRepo?: string;
   /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
   worktreeRemovedAt?: string;
   /**
@@ -58,6 +78,8 @@ const DB_META_KEYS = [
   "clonedAt",
   "clonedFrom",
   "lastPromotedAt",
+  "mergedAt",
+  "mergedFrom",
   "promotedAt",
   "promotedFrom",
   "protectedAt",
@@ -65,9 +87,14 @@ const DB_META_KEYS = [
   "restoredFrom",
   "shadowOf",
   "snapshotAt",
+  "start",
+  "startId",
+  "startPoint",
+  "syncPoint",
   "worktreeBranch",
   "worktreePath",
   "worktreeRemovedAt",
+  "worktreeRepo",
   "worktreeToken",
 ] as const satisfies readonly (keyof DbMeta)[];
 

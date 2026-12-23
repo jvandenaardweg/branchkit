@@ -24,6 +24,12 @@ async function cli(...argv: string[]): Promise<{ code: number; err: string; out:
   return { code, err: err.join("\n"), out: out.join("\n") };
 }
 
+it("shows control characters in an error as text, so that they can't steer the terminal", async () => {
+  const { code, err } = await cli("new", "--worktree", "/nowhere\u001B[2J");
+  expect(code).not.toBe(0);
+  expect(err).toContain("/nowhere\\x1b[2J");
+});
+
 describe("help", () => {
   it("answers `help` like --help: the verbs by what they are for, then examples", async () => {
     const help = await cli("help");

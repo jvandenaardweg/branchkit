@@ -43,6 +43,14 @@ export class FakePg implements PgConnector, PgToolRunner {
   reindexed: Array<{ connection: string; db: string }> = [];
   /** pg_stat_database row-write counters (inserted + updated + deleted) by database; absent = no stats row. */
   writes = new Map<string, bigint>();
+  /** Databases a client is connected to. */
+  clients = new Set<string>();
+  /** Databases whose files can't be copied (`CREATE DATABASE … TEMPLATE` fails). */
+  failTemplateDbs = new Set<string>();
+  serverVersionNum = 160_000;
+  /** The file system can't share files between databases (`file_copy_method = 'clone'`). */
+  failClone = false;
+  private fileCopyMethod = "copy";
   /** Logical replication subscriptions by database. */
   subscriptions = new Map<string, string[]>();
   /** Recorded and actual collation version by database; absent = in sync. */
@@ -147,6 +155,22 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: state.map((migration_name) => ({ migration_name })) };
     }
 
+    if (text.startsWith("SHOW server_version_num")) {
+      return { rows: [{ server_version_num: String(this.serverVersionNum) }] };
+    }
+
+    if (text.startsWith("SET file_copy_method")) {
+      if (this.serverVersionNum < 180_000) {
+        throw new Error('fake: unrecognized configuration parameter "file_copy_method"');
+      }
+      this.fileCopyMethod = text.includes("'clone'") ? "clone" : "copy";
+      return { rows: [] };
+    }
+
+    if (text.startsWith("SELECT 1 FROM pg_stat_activity WHERE datname = $1")) {
+      return { rows: this.clients.has(String(values?.[0])) ? [{ one: 1 }] : [] };
+    }
+
     if (text.startsWith("SELECT pg_terminate_backend")) {
       return { rows: [] };
     }
@@ -157,6 +181,12 @@ export class FakePg implements PgConnector, PgToolRunner {
         throw new Error(`fake: unparseable TEMPLATE statement: ${text}`);
       }
       const [, db, snap] = match;
+      if (this.failTemplateDbs.has(snap)) {
+        throw Object.assign(new Error(`fake: source database "${snap}" is being accessed by other users`), { code: "55006" });
+      }
+      if (this.failClone && this.fileCopyMethod === "clone") {
+        throw new Error("fake: could not clone file: Operation not supported");
+      }
       this.dbs.add(db);
       const snapApplied = this.applied.get(snap);
       this.applied.set(db, Array.isArray(snapApplied) ? [...snapApplied] : []);
@@ -232,10 +262,6 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     if (text.startsWith("SELECT subname FROM pg_subscription")) {
       return { rows: (this.subscriptions.get(String(values?.[0])) ?? []).map((subname) => ({ subname })) };
-    }
-
-    if (text.startsWith("SHOW server_version_num")) {
-      return { rows: [{ server_version_num: "160002" }] };
     }
 
     if (text.startsWith("SELECT datcollversion")) {
