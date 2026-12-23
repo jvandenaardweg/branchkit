@@ -612,7 +612,7 @@ describe("runPromote", () => {
 
     expect(calls).toContainEqual(["confirm", expect.stringContaining("OVERWRITES app_dev and app_snap"), false]);
     // Source's history reached base via dump/restore; the source survives.
-    expect(pg.dumps).toContainEqual({ from: "app_wt_feature_foo", to: "app_dev" });
+    expect(pg.dumps).toContainEqual({ from: "app_wt_feature_foo", to: "app_snap_next" });
     expect(pg.applied.get("app_dev")).toEqual(["m1"]);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     // Base was preserved as a timestamped backup first.
@@ -649,7 +649,7 @@ describe("runPromote", () => {
     pg.applied.set("app_dev", ["m1"]);
 
     await runPromote({ branch: "detached-work", json: false, worktree: "/wt", yes: true }, deps, () => {});
-    expect(pg.dumps).toContainEqual({ from: "app_wt_detached_work", to: "app_dev" });
+    expect(pg.dumps).toContainEqual({ from: "app_wt_detached_work", to: "app_snap_next" });
   });
 
   it("refuses a [branch] override no worktree has checked out", async () => {

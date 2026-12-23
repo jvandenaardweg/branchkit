@@ -1287,11 +1287,11 @@ describe("promoteWorktreeDb — success", () => {
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/not on main checkout/);
     expect(reads).toBe(2);
-    expect(pg.dumps).toEqual([]); // base never replaced
+    expect(pg.sqlLog.join("\n")).not.toContain('DROP DATABASE IF EXISTS "app_dev" '); // base never replaced
     expect(pg.dbs.has("app_dev")).toBe(true);
   });
 
-  it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass source -> base", async () => {
+  it("backs up base and re-snapshots via instant TEMPLATE clones, with one dump pass of the source", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
     pg.dbs.add("app_snap");
@@ -1301,12 +1301,13 @@ describe("promoteWorktreeDb — success", () => {
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
 
-    await promoteWorktreeDb(ctx, paths);
+    const backup = await promoteWorktreeDb(ctx, paths);
 
-    const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
-    expect(backup).toBeDefined();
-    // The only dump/restore is source -> base; backup + snapshot are TEMPLATE clones of base.
-    expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_dev" }]);
+    expect(backup).toMatch(/^app_dev_bak_\d{14}$/);
+    expect(pg.dbs).toContain(backup);
+    // The only dump/restore is of the source, beside the base it then replaces; backup + snapshot are TEMPLATE clones of base.
+    expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_snap_next" }]);
+    expect(pg.sqlLog).toContain('ALTER DATABASE "app_snap_next" RENAME TO "app_dev";');
     expect(pg.sqlLog.some((s) => s.includes(`CREATE DATABASE "${backup}" TEMPLATE "app_dev"`))).toBe(true);
     expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev"'))).toBe(true);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
@@ -1367,7 +1368,7 @@ describe("promoteWorktreeDb — success", () => {
 
     await promoteWorktreeDb(ctx, paths);
 
-    expect(logText(events)).toMatch(/no migration adapter — cannot verify schema safety/);
+    expect(logText(events).match(/no migration adapter — cannot verify schema safety/g)).toHaveLength(1);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_x" });
   });
 });
@@ -1447,12 +1448,10 @@ describe("replaceBaseAndSnapshot failure path", () => {
     pg.applied.set("app_dev_wt_src", ["m1"]);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
     const { ctx, events } = makeCtx(pg, adapter);
-    // preserve-base (TEMPLATE) succeeds; replace-base (dump/restore, for promote) then fails.
-    pg.dumpRestore = () => Promise.reject(new Error("pg_dump exited with code 1"));
+    // preserve-base (TEMPLATE) succeeds; replace-base then fails on base's provenance comment.
+    pg.failCommentDbs.add("app_dev");
 
-    await expect(promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" })).rejects.toThrow(
-      /pg_dump/
-    );
+    await expect(promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" })).rejects.toThrow();
 
     const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
     expect(backup).toBeDefined();
@@ -1461,12 +1460,33 @@ describe("replaceBaseAndSnapshot failure path", () => {
   });
 });
 
+describe("promoteWorktreeDb when the copy fails", () => {
+  it("leaves base and snapshot as they were, with no backup made and nobody disconnected", async () => {
+    const pg = new FakePg();
+    for (const name of ["app_dev", "app_snap", "app_dev_wt_src"]) {
+      pg.dbs.add(name);
+    }
+    const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
+    const { ctx, events } = makeCtx(pg, adapter);
+    pg.dumpRestore = () => Promise.reject(new Error("pg_restore exited with code 1"));
+
+    await expect(promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" })).rejects.toThrow(
+      /pg_restore/
+    );
+
+    expect([...pg.dbs]).toEqual(expect.arrayContaining(["app_dev", "app_snap", "app_dev_wt_src"]));
+    expect([...pg.dbs].some((name) => name.includes("_bak_"))).toBe(false);
+    expect(pg.sqlLog.join("\n")).not.toMatch(/pg_terminate_backend|DROP DATABASE IF EXISTS "(app_dev|app_snap)" /);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+  });
+});
+
 describe("step events", () => {
   function steps(events: WorktreeOpEvent[]): [string, string][] {
     return events.filter((e) => e.type === "step:start" || e.type === "step:done").map((e) => [e.type, e.step as string]);
   }
 
-  it("promote emits preserve-base, replace-base, refresh-snapshot as bracketed steps in order", async () => {
+  it("promote emits copy-source, preserve-base, replace-base, refresh-snapshot as bracketed steps in order", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
     pg.dbs.add("app_dev_wt_src");
@@ -1478,6 +1498,8 @@ describe("step events", () => {
     await promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" });
 
     expect(steps(events)).toEqual([
+      ["step:start", "copy-source"],
+      ["step:done", "copy-source"],
       ["step:start", "preserve-base"],
       ["step:done", "preserve-base"],
       ["step:start", "replace-base"],

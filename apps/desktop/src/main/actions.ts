@@ -45,7 +45,7 @@ export interface WorktreeOps {
       defaultBranch?: string | null;
       originMigrations?: string[] | null;
     }
-  ): Promise<void>;
+  ): Promise<unknown>;
   provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome>;
   purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
