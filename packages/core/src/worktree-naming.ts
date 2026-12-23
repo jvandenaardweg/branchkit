@@ -207,6 +207,15 @@ export function checkpointDbName(dbName: string, slug: string): string {
 }
 
 /**
+ * Database name of the starting copy `startId` of `baseDbName`: a snapshot kept because a branch
+ * began with its data. Outside the catalog patterns, like {@link CHECKPOINT_DB_PREFIX}.
+ */
+export function startDbName(baseDbName: string, startId: string): string {
+  const prefix = "start_";
+  return `${prefix}${baseDbName.slice(0, MAX_IDENTIFIER_LENGTH - prefix.length - 1 - startId.length)}_${startId}`;
+}
+
+/**
  * Prefix shared by every backup database name (`<base><infix>`), with the base
  * component truncated so that `<prefix><14-digit stamp>` always fits within
  * MAX_IDENTIFIER_LENGTH — otherwise a project with a long base DB name would emit

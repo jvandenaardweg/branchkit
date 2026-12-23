@@ -122,7 +122,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
 
   afterAll(async () => {
     await container?.stop();
-  });
+  }, 120_000);
 
   function table(name: string) {
     const found = result.summary.tables.find((t) => t.ref.table === name);

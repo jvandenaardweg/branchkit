@@ -1,6 +1,6 @@
 ---
 name: branchkit
-description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to compare, checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
+description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to compare, merge, checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
 ---
 
 # branchkit
@@ -70,8 +70,35 @@ Exit 0 says nothing about whether something differs.
 
 ## Bringing the data back to the base
 
-Only when the user asks for it: `branchkit promote` **replaces** the shared base with a copy of
-this worktree's database. It is not a merge: rows only the base has are gone from it afterwards.
+Only when the user asks for it. There are two ways, and `merge` is the one to suggest:
+
+- `branchkit merge` writes only the rows the branch changed, and keeps what the base got meanwhile.
+- `branchkit promote` **replaces** the base with a copy of the branch's database: rows only the base has
+  are gone from it afterwards.
+
+### Merge
+
+It writes to the checkout it runs in: `branchkit merge <branch>` in the primary checkout (or with
+`--worktree <its path>`) goes into the base, `branchkit merge main` in a worktree brings the base's
+changes into the branch's database.
+
+1. **Merge the code first**, and run its migrations in the checkout that lacks them. While the two
+   databases have different migrations it refuses (exit 2) and names them.
+2. **Look**: `branchkit merge <branch> --dry-run --json` writes nothing. `tables` is what would change,
+   `stayed` the new rows that can't come over because the other side gave out their number, and `heldBack` the
+   references that keep their old value for that reason.
+3. **Ask about every entry in `conflicts`**: both sides changed that row, the base was replaced and lacks what this branch
+   had brought there (`replaced-…`), or it would break a rule (`kind` and `because` say which). Show the user `values` (`start` is what it was, then `base` and `branch`) and ask which side
+   wins. With only one side in `choices`, that row can't come over as it is: taking that side leaves it out. Never pick one yourself, and never pass
+   `--take base` or `--take branch` for everything unless they said that. Pass each answer as
+   `--take <take>=<side>`, with the entry's `take` and one of its `choices`.
+4. **Pass on every entry in `warnings`.** For a column that seems to hold an id, ask what it points at, or look
+   it up in the code, and add the `--ref` that the warning gives. Without it, that row can end up pointing at another row.
+5. **Merge**: on a yes, the same command with `--yes` in place of `--dry-run`. Tell the user what changed and which
+   rows stayed behind. `branchkit merge --undo --yes` in the same checkout takes it back, until the branch is merged,
+   migrated, reset, promoted or removed.
+
+### Promote
 
 1. **Merge the code first** — it refuses (exit 2) while a migration of this database is not in
    the main checkout. The message names the migration and the fix; `--yes` does not skip this.
@@ -107,7 +134,8 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   settings}`; `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
   this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
   `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
-  `null` for a side without the row; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
+  `null` for a side without the row; `merge` → `{merged, from, into, tables: [{table, inserted, updated, deleted}], conflicts, stayed,
+  heldBack, warnings}`, also on the exit 2 of an open conflict; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
   are now only in the backup; `diff` is null when the comparison failed); `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
   `cleanup` → `{orphans, dropped, skipped, failed}`;
@@ -123,7 +151,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 
 ## What the help text leaves out
 
-- **Destructive commands** (`reset`, `rm`, `cleanup`, `promote`, `checkpoint restore`, `checkpoint rm`) ask for
+- **Destructive commands** (`reset`, `rm`, `cleanup`, `merge`, `promote`, `checkpoint restore`, `checkpoint rm`) ask for
   confirmation on a terminal and refuse with exit 2 off one. Pass `--yes` once the user
   has asked for that outcome.
 - **`checkpoint save` and `new --from` disconnect the source database's clients** for the
@@ -142,13 +170,12 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
 - **The first `new` in a project is slow**: it builds the clone template with
-  `pg_dump | pg_restore`, which must be the same major version as the server. Every later
-  command is a fast template copy.
-- **"base has ~N rows written since the snapshot"** (stderr, on `new` or `reset`) means
-  the clone template is older than the base's data: the new database lacks those rows.
-  The schema is never stale — that is refreshed automatically. When the task needs the
-  base's latest data, rerun with `--fresh` (`reset --fresh --yes` for an existing
-  database): it refreshes the template first, which takes as long as the first `new`.
+  `pg_dump | pg_restore`, which must be the same major version as the server. Later ones
+  copy only what changed.
+- **A new or reset database has the base's schema and rows as of that moment.** `new` and
+  `reset` first copy what changed in the base into the clone template. "full copy: …"
+  (stderr) names why that took a copy of everything, for example a migration on the base.
+  Only "warning: could not update …" means the new database has older data; it says from when.
 - **`reset` goes back to the base's data, not to your last good state.** To undo your own
   changes, restore a checkpoint.
 - **"points at a remote host"** means the connection string is not this machine. The

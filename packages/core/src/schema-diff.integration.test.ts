@@ -90,7 +90,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
 
   afterAll(async () => {
     await container?.stop();
-  });
+  }, 120_000);
 
   it("reads columns with their type, default and nullability, in table order", () => {
     const orders = table("orders");

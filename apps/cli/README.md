@@ -20,6 +20,8 @@ branchkit new --from feature/checkout   # in another worktree: fork that branch'
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
 branchkit reset                  # fresh clone of the snapshot
+branchkit merge main             # bring what the base got in the meantime into this database
+branchkit merge feature/checkout # in the primary checkout: bring what that branch changed into the base
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -33,11 +35,12 @@ branchkit rm                     # drop the database and its checkpoints
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. | no |
+| `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
-| `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
+| `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
@@ -66,7 +69,7 @@ It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. Then it builds the first
-snapshot, so the first `new` is instant. Bare `branchkit` starts with this setup in a repo
+snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
 is the whole first run. While there is no branch database yet, the tree says how to get one.
@@ -172,12 +175,28 @@ time to start.
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
-The snapshot is a cache of base. Its schema is kept in step automatically: a clone
-refreshes it first when base's migrations differ. Its data is not, because a refresh is
-a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base has rows
-written since the snapshot was taken (read from Postgres' own write statistics, without
-touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
-copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
+The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
+branch database has base's rows as they are at that moment. Only the rows that changed are
+copied, while your app stays connected to base and keeps writing. On a 5 GB database `new`
+takes 3 to 8 seconds in all, and about 15 after rows were deleted from its largest table.
+
+When that can't be done, Branchkit makes a full copy and says why, for example after a
+migration on base, or when more than a third of the data changed. With nothing connected to
+base that is a copy of its files, which takes seconds. Otherwise it is a `pg_dump | pg_restore`,
+which takes 40 seconds to 2 minutes at 5 GB. The new copy is built beside the snapshot and
+swapped in, so a failed one leaves the old snapshot intact, and the branch database then gets
+that one, with a warning.
+
+Copying only the changed rows needs a superuser, which the default role of a Homebrew or
+Docker Postgres is. With another role every `new` and `reset` makes a full copy.
+
+Branchkit also keeps the data each branch database began with, which is what tells later which
+side changed a row. While base stays the same, that is the snapshot itself. Once base has
+changed, the next `new` or `reset` keeps the old snapshot as `start_<base>_<id>`, until the last
+branch database and checkpoint that began with it are gone. On Postgres 18 and later, on a disk
+that can share files between copies (APFS, XFS, Btrfs), that takes no time and no space.
+Elsewhere it is one more copy of base. The first `merge` of a branch, also with `--dry-run`, gives it such a
+copy of its own when it still shares one. `tree` names these copies and counts them in its total.
 
 **`diff` shows what a branch changed.** It compares this worktree's database with the base as they
 both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
@@ -235,9 +254,68 @@ orders 1042 compared with base
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
-**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
-database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
-its versions of rows that differ. So it shows the tables that differ first, what is lost, and asks:
+**`merge` brings over what changed, and keeps the rest.** As with git, it goes into the checkout it runs
+in: `branchkit merge feature/coupons` in the primary checkout writes the branch's changes to the base, and
+`branchkit merge main` in a worktree brings the base's changes into the branch. It compares both
+databases with the data the branch began with, so it knows which side changed a row, and in which columns:
+
+```text
+$ branchkit merge feature/coupons
+shop_dev_feature_coupons into shop_development: nothing is merged yet
+
+  TABLE    ROWS
+  coupons  3 new
+  orders   1 new · 2 changed
+
+1 conflict. Merge again and say which side wins:
+
+  orders 1042: both changed it
+    COLUMN  BEFORE   BASE       BRANCH
+    status  pending  cancelled  paid
+    --take orders:1042=base  or  --take orders:1042=branch
+
+  For a whole table: --take orders=base. For everything: --take base, or --take branch
+
+1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave out the number already
+  orders 1047  its number is taken
+```
+
+- **Two changes to one row go together** when they are in different columns. In the same column they are
+  a conflict, and nothing is written until `--take` settles every one. In a column like `updated_at`
+  the later time wins.
+- **An id never changes.** When both sides gave the same number to a new row, the row that would come over
+  stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
+  where it is. Two new rows with the same number and the same values are one row, unless something else that is new
+  points at them. Tables with uuids don't have this.
+- **A fork made before its parent was merged** doesn't know that the base has the parent's new rows now. One that is the
+  same in both is one row, but one that either side changed since stays behind, as if its number was taken. The same goes
+  for a checkpoint of before a merge, once it is restored.
+- **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
+  id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
+- `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
+  `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
+- **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
+  are then run on the data the branch began with as well, so what a migration changed is not taken for a change
+  of yours. A row that a migration added is the same row when it got the same number in both databases. Otherwise
+  it is new in both, and a warning says when one of them can have it twice.
+- **When the base was replaced** after the branch was merged into it, by a promote of another branch or by a backup,
+  `merge main` does not take over just like that what the base lacks or has other values for: that can be work
+  of this branch. Each of those rows is a conflict then.
+- It shows what it will do and asks, and then writes everything in one transaction. Apps stay connected. Until
+  it is done, their writes to those tables wait.
+- `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It
+  works until the next merge or migration of that branch, and not after its `reset`, `rm` or `promote`, or after
+  restoring a checkpoint of before the merge.
+- A few rules only Postgres itself can check, once the rows are written: a unique index on an expression or on a part
+  of the rows, and an exclusion constraint. When the merged rows break one, nothing is changed, and it says which.
+- You can merge as often as you like, in both directions: each merge starts where the last one ended.
+- It needs a superuser, as copying only the changed rows does. Large objects are not merged. A branch
+  database made by an older Branchkit has no record of the data it began with; `reset` gives it one, and drops
+  its changes.
+
+**`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
+rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
+shows the tables that differ first, what is lost, and asks:
 
 ```text
 Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
@@ -387,6 +465,9 @@ on your machine, also when Postgres itself runs in Docker. The server's own majo
 works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
 versions can be installed side by side; Branchkit picks the right one.
 
+`new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
+snapshot. Without the tools they still work, with a warning that the data can be older.
+
 - **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
 - **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
   that version, add PostgreSQL's own repository first:
@@ -475,7 +556,7 @@ All databases live on one local Postgres server, and their names derive from you
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it. |
+| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it; a merge writes rows to it. |
 | **snapshot** | `shop_snapshot` | Idle copy of base; exists only to be cloned. |
 | **branch database** | `shop_dev_<branch-slug>` | A worktree's own live database. |
 | **backup** | `shop_development_bak_<timestamp>` | Safety copy of base, also made before every promote. |
@@ -496,17 +577,20 @@ flowchart LR
         c3["shop_dev_…"]
     end
 
-    base -- "pg_dump → pg_restore<br/>(live-safe copy)" --> snap
+    base -- "changed rows only<br/>(base stays in use)" --> snap
     snap == "CREATE DATABASE … TEMPLATE snapshot<br/>(near-instant clone)" ==> c1
     snap ==> c2
     snap ==> c3
 ```
 
 - **Cloning is a template copy**: `CREATE DATABASE … TEMPLATE snapshot`, not a
-  `pg_dump`/`pg_restore` per branch. It copies the whole database, so a small one takes a
-  moment and a large one takes longer.
+  `pg_dump`/`pg_restore` per branch. On Postgres 18 and later, on a disk that can share files
+  between copies (APFS, XFS, Btrfs), the copy shares its files with the original: it takes no
+  extra space at first, and grows with what you change. Elsewhere it copies the whole database,
+  so a small one takes a moment and a large one takes longer.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
-  dev server is always attached to base, so the snapshot is kept idle for exactly this.
+  dev server is always attached to base, so the snapshot is kept idle for exactly this, and
+  every clone brings it up to date first.
 - **Provenance lives in the databases**, as a JSON `COMMENT ON DATABASE`. There is no datastore:
   what you see is read live from git and Postgres.
 
@@ -539,7 +623,7 @@ match main, and checks which database your running app really uses.
 | A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
 | A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
 | Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
-| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ a full copy per branch, so time and disk use grow with it |
+| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ on Postgres 18 and later with APFS, XFS or Btrfs; elsewhere a full copy per branch, so time and disk use grow with it |
 | Runs on the local Postgres you already have | ✗ a hosted service with an account | ⚠️ many do, others need a container, a proxy or a certain file system | ✓ |
 | Branches your team can reach | ✓ | ⚠️ usually not | ✗ local development only |
 

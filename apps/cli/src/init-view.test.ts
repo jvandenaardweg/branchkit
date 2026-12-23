@@ -134,13 +134,14 @@ describe("a first run, a saved setup and an accepted one", () => {
 });
 
 describe("leftBehindText", () => {
-  const nothing = { backups: 0, branches: 0, bytes: 0, checkpoints: 0, snapshot: null };
+  const nothing = { backups: 0, branches: 0, bytes: 0, checkpoints: 0, snapshot: null, startCopies: 0 };
 
   it("counts what a base switch leaves on the server, with its size", () => {
-    expect(leftBehindText({ backups: 0, branches: 2, bytes: 4.4 * 1024 ** 3, checkpoints: 1, snapshot: "shop_snapshot" })).toBe(
+    expect(leftBehindText({ ...nothing, branches: 2, bytes: 4.4 * 1024 ** 3, checkpoints: 1, snapshot: "shop_snapshot" })).toBe(
       "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"
     );
     expect(leftBehindText({ ...nothing, backups: 2, bytes: 1024 })).toBe("2 backups (1.0 KB)");
+    expect(leftBehindText({ ...nothing, branches: 1, bytes: 1024, startCopies: 1 })).toBe("1 branch database and 1 kept snapshot (1.0 KB)");
   });
 
   it("is null when nothing is left", () => {

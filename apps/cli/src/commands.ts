@@ -29,6 +29,7 @@ import {
   forkWorktreeDb,
   linkWorktreeDb,
   listCheckpoints,
+  listStartCopies,
   listWorktreeDbsWithMeta,
   parseDbMeta,
   type PromoteRequest,
@@ -60,7 +61,7 @@ import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, ty
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
 import { painter, table } from "./text-width";
-import { buildTree, formatAge, plural, renderTree, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
+import { buildTree, formatAge, plural, renderTree, type StartCopyRow, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
   /** Whether `out` is a terminal that wants colour. */
@@ -148,7 +149,7 @@ export function progress(io: Io): OnEvent {
  * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
  * goes on with what a removed one on its branch left: `cleanup` would still take that for a leftover.
  */
-async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
+export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
   const { link, match } = await resolveWorktreeDb({
     connector: context.ctx.connector,
     naming: context.naming,
@@ -214,12 +215,12 @@ async function worktreesOnBase(mainWorktreeRoot: string): Promise<Set<string>> {
 }
 
 /** Whether this worktree's own database exists. */
-async function hasOwnDb(target: Target): Promise<boolean> {
+export async function hasOwnDb(target: Pick<Target, "ctx" | "dbName">): Promise<boolean> {
   return (await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName);
 }
 
 /** What a command that needs this worktree's own database says when there is none. */
-const noOwnDb = (what: string): RefusalError =>
+export const noOwnDb = (what: string): RefusalError =>
   new RefusalError(`this worktree has no database of its own to ${what} — \`branchkit new\` creates one`);
 
 /**
@@ -349,51 +350,66 @@ async function provision(target: Target, io: Io, destructive: boolean): Promise<
 }
 
 /**
- * Before a clone from the snapshot: with `fresh`, refresh it from base first; without,
- * say so when base has data written since the snapshot was taken. Returns the
- * snapshot's freshness as the clone will see it (null when there is no snapshot yet —
- * the clone builds one from base).
+ * The state of the snapshot that a clone started at `startedAt` was made of. Up to date when the
+ * clone brought it up to date, whatever Postgres' write statistics say: they lag some seconds.
  */
-async function prepareSnapshot(target: Target, io: Io, fresh: boolean): Promise<SnapshotDataFreshness | null> {
-  if (fresh) {
-    await refreshSnapshot(target.ctx);
-    return readSnapshotDataFreshness(target.ctx.connector, target.naming);
-  }
+async function clonedSnapshot(target: Target, startedAt: number): Promise<SnapshotDataFreshness | null> {
   const freshness = await readSnapshotDataFreshness(target.ctx.connector, target.naming);
-  if (freshness?.state === "stale") {
-    const taken = freshness.snapshotAt === null ? "" : ` (taken ${formatAge(freshness.snapshotAt, Date.now())})`;
-    io.err(
-      `warning: base has ~${freshness.changedRows} rows written since the snapshot${taken} — ${target.dbName} will not have them. Pass --fresh to refresh the snapshot first.`
-    );
-  }
-  return freshness;
+  const updated = freshness?.snapshotAt && Date.parse(freshness.snapshotAt) >= startedAt;
+  return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
+}
+
+export interface BranchDb {
+  /** The other branches that have one, and a worktree. A worktree without a branch is there by its database's name. */
+  branches: string[];
+  dbName: string;
+  exists: boolean;
+  /** The primary checkout has the branch checked out: it works on the base. */
+  isPrimary: boolean;
+  /** Its worktree; null when that is gone. */
+  path: string | null;
 }
 
 /**
- * The database `--from <branch>` forks: that of the live worktree that has `branch` checked out — found by
- * its link, so it survives that worktree's earlier renames — else the one `branch` derives. Refuses a branch
- * without a database, saying which branches have one.
+ * The database of `branch`: that of the live worktree that has it checked out — found by its link, so
+ * it survives that worktree's earlier renames — else the one with that name, or the one `branch` derives.
+ * `own`: this worktree's.
  */
-async function branchDbName(context: CliContext, branch: string, own: string): Promise<string> {
+export async function findBranchDb(context: CliContext, branch: string, own?: string): Promise<BranchDb> {
   const [dbs, worktrees, localBranches] = await Promise.all([
     listWorktreeDbsWithMeta(context.ctx.connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     listLocalBranches(context.mainWorktreeRoot),
   ]);
-  const assigned = [...assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)];
-  const derived = devDbNameForBranch(branch, context.naming);
-  const dbName = assigned.find(([, worktree]) => worktree.branch === branch)?.[0] ?? derived;
-  if (dbs.some((db) => db.name === dbName)) {
+  const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
+  const has = (name: string): boolean => dbs.some((db) => db.name === name);
+  const dbName =
+    [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
+    (has(branch) ? branch : devDbNameForBranch(branch, context.naming));
+  // The names of two branches can make the same one.
+  const isOthers = dbName !== branch && ![null, undefined, branch].includes(assigned.get(dbName)?.branch);
+  return {
+    branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
+    dbName,
+    exists: has(dbName) && !isOthers,
+    isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain),
+    path: assigned.get(dbName)?.path ?? null,
+  };
+}
+
+/** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
+async function branchDbName(context: CliContext, branch: string, own: string): Promise<string> {
+  const { branches, dbName, exists, isPrimary } = await findBranchDb(context, branch, own);
+  if (exists) {
     return dbName;
   }
   const { baseDbName } = context.naming;
-  if (worktrees.some((worktree) => worktree.branch === branch && worktree.isMain)) {
+  if (isPrimary) {
     throw new RefusalError(
       `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`
     );
   }
   // Not the worktree's own: a database is not forked into itself.
-  const branches = assigned.flatMap(([name, worktree]) => (worktree.branch === null || name === own ? [] : [worktree.branch]));
   throw new RefusalError(
     `branch "${branch}" has no database to fork (${dbName} does not exist)\n${
       branches.length > 0 ? `Branches that have one: ${branches.join(", ")}` : "No branch has one yet"
@@ -423,7 +439,7 @@ async function currentWorktreeDb(
 /**
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
- * `--fresh` refreshes the snapshot from base before cloning it.
+ * `--fresh` rebuilds the snapshot in full first, where a clone copies only base's changed rows into it.
  */
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
   return withTarget(globals, io, async (target) => {
@@ -433,7 +449,6 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     if (from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
     }
-    let snapshot: SnapshotDataFreshness | null = null;
     // When it was there already, since when: `new` is run again to make sure, and has to say it made nothing.
     const existing = from === undefined ? (await readDbMetas(target.ctx.connector, [target.dbName])).get(target.dbName) : undefined;
     if (from !== undefined) {
@@ -442,10 +457,12 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
       if (opts.fresh) {
         throw new RefusalError(`${target.dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`);
       }
-    } else {
-      snapshot = await prepareSnapshot(target, io, Boolean(opts.fresh));
+    } else if (opts.fresh) {
+      await refreshSnapshot(target.ctx);
     }
+    const startedAt = Date.now();
     const result = await provision(target, io, false);
+    const snapshot = from === undefined && !existing ? await clonedSnapshot(target, startedAt) : null;
     const key = target.injection.key ?? "DATABASE_URL";
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = result.envFile && tilde(result.envFile, homedir());
@@ -542,7 +559,6 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
       }
       dbName = baseDbName;
       if (answer === "own") {
-        await prepareSnapshot(target, io, false);
         await provision(target, io, false);
         dbName = target.dbName;
       } else if (answer === "base") {
@@ -656,7 +672,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
   });
 }
 
-/** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: refreshed from base first). */
+/** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: rebuilt in full first). */
 export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {}): Promise<void> {
   return withTarget(globals, io, async (target) => {
     assertBranchWorktree(target);
@@ -667,8 +683,12 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
     if (!(await confirmed(globals, io, `This REPLACES database "${target.dbName}" with a fresh clone — its current data is lost.`))) {
       return;
     }
-    const snapshot = await prepareSnapshot(target, io, Boolean(opts.fresh));
+    if (opts.fresh) {
+      await refreshSnapshot(target.ctx);
+    }
+    const startedAt = Date.now();
     const result = await provision(target, io, true);
+    const snapshot = await clonedSnapshot(target, startedAt);
     print(globals, io, { ...result, snapshot }, `${result.name} reset`);
   });
 }
@@ -979,6 +999,8 @@ export interface LoadedTree {
   project: string;
   /** e.g. `localhost:5432  ·  PostgreSQL 18`. */
   server: string;
+  /** The databases without a row: old snapshots that branches began with. */
+  startCopies: StartCopyRow[];
   /** Every linked worktree, with the database it works on. */
   worktrees: WorktreeUse[];
 }
@@ -986,9 +1008,10 @@ export interface LoadedTree {
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const { connector } = context.ctx;
-  const [catalog, checkpoints, worktrees, major, localBranches, sharing] = await Promise.all([
+  const [catalog, checkpoints, starts, worktrees, major, localBranches, sharing] = await Promise.all([
     listDatabases(connector, context.naming),
     listCheckpoints(connector, context.naming),
+    listStartCopies(connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     serverMajorVersion(connector),
     listLocalBranches(context.mainWorktreeRoot),
@@ -1014,6 +1037,9 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     databases,
     worktrees: worktreeUses(worktrees, assignWorktreeDbs(worktrees, rows, context.naming, localBranches), sharing),
     project: basename(context.mainWorktreeRoot),
+    startCopies: await Promise.all(
+      starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
+    ),
     server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
 }
@@ -1021,7 +1047,7 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
 /** `tree` — every database of this project under the one it came from, and where its worktree is. */
 export function runTree(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { currentDb, databases, project, server, worktrees } = await loadTree(context);
+    const { currentDb, databases, project, server, startCopies, worktrees } = await loadTree(context);
     const human = renderTree(databases, {
       color: io.color,
       columns: io.columns,
@@ -1030,6 +1056,7 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
       now: Date.now(),
       project,
       server,
+      startCopies,
     });
     const here = databases.find((db) => db.current);
     const { baseDbName } = context.naming;
@@ -1039,7 +1066,7 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
       : `This worktree has no database of its own — \`branchkit new\` creates one, \`branchkit use-base\` keeps the shared ${baseDbName}.`;
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases.filter((db) => db.role !== "worktree").map(({ usesBase: _, ...db }) => db);
-    print(globals, io, { databases: listed, worktrees }, missing ? `${human}\n\n${note}` : human);
+    print(globals, io, { databases: listed, startCopies, worktrees }, missing ? `${human}\n\n${note}` : human);
   });
 }
 

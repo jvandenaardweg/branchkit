@@ -63,7 +63,7 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
 
   afterAll(async () => {
     await container?.stop();
-  });
+  }, 120_000);
 
   it(
     "survives a forced drop of the database it is idle on: only the next query fails",

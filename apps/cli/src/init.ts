@@ -11,7 +11,7 @@ import { homedir, userInfo } from "node:os";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { listCheckpoints, listManagedDbs } from "@branchkit/core/db-catalog";
+import { listCheckpoints, listManagedDbs, listStartCopies } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
@@ -432,7 +432,11 @@ class Setup {
         return null;
       }
       const connector = createConnector(from, { queryTimeoutMs: 5000 });
-      const [managed, checkpoints] = await Promise.all([listManagedDbs(connector, naming), listCheckpoints(connector, naming)]);
+      const [managed, checkpoints, startCopies] = await Promise.all([
+        listManagedDbs(connector, naming),
+        listCheckpoints(connector, naming),
+        listStartCopies(connector, naming),
+      ]);
       const names = [...managed.map((db) => db.name), ...checkpoints.map((checkpoint) => checkpoint.dbName)];
       const sizes = await Promise.all(names.map((name) => databaseSizeBytes(connector, name).catch(() => null)));
       const backups = managed.filter((db) => isBackupDbName(db.name, naming)).length;
@@ -440,10 +444,11 @@ class Setup {
       return leftBehindText({
         backups,
         // Everything else under the prefix: the snapshot's staging copy is counted with the branches it would serve.
-        branches: managed.length - backups - (snapshot ? 1 : 0),
+        branches: managed.length - backups - startCopies.length - (snapshot ? 1 : 0),
         bytes: sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0),
         checkpoints: checkpoints.length,
         snapshot: snapshot ? naming.snapshotDbName : null,
+        startCopies: startCopies.length,
       });
     } catch {
       // The old server is gone or refuses: nothing to count, and the switch is still theirs to make.
@@ -551,6 +556,7 @@ class Setup {
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
       injection: injectionFor(envFile, envKey),
+      merge: this.saved?.merge,
       pgBinDir,
       url: base.url,
     });
