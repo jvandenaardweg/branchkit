@@ -5,7 +5,7 @@ import { HomePage } from "../home/page";
 
 const TITLE = "Branchkit: database branching for your local Postgres";
 const DESCRIPTION =
-  "A free, open source command-line tool for your local Postgres. Any git worktree can have its own copy of the database, data included.";
+  "A free, open source command-line tool for your local Postgres. Any git worktree or branch can have its own copy of the database, data included.";
 
 /** Tells search engines the site's name, and which of the projects called Branchkit this one is. */
 const STRUCTURED_DATA = {

@@ -84,7 +84,7 @@ function Hero() {
           <span>
             A free, open source <span className="whole">command-line</span> tool for your local Postgres.
           </span>{" "}
-          <span>Any git worktree can have its own copy of the database, data included.</span>
+          <span>Any git worktree or branch can have its own copy of the database, data included.</span>
         </p>
         <div className="duo">
           <CopyButton kind="prompt">Copy install prompt</CopyButton>
@@ -138,7 +138,7 @@ function Problem() {
           All your branches run on the same one. Change a table on checkout, and search and emails can stop working.
         </Step>
         <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
-          Every worktree can have its own copy, with your data in it. Change what you like, the others keep running.
+          Every branch can have its own copy, with your data in it. Change what you like, the others keep working.
         </Step>
       </ul>
     </section>
@@ -157,7 +157,7 @@ function Start() {
           Once per repo. It finds your dev database and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
-          Run it in a git worktree to give it its own database, data included.
+          Run it in a worktree or on a branch to give it its own database, data included.
         </Card>
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on the branch’s database.
