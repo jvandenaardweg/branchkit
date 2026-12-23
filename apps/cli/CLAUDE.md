@@ -4,7 +4,7 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 
 ## Where things are
 
-- `program.ts`: the verbs and their options, and the exit codes. It imports a command only when it runs, so `--help` stays fast.
+- `program.ts`: the verbs and their options, and the one place that ends the program with an exit code. It imports a command only when it runs, so `--help` stays fast.
 - `commands/<verb>.ts`: one file per verb. It reads its options, asks, calls an action and prints. `commands/target.ts` has what most
   of them start with: the database this checkout uses. `commands/init/` is the guided setup, one file per part.
 - `actions/`: what changes something (create, reset, drop, promote, stay on the base, write the env file). The commands and the view
@@ -21,4 +21,6 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 ## Rules
 
 - Which database a checkout uses is decided in `@branchkit/node/checkout` and nowhere else.
+- With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked. "Reading the
+  result" in `skill/SKILL.md` has the keys of each command, and the integration tests fail when a result has others.
 - What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.
