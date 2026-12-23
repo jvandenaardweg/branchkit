@@ -1,27 +1,25 @@
 /** What a merge does, or did, as lines to read. */
 import type { Conflict, ConflictKind } from "@branchkit/node/merge/classify";
 import type { TablePlan } from "@branchkit/node/merge/plan";
+import type { MergeSide } from "@branchkit/node/merge/state";
 import { type HeldReference, type StayedRow, TAKEN } from "@branchkit/node/merge/stays";
 
 import { columnsBlock, escaped, flat, quoted, STYLE } from "./diff-lines";
 import { cut, type Paint, painter, table } from "./text-width";
 import { plural } from "./tree";
 
-/** The two databases of a merge, as `--take` calls them. */
-export type TakeSide = "base" | "branch";
-
 export interface MergeConflict {
   /** For a rule that would be broken: the columns it is about, their table, and the name of a CHECK. */
   because?: Conflict["because"];
   /** What can be given with `--take`. */
-  choices: TakeSide[];
+  choices: MergeSide[];
   key: string[];
   /** Seen from `from`, which is named first: `changed-deleted` was changed there, and deleted in `into`. */
   kind: ConflictKind;
   table: string;
   /** What it is called in `--take`, e.g. `orders:1`. */
   take: string;
-  taken: TakeSide | null;
+  taken: MergeSide | null;
   values: Array<{ base: string | null; branch: string | null; column: string; start: string | null }>;
 }
 
@@ -49,13 +47,16 @@ const count = (rows: number): string => rows.toLocaleString("en-US");
 const newRows = (rows: number): string => `${count(rows)} new ${rows === 1 ? "row stays" : "rows stay"}`;
 const rowName = ({ key, table: name }: { key: string[]; table: string }): string => escaped(`${name} ${key.join("/")}`);
 
-/** `lines` below `title`, and how many are left out. */
-function listed(title: string, lines: string[], total: number): string[] {
-  const left = total - lines.length;
-  return [title, ...lines.map((line) => `  ${line}`), ...(left > 0 ? [`  … and ${count(left)} more (--json lists them all)`] : [])];
-}
+const more = (left: number): string[] => (left > 0 ? [`  … and ${count(left)} more (--json lists them all)`] : []);
 
-const alignedRows = (rows: string[][]): string[] => (rows.length === 0 ? [] : table(rows).split("\n"));
+/** `rows` below `title`, with what `said` says of each. */
+function listed<T extends { key: string[]; table: string }>(rows: T[], title: string, said: (row: T) => string): string[] {
+  if (rows.length === 0) {
+    return [];
+  }
+  const lines = table(rows.slice(0, MAX_ROWS).map((row) => [rowName(row), said(row)])).split("\n");
+  return [title, ...lines.map((line) => `  ${line}`), ...more(rows.length - MAX_ROWS)];
+}
 
 /** What happened to a row on both sides, or which rule it would break. */
 function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): string {
@@ -129,13 +130,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
   const settled = conflicts.filter(({ taken }) => taken !== null);
   const parts = [
     changedTables(tables, paint),
-    settled.length === 0
-      ? []
-      : listed(
-          `${plural(settled.length, "conflict")} settled:`,
-          alignedRows(settled.slice(0, MAX_ROWS).map((conflict) => [rowName(conflict), `the ${conflict.taken as string} wins`])),
-          settled.length
-        ),
+    listed(settled, `${plural(settled.length, "conflict")} settled:`, ({ taken }) => `the ${taken as string} wins`),
     open.length === 0
       ? []
       : [
@@ -144,23 +139,19 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
             .slice(0, MAX_CONFLICTS)
             .flatMap((conflict) => ["", ...conflictLines(conflict, fromBranch, paint).map((line) => `  ${line}`)]),
           "",
-          ...(open.length > MAX_CONFLICTS ? [`  … and ${count(open.length - MAX_CONFLICTS)} more (--json lists them all)`] : []),
+          ...more(open.length - MAX_CONFLICTS),
           `  ${paint("dim", `For a whole table: --take ${quoted(`${open[0].table}=base`)}. For everything: --take base, or --take branch`)}`,
         ],
-    stayed.length === 0
-      ? []
-      : listed(
-          `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave the number to another row` : ""}`,
-          alignedRows(stayed.slice(0, MAX_ROWS).map((row) => [rowName(row), escaped(row.reason)])),
-          stayed.length
-        ),
-    heldBack.length === 0
-      ? []
-      : listed(
-          `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points" : "point"} where it did: the new row stays behind`,
-          alignedRows(heldBack.slice(0, MAX_ROWS).map((row) => [rowName(row), escaped(row.columns.join(", "))])),
-          heldBack.length
-        ),
+    listed(
+      stayed,
+      `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave the number to another row` : ""}`,
+      ({ reason }) => escaped(reason)
+    ),
+    listed(
+      heldBack,
+      `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points" : "point"} where it did: the new row stays behind`,
+      ({ columns }) => escaped(columns.join(", "))
+    ),
     warnings.map((warning) => paint("yellow", `warning: ${escaped(warning)}`)),
   ];
   return [title, ...parts.flatMap((lines) => (lines.length > 0 ? ["", ...lines] : []))];

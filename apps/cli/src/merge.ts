@@ -21,7 +21,7 @@ import { confirmed, findBranchDb, type Globals, hasOwnDb, type Io, noOwnDb, prin
 import { type CliContext, withContext } from "./context";
 import { compareMigrations } from "./diff";
 import { quoted } from "./diff-lines";
-import { changedTables, mergeLines, type MergeResult, type TakeSide } from "./merge-lines";
+import { changedTables, mergeLines, type MergeResult } from "./merge-lines";
 import { type MergeSettings, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 import { painter } from "./text-width";
 import { formatAge, plural, tilde } from "./tree";
@@ -36,11 +36,11 @@ export interface MergeOptions {
 
 /** What `--take` says: which side wins everywhere, in a table (`orders`) or in a row (`orders:1`). The closest one counts. */
 export interface Choices {
-  all: TakeSide | null;
-  named: Map<string, TakeSide>;
+  all: MergeSide | null;
+  named: Map<string, MergeSide>;
 }
 
-const isSide = (text: string): text is TakeSide => text === "base" || text === "branch";
+const isSide = (text: string): text is MergeSide => text === "base" || text === "branch";
 
 export function parseTake(typed: string[]): Choices {
   const choices: Choices = { all: null, named: new Map() };
@@ -172,7 +172,7 @@ function looseText({ column, direct, example, of, rows, table }: LooseId, into: 
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
 function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merged: boolean): MergeResult {
-  const [source, target]: TakeSide[] = from === "branch" ? ["branch", "base"] : ["base", "branch"];
+  const target: MergeSide = from === "branch" ? "base" : "branch";
   const into = target === "base" ? base : branchDb;
   return {
     conflicts: plan.conflicts.map((conflict) => ({
@@ -182,7 +182,7 @@ function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merg
       kind: conflict.kind,
       table: conflict.table,
       take: takeName(conflict),
-      taken: conflict.taken && (conflict.taken === "source" ? source : target),
+      taken: conflict.taken && (conflict.taken === "source" ? from : target),
       values: conflict.values.map((value) => ({
         base: from === "base" ? value.source : value.target,
         branch: from === "branch" ? value.source : value.target,
@@ -190,7 +190,7 @@ function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merg
         start: value.start,
       })),
     })),
-    from: source === "base" ? base : branchDb,
+    from: from === "base" ? base : branchDb,
     heldBack: plan.held,
     into,
     merged,
@@ -278,10 +278,9 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
     const dirs = branchPath === null ? [mainWorktreeRoot] : [branchPath, mainWorktreeRoot];
     await assertSameMigrations(context, place, dirs);
 
-    const source: TakeSide = from;
     const take: Take = (conflict) => {
       const side = choices.named.get(takeName(conflict)) ?? choices.named.get(conflict.table) ?? choices.all;
-      return side && (side === source ? "source" : "target");
+      return side && (side === from ? "source" : "target");
     };
     const show = (title: string, result: MergeResult): void =>
       print(globals, io, { ...result }, mergeLines(title, result, from === "branch", io.color).join("\n"));
@@ -302,7 +301,6 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         const planned = resultOf(plan, place, base, false);
         const { from: fromDb, into, tables } = planned;
         const title = painter(io.color)("bold", `${fromDb} into ${into}`);
-        const isOpen = planned.conflicts.some(({ taken }) => taken === null);
         const nothing = ({ heldBack, stayed }: MergeResult): string =>
           `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
         // Settling a conflict can change no row, and still says what the next merges do.
@@ -312,7 +310,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now`, planned);
           return 0;
         }
-        if (isOpen) {
+        if (planned.conflicts.some(({ taken }) => taken === null)) {
           show(`${title}: nothing is merged yet`, planned);
           return 2;
         }
