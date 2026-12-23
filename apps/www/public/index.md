@@ -2,10 +2,10 @@
 
 > Database branching for local Postgres. A command-line tool that gives any git worktree its own copy of your development database, data included.
 
-Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree can have its own database, cloned on the Postgres you already run (1.4 s for 412 MB on an Apple M5 Max with PostgreSQL 18).
+Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree can have its own database, cloned on the Postgres you already run.
 
 - No account, no telemetry. Free and open source, AGPL-3.0.
-- Works with any migration tool. For Prisma (7 and 8) and Drizzle it also shows whether each branch's migrations match the main checkout.
+- Works with any ORM or migration tool. For Prisma (7 and 8) and Drizzle it also shows whether each branch's migrations match the main checkout.
 - For local development, not for production databases.
 
 ## Requirements
@@ -55,10 +55,12 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit check` | Ask Postgres which database the running app uses |
 | `branchkit tree` | Every database, where it came from, and its migration state |
 | `branchkit reset` | Replace this database with a fresh copy |
+| `branchkit diff` | See what differs between this database and the shared one |
+| `branchkit promote` | Replace the shared database with this one. The old one is kept as a backup |
 | `branchkit rm` | Drop this worktree's database and its checkpoints |
 | `branchkit update` | Install the newest version |
 
-`checkpoint restore`, `reset` and `rm` replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
+`checkpoint restore`, `reset`, `promote` and `rm` replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
 
 ## More
 
