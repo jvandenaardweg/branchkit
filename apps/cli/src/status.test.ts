@@ -1,0 +1,113 @@
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
+import { describe, expect, it } from "vitest";
+
+import { type Status, statusLines } from "./status";
+
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+const DB = "shop_dev_feature_checkout";
+
+const own: Status = {
+  apps: { clients: [{ command: "node", connections: 2, databases: [DB], pid: 49_807 }], state: "ok", wrong: [] },
+  base: "shop_development",
+  branch: "feature/checkout",
+  checkpoints: [{ name: "before_migration", savedAt: "2026-12-23T11:46:00Z" }],
+  clonedAt: "2026-12-23T10:00:00Z",
+  database: DB,
+  from: "shop_snapshot",
+  migrations: {
+    ahead: ["20261220140000_add_coupons"],
+    aheadMergedUpstream: [],
+    behind: [],
+    behindOrigin: [],
+    guarded: true,
+    pending: [],
+    promotable: false,
+    state: "ahead",
+  },
+  state: "own",
+  worktree: "/code/shop-checkout",
+};
+/** A worktree without a database of its own has nothing to say about one. */
+const none: Status = {
+  ...own,
+  apps: { clients: [], state: "none", wrong: [] },
+  checkpoints: [],
+  clonedAt: null,
+  database: null,
+  from: null,
+  migrations: null,
+  state: "undecided",
+};
+
+const lines = (status: Status, branchDbs = 1): string[] =>
+  statusLines(status, { branchDbs, color: false, naming: defaultNamingForBase("shop_development"), now: NOW });
+/** What it says of the apps. */
+const app = (apps: Status["apps"]): string | undefined =>
+  lines({ ...own, apps })
+    .join("\n")
+    .match(/^ {2}App +(.*)$/m)?.[1];
+
+describe("statusLines", () => {
+  it("says what this worktree's own database is and how it is doing", () => {
+    expect(lines(own)).toEqual([
+      "This worktree has its own database: shop_dev_feature_checkout",
+      "",
+      "  Branch       feature/checkout",
+      "  Copied from  shop_development, 2h ago",
+      "  Migrations   ▲ 1 not on main",
+      "  App          ✓ node (pid 49807) uses shop_dev_feature_checkout",
+      "  Checkpoints  before_migration (14m ago)",
+      "",
+      "See what changed: branchkit diff",
+    ]);
+    expect(lines({ ...own, from: "shop_dev_api" }).join("\n")).toContain("Copied from  shop_dev_api, 2h ago");
+  });
+
+  it("says what to run without a database of its own", () => {
+    expect(
+      lines({ ...none, branch: null })
+        .join("\n")
+        .split("\n")
+    ).toEqual([
+      "This worktree has no database of its own yet",
+      "",
+      "  Branch  (detached)",
+      "  App     none connected",
+      "",
+      "Create one: branchkit new. Or keep the shared shop_development: branchkit use-base",
+    ]);
+    const shared = lines({ ...none, database: "shop_development", state: "base" });
+    expect([shared[0], shared.at(-1)]).toEqual([
+      "This worktree uses the shared database: shop_development",
+      "Give it its own database: branchkit new",
+    ]);
+  });
+
+  it("says in the primary checkout how many databases the branches have", () => {
+    const primary: Status = { ...none, branch: "main", database: "shop_development", state: "primary" };
+    expect(lines(primary, 3)).toEqual([
+      "This is the primary checkout, which works on the base database: shop_development",
+      "",
+      "  Branch    main",
+      "  App       none connected",
+      "  Branches  3 databases",
+      "",
+      "See them all: branchkit tree",
+    ]);
+    expect(lines(primary, 0).join("\n")).not.toContain("Branches");
+    expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new in it");
+  });
+
+  it("names the apps that are on another database, and says so when that can't be seen", () => {
+    const client = (pid: number, databases: string[] | null) => ({ command: "node", connections: 1, databases, pid });
+    const base = ["shop_development"];
+    expect(app({ clients: [client(1, base), client(2, [DB])], state: "wrong", wrong: base })).toBe(
+      `✗ node (pid 1) uses shop_development, not ${DB}: branchkit check`
+    );
+    expect(app({ clients: [1, 2, 3, 4, 5].map((pid) => client(pid, [DB])), state: "ok", wrong: [] })).toBe(
+      `✓ node (pid 1), node (pid 2), node (pid 3) and 2 more use ${DB}`
+    );
+    expect(app({ clients: [client(1, null)], state: "unknown", wrong: [] })).toContain("the server hides to which database");
+    expect(app(null)).toContain("not known");
+  });
+});

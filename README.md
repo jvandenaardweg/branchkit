@@ -56,6 +56,7 @@ A few more commands you will use:
 | `branchkit checkpoint save <name>` | Save the database before a risky change. |
 | `branchkit checkpoint restore <name>` | Go back to that save point. |
 | `branchkit new --from <branch>` | Start from another branch's database. |
+| `branchkit status` | See which database this worktree uses, what it was copied from, its migrations and its checkpoints. |
 | `branchkit check` | Ask Postgres which database your running app uses. |
 | `branchkit diff` | See how the branch's database differs from your base: which tables, then one table, then one row. |
 | `branchkit merge <branch>` | In your main checkout: bring what the branch changed into your base, and keep the rest. `branchkit merge main` in a worktree goes the other way. |

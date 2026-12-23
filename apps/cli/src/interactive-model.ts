@@ -71,7 +71,7 @@ export interface DetailInput {
   url: string;
 }
 
-const checkpointsOf = (dbs: TreeDb[], name: string): TreeDb[] => dbs.filter((db) => db.role === "checkpoint" && db.from === name);
+export const checkpointsOf = (dbs: TreeDb[], name: string): TreeDb[] => dbs.filter((db) => db.role === "checkpoint" && db.from === name);
 
 /** The panel's labels: every row shows all of them, in this order, so nothing moves as the selection does. */
 export const DETAIL_LABELS = ["URL", "Worktree", "Env file", "Origin", "Size", "Migrations", "Checkpoints"] as const;

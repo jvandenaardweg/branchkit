@@ -356,17 +356,22 @@ suite("standalone CLI against a real Postgres", () => {
       const choice = join(tmp, "choice");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "choice", choice]);
       const database = async (): Promise<unknown> => (await cli("env", "--worktree", choice)).json.database;
+      const status = async (): Promise<Record<string, unknown>> => (await cli("status", "--worktree", choice)).json;
 
+      // What `run` and `env` refuse to go on without, `status` just says.
+      expect(await status()).toMatchObject({ branch: "choice", database: null, state: "undecided" });
       const shared = await cli("use-base", "--worktree", choice);
       expect(shared.code, shared.err.join("\n")).toBe(0);
       expect(shared.json.name).toBe("e2e_app");
       expect(await database()).toBe("e2e_app");
+      expect(await status()).toMatchObject({ database: "e2e_app", from: null, state: "base" });
       const run = spawnCli(choice, ["run", "--", process.execPath, "-e", PRINT_ENV]);
       expect(JSON.parse(run.out)[0]).toBe(uriFor("e2e_app"));
       expect(await dbNames()).not.toContain(name);
 
       expect((await cli("new", "--worktree", choice)).code).toBe(0);
       expect(await database()).toBe(name);
+      expect(await status()).toMatchObject({ database: name, from: NAMING.snapshotDbName, state: "own" });
       expect(await cli("use-base", "--worktree", choice)).toMatchObject({ code: 2 });
 
       // Dropped: undecided again, not silently back on the earlier answer.
@@ -446,6 +451,11 @@ suite("standalone CLI against a real Postgres", () => {
 
         await start("e2e_app");
         expect(await check()).toMatchObject({ code: 1, expected: FEATURE_DB, state: "wrong", wrong: ["e2e_app"] });
+        // To `status` that is no failure.
+        expect(await cli("status", "--worktree", feature)).toMatchObject({
+          code: 0,
+          json: { apps: { state: "wrong", wrong: ["e2e_app"] } },
+        });
 
         await stop();
         await start(FEATURE_DB);
@@ -500,6 +510,27 @@ suite("standalone CLI against a real Postgres", () => {
       expect.objectContaining({ branch: "feature", checkpoints: ["before"], current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
       expect.objectContaining({ branch: "hotfix", checkpoints: [], current: false, from: FEATURE_DB, name: HOTFIX_DB }),
     ]);
+  });
+
+  it("status: says which database this checkout uses, with its checkpoints", async () => {
+    expect((await cli("status", "--worktree", feature)).json).toEqual({
+      apps: { clients: [], state: "none", wrong: [] },
+      base: "e2e_app",
+      branch: "feature",
+      checkpoints: [{ name: "before", savedAt: expect.any(String) }],
+      clonedAt: expect.any(String),
+      database: FEATURE_DB,
+      from: NAMING.snapshotDbName,
+      migrations: null,
+      state: "own",
+      worktree: feature,
+    });
+    expect((await cli("status", "--worktree", join(tmp, "repo"))).json).toMatchObject({
+      branch: "main",
+      checkpoints: [],
+      database: "e2e_app",
+      state: "primary",
+    });
   });
 
   it("tree: places every database under its source, with path, size and migration state", async () => {
@@ -969,6 +1000,50 @@ suite("standalone CLI against a real Postgres", () => {
     return { errors, frames };
   }
   const idle = (frame: string): boolean => !isLoading(frame);
+
+  it("status: refuses, as every command does, when it can't be told which of the worktree's databases is meant", async () => {
+    const switched = join(tmp, "switched");
+    const git = (...args: string[]): Buffer => execFileSync("git", ["-C", switched, ...args]);
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "one", switched]);
+    expect((await cli("new", "--worktree", switched)).code).toBe(0);
+    git("checkout", "-q", "-b", "two");
+    expect((await cli("status", "--worktree", switched)).json).toMatchObject({ branch: "two", database: null, state: "undecided" });
+    expect((await cli("new", "--worktree", switched)).code).toBe(0);
+    git("checkout", "-q", "--detach");
+
+    const status = await cli("status", "--worktree", switched);
+    expect(status).toMatchObject({ code: 2, err: [expect.stringContaining("is on a detached HEAD and has several databases")] });
+    expect(status.err).toEqual((await cli("check", "--worktree", switched)).err);
+
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", switched]);
+    execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "one", "two"]);
+    await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}one"`);
+    await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}two"`);
+  }, 60_000);
+
+  it("status: says so in both worktrees when their branches make the name of the same database", async () => {
+    const [one, two] = [join(tmp, "same-one"), join(tmp, "same-two")];
+    const git = (...args: string[]): Buffer => execFileSync("git", ["-C", join(tmp, "repo"), ...args]);
+    git("worktree", "add", "-q", "-b", "same/name", one);
+    git("worktree", "add", "-q", "-b", "same-name", two);
+    // Made by hand, so that it belongs to neither.
+    await sql("postgres", `CREATE DATABASE "${NAMING.devDbPrefix}same_name"`);
+    for (const [path, branch] of [
+      [one, "same/name"],
+      [two, "same-name"],
+    ]) {
+      expect((await cli("status", "--worktree", path)).json).toMatchObject({
+        branch,
+        database: `${NAMING.devDbPrefix}same_name`,
+        state: "own",
+      });
+    }
+    await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}same_name"`);
+    for (const path of [one, two]) {
+      git("worktree", "remove", "--force", path);
+    }
+    git("branch", "-q", "-D", "same/name", "same-name");
+  }, 60_000);
 
   it("interactive: refuses a reset once the worktree is on another branch, whose database is not the row's", async () => {
     await sql(HOTFIX_DB, "CREATE TABLE kept (id int)");

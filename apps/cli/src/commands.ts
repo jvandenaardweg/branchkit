@@ -629,6 +629,25 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   });
 }
 
+/** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
+export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
+  const { ctx, naming, worktreePath } = context;
+  const baseUrl = context.connectionStringForDb(naming.baseDbName);
+  const targets = connectionTargets(baseUrl);
+  const [sockets, backends] = await Promise.all([
+    listClientSockets(pgConnectionParams(baseUrl).port, targets !== null && isLocalTargets(targets)),
+    listBackends(ctx.connector),
+  ]);
+  return judge({
+    backends,
+    checkouts: [worktreePath, ...checkouts],
+    expected,
+    isProject: (database) => isProjectDb(naming, database),
+    sockets,
+    worktree: worktreePath,
+  });
+}
+
 const CHECK_INTERVAL_MS = 250;
 
 /**
@@ -638,10 +657,9 @@ const CHECK_INTERVAL_MS = 250;
  */
 export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { connector } = context.ctx;
     const { naming } = context;
     const { worktreePath: worktree } = context;
-    const worktrees = await listWorktreesWithTokens(context.mainWorktreeRoot);
+    const checkouts = (await listWorktreesWithTokens(context.mainWorktreeRoot)).map((entry) => entry.path);
     let expected = naming.baseDbName;
     if (!context.isPrimaryCheckout) {
       const match = await resolveOwnDb(context);
@@ -652,24 +670,8 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       }
       expected = chosen;
     }
-    const baseUrl = context.connectionStringForDb(naming.baseDbName);
-    const { port } = pgConnectionParams(baseUrl);
-    const targets = connectionTargets(baseUrl);
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
-    const look = async (): Promise<Verdict> => {
-      const [sockets, backends] = await Promise.all([
-        listClientSockets(port, targets !== null && isLocalTargets(targets)),
-        listBackends(connector),
-      ]);
-      return judge({
-        backends,
-        checkouts: [worktree, ...worktrees.map((entry) => entry.path)],
-        expected,
-        isProject: (database) => isProjectDb(naming, database),
-        sockets,
-        worktree,
-      });
-    };
+    const look = (): Promise<Verdict> => lookAtApps(context, expected, checkouts);
     const waitForApp = async (): Promise<Verdict> => {
       let seen = await look();
       while (seen.state === "none" && Date.now() < deadline) {
@@ -682,7 +684,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const settings = findEnvRefs(worktree, familyOf(baseUrl, naming))
+    const settings = findEnvRefs(worktree, familyOf(context.connectionStringForDb(naming.baseDbName), naming))
       .filter((ref) => ref.database !== expected)
       .map(({ database, file, key }) => ({ database, file, key }));
     const answer = {
@@ -1008,7 +1010,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
 }
 
 /** Fill in each worktree database's migration state, judged exactly as the desktop app judges it. */
-async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
+export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
   const { connector, migrations } = context.ctx;
   if (!migrations.guardsPromote) {
     return;
@@ -1069,15 +1071,13 @@ export interface LoadedTree {
   worktrees: WorktreeUse[];
 }
 
-/** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
-export async function loadTree(context: CliContext): Promise<LoadedTree> {
+/** The project's databases, each in its place: `tree` without what takes a look at each of them. */
+export async function placeTree(context: CliContext): Promise<Pick<LoadedTree, "currentDb" | "databases" | "worktrees">> {
   const { connector } = context.ctx;
-  const [catalog, checkpoints, starts, worktrees, major, localBranches, sharing] = await Promise.all([
+  const [catalog, checkpoints, worktrees, localBranches, sharing] = await Promise.all([
     listDatabases(connector, context.naming),
     listCheckpoints(connector, context.naming),
-    listStartCopies(connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
-    serverMajorVersion(connector),
     listLocalBranches(context.mainWorktreeRoot),
     worktreesOnBase(context.mainWorktreeRoot),
   ]);
@@ -1086,7 +1086,7 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const currentDb = await currentWorktreeDb(context, rows, linkContextOf(worktrees, localBranches));
   const databases = buildTree({
     catalog: rows,
-    checkpoints: await Promise.all(checkpoints.map(async (c) => ({ ...c, sizeBytes: await databaseSizeBytes(connector, c.dbName) }))),
+    checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
     currentDb,
     herePath: context.isPrimaryCheckout ? undefined : context.worktreePath,
     localBranches,
@@ -1094,12 +1094,33 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     sharing,
     worktrees,
   });
-  await Promise.all([assessBranches(context, databases), assessSnapshot(context, databases)]);
-  const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
   return {
     currentDb,
     databases,
     worktrees: worktreeUses(worktrees, assignWorktreeDbs(worktrees, rows, context.naming, localBranches), sharing),
+  };
+}
+
+/** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
+export async function loadTree(context: CliContext): Promise<LoadedTree> {
+  const { connector } = context.ctx;
+  const [placed, starts, major] = await Promise.all([
+    placeTree(context),
+    listStartCopies(connector, context.naming),
+    serverMajorVersion(connector),
+  ]);
+  const { databases } = placed;
+  const measure = async (db: TreeDb): Promise<void> => {
+    db.sizeBytes = await databaseSizeBytes(connector, db.name);
+  };
+  await Promise.all([
+    ...databases.filter((db) => db.role === "checkpoint").map(measure),
+    assessBranches(context, databases),
+    assessSnapshot(context, databases),
+  ]);
+  const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+  return {
+    ...placed,
     project: basename(context.mainWorktreeRoot),
     startCopies: await Promise.all(
       starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
