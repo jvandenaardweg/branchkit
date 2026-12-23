@@ -29,7 +29,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`skill`/`update`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`hook`/`skill`/`update`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
 | `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
@@ -85,7 +85,7 @@ tests.
 |---|---|---|
 | base | `app_development` | Authoritative live dev DB; source of truth for data. |
 | snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. The CLI brings it up to date before every clone. |
-| worktree | `app_dev_<branch-slug>` | Per-worktree clone (`CREATE DATABASE … TEMPLATE snapshot`). |
+| worktree | `app_dev_<branch-slug>` | Clone for a worktree, or for a branch in the primary checkout (`CREATE DATABASE … TEMPLATE snapshot`). |
 | backup | `app_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
 | start | `start_app_development_<id>` | An older snapshot, kept while a branch that began with its data exists. |
 
@@ -101,7 +101,8 @@ template to have zero active connections and the dev server is always connected 
   refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
   as last fetched — has migrations missing everywhere locally; the fix is pulling the main
   checkout), or has `pending` on-disk-but-unapplied migrations. Promote-safety is compared
-  against the **primary worktree**, not the process's cwd; origin state is resolved best-effort
+  against the **primary worktree**, not the process's cwd, and while that is on a branch with its own database, against
+  what is committed on the main branch; origin state is resolved best-effort
   by callers (`@branchkit/node/origin-migrations`) and its absence degrades to today's
   local-only behavior. The tool never fetches **implicitly** — origin state refreshes only via
   the per-project opt-in background fetch (configurable cadence), the manual Fetch now action, or the CLI's

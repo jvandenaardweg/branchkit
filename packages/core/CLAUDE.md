@@ -57,7 +57,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   never map a worktree to a database by `devDbNameForBranch` alone.
 - `branch-id.ts` — what the branch recorded on a database is called now (`branchNow`, `branchById`): the branch's id in
   the git config (`branch.<name>.branchkitid`, moved by `git branch -m`) matched against `worktreeBranchId` in the
-  provenance. Never compare `worktreeBranch` with a branch's name directly.
+  provenance. Never compare `worktreeBranch` with a branch's name directly. In the primary checkout, which has no token,
+  a branch has a database of its own once `branch.<name>.branchkitdb` names it, and its id is the token. `holdersOf` tells
+  that branch from one that only got the record from `git branch -c`.
 - `orphans.ts` — `judgeOrphans`, which databases may be dropped together without a look at each (the CLI's
   `prune`): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
   In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.

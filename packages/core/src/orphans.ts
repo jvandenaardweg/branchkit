@@ -115,8 +115,8 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
   const dbs = input.dbs.filter((db) => db.meta.shadowOf === undefined);
   const unused = unclaimed(
     dbs,
-    // The primary checkout works on the base, whatever its branch.
-    worktrees.filter((worktree) => worktree.folder === "there" && !worktree.isMain),
+    // Without a token the primary checkout works on the base, whatever its branch.
+    worktrees.filter((worktree) => worktree.folder === "there" && !(worktree.isMain && worktree.token === null)),
     input
   );
   const unrecorded = unclaimed(dbs, worktrees, input);

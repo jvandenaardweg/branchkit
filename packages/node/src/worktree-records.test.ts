@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { worktreeLinkAt } from "./worktree-link";
+import { readWorktreeIdentity, recordBranchDb, worktreeLinkAt } from "./worktree-link";
 import { listWorktreeRecords, worktreeStillAt } from "./worktree-records";
 
 let dir: string;
@@ -101,6 +101,14 @@ describe("listWorktreeRecords", () => {
       repo: null,
       worktrees: [{ branch: "main", folder: "there", isMain: true, path: repo, token: null }],
     });
+  });
+
+  it("has the primary checkout with the id of a branch that has a database of its own there", async () => {
+    git(repo, "switch", "-q", "-c", "feature");
+    await recordBranchDb(repo, "feature", [], "app_dev_feature");
+    const { token } = await readWorktreeIdentity(repo);
+
+    expect((await listWorktreeRecords(repo)).worktrees).toEqual([{ branch: "feature", folder: "there", isMain: true, path: repo, token }]);
   });
 
   it("follows a record with a relative path", async () => {

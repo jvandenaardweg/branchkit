@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_RECORD } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { judgeOrphans, type OrphanInput, type WorktreeRecord } from "./orphans";
 import { type DbWithMeta, SEVERAL_REPOS } from "./worktree-link";
@@ -144,8 +145,8 @@ describe("judgeOrphans", () => {
   it("leaves the database of a renamed branch to the worktree or the primary checkout that is on it", () => {
     const old = db("old", "a", { worktreeBranchId: "br_aaaaaaaaaaaa" });
     const localBranches = new Map([
-      ["login", ["br_aaaaaaaaaaaa"]],
-      ["main", []],
+      ["login", { ...NO_RECORD, ids: ["br_aaaaaaaaaaaa"] }],
+      ["main", NO_RECORD],
     ]);
 
     expect(judge([old], { localBranches, worktrees: [main, worktree("login")] })).toEqual({ orphans: [], skipped: [] });
@@ -153,6 +154,23 @@ describe("judgeOrphans", () => {
     expect(judge([old], { localBranches }).orphans).toEqual(["shop_dev_old"]);
     // A new branch with the old name still keeps it from being dropped.
     expect(judge([old], { localBranches, worktrees: [main, worktree("old")] })).toEqual({ orphans: [], skipped: [] });
+  });
+
+  it("leaves a branch its database from the primary checkout while the branch is there, whatever is checked out", () => {
+    const id = `br_aaaaaaaaaaaa@/code/shop/.git`;
+    const made = db("search", "a", { worktreeBranchId: id, worktreePath: "/code/shop", worktreeToken: id });
+    const record = { dbName: made.name, ids: [id], recordedAs: "search" };
+    const branches = (...names: string[]) => new Map(names.map((name) => [name, name === "main" ? NO_RECORD : record]));
+
+    expect(judge([made], { localBranches: branches("main", "search") })).toEqual({ orphans: [], skipped: [] });
+    expect(judge([made], { localBranches: branches("main", "find") })).toEqual({ orphans: [], skipped: [] });
+    expect(judge([made], { worktrees: [{ ...main, branch: "search", token: id }] })).toEqual({ orphans: [], skipped: [] });
+    expect(judge([made], { localBranches: branches("main") })).toEqual({ orphans: [made.name], skipped: [] });
+    // Two copies of a branch that is gone: one of them can be the one that uses it.
+    expect(judge([made], { localBranches: branches("copy", "copy-2") })).toEqual({ orphans: [], skipped: [] });
+    // Last used in a worktree that was removed: it is still what the branch has in the primary checkout.
+    const used = db("search", "a", { worktreeBranchId: id });
+    expect(judge([used], { localBranches: branches("main", "search") })).toEqual({ orphans: [], skipped: [] });
   });
 
   it("skips a pinned one and one that is in use", () => {

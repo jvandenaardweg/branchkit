@@ -268,6 +268,7 @@ export async function runAction(
         worktreePath,
         mainWorktreePath,
         defaultBranch: origin.defaultBranch,
+        mainBranch: origin.mainBranch,
         originMigrations: origin.migrations,
       });
       break;

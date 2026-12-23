@@ -10,6 +10,7 @@
  * token. The admin directory's NAME is not used — git reuses it after a removal.
  *
  * Without its worktree a database is its branch's, which has an id for the same reason (see branch-id.ts).
+ * In the primary checkout, which goes from branch to branch, that id takes the place of the token.
  *
  * Pure: the git and catalog reads live in `@branchkit/node/worktree-link`.
  */
@@ -43,13 +44,13 @@ export function isRepoId(value: string): boolean {
 export interface WorktreeIdentity {
   /** Checked-out branch, or the one being rebased; null on any other detached HEAD. */
   branch: string | null;
-  /** The primary checkout, which works on the base. */
+  /** The primary checkout, which works on the base while it has no token. */
   isPrimary?: boolean;
   /** The worktree's root directory. */
   path: string;
   /** The id of the clone it belongs to; null or absent when none was written yet. */
   repo?: string | null;
-  /** Its token; null when none was written yet. */
+  /** Its token; null when none was written yet. In the primary checkout the id of a branch that has a database of its own there. */
   token: string | null;
 }
 
@@ -62,13 +63,14 @@ export interface WorktreeLink {
   worktreeToken: string;
 }
 
-/** `branchId`: the id its branch carries, when it has one. */
+/** `branchId`: the id its branch carries, when it has one. In the primary checkout that is the token. */
 export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }, branchId?: string): WorktreeLink {
   const link: WorktreeLink = { worktreePath: identity.path, worktreeToken: identity.token };
+  const id = identity.isPrimary ? identity.token : branchId;
   if (identity.branch !== null) {
     link.worktreeBranch = identity.branch;
-    if (branchId) {
-      link.worktreeBranchId = branchId;
+    if (id) {
+      link.worktreeBranchId = id;
     }
   }
   if (identity.repo) {
@@ -198,8 +200,8 @@ export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBran
  *    first, else one whose recorded branch was renamed away (a branch switch is not a
  *    rename: the old branch keeps its database). Detached with the databases of several
  *    branches, it is refused: picking one could drop or reset the wrong branch's;
- * 2. the database that is the branch's by its id, whatever its name (never in the primary
- *    checkout, which works on the base), else the one with the name derived from the branch
+ * 2. the database that is the branch's by its id, whatever its name (not in the primary
+ *    checkout while it works on the base), else the one with the name derived from the branch
  *    (or, detached, from the worktree directory) — adopted when it is unlinked, or linked to a
  *    worktree that is gone or no longer on it;
  * 3. that same name, new.
@@ -221,7 +223,7 @@ export function matchWorktreeDb(
   const { token } = identity;
   const { localBranches } = context;
   const byId =
-    branchOverride === undefined && identity.branch !== null && !identity.isPrimary
+    branchOverride === undefined && identity.branch !== null && !(identity.isPrimary && token === null)
       ? dbOfBranch(identity.branch, dbs, localBranches)
       : undefined;
   if (branchOverride === undefined && token !== null) {
@@ -289,7 +291,7 @@ export function linkContextOf(worktrees: readonly ListedWorktree[], localBranche
 /**
  * Which existing database each live linked worktree has — `matchWorktreeDb` applied to
  * every worktree, for listings (tree, ls, the app's topology, the diffs). The primary
- * checkout works on base and is skipped; a worktree whose database does not exist yet,
+ * checkout is skipped while it works on base; a worktree whose database does not exist yet,
  * or whose derived name another worktree holds, has none.
  */
 export function assignWorktreeDbs<W extends ListedWorktree>(
@@ -301,7 +303,7 @@ export function assignWorktreeDbs<W extends ListedWorktree>(
   const context = linkContextOf(worktrees, localBranches);
   const byDb = new Map<string, W>();
   for (const worktree of worktrees) {
-    if (worktree.isMain) {
+    if (worktree.isMain && worktree.token === null) {
       continue;
     }
     let match: WorktreeDbMatch;

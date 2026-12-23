@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { branchById, branchNow, type LocalBranches } from "./branch-id";
+import { branchById, branchNow, branchOfPrimary, holdersOf, isOfPrimary, type LocalBranches } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { isRefusalError } from "./errors";
 import {
@@ -36,8 +36,11 @@ function db(name: string, meta: DbMeta = {}): DbWithMeta {
   return { meta, name };
 }
 
+/** Local branches with their ids, and the database one has in the primary checkout: recorded for `feature/a`. */
+const records = (branches: Array<[name: string, ids: string[], dbName?: string]>): LocalBranches =>
+  new Map(branches.map(([name, ids, dbName = null]) => [name, { dbName, ids, recordedAs: dbName && "feature/a" }]));
 /** Local branches without an id. */
-const named = (...names: string[]): LocalBranches => new Map(names.map((name) => [name, []]));
+const named = (...names: string[]): LocalBranches => records(names.map((name) => [name, []]));
 
 describe("isWorktreeToken", () => {
   it("accepts only the generated shape", () => {
@@ -219,7 +222,7 @@ describe("a branch's id", () => {
     db("app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: ID, worktreePath: "/w/a", worktreeToken: T1, ...meta });
   const context = (branches: Array<[string, string[]]>, live: Array<[string, string | null]> = []): LinkContext => ({
     liveWorktrees: new Map(live),
-    localBranches: new Map(branches),
+    localBranches: records(branches),
   });
   const renamed: Array<[string, string[]]> = [
     ["feature/a", []],
@@ -228,21 +231,68 @@ describe("a branch's id", () => {
 
   it("says what the recorded branch is called now", () => {
     const { meta } = old();
-    expect(branchNow(meta, new Map(renamed))).toBe("feature/login");
+    expect(branchNow(meta, records(renamed))).toBe("feature/login");
     // `git branch -c` copies the id: the recorded name goes first, and of several others none is the one.
     const copies: Array<[string, string[]]> = [
       ["copy", [ID]],
       ["feature/login", [ID]],
     ];
-    expect(branchNow(meta, new Map([...copies, ["feature/a", [ID]]]))).toBe("feature/a");
-    expect([branchNow(meta, new Map(copies)), branchById(meta, new Map(copies))]).toEqual(["feature/a", undefined]);
+    expect(branchNow(meta, records([...copies, ["feature/a", [ID]]]))).toBe("feature/a");
+    expect([branchNow(meta, records(copies)), branchById(meta, records(copies))]).toEqual(["feature/a", undefined]);
     // `git branch -M` over another branch leaves it the ids of both.
-    expect(branchNow(meta, new Map([["feature/login", ["br_bbbbbbbbbbbb", ID]]]))).toBe("feature/login");
+    expect(branchNow(meta, records([["feature/login", ["br_bbbbbbbbbbbb", ID]]]))).toBe("feature/login");
     // Deleted, unknown, or made before there were ids.
     expect(branchNow(meta, named("feature/a"))).toBe("feature/a");
     expect(branchNow(meta, undefined)).toBe("feature/a");
-    expect(branchNow({ worktreeBranch: "feature/a" }, new Map(renamed))).toBe("feature/a");
-    expect(branchNow({}, new Map(renamed))).toBeUndefined();
+    expect(branchNow({ worktreeBranch: "feature/a" }, records(renamed))).toBe("feature/a");
+    expect(branchNow({}, records(renamed))).toBeUndefined();
+  });
+
+  it("is the link of a branch's database in the primary checkout, which goes from branch to branch", () => {
+    const primary = (branch: string, token: string | null): WorktreeIdentity => ({ branch, isPrimary: true, path: "/repo", token });
+    const made = old({ worktreePath: "/repo", worktreeToken: ID });
+    expect(matchWorktreeDb(primary("feature/a", ID), [made], context([["feature/a", [ID]]]), NAMING)).toEqual({
+      dbName: "app_dev_feature_a",
+      kind: "linked",
+      renamedFrom: null,
+    });
+    expect(matchWorktreeDb(primary("feature/login", ID), [made], context(renamed), NAMING)).toMatchObject({ renamedFrom: "feature/a" });
+    // `git branch -c` copies the id, and the database stays the first one's.
+    const copied = context([
+      ["copy", [ID]],
+      ["feature/a", [ID]],
+    ]);
+    expect(matchWorktreeDb(primary("copy", ID), [made], copied, NAMING)).toEqual({ dbName: "app_dev_copy", kind: "new" });
+    // One that was made in a worktree goes along to the primary checkout, and back.
+    expect(matchWorktreeDb(primary("feature/a", ID), [old()], context([["feature/a", [ID]]]), NAMING)).toMatchObject({
+      dbName: "app_dev_feature_a",
+      kind: "adopted",
+    });
+    expect(matchWorktreeDb(wt("feature/a", T2), [made], context([["feature/a", [ID]]], [[T2, "feature/a"]]), NAMING)).toMatchObject({
+      dbName: "app_dev_feature_a",
+      kind: "adopted",
+    });
+
+    expect(isOfPrimary(made.meta)).toBe(true);
+    expect([isOfPrimary(old().meta), isOfPrimary({})]).toEqual([false, false]);
+  });
+
+  it("says which branch has a database in the primary checkout, by what the config has on the branch", () => {
+    const { meta, name } = old();
+    expect(branchOfPrimary(name, meta, records([["feature/login", [ID], name]]))).toBe("feature/login");
+    // Of two with the same record, one is a copy: the database goes with the branch it was recorded for.
+    const copies: Array<[string, string[], string]> = [
+      ["copy", [ID], name],
+      ["feature/a", [ID], name],
+    ];
+    expect(holdersOf(name, records(copies))).toEqual(["feature/a"]);
+    expect(branchOfPrimary(name, meta, records(copies))).toBe("feature/a");
+    // That one was renamed before: nothing tells which one it is.
+    const both = records([copies[0], ["feature/login", [ID], name]]);
+    expect(holdersOf(name, both)).toEqual(["copy", "feature/login"]);
+    expect(branchOfPrimary(name, meta, both)).toBe("copy");
+    expect(branchOfPrimary(name, { ...meta, worktreeBranch: "feature/login" }, both)).toBe("feature/login");
+    expect([branchOfPrimary(name, meta, records(renamed)), branchOfPrimary(name, meta, undefined)]).toEqual([undefined, undefined]);
   });
 
   it("finds the database of a renamed branch in a new worktree, whatever its name", () => {
@@ -322,7 +372,7 @@ describe("findOrphanDbNames with links", () => {
     const names = ["app_dev_feature_a", "app_dev_feature_a_shadow"];
     const links = {
       liveTokens: new Set<string>(),
-      localBranches: new Map([["feature/login", ["br_aaaaaaaaaaaa"]]]),
+      localBranches: records([["feature/login", ["br_aaaaaaaaaaaa"]]]),
       metas: new Map<string, DbMeta>([["app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: "br_aaaaaaaaaaaa" }]]),
     };
     expect(findOrphanDbNames(names, ["feature/login"], NAMING, links)).toEqual([]);
@@ -356,5 +406,12 @@ describe("assignWorktreeDbs", () => {
       ["app_dev_jordy_abc", "/w/a"],
       ["app_dev_legacy", "/w/b"],
     ]);
+  });
+
+  it("gives the primary checkout one only while it is on a branch that has its own there", () => {
+    const main = { branch: "feature/a", isMain: true, path: "/repo" };
+    const dbs = [db("app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: "br_a", worktreeToken: "br_a" })];
+    expect([...assignWorktreeDbs([{ ...main, token: null }], dbs, NAMING).keys()]).toEqual([]);
+    expect([...assignWorktreeDbs([{ ...main, token: "br_a" }], dbs, NAMING).keys()]).toEqual(["app_dev_feature_a"]);
   });
 });

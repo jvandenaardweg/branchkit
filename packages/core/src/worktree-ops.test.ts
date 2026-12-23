@@ -22,6 +22,7 @@ import {
   listWorktreeDbs,
   markWorktreeRemoved,
   parseDbMeta,
+  assertPromoteSafe,
   promoteWorktreeDb,
   purgeProjectDbs,
   readDbMeta,
@@ -1230,6 +1231,18 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/pending migration/);
+  });
+
+  it("goes by the main branch instead of the main checkout's files, when those are of the branch itself", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
+    const { ctx } = makeCtx(pg, adapter);
+    const opts = (...migrations: string[]) => ({ ...paths, mainBranch: { migrations, name: "trunk" }, worktreePath: "/main" });
+
+    await expect(promoteWorktreeDb(ctx, opts("m1"))).rejects.toThrow(/not on the branch trunk\. Merge first/);
+    await expect(promoteWorktreeDb(ctx, opts("m1", "m2", "m3"))).rejects.toThrow(/on the branch trunk but missing from "app_dev_wt_x"/);
+    await expect(assertPromoteSafe(ctx, opts("m1", "m2"))).resolves.toBeUndefined();
   });
 
   it("advises a pull instead of a merge when every ahead migration is already on origin", async () => {

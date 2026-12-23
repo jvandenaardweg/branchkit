@@ -10,18 +10,35 @@ import type { DbMeta } from "./db-meta";
 /** The variable in a branch's section of the git config. */
 export const BRANCH_ID_KEY = "branchkitid";
 
+/**
+ * The variable beside it, in a branch that has a database of its own in the primary checkout: `<database> <branch>`,
+ * with what the branch was called when that was recorded, since `git branch -c` copies the whole section.
+ */
+export const BRANCH_DB_KEY = "branchkitdb";
+
 export const isBranchId = (value: string): boolean => /^br_[a-z0-9]{12}$/.test(value);
 
-/**
- * The repo's local branches, each with its ids: `<id>@<shared git dir>`, since a copied repository has the same
- * config. None before a database was linked to it, and several after `git branch -M` over another branch: it gets
- * the ids of both.
- */
-export type LocalBranches = ReadonlyMap<string, readonly string[]>;
+/** What the git config has on a branch. */
+export interface BranchRecord {
+  /** The database recorded for the primary checkout, also on a copy of the branch it was made for: {@link holdersOf} tells. */
+  dbName: string | null;
+  /**
+   * `<id>@<shared git dir>`, since a copied repository has the same config. None before a database was linked to the
+   * branch, and several after `git branch -M` over another one: it gets the ids of both.
+   */
+  ids: readonly string[];
+  /** What the branch was called when `dbName` was recorded; null without one. */
+  recordedAs: string | null;
+}
+
+export const NO_RECORD: BranchRecord = { dbName: null, ids: [], recordedAs: null };
+
+/** The repo's local branches, by name. */
+export type LocalBranches = ReadonlyMap<string, BranchRecord>;
 
 /** The branches that carry `id`: none once its branch is deleted, and several after `git branch -c`. */
 export const carriersOf = (id: string, branches: LocalBranches): string[] =>
-  [...branches].flatMap(([name, ids]) => (ids.includes(id) ? [name] : []));
+  [...branches].flatMap(([name, { ids }]) => (ids.includes(id) ? [name] : []));
 
 /**
  * The existing branch that carries the id recorded in `meta`. `git branch -c` copies the id, so the recorded name
@@ -31,7 +48,7 @@ export function branchById({ worktreeBranch, worktreeBranchId: id }: DbMeta, bra
   if (worktreeBranch === undefined || id === undefined || branches === undefined) {
     return undefined;
   }
-  if (branches.get(worktreeBranch)?.includes(id)) {
+  if (branches.get(worktreeBranch)?.ids.includes(id)) {
     return worktreeBranch;
   }
   const carriers = carriersOf(id, branches);
@@ -48,9 +65,29 @@ export function ownBranchId(
   dbs: ReadonlyArray<{ meta: DbMeta; name: string }>,
   dbName: string
 ): string | undefined {
-  const ids = branches.get(branch) ?? [];
+  const ids = branches.get(branch)?.ids ?? [];
   const recorded = dbs.find((db) => db.name === dbName)?.meta.worktreeBranchId;
   return ids.find((id) => id === recorded) ?? ids.find((id) => carriersOf(id, branches).length === 1);
+}
+
+/** Whether a database was last used in the primary checkout: it is linked to the branch itself, by its id, and not to a worktree. */
+export const isOfPrimary = ({ worktreeBranchId, worktreeToken }: DbMeta): boolean =>
+  worktreeToken !== undefined && worktreeToken === worktreeBranchId;
+
+/**
+ * The branches that have the database `name` in the primary checkout: the one it was recorded for, and none that only got
+ * the record from `git branch -c`. Several when that one was renamed before it was copied, until a command is used on one.
+ */
+export function holdersOf(name: string, branches: LocalBranches): string[] {
+  const holders = [...branches].filter(([, { dbName }]) => dbName === name);
+  const own = holders.filter(([branch, { recordedAs }]) => recordedAs === branch);
+  return (own.length > 0 ? own : holders).map(([branch]) => branch);
+}
+
+/** The existing branch that has the database `name` in the primary checkout. It keeps it while another one is checked out there. */
+export function branchOfPrimary(name: string, meta: DbMeta, branches: LocalBranches | undefined): string | undefined {
+  const holders = branches === undefined ? [] : holdersOf(name, branches);
+  return holders.find((branch) => branch === branchById(meta, branches)) ?? holders.at(0);
 }
 
 /** What the branch recorded in `meta` is called now: the recorded name, unless its id says that it was renamed. */

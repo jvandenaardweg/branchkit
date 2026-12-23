@@ -465,6 +465,31 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 }
 
 /**
+ * The branch whose work the base database has, and the ref with it: origin's default one, else the HEAD of a bare
+ * repository or the name this machine or git itself gives a first branch. Null when there is no telling.
+ */
+export async function findMainBranch(repoDir: string): Promise<{ name: string; ref: string } | null> {
+  const isThere = async (ref: string): Promise<boolean> => (await resolveRefSha(repoDir, ref)) !== null;
+  const origin = await defaultBranchRef(repoDir);
+  if (origin !== null) {
+    const name = origin.replace(/^origin\//, "");
+    const ref = `refs/heads/${name}`;
+    return { name, ref: (await isThere(ref)) ? ref : origin };
+  }
+  const [bareHead, configured] = await Promise.all([
+    askGit(repoDir, "rev-parse", "--is-bare-repository", "--abbrev-ref", "HEAD"),
+    askGit(repoDir, "config", "init.defaultBranch"),
+  ]);
+  for (const name of [bareHead?.match(/^true\n(.+)/)?.[1], configured, "main", "master"]) {
+    const ref = `refs/heads/${name}`;
+    if (name && (await isThere(ref))) {
+      return { name, ref };
+    }
+  }
+  return null;
+}
+
+/**
  * Resolved commit SHA of `ref`, or null when it doesn't resolve. Deliberately uncached:
  * this IS the change detector for the ref-tree caches below — one cheap rev-parse per
  * poll tick replaces an ls-tree/show whose output only changes when the ref moves.
