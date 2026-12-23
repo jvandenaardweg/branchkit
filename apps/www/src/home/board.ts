@@ -33,6 +33,13 @@ export interface Tower {
   lid?: Lid;
 }
 
+/** What a line round a database has to follow. */
+interface Outline {
+  slip?: number;
+  change?: number;
+  lid?: boolean;
+}
+
 /** The plate with the branch sign. */
 export interface Lid {
   to: Skin;
@@ -69,6 +76,8 @@ const SLAB = 0.8;
 const GAP = 0.2;
 const PLATE = 0.3;
 const LAYER = 0.34;
+/** How far a slab that is out of line sticks out. */
+const SLIP = 0.45;
 /** What the picture spans, in units from the dev database, and the room for names above and below it in css pixels. */
 const SPAN = { x: 10.4, up: 4.7, down: 3.5 };
 const OVER = 40;
@@ -96,27 +105,41 @@ function context(canvas: HTMLCanvasElement) {
   return ctx;
 }
 
-/** Databases made of printed dots, on a floor of thin lines that fades out towards the edges. */
-export function createBoard(canvas: HTMLCanvasElement) {
-  const ctx = context(canvas);
-  /** One pixel per dot. */
+/**
+ * Databases made of printed dots, on a floor of thin lines that fades out towards the edges. The floor has
+ * its own canvas and is drawn once, and a database is only drawn again when it changes, so this also runs
+ * well without a graphics chip.
+ */
+export function createBoard(ground: HTMLCanvasElement, canvas: HTMLCanvasElement) {
+  const page = context(canvas);
+  const floor = context(ground);
+  /** One pixel per dot, and the same dots at full size. Both are as large as one database. */
   const small = context(document.createElement("canvas"));
   const dots = context(document.createElement("canvas"));
-  const floor = context(document.createElement("canvas"));
-  /** Lines and signs that go over the dots, drawn at the end of a frame. */
+  /** The databases as they were last drawn, by their place. */
+  const towers = new Map<string, { ctx: CanvasRenderingContext2D; key: string }>();
+  /** What this frame shows, and what the last one did. */
+  let frame: { key: string; draw: () => void }[] = [];
+  let shown = "";
+  /** Where the faces of a slab go: the database that is being drawn. */
+  let ctx = page;
+  /** Lines and signs that go over its dots. */
   let over: (() => void)[] = [];
   let dpr = 1;
   /** A dot is this many device pixels wide. Everything below is measured in dots. */
   let dot = 2;
   let unit = 1;
-  let columns = 0;
-  let rows = 0;
   let ox = 0;
   let oy = 0;
   let slab = 0;
   let gap = 0;
   let plate = 0;
   let layer = 0;
+  /** The corner and size of the database that is being drawn. */
+  let fromX = 0;
+  let fromY = 0;
+  let columns = 0;
+  let rows = 0;
   let image = new ImageData(1, 1);
   let px = new Uint32Array(1);
   let round: CanvasPattern | null = null;
@@ -128,6 +151,8 @@ export function createBoard(canvas: HTMLCanvasElement) {
     }
   };
   const width = () => 2 * even((SIDE * unit) / 2);
+  /** With everything a database can have: its slabs, a changed layer and a lid. */
+  const tallest = () => 3 * (slab + gap) + layer + gap + plate;
   const corner = ([a, b]: Spot): Spot => [even(a * unit) - width() / 2, even(b * unit) - width() / 2];
 
   function layout(w: number, h: number) {
@@ -136,24 +161,26 @@ export function createBoard(canvas: HTMLCanvasElement) {
     const size = Math.min((w - side * 2) / (SPAN.x * 2), (h - OVER - UNDER) / (SPAN.up + SPAN.down), 46);
     dot = Math.max(2, Math.round((size < 27 ? 2 : 3) * dpr));
     unit = (size * dpr) / dot;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    columns = Math.ceil(canvas.width / dot);
-    rows = Math.ceil(canvas.height / dot);
+    ground.width = Math.round(w * dpr);
+    ground.height = Math.round(h * dpr);
+    canvas.width = ground.width;
+    canvas.height = ground.height;
     ox = Math.round(((w / 2) * dpr) / dot);
     oy = Math.round((((h + OVER - UNDER) / 2) * dpr) / dot + ((SPAN.up - SPAN.down) / 2) * unit);
     slab = Math.round(unit * SLAB);
     gap = Math.max(2, Math.round(unit * GAP));
     plate = Math.max(3, Math.round(unit * PLATE));
     layer = Math.max(3, Math.round(unit * LAYER));
+    columns = 2 * width() + even(unit * SLIP) + 4;
+    rows = width() + tallest() + even(unit * SLIP) + 4;
     small.canvas.width = columns;
     small.canvas.height = rows;
+    dots.canvas.width = columns * dot;
+    dots.canvas.height = rows * dot;
     image = small.createImageData(columns, rows);
     px = new Uint32Array(image.data.buffer);
-    for (const { canvas: sheet } of [dots, floor]) {
-      sheet.width = canvas.width;
-      sheet.height = canvas.height;
-    }
+    towers.clear();
+    shown = "";
     const cell = context(document.createElement("canvas"));
     cell.canvas.width = dot;
     cell.canvas.height = dot;
@@ -185,8 +212,8 @@ export function createBoard(canvas: HTMLCanvasElement) {
     }
     floor.save();
     floor.globalCompositeOperation = "destination-in";
-    floor.translate(canvas.width / 2, canvas.height / 2);
-    floor.scale(Math.min(canvas.width * 0.56, unit * dot * 13), canvas.height * 0.56);
+    floor.translate(ground.width / 2, ground.height / 2);
+    floor.scale(Math.min(ground.width * 0.56, unit * dot * 13), ground.height * 0.56);
     floor.fillStyle = fade;
     floor.fillRect(-9, -9, 18, 18);
     floor.restore();
@@ -202,64 +229,57 @@ export function createBoard(canvas: HTMLCanvasElement) {
     }
   }
 
-  function begin() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(floor.canvas, 0, 0);
-    px.fill(0);
-    over = [];
-  }
-
-  function finish() {
-    small.putImageData(image, 0, 0);
-    dots.globalCompositeOperation = "copy";
-    dots.imageSmoothingEnabled = false;
-    dots.drawImage(small.canvas, 0, 0, columns * dot, rows * dot);
-    dots.globalCompositeOperation = "destination-in";
-    dots.fillStyle = round ?? "#000";
-    dots.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(dots.canvas, 0, 0);
-    for (const draw of over) {
-      draw();
+  /** Shows what was asked for since the last call, unless that is what is already there. */
+  function show() {
+    const key = frame.map((part) => part.key).join(",");
+    if (key !== shown) {
+      shown = key;
+      page.clearRect(0, 0, canvas.width, canvas.height);
+      for (const { draw } of frame) {
+        draw();
+      }
     }
+    frame = [];
   }
+  const ask = (key: unknown[], draw: () => void) => frame.push({ key: JSON.stringify(key), draw });
 
   /** A line along the floor through `way`, drawn up to `to` units from its start. */
-  function line(way: readonly Spot[], to: number, colour: string, wide: number, alpha = 1) {
-    let left = to * unit;
-    if (left <= 0 || alpha <= 0) {
+  function drawLine(way: readonly Spot[], to: number, colour: string, wide: number, alpha: number) {
+    let rest = to * unit;
+    if (rest <= 0 || alpha <= 0) {
       return;
     }
     const corners = way.map(([a, b]) => [even(a * unit), even(b * unit)]);
     const points = [at(corners[0][0], corners[0][1])];
-    for (let i = 1; i < corners.length && left > 0; i++) {
+    for (let i = 1; i < corners.length && rest > 0; i++) {
       const [[a, b], [c, d]] = [corners[i - 1], corners[i]];
       const length = Math.abs(c - a) + Math.abs(d - b);
-      const part = Math.min(1, left / length);
+      const part = Math.min(1, rest / length);
       points.push(at(a + (c - a) * part, b + (d - b) * part));
-      left -= length;
+      rest -= length;
     }
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = wide * dpr * Math.max(1, (unit * dot) / dpr / 25);
-    ctx.lineJoin = "miter";
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    plot(ctx, points);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+    page.globalAlpha = alpha;
+    page.strokeStyle = colour;
+    page.lineWidth = wide * dpr * Math.max(1, (unit * dot) / dpr / 25);
+    page.lineJoin = "miter";
+    page.lineCap = "butt";
+    page.beginPath();
+    plot(page, points);
+    page.stroke();
+    page.globalAlpha = 1;
   }
 
   /** One slab. `a`, `b` is its back corner, `z` how high it lies and `h` how thick it is. */
   function box(a: number, b: number, z: number, w: number, h: number, from: Skin, to = from, k = 0) {
     const [x, y] = at(a, b, z + h);
-    const right: Point = [x + w, y + w / 2];
+    const east: Point = [x + w, y + w / 2];
     const front: Point = [x, y + w];
-    const left: Point = [x - w, y + w / 2];
+    const west: Point = [x - w, y + w / 2];
     const down = ([p, q]: Point): Point => [p, q + h];
     const faces = [
-      [[x, y] as Point, right, front, left],
-      [left, front, down(front), down(left)],
-      [front, right, down(right), down(front)],
+      [[x, y] as Point, east, front, west],
+      [west, front, down(front), down(west)],
+      [front, east, down(east), down(front)],
     ];
     for (const [i, face] of faces.entries()) {
       ctx.fillStyle = mix(from.faces[i], to.faces[i], k);
@@ -271,13 +291,13 @@ export function createBoard(canvas: HTMLCanvasElement) {
     ctx.lineWidth = Math.max(1, dpr * 0.9);
     ctx.lineJoin = "round";
     ctx.beginPath();
-    plot(ctx, [left, [x, y], right, front, left, down(left), down(front), down(right), right]);
+    plot(ctx, [west, [x, y], east, front, west, down(west), down(front), down(east), east]);
     plot(ctx, [front, down(front)]);
     ctx.stroke();
 
     // The dots. A solid takes away the ones behind it, also along its edges.
-    for (let row = Math.max(0, Math.floor(y)); row <= Math.min(rows - 1, Math.ceil(y + w + h)); row++) {
-      for (let column = Math.max(0, x - w); column < Math.min(columns, x + w); column++) {
+    for (let row = Math.max(fromY, Math.floor(y)); row <= Math.min(fromY + rows - 1, Math.ceil(y + w + h)); row++) {
+      for (let column = Math.max(fromX, x - w); column < Math.min(fromX + columns, x + w); column++) {
         const dx = column + 0.5 - x;
         const dy = row + 0.5 - y;
         const slope = Math.abs(dx) / 2;
@@ -286,12 +306,12 @@ export function createBoard(canvas: HTMLCanvasElement) {
         if (dy < slope || v > h) {
           continue;
         }
-        const top = v <= 0;
-        const inside = top ? dy - slope > 1 && v < -1 : v > 1 && v < h - 1 && Math.abs(dx) > 0.5;
-        const face = top ? 0 : dx < 0 ? 1 : 2;
+        const above = v <= 0;
+        const inside = above ? dy - slope > 1 && v < -1 : v > 1 && v < h - 1 && Math.abs(dx) > 0.5;
+        const face = above ? 0 : dx < 0 ? 1 : 2;
         const tone = [1.12 - (0.34 * dy) / w, 1.2 - (0.5 * v) / h, 1.3 - (0.7 * v) / h][face];
         const now = k > threshold((column >> 1) + 5, (row >> 1) + 3) ? to : from;
-        px[row * columns + column] = inside && now.dense[face] * tone > threshold(column, row) ? now.dots[face] : 0;
+        px[(row - fromY) * columns + column - fromX] = inside && now.dense[face] * tone > threshold(column, row) ? now.dots[face] : 0;
       }
     }
   }
@@ -310,29 +330,27 @@ export function createBoard(canvas: HTMLCanvasElement) {
       covered ? [p(1, 1, 0), p(1, 1, h)] : [p(1, 1, 0), p(1, 1, h), p(0, 1, h)],
       covered ? [] : [p(1, 1, h), p(1, 0, h)],
     ];
-    over.push(() => {
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = wide * dpr;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      for (const path of paths) {
-        const lengths = path.slice(1).map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1]));
-        let left = k * lengths.reduce((sum, v) => sum + v, 0);
-        const points = path.slice(0, 1);
-        for (const [i, length] of lengths.entries()) {
-          if (left > 0) {
-            const part = Math.min(1, left / length);
-            points.push([path[i][0] + (path[i + 1][0] - path[i][0]) * part, path[i][1] + (path[i + 1][1] - path[i][1]) * part]);
-            left -= length;
-          }
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = wide * dpr;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const path of paths) {
+      const lengths = path.slice(1).map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1]));
+      let rest = k * lengths.reduce((sum, v) => sum + v, 0);
+      const points = path.slice(0, 1);
+      for (const [i, length] of lengths.entries()) {
+        if (rest > 0) {
+          const part = Math.min(1, rest / length);
+          points.push([path[i][0] + (path[i + 1][0] - path[i][0]) * part, path[i][1] + (path[i + 1][1] - path[i][1]) * part]);
+          rest -= length;
         }
-        plot(ctx, points);
       }
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    });
+      plot(ctx, points);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   /** The branch sign, flat on a lid. */
@@ -348,35 +366,33 @@ export function createBoard(canvas: HTMLCanvasElement) {
       ctx.closePath();
     };
     const size = unit * dot * SIDE;
-    over.push(() => {
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      // First a wider one in the colour of the lid, which keeps the dots off the sign.
-      for (const [paint, more] of [
-        [under, size * 0.09],
-        [colour, 0],
-      ] as const) {
-        ctx.strokeStyle = paint;
-        ctx.fillStyle = paint;
-        ctx.lineWidth = Math.max(1.5 * dpr, size * 0.042) + more;
-        ctx.beginPath();
-        ctx.moveTo(...p(0.24, 0.66));
-        ctx.lineTo(...p(0.76, 0.66));
-        ctx.moveTo(...p(0.34, 0.66));
-        ctx.bezierCurveTo(...p(0.52, 0.66), ...p(0.42, 0.3), ...p(0.62, 0.3));
-        ctx.lineTo(...p(0.76, 0.3));
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    // First a wider one in the colour of the lid, which keeps the dots off the sign.
+    for (const [paint, more] of [
+      [under, size * 0.09],
+      [colour, 0],
+    ] as const) {
+      ctx.strokeStyle = paint;
+      ctx.fillStyle = paint;
+      ctx.lineWidth = Math.max(1.5 * dpr, size * 0.042) + more;
+      ctx.beginPath();
+      ctx.moveTo(...p(0.24, 0.66));
+      ctx.lineTo(...p(0.76, 0.66));
+      ctx.moveTo(...p(0.34, 0.66));
+      ctx.bezierCurveTo(...p(0.52, 0.66), ...p(0.42, 0.3), ...p(0.62, 0.3));
+      ctx.lineTo(...p(0.76, 0.3));
+      ctx.stroke();
+      ctx.beginPath();
+      node(0.24, 0.66);
+      node(0.76, 0.66);
+      node(0.76, 0.3);
+      ctx.fill();
+      if (more) {
+        ctx.lineWidth = more;
         ctx.stroke();
-        ctx.beginPath();
-        node(0.24, 0.66);
-        node(0.76, 0.66);
-        node(0.76, 0.3);
-        ctx.fill();
-        if (more) {
-          ctx.lineWidth = more;
-          ctx.stroke();
-        }
       }
-    });
+    }
   }
 
   /** How thick a changed layer is by now, and how far it lifts what lies on it. */
@@ -386,7 +402,7 @@ export function createBoard(canvas: HTMLCanvasElement) {
   };
 
   /** A database of three slabs. A branch carries its plate as a lid: its own database comes up from under it. */
-  function tower(spot: Spot, { skin: from, to = from, k = [0, 0, 0], slip = 0, rise = 1, change = 0, lid }: Tower) {
+  function drawTower(spot: Spot, { skin: from, to = from, k = [0, 0, 0], slip = 0, rise = 1, change = 0, lid }: Tower) {
     const [a, b] = corner(spot);
     const w = width();
     const step = slab + gap;
@@ -412,7 +428,7 @@ export function createBoard(canvas: HTMLCanvasElement) {
         z += lift;
       }
       const low = Math.max(0, z);
-      const off = i === 1 ? even(slip * unit * 0.45) : 0;
+      const off = i === 1 ? even(slip * unit * SLIP) : 0;
       if (i) {
         core(z);
       }
@@ -426,31 +442,75 @@ export function createBoard(canvas: HTMLCanvasElement) {
       z += lift;
       core(z);
       box(a, b, z, w, plate, LID, lid.to, lid.k);
-      if (lid.edge) {
-        edges([a, b], z, plate, lid.edge.k, lid.edge.colour, 2.5, lid.edge.alpha);
-      }
-      sign([a, b], z + plate, lid.sign, mix(LID.faces[0], lid.to.faces[0], lid.k));
+      const { edge } = lid;
+      over.push(() => {
+        if (edge) {
+          edges([a, b], z, plate, edge.k, edge.colour, 2.5, edge.alpha);
+        }
+        sign([a, b], z + plate, lid.sign, mix(LID.faces[0], lid.to.faces[0], lid.k));
+      });
     }
+  }
+
+  /** Puts a database on the page. It is drawn again only when it changed. */
+  function putTower(spot: Spot, look: Tower) {
+    const [x, y] = at(...corner(spot));
+    fromX = x - width() - 2;
+    fromY = y - tallest() - 2;
+    const place = spot.join(",");
+    const key = JSON.stringify(look);
+    const known = towers.get(place) ?? { ctx: context(document.createElement("canvas")), key: "" };
+    if (known.key !== key) {
+      towers.set(place, known);
+      known.key = key;
+      ({ ctx } = known);
+      ctx.canvas.width = columns * dot;
+      ctx.canvas.height = rows * dot;
+      ctx.translate(-fromX * dot, -fromY * dot);
+      px.fill(0);
+      over = [];
+      drawTower(spot, look);
+      small.putImageData(image, 0, 0);
+      dots.globalCompositeOperation = "copy";
+      dots.imageSmoothingEnabled = false;
+      dots.drawImage(small.canvas, 0, 0, columns * dot, rows * dot);
+      dots.globalCompositeOperation = "destination-in";
+      dots.fillStyle = round ?? "#000";
+      dots.fillRect(0, 0, columns * dot, rows * dot);
+      ctx.drawImage(dots.canvas, fromX * dot, fromY * dot);
+      for (const draw of over) {
+        draw();
+      }
+      ctx = page;
+    }
+    page.drawImage(known.ctx.canvas, fromX * dot, fromY * dot);
   }
 
   /** The edges of a whole database, slab after slab. */
-  function outline(spot: Spot, k: number, colour: string, alpha: number, { slip = 0, change = 0, lid = false } = {}) {
+  function drawOutline(spot: Spot, k: number, colour: string, alpha: number, { slip = 0, change = 0, lid = false }: Outline) {
     const [a, b] = corner(spot);
     for (let i = 0; i < 3; i++) {
-      const top = i === 2 && !lid;
-      const off = i === 1 ? even(slip * unit * 0.45) : 0;
-      const z = i * (slab + gap) + (top ? thick(change).lift : 0);
-      edges([a + off, b], z, slab, clamp(k * 2 - i * 0.5), colour, 2, alpha, !top);
+      const last = i === 2 && !lid;
+      const off = i === 1 ? even(slip * unit * SLIP) : 0;
+      const z = i * (slab + gap) + (last ? thick(change).lift : 0);
+      edges([a + off, b], z, slab, clamp(k * 2 - i * 0.5), colour, 2, alpha, !last);
     }
   }
 
+  const line = (way: readonly Spot[], to: number, colour: string, wide: number, alpha = 1) => {
+    const length = way.slice(1).reduce((sum, [a, b], i) => sum + Math.abs(a - way[i][0]) + Math.abs(b - way[i][1]), 0);
+    const now = clamp(to / length) * length;
+    ask([way, now, colour, wide, alpha], () => drawLine(way, now, colour, wide, alpha));
+  };
+  const tower = (spot: Spot, look: Tower) => ask([spot, look], () => putTower(spot, look));
+  const outline = (spot: Spot, k: number, colour: string, alpha: number, look: Outline = {}) =>
+    ask([spot, k, colour, alpha, look], () => drawOutline(spot, k, colour, alpha, look));
   /** The edges of the changed layer that lies on `slabs` slabs. */
-  function outlineChange(spot: Spot, slabs: number, k: number, colour: string, alpha: number) {
-    edges(corner(spot), slabs * (slab + gap), layer, k, colour, 2, alpha, true);
-  }
+  const outlineChange = (spot: Spot, slabs: number, k: number, colour: string, alpha: number) =>
+    ask([spot, slabs, k, colour, alpha], () => edges(corner(spot), slabs * (slab + gap), layer, k, colour, 2, alpha, true));
 
   /** Where a spot is on the page, `z` units above the floor, in css pixels inside the picture. */
   const place = ([a, b]: Spot, z = 0): Point => at(a * unit, b * unit, z * unit).map((v) => (v * dot) / dpr) as Point;
 
-  return { layout, paintFloor, begin, finish, line, tower, outline, outlineChange, place };
+  return { layout, paintFloor, line, tower, outline, outlineChange, show, place };
 }

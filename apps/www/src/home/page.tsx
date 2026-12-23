@@ -102,6 +102,7 @@ function Problem() {
         <div className="st-pic" aria-hidden="true">
           <canvas />
           <canvas />
+          <canvas className="st-last" />
           <p className="st-tag">
             <span>Before</span>
             <span>After</span>

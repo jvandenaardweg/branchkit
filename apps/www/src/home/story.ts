@@ -134,19 +134,17 @@ const PICTURES = [shared, copies, apart, merged];
 export function startStory({ reduced, signal, isPaused, addScene }: Stage) {
   const box = $("#story");
   const pic = $(".st-pic", box);
-  const [canvas, last] = $$<HTMLCanvasElement>("canvas", pic);
+  const [floor, canvas, last] = $$<HTMLCanvasElement>("canvas", pic);
   const buttons = $$(".st-steps button", box);
   const fills = buttons.map((button) => $("i", button));
   const names = $$(".st-names li", pic);
-  const board = createBoard(canvas);
+  const board = createBoard(floor, canvas);
   /** The step that plays, and what the clock said when it began. Without motion it is the finished after. */
   let step = reduced ? 2 : 0;
   let since = reduced ? -doneAt(step) : 0;
   /** It waits on its first moment until the picture is really in view. */
   let waiting = !reduced;
-  /** What was drawn last: the step, and how far it was. */
   let shown = -1;
-  let at = -1;
 
   /** The last picture fades out over the new one. */
   const cut = () => {
@@ -168,7 +166,6 @@ export function startStory({ reduced, signal, isPaused, addScene }: Stage) {
   };
 
   const layout = () => {
-    at = -1;
     const [w, h] = [pic.clientWidth, pic.clientHeight];
     board.layout(w, h);
     const boxes = names.map((name, i) => {
@@ -195,10 +192,6 @@ export function startStory({ reduced, signal, isPaused, addScene }: Stage) {
       }
     }
     const t = clock - since;
-    if (step === shown && t === at) {
-      return;
-    }
-    at = t;
     if (step !== shown) {
       shown = step;
       box.dataset.step = String(step);
@@ -208,10 +201,8 @@ export function startStory({ reduced, signal, isPaused, addScene }: Stage) {
       }
     }
     fills[step].style.transform = `scaleX(${(t / STEPS[step]).toFixed(4)})`;
-    board.begin();
-    const words = PICTURES[step](board, t);
-    board.finish();
-    say(words);
+    say(PICTURES[step](board, t));
+    board.show();
   });
   // The names get their place once their font is there, so they never jump.
   document.fonts.ready.then(() => pic.classList.add("ready"));

@@ -190,7 +190,7 @@ h1 span { display: block; }
 .st-steps p span { display: block; margin-top: 2px; font-size: 16.5px; line-height: 1.4; color: #a5a49c; }
 .st-pic { grid-area: 1 / 2 / 3 / 3; position: relative; min-width: 0; }
 .st-pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.st-pic canvas + canvas { opacity: 0; pointer-events: none; }
+.st-last { opacity: 0; pointer-events: none; }
 .st-tag { position: absolute; left: 28px; top: 24px; display: grid; font-size: 22px; line-height: 1.2; letter-spacing: -.02em; }
 .st-tag span { grid-area: 1 / 1; opacity: 0; transition: opacity .4s; }
 .st[data-step="0"] .st-tag span:first-child, .st[data-step]:not([data-step="0"]) .st-tag span:last-child { opacity: 1; }
