@@ -27,6 +27,8 @@ import { interceptQueries } from "./testing/fake-pg";
 
 interface FakeTable {
   columns: string[];
+  /** The columns with JSON in them. */
+  json?: string[];
   pk: string[];
   ref: DataDiffTableRef;
   /** Column → text value (null for SQL NULL). */
@@ -92,11 +94,8 @@ class FakeDataPg implements PgConnector {
   }
 
   private sharedFromRow(sql: string): string[] {
-    const match = sql.match(/ROW\(([^)]*)\)/);
-    if (!match) {
-      return [];
-    }
-    return match[1].split(", ").map((quoted) => quoted.replaceAll('"', ""));
+    const [, row = ""] = sql.match(/ROW\((.*?)\)::text\)(?:,| AS)/) ?? [];
+    return [...row.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   }
 
   private run(db: string, sql: string, values?: unknown[]): { rows: Record<string, unknown>[] } {
@@ -111,7 +110,8 @@ class FakeDataPg implements PgConnector {
     }
     if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS tbl")) {
       const tables = this.dbs.get(db) ?? [];
-      const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : (t: FakeTable) => t.columns;
+      const columns = (t: FakeTable) => (sql.includes("'jsonb'::regtype") ? (t.json ?? []) : t.columns);
+      const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : columns;
       return { rows: tables.flatMap((t) => names(t).map((name) => ({ name, schema: t.ref.schema, tbl: t.ref.table }))) };
     }
     if (sql.startsWith("SELECT count(*)::text AS n")) {
@@ -123,7 +123,7 @@ class FakeDataPg implements PgConnector {
     if (sql.includes(" AS h FROM ")) {
       const table = this.table(db, sql);
       const shared = this.sharedFromRow(sql);
-      const limit = Number(sql.match(/LIMIT (\d+)$/)?.[1]);
+      const limit = Number(sql.match(/LIMIT (\d+)\)/)?.[1]);
       const cursor = sql.includes("WHERE") ? (values as string[]) : null;
       const sorted = [...table.rows].sort((a, b) => (pkGreater(pkOf(table, a), pkOf(table, b)) ? 1 : -1));
       const page = sorted.filter((row) => cursor === null || pkGreater(pkOf(table, row), cursor)).slice(0, limit);
@@ -183,24 +183,24 @@ describe("sharedColumns", () => {
 });
 
 describe("SQL builders", () => {
-  it("fingerprintSql hashes the shared columns, order-independently", () => {
-    expect(fingerprintSql(REF, ["id", "email"])).toBe(
+  it("fingerprintSql hashes the values, order-independently", () => {
+    expect(fingerprintSql(REF, ['"id"', '"email"'])).toBe(
       'SELECT count(*)::text AS n, coalesce(sum((\'x\' || substr(md5(ROW("id", "email")::text), 1, 16))::bit(64)::bigint), 0)::text AS fp' +
         ' FROM "public"."users"'
     );
   });
 
-  it("fingerprintSql with no shared columns degrades to a bare count", () => {
+  it("fingerprintSql with no values degrades to a bare count", () => {
     expect(fingerprintSql(REF, [])).toBe(`SELECT count(*)::text AS n, '0' AS fp FROM "public"."users"`);
   });
 
-  it("keysetPageSql pages by composite PK with a row-wise cursor", () => {
-    expect(keysetPageSql(REF, ["a", "b"], ["a", "b", "v"], true, 100)).toBe(
-      'SELECT "a"::text AS k0, "b"::text AS k1, md5(ROW("a", "b", "v")::text) AS h FROM "public"."users"' +
-        ' WHERE ("a", "b") > ($1, $2) ORDER BY "a", "b" LIMIT 100'
+  it("keysetPageSql pages by composite PK with a row-wise cursor, and hashes the rows of the page only", () => {
+    expect(keysetPageSql(REF, ["a", "b"], ['"a"', '"b"', '"v"'], true, 100)).toBe(
+      'SELECT "a"::text AS k0, "b"::text AS k1, md5(ROW("a", "b", "v")::text) AS h FROM' +
+        ' (SELECT * FROM "public"."users" WHERE ("a", "b") > ($1, $2) ORDER BY "a", "b" LIMIT 100) AS page ORDER BY "a", "b"'
     );
-    expect(keysetPageSql(REF, ["id"], ["id"], false, 5)).toBe(
-      'SELECT "id"::text AS k0, md5(ROW("id")::text) AS h FROM "public"."users" ORDER BY "id" LIMIT 5'
+    expect(keysetPageSql(REF, ["id"], ['"id"'], false, 5)).toBe(
+      'SELECT "id"::text AS k0, md5(ROW("id")::text) AS h FROM (SELECT * FROM "public"."users" ORDER BY "id" LIMIT 5) AS page ORDER BY "id"'
     );
   });
 
@@ -323,6 +323,30 @@ describe("computeDataDiff", () => {
     expect(summary.totals.tablesDiffering).toBe(0);
     expect(detail).toEqual({});
     expect(pg.sqlLog.some((entry) => entry.sql.includes(" AS h FROM "))).toBe(false);
+  });
+
+  it("does not hash a table twice when the number of rows already differs", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A"), userRow("2", "b@x.com", "B")]));
+    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "A")]));
+
+    const { summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables[0]).toMatchObject({ counts: { added: 0, changed: 0, removed: 1 }, rowCount: { base: 2, worktree: 1 } });
+    const hashing = pg.sqlLog.filter(({ sql }) => sql.includes("md5("));
+    expect(hashing).toHaveLength(2);
+    expect(hashing.every(({ sql }) => sql.includes(" AS h FROM "))).toBe(true);
+  });
+
+  it("hashes a JSON column by itself, on both sides also when only one has JSON in it", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "{}")]));
+    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "[]")], { json: ["name"] }));
+
+    const { summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables[0].counts).toEqual({ added: 0, changed: 1, removed: 0 });
+    const hashing = pg.sqlLog.filter(({ sql }) => sql.includes("md5("));
+    expect(hashing).toHaveLength(4);
+    expect(hashing.every(({ sql }) => sql.includes('ROW("id", "email", md5("name"::text))::text'))).toBe(true);
   });
 
   it("buckets added, changed, and removed rows with drill-down detail", async () => {
@@ -489,9 +513,9 @@ describe("computeDataDiff", () => {
     const pins = pg.sqlLog.filter((entry) => entry.sql.startsWith("SET "));
     expect(pins).toHaveLength(2);
     expect(pins[0].sql).toContain("; SET ");
-    // 3 catalog queries per side (tables, all columns, all PKs) — none per table.
+    // 4 catalog queries per side (tables, all columns, all PKs, JSON columns) — none per table.
     const catalog = pg.sqlLog.filter((entry) => entry.sql.startsWith("SELECT n.nspname AS schema"));
-    expect(catalog).toHaveLength(6);
+    expect(catalog).toHaveLength(8);
   });
 });
 
