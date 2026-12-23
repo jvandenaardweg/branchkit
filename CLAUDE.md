@@ -29,7 +29,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
 | `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
@@ -95,7 +95,7 @@ template to have zero active connections and the dev server is always connected 
 
 - **Never guess database names or reimplement migration logic in the app.** Import from
   `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in `branchkit-desktop` and the app** (`apps/cli` has no promote) via `assessMigrationStatus` (the
+- **Promote is guarded identically in `branchkit`, `branchkit-desktop` and the app** via `assessMigrationStatus` (the
   `none` adapter skips the guard with a "schema safety unverified" warning): it is
   refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
   as last fetched — has migrations missing everywhere locally; the fix is pulling the main

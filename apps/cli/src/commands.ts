@@ -19,6 +19,7 @@ import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, ty
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
+  assertPromoteSafe,
   dropCheckpoint,
   dropCheckpointsOf,
   dropWorktreeDb,
@@ -27,6 +28,8 @@ import {
   listCheckpoints,
   listWorktreeDbsWithMeta,
   parseDbMeta,
+  type PromoteRequest,
+  promoteWorktreeDb,
   readDbMetas,
   refreshSnapshot,
   restoreCheckpoint,
@@ -48,8 +51,9 @@ import {
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
+import { type BranchDiff, compareWithBase, diffLines, lostDataLine } from "./diff";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
-import { padEnd, textWidth } from "./text-width";
+import { table } from "./text-width";
 import { buildTree, formatAge, plural, renderTree, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
@@ -161,18 +165,6 @@ async function confirmed(globals: Globals, io: Io, prompt: string): Promise<bool
 
 function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
   io.out(globals.json ? JSON.stringify(result) : human);
-}
-
-function table(rows: string[][]): string {
-  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => textWidth(row[column]))));
-  return rows
-    .map((row) =>
-      row
-        .map((cell, column) => padEnd(cell, widths[column]))
-        .join("  ")
-        .trimEnd()
-    )
-    .join("\n");
 }
 
 /**
@@ -658,6 +650,112 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
     const snapshot = await prepareSnapshot(target, io, Boolean(opts.fresh));
     const result = await provision(target, io, true);
     print(globals, io, { ...result, snapshot }, `${result.name} reset`);
+  });
+}
+
+/** The promote of `source`, the database of the worktree at `worktreePath`, with what its guard needs to judge it. */
+export async function promoteRequest(context: CliContext, source: string, worktreePath: string): Promise<PromoteRequest> {
+  const { mainWorktreeRoot } = context;
+  const origin = await resolveOriginMigrations(context.ctx.migrations, mainWorktreeRoot);
+  return {
+    defaultBranch: origin.defaultBranch,
+    mainWorktreePath: mainWorktreeRoot,
+    originMigrations: origin.migrations,
+    source,
+    worktreePath,
+  };
+}
+
+/** A promote the guard allows, and what to show before asking for it. */
+export interface PromotePlan {
+  /** Null when the comparison failed; `notes` then says so. */
+  diff: BranchDiff | null;
+  /** What the user has to know beyond the comparison. */
+  notes: string[];
+  question: string;
+  request: PromoteRequest;
+}
+
+/**
+ * Judge a promote of `source`, the database of the worktree at `worktreePath`, as the desktop app does, and
+ * compare it with the base. Throws core's refusal when it is not allowed: before the comparison, which reads
+ * every table of both.
+ */
+export async function planPromote(
+  context: CliContext,
+  source: string,
+  worktreePath: string,
+  opts: { onCompare?: () => void; signal?: AbortSignal } = {}
+): Promise<PromotePlan> {
+  const { ctx, naming } = context;
+  const request = await promoteRequest(context, source, worktreePath);
+  await assertPromoteSafe(ctx, request);
+  opts.onCompare?.();
+  const notes: string[] = [];
+  // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
+  const diff = await compareWithBase(context, source, worktreePath, opts.signal).catch((error: unknown) => {
+    const why = error instanceof Error ? error.message : String(error);
+    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
+    return null;
+  });
+  if (!ctx.migrations.guardsPromote) {
+    notes.push("warning: no Prisma or Drizzle migrations found, so nothing checks that its schema fits the main checkout");
+  }
+  const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;
+  return { diff, notes, question, request };
+}
+
+/** Core's promote, which ctrl+c or a kill no longer ends once it replaces the base: the snapshot would keep the old data, unnoticed. A second one does. */
+async function promoteToTheEnd(ctx: WorktreeOpsContext, request: PromoteRequest, io: Io): Promise<string | null> {
+  const hold = (): void =>
+    io.err("finishing the promote first — press ctrl+c again to quit anyway, with the base and its snapshot out of step");
+  const onEvent: OnEvent = (event) => {
+    if (event.type === "step:start" && event.step === "replace-base") {
+      process.once("SIGINT", hold).once("SIGTERM", hold);
+    }
+    ctx.onEvent(event);
+  };
+  try {
+    return await promoteWorktreeDb({ ...ctx, onEvent }, request);
+  } finally {
+    process.off("SIGINT", hold).off("SIGTERM", hold);
+  }
+}
+
+/**
+ * `promote` — destructive: replace the base (and the snapshot) with a copy of this worktree's database.
+ * Core refuses it while the migrations are not in line with the main checkout, and backs the base up first.
+ * What it would lose is shown before it asks, and also when there is nobody to ask: an agent then has it to pass on.
+ */
+export function runPromote(globals: Globals, io: Io): Promise<void> {
+  return withTarget(globals, io, async (target) => {
+    assertBranchWorktree(target);
+    if (!(await hasOwnDb(target))) {
+      throw noOwnDb("promote");
+    }
+    const issue = target.toolsIssue();
+    if (issue !== null) {
+      throw new RefusalError(issue.message);
+    }
+    const { ctx, dbName, naming, worktreePath } = target;
+    const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath, {
+      onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
+    });
+    const shown = diff === null ? [] : [...diffLines(diff, io.color), "", lostDataLine(diff, io.color)];
+    for (const line of [...shown, ...notes]) {
+      io.err(line);
+    }
+    if (!(await confirmed(globals, io, question))) {
+      return;
+    }
+    const backup = await promoteToTheEnd(ctx, request, io);
+    const human = [
+      `promoted ${dbName} into ${naming.baseDbName}`,
+      ...(backup === null
+        ? []
+        : [`  the old ${naming.baseDbName} is kept as ${backup}`, "  To go back to it: run `branchkit`, select that backup and press r"]),
+    ];
+    print(globals, io, { backup, base: naming.baseDbName, diff, promoted: dbName }, human.join("\n"));
   });
 }
 

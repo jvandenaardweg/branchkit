@@ -25,6 +25,7 @@ import {
   type Scope,
   startActivity,
   touchedBy,
+  promoteLines,
   updateLines,
 } from "./interactive-model";
 import { buildTree, type TreeDb } from "./tree";
@@ -83,7 +84,7 @@ describe("actionsFor", () => {
   });
 
   it("offers the env file and reset only for a branch database with a worktree", () => {
-    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("c:copy e:env s:checkpoint r:reset p:pin d:drop");
+    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("c:copy e:env s:checkpoint r:reset b:promote p:pin d:drop");
     expect(keys(byName("shop_dev_old"), provisioned)).toBe("c:copy s:checkpoint p:pin d:drop");
   });
 
@@ -93,7 +94,7 @@ describe("actionsFor", () => {
 
   it("offers new and fork only to a linked worktree that has no database yet", () => {
     expect(canProvisionHere(dbs, fresh)).toBe(true);
-    expect(keys(byName("shop_dev_feature"), fresh)).toBe("c:copy e:env s:checkpoint f:fork r:reset p:pin d:drop n:new");
+    expect(keys(byName("shop_dev_feature"), fresh)).toBe("c:copy e:env s:checkpoint f:fork r:reset b:promote p:pin d:drop n:new");
     expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
@@ -503,6 +504,7 @@ describe("touchedBy", () => {
     expect(touched("restore", "ckpt_shop_dev_feature_before")).toEqual(["ckpt_shop_dev_feature_before", "shop_dev_feature"]);
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
+    expect(touched("promote", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development", "shop_snapshot"]);
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
   });
 
@@ -569,6 +571,18 @@ describe("failureText", () => {
     expect(failureText(new Error("refusing: pinned"), activity)).toBe("error: refusing: pinned");
   });
 
+  it("adds core's way back when a promote failed halfway", () => {
+    const activity = startActivity("promote to base: shop_dev_feature", 0);
+    applyEvent(activity, {
+      data: 'restore from "shop_development_bak_20261223060457".',
+      type: "error",
+    });
+
+    expect(failureText(new Error("connection lost"), activity)).toBe(
+      'error: connection lost — restore from "shop_development_bak_20261223060457".'
+    );
+  });
+
   it("hints at matching tools when newer pg_restore trips an older server", () => {
     const activity = startActivity("refresh from base: shop_snapshot", 0);
     applyEvent(activity, {
@@ -585,10 +599,10 @@ describe("toolsIssueText", () => {
     const issue = { install: "brew install postgresql@16", installed: [18, 19], message: "", serverMajor: 16 };
 
     expect(toolsIssueText(issue)).toBe(
-      "Postgres 16 client tools missing (only 18, 19 installed) — refresh and backup can't run. Press i to install them with Homebrew."
+      "Postgres 16 client tools missing (only 18, 19 installed) — refresh, backup and promote can't run. Press i to install them with Homebrew."
     );
     expect(toolsIssueText({ ...issue, install: null, installed: [] })).toBe(
-      "Postgres 16 client tools missing (none installed) — refresh and backup can't run. Install them, or set BRANCHKIT_PG_DIR."
+      "Postgres 16 client tools missing (none installed) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
   });
 });
@@ -603,5 +617,46 @@ describe("updateLines", () => {
     expect(lines.at(-3)).toBe(" …");
     expect(lines.at(-1)).toBe(" Install it now? [y/N]");
     expect(updateLines({ notes: [], version: "0.4.0" }, "0.3.1", false, 80, 10).at(-1)).toBe(" Install it now? [y/N]");
+  });
+});
+
+describe("promoteLines", () => {
+  const view = {
+    body: Array.from({ length: 30 }, (_, index) => `  table_${index}  1  -  -`),
+    notes: ["Data: 30 tables differ · 4 base rows will be lost"],
+    prompt: {
+      kind: "confirm" as const,
+      question: "This REPLACES shop_development with a copy of shop_dev_feature.",
+    },
+  };
+
+  it("keeps what is lost and the question on screen, however many tables differ", () => {
+    const lines = promoteLines(view, false, 100, 10);
+    expect(lines).toHaveLength(10);
+    expect(lines.slice(-4)).toEqual([
+      " …",
+      " ",
+      " Data: 30 tables differ · 4 base rows will be lost",
+      " This REPLACES shop_development with a copy of shop_dev_feature. [y/N]",
+    ]);
+  });
+
+  it("cuts notes that are taller than the screen, never the question", () => {
+    const notes = [`not counted: rows of ${Array.from({ length: 80 }, (_, index) => `some_table_${index}`).join(", ")}`];
+    for (const height of [24, 10, 3, 1]) {
+      const lines = promoteLines({ ...view, notes }, false, 80, height);
+      expect(lines.length).toBeLessThanOrEqual(height);
+      expect(lines.at(-1)).toContain("[y/N]");
+    }
+    expect(promoteLines({ ...view, notes }, false, 80, 10).at(-2)).toBe(" …");
+  });
+
+  it("asks nothing while there is no question", () => {
+    const prompt = { kind: "status" as const, text: "Press Esc to cancel.", tone: "info" as const };
+    expect(promoteLines({ body: ["Comparing…"], notes: [], prompt }, false, 100, 10)).toEqual([
+      " Comparing…",
+      " ",
+      " Press Esc to cancel.",
+    ]);
   });
 });

@@ -261,15 +261,45 @@ describe("dataDiffSummaryLine", () => {
   });
 
   it("reads green / amber / red by severity", () => {
-    expect(dataDiffSummaryLine(diff(0, 0))).toEqual({ lostRows: 0, text: "Data: identical to base", tone: "green" });
-    expect(dataDiffSummaryLine(diff(1, 0))).toEqual({ lostRows: 0, text: "Data: 1 table differs", tone: "amber" });
+    expect(dataDiffSummaryLine(diff(0, 0))).toEqual({ text: "Data: identical to base", tone: "green" });
+    expect(dataDiffSummaryLine(diff(1, 0))).toEqual({ text: "Data: 1 table differs", tone: "amber" });
     expect(dataDiffSummaryLine(diff(5, 300))).toEqual({
-      lostRows: 300,
       text: "Data: 5 tables differ · 300 base rows will be lost",
       tone: "red",
     });
     expect(dataDiffSummaryLine(diff(2, 1)).text).toBe("Data: 2 tables differ · 1 base row will be lost");
     expect(dataDiffSummaryLine(diff(2, 1234)).text).toBe("Data: 2 tables differ · 1,234 base rows will be lost");
+  });
+
+  const table = (name: string, fields: Partial<TableDataDiff>): TableDataDiff => ({
+    columnsOnlyInBase: [],
+    columnsOnlyInWorktree: [],
+    counts: null,
+    mode: "counts-only",
+    pk: null,
+    ref: { schema: "public", table: name },
+    rowCount: { base: 2, worktree: 2 },
+    status: "identical",
+    truncated: false,
+    ...fields,
+  });
+
+  it("never calls the data identical when the base has a column the worktree lacks", () => {
+    expect(dataDiffSummaryLine({ ...diff(0, 0), tables: [table("users", { columnsOnlyInBase: ["legacy"] })] })).toEqual({
+      text: "Data: rows match in the columns both have · base columns lost: users.legacy",
+      tone: "red",
+    });
+  });
+
+  it("names the tables whose rows could not be counted, instead of calling them safe", () => {
+    const tables = [
+      table("events", { ref: { schema: "log", table: "events" }, status: "differs" }),
+      table("visits", { status: "differs" }),
+    ];
+    expect(dataDiffSummaryLine({ ...diff(2, 0), tables })).toEqual({
+      text: "Data: 2 tables differ · not counted: rows of log.events, visits",
+      tone: "red",
+    });
   });
 });
 

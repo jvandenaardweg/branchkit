@@ -1,4 +1,4 @@
-import { dataDiffSummaryLine } from "@branchkit/core/promote-presentation";
+import { dataDiffSummaryLine, dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { Collapsible } from "@branchkit/ui/components/collapsible";
@@ -236,7 +236,7 @@ function DiffTableRow({
   table: TableDataDiff;
   worktreePath: string;
 }) {
-  const name = table.ref.schema === "public" ? table.ref.table : `${table.ref.schema}.${table.ref.table}`;
+  const name = dataDiffTableName(table.ref);
   const reason = countsOnlyReason(table);
   const drift =
     table.columnsOnlyInBase.length > 0 || table.columnsOnlyInWorktree.length > 0
