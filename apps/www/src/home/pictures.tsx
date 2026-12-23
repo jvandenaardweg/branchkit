@@ -222,6 +222,7 @@ const BRANCHES = [
   { name: "emails", has: 5, ring: "a", status: "1 pending", look: "amber" },
   { name: "invoices", has: 6, status: "1 not on main", look: "red" },
 ] as const;
+const STATUSES = `Migrations per branch. ${BRANCHES.map(({ name, status }) => `${name}: ${status}.`).join(" ")}`;
 
 function Migrations({
   size,
@@ -243,7 +244,7 @@ function Migrations({
   const wide = className === "wide";
   const start = wide ? column(0) - 60 : 0;
   return (
-    <Picture size={size} className={className}>
+    <Picture size={size} className={className} says={STATUSES}>
       <Dash d={columns.map((i) => `M${column(i)} ${row(0) - 34}V${size[1]}`).join("")} />
       {columns.map((i) => (
         <Label key={i} x={column(i)} y={row(0) - 46}>
@@ -466,8 +467,10 @@ const Split = ({ x, y }: { x: number; y: number }) => (
   </>
 );
 
+const ANSWERS = "The agent asks: which database? Branched is branchkit new. Shared is branchkit use-base.";
+
 const QuestionWide = () => (
-  <Picture size={[1240, 400]} className="wide">
+  <Picture size={[1240, 400]} className="wide" says={ANSWERS}>
     <Dash d="M0 200H124M900 0V54M900 154V246M900 346V400" />
     <Wire d="M236 200H560" ink="w" takes={0.6} light={0.4} />
     <Wire d="M560 200C705 200 682 296 850 296" ink="q" at={0.9} takes={0.7} />
@@ -498,7 +501,7 @@ const QuestionWide = () => (
 );
 
 const QuestionNarrow = () => (
-  <Picture size={[358, 440]} className="narrow">
+  <Picture size={[358, 440]} className="narrow" says={ANSWERS}>
     <Dash d="M179 0V22M0 64H137M0 314H46M138 314H220M312 314H358" />
     <Wire d="M179 106V172" ink="w" takes={0.3} />
     <Wire d="M179 172C179 230 266 203 266 268" ink="q" at={0.9} takes={0.6} />

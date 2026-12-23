@@ -18,15 +18,22 @@ export function Picture({
   size,
   className,
   playsNow,
+  says,
   children,
 }: {
   size: [number, number];
   className?: string;
   playsNow?: boolean;
+  /** For screen readers, when the picture tells something that the text next to it doesn't. */
+  says?: string;
   children: ReactNode;
 }) {
   return (
-    <svg className={names("pic", playsNow && "now", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
+    <svg
+      className={names("pic", playsNow && "now", className)}
+      viewBox={`0 0 ${size[0]} ${size[1]}`}
+      {...(says ? { role: "img", "aria-label": says } : { "aria-hidden": true })}
+    >
       {children}
     </svg>
   );
