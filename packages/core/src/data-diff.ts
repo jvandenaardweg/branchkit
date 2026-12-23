@@ -355,6 +355,9 @@ export async function pinSession(client: SqlClient): Promise<void> {
   // One multi-statement round trip (no params, so the simple query protocol
   // accepts it; every result is discarded anyway).
   await client.query(SESSION_GUCS.join("; "));
+  // Postgres then looks every second whether this process is still there. Without it, the query that ctrl+c
+  // leaves behind goes on to the end of its table. By itself, as Postgres 13 and some systems refuse it.
+  await client.query("SET client_connection_check_interval = 1000").catch(() => undefined);
 }
 
 async function listTables(client: SqlClient): Promise<DataDiffTableRef[]> {

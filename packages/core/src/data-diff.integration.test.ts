@@ -6,12 +6,13 @@
  * is skipped without it (the FakeDataPg unit tests remain the coverage floor).
  */
 import { execFileSync } from "node:child_process";
+import type { Socket } from "node:net";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, tableKey } from "./data-diff";
+import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, pinSession, tableKey } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { listDifferingRows, readRow } from "./table-rows";
 
@@ -246,6 +247,27 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       const controller = new AbortController();
       controller.abort();
       await expect(computeDataDiff(connector, BASE, WT, { signal: controller.signal })).rejects.toThrow("cancelled");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "leaves no query behind in Postgres when its process is gone",
+    async () => {
+      const client = new Client({ application_name: "gone", connectionString: container.getConnectionUri() });
+      client.on("error", () => undefined);
+      await client.connect();
+      await pinSession({ query: (text) => client.query(text) as unknown as Promise<{ rows: never[] }> });
+      const minutes = "SELECT count(md5(a::text || b)) FROM generate_series(1, 100000) a, generate_series(1, 100000) b";
+      const query = client.query(minutes).catch((error: Error) => error);
+      const running = async (): Promise<number> =>
+        (await run("postgres", "SELECT 1 FROM pg_stat_activity WHERE application_name = 'gone' AND state = 'active'")).length;
+      await expect.poll(running).toBe(1);
+
+      // What a process that is stopped does to its connection.
+      (client as unknown as { connection: { stream: Socket } }).connection.stream.destroy();
+      expect(await query).toBeInstanceOf(Error);
+      await expect.poll(running, { timeout: 10_000 }).toBe(0);
     },
     TIMEOUT
   );

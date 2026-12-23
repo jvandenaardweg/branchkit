@@ -165,7 +165,6 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
-    const status = (line: string | null): void => (globals.json ? undefined : io.status?.(line));
     const [found, localBranches] = await Promise.all([look(context), listLocalBranches(context.mainWorktreeRoot)]);
     const orphans = await Promise.all(
       found.orphans.map(async ({ meta, name }): Promise<Orphan> => ({
@@ -202,8 +201,11 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
     const dropped: Array<{ checkpoints: string[]; name: string }> = [];
     const failed: Array<{ error: string; name: string }> = [];
     const skipped = [...found.skipped];
+    let current = "";
+    io.err(`→ drop ${total}`);
+    io.loading?.(() => current);
     for (const [index, db] of found.orphans.entries()) {
-      status(`dropping ${index + 1} of ${orphans.length}: ${escaped(db.name)}`);
+      current = `${index + 1} of ${orphans.length}: ${escaped(db.name)}`;
       try {
         const change = changedSince(found, db, await look(context));
         if (change !== null) {
@@ -231,7 +233,7 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
       }
       dropped.push({ checkpoints, name: db.name });
     }
-    status(null);
+    io.loading?.(null);
 
     const late = skipped.slice(found.skipped.length);
     const human = [
