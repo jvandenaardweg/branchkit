@@ -194,12 +194,25 @@ function Start() {
   );
 }
 
-/** The ORMs whose migrations Branchkit can read. Add one here and the list grows by a line on phones. */
+/** The ORMs whose migrations Branchkit can read. They share one column, so another one needs no extra room on phones. */
 const ORMS = [
-  { name: "Prisma", logo: prisma, width: 24, height: 24 },
-  { name: "Drizzle", logo: drizzle, width: 40, height: 22 },
+  { name: "Prisma", logo: prisma, width: 28, height: 28 },
+  { name: "Drizzle", logo: drizzle, width: 44, height: 24 },
 ];
-const FEATURES = ["A database for every branch", "Checkpoints, forks and resets", "Your agent asks first"];
+const FEATURES = [
+  { name: "A database for every branch", other: true },
+  { name: "Checkpoints, forks and resets", other: true },
+  { name: "Your agent asks first", other: true },
+  { name: "Migration status", detail: "In sync, pending, or not on main.", other: false },
+];
+
+function Mark({ yes }: { yes: boolean }) {
+  return (
+    <svg className={yes ? "yes" : "no"} viewBox="0 0 24 24" role="img" aria-label={yes ? "Yes" : "No"}>
+      <path d={yes ? "m5 12.500 4.500 4.500L19 7.500" : "M7 12h10"} />
+    </svg>
+  );
+}
 
 function Orms() {
   return (
@@ -211,34 +224,34 @@ function Orms() {
       </div>
       <div className="cell">
         <table className="orms" aria-labelledby="h-orms">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">
+                <span className="orm-logos">
+                  {ORMS.map(({ name, logo, width, height }) => (
+                    <img key={name} src={logo} alt={name} title={name} width={width} height={height} />
+                  ))}
+                </span>
+              </th>
+              <th scope="col">Other</th>
+            </tr>
+          </thead>
           <tbody>
-            {FEATURES.map((name) => (
+            {FEATURES.map(({ name, detail, other }) => (
               <tr key={name}>
-                <th scope="row">{name}</th>
+                <th scope="row">
+                  {name}
+                  {detail && <span>{detail}</span>}
+                </th>
                 <td>
-                  <span className="orm">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="m5 12.500 4.500 4.500L19 7.500" />
-                    </svg>
-                    Every ORM
-                  </span>
+                  <Mark yes />
+                </td>
+                <td>
+                  <Mark yes={other} />
                 </td>
               </tr>
             ))}
-            <tr>
-              <th scope="row">
-                Migration status
-                <span>In sync, pending, or not on main.</span>
-              </th>
-              <td>
-                {ORMS.map(({ name, logo, width, height }) => (
-                  <span key={name} className="orm">
-                    <img src={logo} alt="" width={width} height={height} />
-                    {name}
-                  </span>
-                ))}
-              </td>
-            </tr>
           </tbody>
         </table>
       </div>
