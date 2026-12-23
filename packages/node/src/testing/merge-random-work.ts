@@ -9,7 +9,8 @@ export const RANDOM_SCHEMA = `
   CREATE TABLE countries (code text PRIMARY KEY, name text NOT NULL);
   CREATE TABLE teams (id serial PRIMARY KEY, name text NOT NULL UNIQUE, owner_id int, plan text DEFAULT 'free');
   CREATE TABLE users (id serial PRIMARY KEY, email text NOT NULL UNIQUE, name text, team_id int REFERENCES teams ON DELETE SET NULL,
-    country text REFERENCES countries ON UPDATE CASCADE, score float8, updated_at timestamptz NOT NULL DEFAULT '2026-01-01');
+    country text REFERENCES countries ON UPDATE CASCADE, score float8, updated_at timestamptz NOT NULL DEFAULT '2026-01-01',
+    CONSTRAINT no_empty_score CHECK (name <> 'N1' OR score <> 0));
   ALTER TABLE teams ADD CONSTRAINT teams_owner_fk FOREIGN KEY (owner_id) REFERENCES users ON DELETE SET NULL;
   CREATE TABLE profiles (id serial PRIMARY KEY, user_id int UNIQUE REFERENCES users ON DELETE SET NULL, bio text);
   CREATE TABLE products (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sku text UNIQUE, price numeric(10, 2), tags text[], meta jsonb, raw json, bin bytea);
@@ -32,6 +33,12 @@ export const RANDOM_SCHEMA = `
   CREATE TABLE events (id bigserial, day date NOT NULL, kind text, PRIMARY KEY (day, id)) PARTITION BY RANGE (day);
   CREATE TABLE events_a PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2026-07-01');
   CREATE TABLE events_b PARTITION OF events FOR VALUES FROM ('2026-07-01') TO ('2027-01-01');
+  CREATE SEQUENCE shared;
+  CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), title text);
+  CREATE TABLE bugs (id int PRIMARY KEY DEFAULT nextval('shared'), task_id int REFERENCES tasks ON DELETE CASCADE, title text);
+  CREATE TABLE people (id serial PRIMARY KEY, kind text NOT NULL, name text, UNIQUE (id, kind));
+  CREATE TABLE managers (id int PRIMARY KEY, kind text GENERATED ALWAYS AS ('manager'::text) STORED, note text,
+    code text GENERATED ALWAYS AS (upper(note)) STORED UNIQUE, FOREIGN KEY (id, kind) REFERENCES people (id, kind) ON DELETE CASCADE);
   CREATE TABLE audit (id serial PRIMARY KEY, what text);
   CREATE FUNCTION audit_order() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.audit (what) VALUES (TG_OP); RETURN NULL; END $$;
   CREATE TRIGGER orders_audit AFTER INSERT OR UPDATE OR DELETE ON orders FOR EACH ROW EXECUTE FUNCTION audit_order();
@@ -54,6 +61,10 @@ export const RANDOM_SCHEMA = `
   INSERT INTO clicks SELECT 1 + g % 5, 'click' FROM generate_series(1, 12) g;
   INSERT INTO "_PostToTag" SELECT g, 1 + g % 3 FROM generate_series(1, 8) g;
   INSERT INTO "Weird Table" SELECT 'Key ' || g, g FROM generate_series(1, 5) g;
+  INSERT INTO tasks (title) SELECT 'task ' || g FROM generate_series(1, 4) g;
+  INSERT INTO bugs (task_id, title) SELECT g, 'bug ' || g FROM generate_series(1, 4) g;
+  INSERT INTO people (kind, name) SELECT CASE WHEN g % 2 = 0 THEN 'manager' ELSE 'guest' END, 'p' || g FROM generate_series(1, 6) g;
+  INSERT INTO managers (id, note) SELECT id, 'm' || id FROM people WHERE id IN (2, 4);
   INSERT INTO log_lines SELECT '2026-01-01', 'line ' || (g % 4) FROM generate_series(1, 8) g;
   INSERT INTO events (day, kind) SELECT date '2026-05-01' + g * 20, 'k' || g FROM generate_series(1, 6) g;`;
 
@@ -77,11 +88,14 @@ export const ORACLE_SCHEMA: OracleSchema = {
     { child: "labelled", columns: ["order_id"], parent: "orders", parentColumns: ["id"] },
     { child: "labelled", columns: ["label"], parent: "labels", parentColumns: ["name"] },
     { child: "clicks", columns: ["order_id"], parent: "orders", parentColumns: ["id"] },
+    { child: "bugs", columns: ["task_id"], parent: "tasks", parentColumns: ["id"] },
+    { child: "managers", columns: ["id", "kind"], parent: "people", parentColumns: ["id", "kind"] },
   ],
   tables: [
     { columns: ["code", "name"], key: ["code"], name: "countries" },
     { columns: ["id", "name", "owner_id", "plan"], counted: counted("teams"), key: ["id"], name: "teams", uniques: [["name"]] },
     {
+      checks: [({ name, score }) => name !== "N1" || score !== "0"],
       columns: ["id", "email", "name", "team_id", "country", "score", "updated_at"],
       counted: counted("users"),
       key: ["id"],
@@ -104,6 +118,10 @@ export const ORACLE_SCHEMA: OracleSchema = {
     { columns: ["Mixed Key", "select"], key: ["Mixed Key"], name: "Weird Table" },
     { columns: ["at", "line"], key: [], name: "log_lines" },
     { columns: ["id", "day", "kind"], counted: counted("events"), key: ["day", "id"], name: "events" },
+    { columns: ["id", "title"], counted: { column: "id", sequence: "shared" }, key: ["id"], name: "tasks" },
+    { columns: ["id", "task_id", "title"], counted: { column: "id", sequence: "shared" }, key: ["id"], name: "bugs" },
+    { columns: ["id", "kind", "name"], counted: counted("people"), key: ["id"], name: "people", uniques: [["id", "kind"]] },
+    { columns: ["id", "kind", "note", "code"], key: ["id"], name: "managers", uniques: [["code"]] },
     { columns: ["id", "what"], counted: counted("audit"), key: ["id"], name: "audit" },
   ],
 };
@@ -142,6 +160,18 @@ export const RANDOM_WORK: ((r: Random) => string)[] = [
   (r) => `UPDATE users SET score = ${r.below(5)} / 7.0, team_id = ${newest("teams", r, 6)} WHERE id = ${1 + r.below(20)}`,
   (r) => `UPDATE users SET name = name WHERE id < ${r.below(10)}`,
   (r) => `DELETE FROM users WHERE id = ${1 + r.below(20)}`,
+  (r) => `INSERT INTO teams (id, name) VALUES (${6 + r.below(9)}, 't${r.below(8)}')`,
+  (r) => `INSERT INTO people (id, kind, name) VALUES (${10 + r.below(6)}, 'manager', 'h${r.below(3)}')`,
+  (r) => `INSERT INTO people (kind, name) VALUES ('${r.pick(["manager", "manager", "guest"])}', 'q${r.below(3)}')`,
+  (r) => `UPDATE people SET kind = '${r.pick(["manager", "guest"])}' WHERE id = ${1 + r.below(9)}`,
+  (r) => `DELETE FROM people WHERE id = ${1 + r.below(9)}`,
+  (r) =>
+    `INSERT INTO managers (id, note) SELECT id, 'm' || ${r.below(9)} FROM people WHERE kind = 'manager' ORDER BY id DESC OFFSET ${r.below(3)} LIMIT 1`,
+  (r) => `UPDATE managers SET note = '${r.pick(["m", "M"])}${r.below(9)}' WHERE id = ${1 + r.below(9)}`,
+  (r) => `INSERT INTO tasks (title) VALUES ('t${r.below(3)}')`,
+  (r) => `INSERT INTO bugs (task_id, title) VALUES (${newest("tasks", r, 4)}, 'b${r.below(3)}')`,
+  (r) => `UPDATE bugs SET task_id = ${newest("tasks", r, 3)} WHERE id = ${1 + r.below(12)}`,
+  (r) => `DELETE FROM tasks WHERE id = ${1 + r.below(12)}`,
   (r) => `INSERT INTO teams (name, owner_id) VALUES ('t${r.below(8)}', ${newest("users", r, 5)})`,
   (r) => `UPDATE teams SET owner_id = ${newest("users", r)}, plan = '${r.pick(["free", "pro", "max"])}' WHERE id = ${1 + r.below(7)}`,
   (r) => `DELETE FROM teams WHERE id = ${1 + r.below(7)}`,

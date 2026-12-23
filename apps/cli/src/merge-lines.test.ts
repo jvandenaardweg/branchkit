@@ -36,6 +36,9 @@ describe("mergeLines", () => {
     expect(says({ kind: "deleted-changed" }, false)).toBe("the base deleted it, the branch changed it");
     const because = { columns: ["email", "team"], table: "users" };
     expect(says({ because, kind: "duplicate" })).toBe("the base has another row with the same email, team");
+    expect(says({ because: { ...because, rule: "low_first" }, kind: "broken-check" })).toBe(
+      "merged with what the base has, it breaks the rule low_first"
+    );
     expect(says({ because, kind: "missing-parent" })).toBe("the base does not have the row that its email, team points at");
     expect(says({ because, kind: "still-used" })).toBe(
       "the branch deleted it, or changed its key, and users.email, team still points at it in the base"

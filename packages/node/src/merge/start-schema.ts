@@ -201,7 +201,7 @@ async function findOwnColumns(
     async function isOwn(table: Table, column: string): Promise<boolean> {
       const { rows } = await queryRow<{ rows: number }>(inStart, `SELECT count(*)::float8 AS rows FROM ${table.from}`);
       const isSampled = inGroups(groupSql(table, 2 ** Math.max(0, Math.ceil(Math.log2(rows / SAMPLE)))), ["0"]);
-      const read = { ...table, columns: [...table.key.map((key) => key.name), column] };
+      const read = { ...table, columns: [...table.key.map((key) => key.name), column], generated: [] };
       const copies = ["pg_temp.in_base", "pg_temp.in_branch"];
       await createRows(inStart, read, copies);
       for (const [copy, database] of [

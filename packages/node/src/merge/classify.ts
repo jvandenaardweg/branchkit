@@ -6,13 +6,15 @@ import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
 import { plain } from "./catalog";
-import type { Change } from "./changes";
+import { type Change, createRows } from "./changes";
 import { columnList, queryRows, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
 
 /** Whose version to use: the one of the database the changes come from, or go to. */
 export type Side = "source" | "target";
 
 export type ConflictKind =
+  /** The merged row breaks a CHECK. */
+  | "broken-check"
   /** Both added the row, with different values. */
   | "both-added"
   /** Both changed a column to different values. Without a key: one added, the other removed the same row. */
@@ -37,8 +39,8 @@ export interface ConflictingValue {
 }
 
 export interface Conflict {
-  /** For the last three kinds: the columns that the broken rule is about, and their table. */
-  because?: { columns: string[]; table: string };
+  /** For a broken rule: the columns that it is about, their table, and the name of a CHECK. */
+  because?: { columns: string[]; rule?: string; table: string };
   key: string[];
   kind: ConflictKind;
   /** Only the target's version can be used: the other one would break a rule, or can't be told apart. */
@@ -218,22 +220,22 @@ export async function settle(target: Client, { after, merged, table }: Change, n
 
 /** Fills `gone` and `added`: the rows to take out of the target and to put in. */
 export async function planRows(target: Client, { added, after, gone, merged, table }: Change): Promise<void> {
-  const { columns, from, key } = table;
+  const { columns, from, generated, key } = table;
+  const all = columnList([...columns, ...generated], "t");
+  await createRows(target, table, [added]);
+  await target.query(`ALTER TABLE ${added} ADD COLUMN ${NUMBER} int`);
+  const add = `INSERT INTO ${added} (${columnList([...columns, NUMBER])})`;
   if (key.length > 0) {
     await target.query(
-      `CREATE TEMP TABLE ${gone} AS SELECT ${columnList(columns, "t")}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${sameKey("t", "m", key)}
+      `CREATE TEMP TABLE ${gone} AS SELECT ${all}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${sameKey("t", "m", key)}
         WHERE m.${ACTION} IN ('update', 'delete')`
     );
-    await target.query(
-      `CREATE TEMP TABLE ${added} AS SELECT ${columnList(columns)}, ${NUMBER} FROM ${merged} WHERE ${ACTION} IN ('insert', 'update')`
-    );
+    await target.query(`${add} SELECT ${columnList(columns)}, ${NUMBER} FROM ${merged} WHERE ${ACTION} IN ('insert', 'update')`);
   } else {
     // All rows with a content of which the number changes, and as many as there should be.
     const changes = `m.wanted <> m.target AND m.content = ${rowText("t", table)}`;
-    await target.query(
-      `CREATE TEMP TABLE ${gone} AS SELECT ${columnList(columns, "t")}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${changes}`
-    );
-    await target.query(`CREATE TEMP TABLE ${added} AS SELECT ${columnList(columns, "t")}, t.${NUMBER} FROM (
+    await target.query(`CREATE TEMP TABLE ${gone} AS SELECT ${all}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${changes}`);
+    await target.query(`${add} SELECT ${columnList(columns, "t")}, t.${NUMBER} FROM (
         SELECT DISTINCT ON (m.${NUMBER}) ${columnList(columns, "t")}, m.${NUMBER}, m.wanted FROM ${after} t JOIN ${merged} m ON ${changes}
       ) t CROSS JOIN LATERAL generate_series(1, t.wanted)`);
   }

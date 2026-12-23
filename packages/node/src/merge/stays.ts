@@ -8,7 +8,7 @@
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
-import { type Counted, plain, type Table } from "./catalog";
+import { type Catalog, type Counted, plain, type Table } from "./catalog";
 import { type Change, dropUnchanged, type Loader } from "./changes";
 import { queryRows, rowKey, rowOrder, rowText, sameKey, sameRow, sameValue } from "./session";
 import type { RowId } from "./state";
@@ -93,13 +93,36 @@ function isTaken(table: Table, counted: Counted, target: Client): string {
       OR EXISTS (SELECT FROM ${table.from} t WHERE t.${column} = a.${column})))`;
 }
 
+/** Whether a counter that is at `last` gave out the number `id`. It is null before its first number. */
+const isGiven = (id: string, last: string | null, down: boolean): boolean =>
+  last !== null && (down ? BigInt(id) >= BigInt(last) : BigInt(id) <= BigInt(last));
+
+/** Where the counters of the tables in `changes` are, per table. `catalog` is that of the database of `client`. */
+export async function readCounters(client: Client, { tables }: Catalog, changes: Iterable<string>): Promise<Map<string, string | null>> {
+  const counters = new Map<string, string | null>();
+  for (const name of changes) {
+    const counted = tables.get(name)?.counted;
+    if (counted) {
+      const [counter] = await queryRows<{ last: string }>(
+        client,
+        `SELECT last_value::text AS last FROM ${counted.sequence} WHERE is_called`
+      );
+      counters.set(name, counter?.last ?? null);
+    }
+  }
+  return counters;
+}
+
 /**
  * Moves the target's counters past the numbers of the new rows that can come over, so that no app
  * gets one of them in the meantime, and returns those numbers. A counter does not go back when
  * a transaction is undone, so they have to be remembered whatever happens next.
+ *
+ * `given`: where the source's counters are. A number past it was written by hand, and does not pull the target's along.
  */
-export async function reserveIds(target: Client, changes: Iterable<Change>): Promise<RowId[]> {
-  const reserved: RowId[] = [];
+export async function reserveIds(target: Client, changes: Iterable<Change>, given: Map<string, string | null>): Promise<RowId[]> {
+  // Everything that is free is found before a counter moves: two tables can have the same one.
+  const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }>();
   for (const { after, table } of changes) {
     const { counted } = table;
     if (counted === null) {
@@ -112,9 +135,14 @@ export async function reserveIds(target: Client, changes: Iterable<Change>): Pro
         WHERE a.${IS_NEW} AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} AND NOT ${isTaken(table, counted, target)}
         GROUP BY a.${column}`
     );
-    if (free.length === 0) {
-      continue;
-    }
+    const last = given.get(table.name) ?? null;
+    const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), table: table.name }));
+    found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
+  }
+
+  const reserved: RowId[] = [];
+  for (const [sequence, { down, rows }] of found) {
+    const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
     // One statement asks where the counter is and moves it: between two, an app could take a number unseen.
     const [counter] = await queryRows<{ last: string | null }>(
       target,
@@ -122,11 +150,13 @@ export async function reserveIds(target: Client, changes: Iterable<Change>): Pro
         CASE WHEN f.id ${down ? "<" : ">"} s.last_value OR (f.id = s.last_value AND NOT s.is_called)
           THEN setval(${target.escapeLiteral(sequence)}::regclass, f.id) END
         FROM ${sequence} s, (SELECT ${down ? "min" : "max"}(id) AS id FROM unnest($1::bigint[]) AS u(id)) f`,
-      [free.map(({ id }) => id)]
+      [numbers]
     );
-    const last = counter.last === null ? null : BigInt(counter.last);
-    const isFree = (id: string): boolean => last === null || (down ? BigInt(id) < last : BigInt(id) > last);
-    reserved.push(...free.filter(({ id, identical }) => identical || isFree(id)).map(({ id }) => ({ id, table: table.name })));
+    reserved.push(
+      ...rows
+        .filter(({ byHand, id, identical }) => identical || !(byHand || isGiven(id, counter.last, down)))
+        .map(({ id, table }) => ({ id, table }))
+    );
   }
   await addOwnIds(target, reserved);
   return reserved;
@@ -201,16 +231,33 @@ export async function leaveBehind(
         `${table.label} ${lost[0].key.join("/")} got another key, and points at a row of ${pair.parent.table.label} that can't come over. Undo one of the two first`
       );
     }
-    const { rows } = await target.query<{ key: string[] }>(
-      `UPDATE ${after} a SET ${link.childColumns.map((column) => `${column} = b.${column}`).join(", ")} FROM ${before} b
-        WHERE NOT a.${IS_NEW} AND ${sameRow("b", "a", table)} AND ${isStranded(pair, "a")}
-          AND NOT (${link.childColumns.map((column) => sameValue(`a.${column}`, `b.${column}`)).join(" AND ")})
-        RETURNING ${rowKey("a", table)} AS key`
-    );
+    // Not a row that pointed there already: it was deleted in one database, and kept in the other.
+    const isMoved = `NOT a.${IS_NEW} AND ${sameRow("b", "a", table)} AND ${isStranded(pair, "a")}
+      AND NOT (${link.childColumns.map((column) => sameValue(`a.${column}`, `b.${column}`)).join(" AND ")})`;
+    const writable = link.childColumns.filter((column) => !table.generated.includes(column));
+    const rows =
+      writable.length === 0
+        ? []
+        : await queryRows<{ key: string[] }>(
+            target,
+            `UPDATE ${after} a SET ${writable.map((column) => `${column} = b.${column}`).join(", ")} FROM ${before} b
+              WHERE ${isMoved} RETURNING ${rowKey("a", table)} AS key`
+          );
+    if (writable.length < link.childColumns.length) {
+      const [stuck] = await queryRows<{ key: string[] }>(
+        target,
+        `SELECT ${rowKey("a", table)} AS key FROM ${after} a, ${before} b WHERE ${isMoved}`
+      );
+      if (stuck) {
+        throw new RefusalError(
+          `${table.label} ${stuck.key.join("/")} points at a row of ${pair.parent.table.label} that can't come over, by a column that Postgres computes. Undo that change first`
+        );
+      }
+    }
     for (const { key } of rows) {
       const id = JSON.stringify([table.name, key]);
       const known = held.get(id)?.columns ?? [];
-      held.set(id, { columns: [...new Set([...known, ...link.childColumns.map(plain)])], key, table: table.label });
+      held.set(id, { columns: [...new Set([...known, ...writable.map(plain)])], key, table: table.label });
     }
   }
 

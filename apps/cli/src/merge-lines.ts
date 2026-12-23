@@ -1,5 +1,5 @@
 /** What a merge does, or did, as lines to read. */
-import type { ConflictKind } from "@branchkit/node/merge/classify";
+import type { Conflict, ConflictKind } from "@branchkit/node/merge/classify";
 import type { TablePlan } from "@branchkit/node/merge/plan";
 import type { HeldReference, StayedRow } from "@branchkit/node/merge/stays";
 
@@ -11,8 +11,8 @@ import { plural } from "./tree";
 export type TakeSide = "base" | "branch";
 
 export interface MergeConflict {
-  /** For a rule that would be broken: the columns it is about, and their table. */
-  because?: { columns: string[]; table: string };
+  /** For a rule that would be broken: the columns it is about, their table, and the name of a CHECK. */
+  because?: Conflict["because"];
   /** What can be given with `--take`. */
   choices: TakeSide[];
   key: string[];
@@ -62,6 +62,8 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
   const [from, into] = fromBranch ? ["the branch", "the base"] : ["the base", "the branch"];
   const columns = escaped(because?.columns.join(", ") ?? "");
   switch (kind) {
+    case "broken-check":
+      return `merged with what ${into} has, it breaks the rule ${escaped(because?.rule ?? "")}`;
     case "both-added":
       return "both added it, with different values";
     case "both-changed":

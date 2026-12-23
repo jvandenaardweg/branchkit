@@ -293,6 +293,8 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   it is done, their writes to those tables wait.
 - `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It
   works until the next merge or migration of that branch.
+- A few rules only Postgres itself can check, once the rows are written: a unique index on an expression or on a part
+  of the rows, and an exclusion constraint. When the merged rows break one, nothing is changed, and it says which.
 - You can merge as often as you like, in both directions: each merge starts where the last one ended.
 - It needs a superuser, as copying only the changed rows does. Large objects are not merged. A branch
   database made by an older Branchkit has no record of the data it began with; `reset` gives it one, and drops

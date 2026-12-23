@@ -163,10 +163,11 @@ async function countRows(
   return { fresh: inSource.fresh, source: inSource.all, start: inStart.all };
 }
 
-/** Creates empty tables with the columns of `table`. */
-export async function createRows(client: Client, { columns, name }: Table, rows: string[]): Promise<void> {
+/** Creates empty tables with the columns of `table`. Those that Postgres computes too: a foreign key can be about one. */
+export async function createRows(client: Client, { columns, generated, name }: Table, rows: string[]): Promise<void> {
+  const like = generated.length === 0 ? `AS SELECT ${columnList(columns)} FROM ${name} LIMIT 0` : `(LIKE ${name} INCLUDING GENERATED)`;
   for (const empty of rows) {
-    await client.query(`CREATE TABLE ${empty} AS SELECT ${columnList(columns)} FROM ${name} LIMIT 0`);
+    await client.query(`CREATE TABLE ${empty} ${like}`);
   }
 }
 

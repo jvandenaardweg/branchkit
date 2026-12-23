@@ -120,11 +120,11 @@ suite("random work, merged", () => {
         own.branch.add(`${nameOf(table)} ${values[(counted as NonNullable<typeof counted>).column]}`);
       }
     }
-    const counters = async (): Promise<Map<string, bigint | null>> => {
+    const counters = async (which: Which): Promise<Map<string, bigint | null>> => {
       const last = new Map<string, bigint | null>();
       for (const table of ORACLE_SCHEMA.tables) {
         if (table.counted) {
-          const { rows } = await clients[into].query(`SELECT last_value, is_called FROM ${table.counted.sequence}`);
+          const { rows } = await clients[which].query(`SELECT last_value, is_called FROM ${table.counted.sequence}`);
           last.set(nameOf(table), rows[0].is_called ? BigInt(rows[0].last_value) : null);
         }
       }
@@ -132,7 +132,7 @@ suite("random work, merged", () => {
     };
     /** What the merge should do now. */
     const expected = async (side: "source" | "target" | null): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
-      const kept = keepBehind(ORACLE_SCHEMA, states, own[into], await counters(), new Set(skip));
+      const kept = keepBehind(ORACLE_SCHEMA, states, own[into], await counters(into), await counters(from), new Set(skip));
       return { ...kept, ...mergeStates(ORACLE_SCHEMA, { ...states, source: kept.source }, side) };
     };
     const merge = (side: "source" | "target" | null): ReturnType<MergeDatabases["merge"]> =>

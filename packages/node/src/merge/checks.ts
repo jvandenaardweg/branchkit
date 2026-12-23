@@ -81,6 +81,18 @@ export async function brokenReferences(check: Check): Promise<Found[]> {
   return broken;
 }
 
+/** The merged rows that break a CHECK, which each side's own version did not. */
+export async function brokenChecks(target: Client, changes: Iterable<Change>): Promise<Found[]> {
+  const broken: Found[] = [];
+  for (const change of changes) {
+    for (const { columns, name, sql } of change.table.checks) {
+      const because = { columns, rule: name, table: change.table.label };
+      broken.push(...(await findBroken(target, change, change.added, "a", `(${sql}) IS FALSE`, { because, kind: "broken-check" })));
+    }
+  }
+  return broken;
+}
+
 /** The changes that give a second row the same value where only one may have it. */
 export async function duplicates(target: Client, changes: Iterable<Change>): Promise<Found[]> {
   const broken: Found[] = [];

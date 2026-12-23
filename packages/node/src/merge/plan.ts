@@ -3,7 +3,7 @@ import type { Client } from "pg";
 
 import { plain, type Catalog } from "./catalog";
 import type { Change } from "./changes";
-import { brokenReferences, duplicates } from "./checks";
+import { brokenChecks, brokenReferences, duplicates } from "./checks";
 import {
   compareVersions,
   type Conflict,
@@ -86,6 +86,7 @@ export async function planChanges(
     const rules = [
       ...(await brokenReferences({ catalog, changes, target, written: false })),
       ...(await duplicates(target, changes.values())),
+      ...(await brokenChecks(target, changes.values())),
     ];
     const found = rules.filter((one) => !open.has(ruleKey(one)));
     await describeBroken(target, found);

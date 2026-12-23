@@ -24,8 +24,16 @@ export interface Counted {
   sequence: string;
 }
 
-/** All names in here are quoted, except `label`. */
+/** A CHECK of a table: `sql` is about its columns without an alias. The column names are plain. */
+export interface CheckRule {
+  columns: string[];
+  name: string;
+  sql: string;
+}
+
+/** All names in here are quoted, except `label` and those of `checks`. */
 export interface Table {
+  checks: CheckRule[];
   /** Without generated columns: they can't be written. */
   columns: string[];
   /** The columns that tell whether a row changed: all of them, but for those with other values in every database (see ./start-schema). */
@@ -34,6 +42,8 @@ export interface Table {
   counted: Counted | null;
   /** The name to read and delete from: without the tables that inherit from it, but with its partitions. */
   from: string;
+  /** The columns that Postgres computes from the others. */
+  generated: string[];
   /** Empty when there is none: a row is then its whole content. */
   key: KeyColumn[];
   /** As a person writes it. */
@@ -74,7 +84,9 @@ const TOUCHED = /^(updated|modified|last_?modified|changed)_?(at|on|date|time)?$
 const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = 'p' AS partitioned,
   CASE WHEN EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgenabled IN ('A', 'R')) THEN 'has a trigger that always fires'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.contype = 'x' AND x.condeferrable)
-      THEN 'has an exclusion constraint that is deferrable' END AS obstacle
+      THEN 'has an exclusion constraint that is deferrable'
+    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND c.oid IN (x.conrelid, x.confrelid) AND to_jsonb(x) ->> 'conperiod' = 'true')
+      THEN 'has a foreign key over a period' END AS obstacle
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE ${USER_TABLE} AND n.nspname NOT IN ('${STATE_SCHEMA}', '${UNDO_SCHEMA}') ORDER BY c.oid`;
 
@@ -96,7 +108,7 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
   ) s ON true
   WHERE ${USER_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.oid, a.attnum`;
 
-// The operator is the one of the index: strategy 3 of a btree is equality.
+// The operator is the one of the index: strategy 3 of a btree is equality. A key WITHOUT OVERLAPS is not one of equal values.
 const UNIQUES_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, i.indisprimary AS primary,
   json_agg(json_build_object('name', a.attname, 'equals', format('OPERATOR(%I.%s)', pn.nspname, o.oprname), 'notNull', a.attnotnull,
     'generated', a.attgenerated <> '') ORDER BY k.position) AS columns
@@ -107,7 +119,7 @@ const UNIQUES_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, i.indisprimar
   JOIN pg_opclass p ON p.oid = k.class
   JOIN pg_amop m ON m.amopfamily = p.opcfamily AND m.amopstrategy = 3 AND m.amoplefttype = p.opcintype AND m.amoprighttype = p.opcintype
   JOIN pg_operator o ON o.oid = m.amopopr JOIN pg_namespace pn ON pn.oid = o.oprnamespace
-  WHERE ${USER_TABLE} AND i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
+  WHERE ${USER_TABLE} AND i.indisunique AND NOT i.indisexclusion AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
 
@@ -124,6 +136,13 @@ const FOREIGN_KEYS_SQL = `SELECT f.conname AS name, cn.nspname AS child_schema, 
   JOIN pg_operator s ON s.oid = k.same JOIN pg_namespace sp ON sp.oid = s.oprnamespace
   WHERE f.contype = 'f' AND f.conparentid = 0
   GROUP BY f.oid, f.conname, cn.nspname, c.relname, pn.nspname, p.relname ORDER BY cn.nspname, c.relname, f.conname`;
+
+// Not one about the whole row (column 0), which can't be asked of another table.
+const CHECKS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, x.conname AS name, pg_get_expr(x.conbin, x.conrelid) AS sql,
+  ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY (x.conkey) ORDER BY a.attnum) AS columns
+  FROM pg_constraint x JOIN pg_class c ON c.oid = x.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ${USER_TABLE} AND x.contype = 'c' AND 0 <> ALL (coalesce(x.conkey, '{}')) AND to_jsonb(x) ->> 'conenforced' IS DISTINCT FROM 'false'
+  ORDER BY c.oid, x.conname`;
 
 interface ColumnRow {
   down: boolean;
@@ -185,25 +204,29 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
   const tableRows = await queryRows<{ name: string; obstacle: string | null; partitioned: boolean; schema: string }>(client, TABLES_SQL);
   const columns = group(await queryRows<ColumnRow>(client, COLUMNS_SQL));
   const uniqueRows = group(await queryRows<UniqueRow>(client, UNIQUES_SQL));
+  const checks = group(await queryRows<CheckRule & { schema: string; tbl: string }>(client, CHECKS_SQL));
   const tables = new Map<string, Table>();
   for (const { name: table, obstacle, partitioned, schema } of tableRows) {
     const name = qualified(schema, table);
-    if (isBookkeepingTable({ schema, table })) {
+    const all = columns.get(name);
+    // Without columns there is nothing in it to merge.
+    if (all === undefined || isBookkeepingTable({ schema, table })) {
       continue;
     }
-    const all = columns.get(name) ?? [];
     const writable = all.filter(({ generated }) => !generated);
     const rules = uniqueRows.get(name) ?? [];
     // Rows are told apart by a rule that always holds: a NULL is not unique, and a generated value can't be written.
     const keyRule = rules.find((rule) => rule.columns.every(({ generated, notNull }) => notNull && !generated));
     const quoted = (rule: UniqueRow): KeyColumn[] => rule.columns.map(({ equals, name: column }) => ({ equals, name: quoteIdent(column) }));
     const key = keyRule ? quoted(keyRule) : [];
-    const uniques = rules.filter((rule) => rule !== keyRule && rule.columns.every(({ generated }) => !generated)).map(quoted);
+    const uniques = rules.filter((rule) => rule !== keyRule).map(quoted);
     tables.set(name, {
+      checks: (checks.get(name) ?? []).map(({ columns: about, name: rule, sql }) => ({ columns: about, name: rule, sql })),
       columns: writable.map((column) => quoteIdent(column.name)),
       compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own.get(name)?.includes(column)),
       counted: countedColumn(all, key, uniques),
       from: partitioned ? name : `ONLY ${name}`,
+      generated: all.filter(({ generated }) => generated).map((column) => quoteIdent(column.name)),
       key,
       label: dataDiffTableName({ schema, table }),
       name,

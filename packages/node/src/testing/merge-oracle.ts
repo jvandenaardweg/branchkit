@@ -8,6 +8,8 @@ import type { Client } from "pg";
 import type { Side } from "../merge/classify";
 
 export interface OracleTable {
+  /** What has to hold for every row. */
+  checks?: ((values: Record<string, string | null>) => boolean)[];
   columns: string[];
   counted?: { column: string; down?: boolean; sequence: string };
   /** Columns in which upper and lower case are the same (citext). */
@@ -210,6 +212,10 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
   }
   for (const table of schema.tables) {
     const name = nameOf(table);
+    for (const check of table.checks ?? []) {
+      const wrong = [...rowsOf(result, name)].filter(([key, { values }]) => touched.get(name)?.has(key) && !check(values));
+      broken.push(...wrong.map(([key]): [string, string, string] => ["broken-check", name, key]));
+    }
     for (const unique of table.uniques ?? []) {
       const keys = new Map<string, string[]>();
       for (const [key, { values }] of rowsOf(result, name)) {
@@ -231,15 +237,16 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
 }
 
 /**
- * Which rows of the source stay behind. `own`: `table id` of the numbers that are the same row on both sides; `last`:
- * where the target's counters are, null before their first number; `skip`: tables that are left alone. Returns the
- * source as the merge should see it.
+ * Which rows of the source stay behind. `own`: `table id` of the numbers that are the same row on both sides; `last`
+ * and `given`: where the target's and the source's counters are, null before their first number; `skip`: tables that
+ * are left alone. Returns the source as the merge should see it, and the numbers it keeps from the target's apps.
  */
 export function keepBehind(
   schema: OracleSchema,
   { source, start, target }: States,
   own: Set<string>,
   last: Map<string, bigint | null>,
+  given: Map<string, bigint | null>,
   skip: Set<string>
 ): { free: string[]; held: string[]; source: State; stayed: string[] } {
   const free: string[] = [];
@@ -259,9 +266,10 @@ export function keepBehind(
       const id = String(values[(counted as NonNullable<typeof counted>).column]);
       const here = rowsOf(target, name).get(key);
       const counter = last.get(name) ?? null;
-      const isPast = counter !== null && (counted?.down ? BigInt(id) >= counter : BigInt(id) <= counter);
-      if (own.has(`${name} ${id}`) || (here && isSame(table, here.values, values)) || !(used.has(id) || isPast)) {
-        if (!skip.has(name)) {
+      const gave = (at: bigint | null | undefined): boolean => at != null && (counted?.down ? BigInt(id) >= at : BigInt(id) <= at);
+      const isIdentical = here !== undefined && isSame(table, here.values, values);
+      if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(counter))) {
+        if (!skip.has(name) && (isIdentical || gave(given.get(name)))) {
           free.push(`${name} ${id}`);
         }
       } else {

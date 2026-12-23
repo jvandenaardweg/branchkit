@@ -21,7 +21,7 @@ import { findLooseIds, type LooseId } from "./loose-ids";
 import { planChanges, type TablePlan } from "./plan";
 import { queryRows, withClients } from "./session";
 import { addIds, CREATE_STATE_SQL, type MergeSide, type Point, pointsOf, readIds, readOwnColumns, writePoints } from "./state";
-import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, reserveIds, type StayedRow } from "./stays";
+import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
 import { keepForUndo } from "./undo";
 import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, writeRows } from "./write";
 
@@ -132,13 +132,18 @@ function known<T, R>(items: T[], fn: (item: T) => R): R[] {
   });
 }
 
+/** SQLSTATEs of a rule that a row breaks: a unique index on an expression or a part of the rows, an exclusion constraint, a CHECK, NOT NULL. */
+const BROKEN_RULE = new Set(["23502", "23505", "23514", "23P01"]);
+
 /** A change to the target that Postgres refused, in words that say what to do. */
 function explain(error: unknown, target: string): unknown {
-  const { code, constraint, detail, table } = error as { code?: string; constraint?: string; detail?: string; table?: string };
-  // A unique index on an expression or on a part of the rows, or an exclusion constraint: only Postgres can check those.
-  if (code === "23505" || code === "23P01") {
+  const { code, column, constraint, detail, table } = error as Partial<
+    Record<"code" | "column" | "constraint" | "detail" | "table", string>
+  >;
+  if (code !== undefined && BROKEN_RULE.has(code)) {
+    const rule = constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`);
     return new RefusalError(
-      `the merged rows of ${table} would break ${constraint} in ${target}, so nothing was changed. ${detail ?? ""} Change one of the two rows, and merge again`,
+      `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${detail ?? ""} Change one of the two rows, and merge again`,
       { cause: error }
     );
   }
@@ -213,6 +218,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
     ];
 
+    const given = await readCounters(source, view.catalog, loaded.keys());
     // Nothing more to read there: its tables are not kept locked while somebody thinks about the plan.
     await source.query("COMMIT");
 
@@ -246,7 +252,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await lockTables(target, catalog, changes);
           await createOwnIds(target, await readIds(start, into));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
-          await addIds(start, into, await reserveIds(target, changes.values()));
+          await addIds(start, into, await reserveIds(target, changes.values(), given));
           const plan = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {

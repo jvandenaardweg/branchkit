@@ -2,6 +2,7 @@
  * Looks for the numbers of rows that stayed behind in what does come over, where no foreign key says that
  * it is one: a plain number column, JSON, a link. It only warns: nobody but the user can tell whether it is.
  */
+import { escapeRegExp } from "@branchkit/core/env-injection";
 import type { Client } from "pg";
 
 import { type Catalog, plain, type Table } from "./catalog";
@@ -41,7 +42,10 @@ function idsIn(value: string, column: string, row: Record<string, string | null>
     const type = flat((/id$/i.test(column) && typeColumn !== undefined && row[typeColumn]) || "");
     return flat(column).endsWith(`${one}id`) || type === one || type === many ? [value] : [];
   }
-  const written = new RegExp(`(?:${one}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${many}|${one})/)(\\d+)`, "gi");
+  const written = new RegExp(
+    `(?:${escapeRegExp(one)}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${escapeRegExp(many)}|${escapeRegExp(one)})/)(\\d+)`,
+    "gi"
+  );
   return [...value.matchAll(written)].map((match) => match[1]);
 }
 
@@ -52,6 +56,9 @@ export async function findLooseIds(
   links: Link[],
   stayed: RowId[]
 ): Promise<LooseId[]> {
+  if (stayed.length === 0) {
+    return [];
+  }
   const idsPerTable = new Map<string, Set<string>>();
   for (const { id, table } of stayed) {
     idsPerTable.set(table, (idsPerTable.get(table) ?? new Set()).add(id));
@@ -63,7 +70,7 @@ export async function findLooseIds(
       table.counted?.column,
     ]);
     const columns = table.columns.filter(
-      (column) => !known.has(column) && /^(integer|bigint|text|character varying|jsonb?)/.test(table.types.get(column) ?? "")
+      (column) => !known.has(column) && /^(integer|bigint|text|character varying|jsonb?)/.test(String(table.types.get(column)))
     );
     if (columns.length === 0) {
       continue;
