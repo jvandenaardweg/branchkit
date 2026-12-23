@@ -1099,6 +1099,28 @@ suite("standalone CLI against a real Postgres", () => {
     }
   }, 60_000);
 
+  it("never takes a database of another project whose names begin like this one's", async () => {
+    const [base, snapshot] = [`${NAMING.devDbPrefix}tools`, `${NAMING.devDbPrefix}tools_snapshot`];
+    await sql("postgres", `CREATE DATABASE "${base}"`);
+    await sql("postgres", `CREATE DATABASE "${snapshot}"`);
+    await sql("postgres", `COMMENT ON DATABASE "${snapshot}" IS '${JSON.stringify({ clonedFrom: base, kind: "snapshot" })}'`);
+    const listed = (await cli("ls", "--worktree", feature)).json.databases as Array<{ name: string }>;
+    expect(listed.map(({ name }) => name)).not.toContain(snapshot);
+    for (const branch of ["tools", "tools-snapshot"]) {
+      const path = join(tmp, branch);
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch, path]);
+      for (const command of [["new"], ["reset", "--yes"], ["rm", "--yes"]]) {
+        const { code, json } = await cli(...command, "--worktree", path);
+        expect({ code, json }).toEqual({ code: 2, json: { error: expect.stringContaining("of another project"), refused: true } });
+      }
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", path]);
+      execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", branch]);
+    }
+    expect(await comment(snapshot)).toEqual({ clonedFrom: base, kind: "snapshot" });
+    await sql("postgres", `DROP DATABASE "${snapshot}"`);
+    await sql("postgres", `DROP DATABASE "${base}"`);
+  }, 60_000);
+
   it("new on a detached worktree names the database after its directory, and orphans it once the worktree is gone", async () => {
     const detached = join(tmp, "grok-1");
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "--detach", detached]);
@@ -1106,6 +1128,11 @@ suite("standalone CLI against a real Postgres", () => {
     expect(created.code, created.err.join("\n")).toBe(0);
     expect(created.json).toMatchObject({ database: `${NAMING.devDbPrefix}wt_grok_1` });
 
+    // Another one in a folder with that name, which only its token can tell from this one.
+    const twin = join(tmp, "twin", "grok-1");
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "--detach", twin]);
+    expect((await cli("status", "--worktree", twin)).json).toMatchObject({ database: null, state: "undecided" });
+    execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", twin]);
     rmSync(detached, { force: true, recursive: true });
     const inTree = async (): Promise<TreeDb | undefined> =>
       ((await cli("tree", "--worktree", hotfix)).json.databases as TreeDb[]).find((db) => db.name === `${NAMING.devDbPrefix}wt_grok_1`);

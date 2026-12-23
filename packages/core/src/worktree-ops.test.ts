@@ -655,6 +655,8 @@ describe("a database whose name says something else than its record", () => {
   it("is not dropped or replaced as a branch", async () => {
     await expect(dropWorktreeDb(ctx, snapshot)).rejects.toThrow(`"${snapshot}": it is recorded as a snapshot, of another project`);
     await expect(createWorktreeDb(ctx, snapshot)).rejects.toSatisfy(isRefusalError);
+    // Nor recorded as one, which would let the next command drop it.
+    await expect(linkWorktreeDb(ctx, snapshot, { worktreePath: "/w", worktreeToken: "wt_aaaaaaaaaaaa" })).rejects.toSatisfy(isRefusalError);
     expect(await sweepOrphanDbs(ctx, [snapshot, unrecorded])).toEqual({ dropped: [unrecorded], skipped: [snapshot] });
     expect(pg.dbs.has(snapshot)).toBe(true);
   });

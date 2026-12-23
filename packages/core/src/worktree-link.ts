@@ -15,9 +15,9 @@
  * Pure: the git and catalog reads live in `@branchkit/node/worktree-link`.
  */
 import { branchById, branchNow, type LocalBranches } from "./branch-id";
-import type { DbMeta } from "./db-meta";
+import { type DbMeta, kindOf } from "./db-meta";
 import { RefusalError } from "./errors";
-import { devDbNameForBranch, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
+import { devDbNameForBranch, isWorktreeCloneDbName, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
 
 /** File name of the token inside a worktree's git admin directory. */
 export const WORKTREE_TOKEN_FILE = "branchkit-id";
@@ -194,6 +194,20 @@ export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBran
 }
 
 /**
+ * The base of another project that `db` is, or is a copy of: with `shop` and `shop_dev_tools` on one server, the second's
+ * databases have names that a branch of `shop` could have. The second's snapshot tells: it has such a name too.
+ */
+function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConfig): string | undefined {
+  const snapshot = dbs.find(
+    ({ meta, name }) =>
+      kindOf(meta) === "snapshot" &&
+      isWorktreeCloneDbName(name, cfg) &&
+      (db.name === name || db.name === meta.clonedFrom || db.meta.clonedFrom === name)
+  );
+  return snapshot && (snapshot.meta.clonedFrom ?? snapshot.name);
+}
+
+/**
  * The database that belongs to `identity`, in this order:
  *
  * 1. the database carrying the worktree's token — the one linked under its current branch
@@ -208,7 +222,7 @@ export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBran
  *
  * A database that ANOTHER live worktree still holds, or that is another existing branch's by
  * its id, is refused for a branch (a slug collision, or the old name of a renamed branch) and
- * replaced by the token name for a detached worktree.
+ * replaced by the token name for a detached worktree. So is one of another project.
  *
  * `branchOverride` (the desktop CLI's `--branch`) names the database explicitly and skips
  * the token lookup.
@@ -261,12 +275,16 @@ export function matchWorktreeDb(
   const recorded = existing.meta.worktreeBranch;
   const owner = branchOverride === undefined ? branchById(existing.meta, localBranches) : undefined;
   const isOthers = owner !== undefined && owner !== branch;
-  if (!(held || isOthers)) {
+  const otherBase = otherBaseOf(existing, dbs, cfg);
+  if (!(held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
   if (branch === null && token !== null) {
     const fallback = tokenDbNameFor(token, cfg);
     return { dbName: fallback, kind: dbs.some((db) => db.name === fallback) ? "adopted" : "new" };
+  }
+  if (otherBase !== undefined) {
+    throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`);
   }
   if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;

@@ -1274,6 +1274,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   const meta = await readDbMeta(ctx.connector, dbName);
+  assertKind(dbName, meta, BRANCH_KINDS);
   if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined) {
     return;
   }

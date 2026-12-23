@@ -215,6 +215,43 @@ describe("matchWorktreeDb", () => {
   });
 });
 
+describe("another project whose names begin like this one's", () => {
+  // Its base is `app_dev_tools`.
+  const theirs = [
+    db("app_dev_tools"),
+    db("app_dev_tools_snapshot", { clonedFrom: "app_dev_tools", kind: "snapshot" }),
+    db("app_dev_tools_dev_x", { clonedFrom: "app_dev_tools_snapshot", kind: "branch", worktreeToken: T2 }),
+  ];
+  const context: LinkContext = { liveWorktrees: new Map([[T1, "tools"]]) };
+
+  it.each(["tools", "tools-snapshot", "tools-dev-x"])("keeps its databases from the branch %s", (branch) => {
+    expect(() => matchWorktreeDb(wt(branch), theirs, context, NAMING)).toThrow("it is of another project, whose base is app_dev_tools");
+  });
+
+  it("gives a detached worktree another name", () => {
+    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools"), ...theirs], context, NAMING).kind).toBe("adopted");
+    const base = db("app_dev_wt_tools_snapshot", { clonedFrom: "app_dev_wt_tools", kind: "snapshot" });
+    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools"), base], context, NAMING)).toMatchObject({
+      dbName: expect.not.stringMatching(/^app_dev_wt_tools$/),
+      kind: "new",
+    });
+  });
+
+  it("does not take this project's own snapshot for theirs", () => {
+    const own = db(NAMING.snapshotDbName, { clonedFrom: NAMING.baseDbName, kind: "snapshot" });
+    const mine = db("app_dev_feature_x", { clonedFrom: NAMING.snapshotDbName, kind: "branch" });
+    expect(matchWorktreeDb(wt("feature/x"), [own, mine], context, NAMING).kind).toBe("adopted");
+  });
+
+  it("takes no database for theirs that has no record", () => {
+    const noBase = db("app_dev_other_snapshot", { snapshotAt: "2026-01-01T00:00:00.000Z" });
+    expect(matchWorktreeDb(wt("feature/x"), [db("app_dev_feature_x"), noBase], context, NAMING)).toEqual({
+      dbName: "app_dev_feature_x",
+      kind: "adopted",
+    });
+  });
+});
+
 describe("a branch's id", () => {
   const ID = "br_aaaaaaaaaaaa";
   /** Made on feature/a in a worktree that is gone, or in the one with token T1. */
