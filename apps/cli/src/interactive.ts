@@ -45,7 +45,7 @@ import {
   shareBaseAt,
 } from "./commands";
 import { buildContext, type CliContext } from "./context";
-import { compareWithBase } from "./diff";
+import { compareWithBase, type OnProgress, showingProgress } from "./diff";
 import { lostDataLine, overviewLines } from "./diff-lines";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
@@ -647,6 +647,17 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     prompt: hint("Press Esc to cancel."),
   });
 
+  /** Run a comparison behind its {@link comparingPage}, which says how far it is until `signal` ends it. */
+  const compareBehind = <T>(comparing: PromoteView, signal: AbortSignal, compare: (onProgress: OnProgress) => Promise<T>): Promise<T> => {
+    const [title] = comparing.body;
+    return showingProgress((line) => {
+      if (line !== null && !signal.aborted) {
+        comparing.body = [title, line];
+        draw();
+      }
+    }, compare);
+  };
+
   /** What a page shows for a branch that could not be `done`. */
   const failedPage = (db: TreeDb, done: string, error: unknown): PromoteView => ({
     body: [`${db.name} was not ${done}`],
@@ -659,7 +670,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const cancel = new AbortController();
     const comparing = comparingPage(db);
     let view = comparing;
-    void planPromote(context, db.name, db.path ?? "", { signal: cancel.signal })
+    void compareBehind(comparing, cancel.signal, (onProgress) =>
+      planPromote(context, db.name, db.path ?? "", { onProgress, signal: cancel.signal })
+    )
       .then(
         ({ diff, notes, question }) => {
           const lost = diff === null ? [] : [lostDataLine(diff, terminal.color)];
@@ -713,7 +726,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       }
       draw();
     };
-    void compareWithBase(context, db.name, db.orphan ? null : db.path, { limit: DIFF_ROWS, signal: cancel.signal })
+    void compareBehind(comparing, cancel.signal, (onProgress) =>
+      compareWithBase(context, db.name, db.orphan ? null : db.path, { limit: DIFF_ROWS, onProgress, signal: cancel.signal })
+    )
       .then((compared) => {
         state.view = openDiff(compared, tree.project);
       })

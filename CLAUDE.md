@@ -121,6 +121,10 @@ template to have zero active connections and the dev server is always connected 
 - Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
   overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
   140, double quotes, semicolons. **Vitest** for tests.
+- **Keep research out of the repo.** Research notes, reports and their results go in the
+  maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
+  even if a skill says to save a Markdown file here, and don't paste them into issues or pull
+  requests. If you can't reach that folder, give the result in your reply.
 
 ## Commit conventions
 

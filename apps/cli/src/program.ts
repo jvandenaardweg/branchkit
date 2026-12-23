@@ -13,6 +13,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
 import type { MergeOptions } from "./merge";
+import { cut } from "./text-width";
 import { VERSION } from "./version";
 
 type Commands = typeof import("./commands");
@@ -73,6 +74,11 @@ export function defaultIo(): Io {
     err: (line) => process.stderr.write(`${line}\n`),
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     out: (line) => process.stdout.write(`${line}\n`),
+    // Both: a pager or a file gets the result, and the line would run through the pager's screen.
+    status:
+      process.stdout.isTTY && process.stderr.isTTY
+        ? (line) => process.stderr.write(`\r${line === null ? "" : cut(line, process.stderr.columns - 1)}\u001B[K`)
+        : undefined,
   };
 }
 
