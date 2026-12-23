@@ -24,11 +24,11 @@ export function notificationFor(kind: ActionKind, exit: 0 | 1): NotificationSpec
             title: "Promote complete",
             body: "The worktree database is now the base. The previous base was saved as a backup (see the base node's Backups).",
           }
-        : { title: "Promote failed", body: "The base may be partially replaced — check the backups." };
+        : { title: "Promote failed", body: "The base is as it was, or was replaced with the old one kept as a backup." };
     case "restoreBackup":
       return exit === 0
         ? { title: "Restore complete", body: "The base and snapshot were restored from the backup." }
-        : { title: "Restore failed", body: "The base may be partially replaced — check the backups." };
+        : { title: "Restore failed", body: "The base is as it was, or was replaced with the old one kept as a backup." };
     case "refresh":
       // Failure copy is mandatory: without it a failed refresh is only visible on the
       // snapshot node's failed badge, and only if the user happens to look there.

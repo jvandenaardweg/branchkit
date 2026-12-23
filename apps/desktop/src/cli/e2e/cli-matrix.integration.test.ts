@@ -198,7 +198,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       const { wt, devDb, url } = await ensureInSync(fx);
       await server.run(devDb, "INSERT INTO widget VALUES (777)"); // a branch-local marker to prove the copy
 
-      // A live connection on BASE: promote's preserve step (CREATE backup TEMPLATE base)
+      // A live connection on BASE: promote's rename of base to its backup
       // must pg_terminate_backend it, or Postgres refuses with 55006 (object in use).
       const held = new Client({ connectionString: server.uriFor(BASE_DB) });
       // The server-side terminate surfaces as an async 'error' event; swallow it so the

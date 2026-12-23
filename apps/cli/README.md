@@ -198,11 +198,13 @@ This REPLACES shop_development with a copy of shop_dev_coupons and disconnects i
   to check, and it says so.
 - **The old base is kept**, as `shop_development_bak_<timestamp>`. To go back to it, select it in
   `branchkit` and press `r`; `d` drops it when you no longer need it.
-- The copy is made beside the base, which stays in use until it is ready. A copy that fails
-  changes nothing. Then the base's clients are disconnected while it is backed up and replaced, so
-  what they write while the copy is made is in the backup only. Once the base is being replaced, `ctrl+c`
-  first waits for the snapshot to match it; pressing it again quits at once.
-- This worktree keeps its database, and the snapshot is rebuilt, so the next `new` starts from the
+- The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
+  to the backup and the copy to the base, in one transaction: its clients are disconnected for a
+  moment (about 0.1 seconds, also for a large database), and a promote that fails or is stopped
+  before that changes nothing. What they write while the copy is made is in the backup only. Once the
+  base is being replaced, `ctrl+c` first waits for the snapshot to match it; pressing it again quits
+  at once.
+- This worktree keeps its database, and the snapshot is replaced too, so the next `new` starts from the
   new base. Other branch databases stay as they are.
 - Rows are matched by primary key. A table without one, or with over 500,000 rows, is listed as
   different but not counted, and columns are compared by name, not by type. The `Data` line names

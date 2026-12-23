@@ -9,8 +9,8 @@ import { useActivityEvents } from "../topology-view-context";
 
 /**
  * Per-kind snapshot-rebuild copy. `noun` is set for the ops that also replace BASE:
- * cancelling those aborts the whole operation — possibly mid-base-replace — so the
- * cancel button names it and an extra warning is shown. `failedBadge`/`failedBody`
+ * cancelling those aborts the whole operation, so the cancel button names it and a
+ * notice says what that does to base. `failedBadge`/`failedBody`
  * name the op that failed, so a failed restore/promote never reads as "refresh".
  */
 const REBUILD_COPY: Record<
@@ -21,8 +21,7 @@ const REBUILD_COPY: Record<
     badge: "promoting…",
     body: "A promote is replacing base and re-snapshotting it.",
     failedBadge: "promote failed",
-    failedBody:
-      "The promote did not complete — base may be partial (a backup was taken first; restore from it if needed). Rebuilding the snapshot re-syncs it to base.",
+    failedBody: "Base was replaced and the old one is kept as a backup, but the snapshot was not. Rebuilding it re-syncs it to base.",
     noun: "promote",
   },
   refresh: {
@@ -36,8 +35,7 @@ const REBUILD_COPY: Record<
     badge: "restoring…",
     body: "A backup restore is replacing base and re-snapshotting it.",
     failedBadge: "restore failed",
-    failedBody:
-      "The restore did not complete — base may be partial (a backup was taken first; restore from it if needed). Rebuilding the snapshot re-syncs it to base.",
+    failedBody: "Base was restored and the old one is kept as a backup, but the snapshot was not. Rebuilding it re-syncs it to base.",
     noun: "restore",
   },
 };
@@ -92,7 +90,7 @@ export function SnapshotRunDetail({
           )}
           {copy.noun ? (
             <Notice tone="amber">
-              Cancelling aborts the {copy.noun} — base may be left partial (a backup was taken first; restore from it if needed).
+              Cancelling only stops a copy with pg_dump, which leaves base as it was. Past that, the {copy.noun} finishes.
             </Notice>
           ) : null}
           <Button onClick={() => window.api.cancelAction(state.runId)} variant="ghost">
