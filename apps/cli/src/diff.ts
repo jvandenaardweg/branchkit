@@ -3,13 +3,21 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
-import { computeDataDiff, type DataDiff, type DataDiffDetail, type DataDiffTableRef, type TableDataDiff } from "@branchkit/core/data-diff";
+import {
+  computeDataDiff,
+  type DataDiff,
+  type DataDiffDetail,
+  type DataDiffProgress,
+  type DataDiffTableRef,
+  type TableDataDiff,
+} from "@branchkit/core/data-diff";
 import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
+import { progressLine } from "./diff-lines";
 
 export interface SchemaComparison {
   base: string;
@@ -52,9 +60,32 @@ export async function compareSchemas(
   return { comparison: { base: naming.baseDbName, branch: identity?.branch ?? null, migrations, name, schema: diff }, tables };
 }
 
+export type OnProgress = (progress: DataDiffProgress) => void;
+
+/** Run a comparison, which can take minutes, and meanwhile `show` a moving line that says how far it is; null once it is over. */
+export async function showingProgress<T>(show: (line: string | null) => void, compare: (onProgress: OnProgress) => Promise<T>): Promise<T> {
+  let latest: DataDiffProgress | undefined;
+  let startedAt = 0;
+  const ticker = setInterval(() => {
+    if (latest !== undefined) {
+      show(progressLine(latest, Date.now() - startedAt, Date.now()));
+    }
+  }, 100);
+  try {
+    return await compare((progress) => {
+      startedAt ||= Date.now();
+      latest = progress;
+    });
+  } finally {
+    clearInterval(ticker);
+    show(null);
+  }
+}
+
 interface CompareOptions {
   /** How many rows of each kind `detail` lists per table. */
   limit?: number;
+  onProgress?: OnProgress;
   only?: DataDiffTableRef;
   signal?: AbortSignal;
 }

@@ -223,6 +223,8 @@ orders 1042 compared with base
   The other 3 columns are the same.
 ```
 
+- It reads every table of both databases, which can take a minute when they are large. On a terminal it
+  shows which table it is at.
 - `diff <table>` lists 10 rows of each kind. For more, open the table in `branchkit`.
 - A row is found by its primary key, given as separate words when that has more columns. So a row that
   both databases added under the same id counts as one changed row, and the rows of a table can't be

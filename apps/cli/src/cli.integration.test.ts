@@ -1276,6 +1276,28 @@ suite("standalone CLI against a real Postgres", () => {
       expect(frames.at(-1)).toContain("ACTIONS");
     }, 60_000);
 
+    /** The same context with a database that takes a while to count a table's rows. */
+    const slow = (context: CliContext): CliContext => {
+      const { connector } = context.ctx;
+      const withClient: typeof connector.withClient = (db, fn) =>
+        connector.withClient(db, (client) =>
+          fn({
+            query: async (text, values) => {
+              await new Promise((resolve) => setTimeout(resolve, text.startsWith("SELECT count(*)") ? 250 : 0));
+              return client.query(text, values);
+            },
+          })
+        );
+      return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
+    };
+
+    const atLastTable = /Comparing [^]*. table 2 of 2: item {2}· {2}0s/u;
+
+    it("interactive: says which table it is at while it compares", async () => {
+      const frames = await pressIn(["enter"], slow);
+      expect(frames.some((frame) => atLastTable.test(frame))).toBe(true);
+    }, 60_000);
+
     it("interactive: says why a branch could not be compared", async () => {
       const failing = (context: CliContext): CliContext => {
         const { connector } = context.ctx;
@@ -1351,8 +1373,8 @@ suite("standalone CLI against a real Postgres", () => {
     it("interactive: b shows the comparison, replaces the base on y only, and r on the backup undoes it", async () => {
       await sql(branchDb, "INSERT INTO item VALUES (4, 'd')");
       // A y typed while it still compares is no answer.
-      const declined = await pressIn(["b", "early y", "n"]);
-      expect(declined.some((frame) => frame.includes("Comparing"))).toBe(true);
+      const declined = await pressIn(["b", "early y", "n"], slow);
+      expect(declined.some((frame) => atLastTable.test(frame))).toBe(true);
       expect(declined.some((frame) => /1 table differs[^]*This REPLACES e2e_promote .*\[y\/N\]/.test(frame))).toBe(true);
       expect(declined.at(-1)).toContain("cancelled");
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
