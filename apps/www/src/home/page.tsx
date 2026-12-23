@@ -134,11 +134,11 @@ function Problem() {
         <Step picture={<CodePerBranch />} title="Git splits your code.">
           Every branch has its own files. What you change on one stays on that one.
         </Step>
-        <Step picture={<SharedDatabase />} title="Not your database.">
-          They all run on the same one. Change a table on checkout, and search and emails can stop working.
+        <Step picture={<SharedDatabase />} title="Git skips your database.">
+          All your branches run on the same one. Change a table on checkout, and search and emails can stop working.
         </Step>
-        <Step own picture={<DatabasePerBranch />} title="Branchkit does.">
-          Every branch gets its own copy, with your data in it. Change what you like, the others keep running.
+        <Step own picture={<DatabasePerBranch />} title="Branchkit copies your database.">
+          Every worktree can have its own, with your data in it. Change what you like, the others keep running.
         </Step>
       </ul>
     </section>

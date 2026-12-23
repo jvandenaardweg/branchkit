@@ -87,14 +87,15 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* Only in the stylesheet, so a title is just the command. The second one has no words for screen readers. */
 .card h3 code::before { content: "$ "; content: "$ " / ""; color: #7d7c76; }
 
-/* ---------- The problem and the solution: cards that are one sentence together ---------- */
+/* ---------- The problem and the solution: three cards next to each other ---------- */
 .lead { padding-inline: 44px; text-align: left; }
 .lead h2 { font-size: clamp(34px, 3.9vw, 56px); line-height: 1.08; letter-spacing: -.032em; }
 .lead p { margin: 26px 0 0; max-width: 33em; line-height: 1.55; text-wrap: pretty; }
 .lead .over { margin: 0 0 18px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .steps .card { background: var(--panel); } .steps .card .pic { border: 0; }
 .steps .card > div { padding: 14px 44px 48px; }
-.steps .card h3 { font-size: 27px; line-height: 1.25; letter-spacing: -.024em; } .steps .card p { margin-top: 12px; font-size: 17.5px; line-height: 1.55; }
+.steps .card h3 { font-size: min(24px, 7cqi); line-height: 1.25; letter-spacing: -.024em; }   /* the longest title fits on one line */
+.steps .card p { margin-top: 12px; font-size: clamp(16px, 6cqi, 17.5px); line-height: 1.55; }
 .own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; --wait: #46a47b; }
 
 /* ---------- One-line rows ---------- */
@@ -292,7 +293,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px 28px; font-size: 14px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; } .install .said { width: calc(100% + 2px); }
 }
 @media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
-@media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card h3 { font-size: 24px; } .steps .card p { margin-top: 8px; font-size: 17px; } }
+@media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card p { margin-top: 8px; font-size: 17px; } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
