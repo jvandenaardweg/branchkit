@@ -272,12 +272,28 @@ async function rebuildSnapshotStep(ctx: WorktreeOpsContext, clone: "dump" | "tem
     }
     await setDbComment(ctx.connector, staging, { baseWrites: baseWrites ?? undefined, clonedFrom: baseDbName, snapshotAt: nowIso() });
     ctx.onSnapshotRebuildStart?.();
-    // Two statements, not one: ALTER DATABASE … RENAME cannot run in a transaction block.
-    // The comment lives on the database's oid, so it survives the rename.
-    await ctx.connector.withClient("postgres", async (client) => {
-      await client.query(dropDatabaseSql(snapshotDbName));
-      await client.query(`ALTER DATABASE "${staging}" RENAME TO "${snapshotDbName}";`);
-    });
+    await swapIn(ctx, staging, snapshotDbName);
+  });
+}
+
+/** Drop `dbName` and give its name to the finished copy in `staging`. The caller vouches for both names. */
+async function swapIn(ctx: WorktreeOpsContext, staging: string, dbName: string): Promise<void> {
+  let renaming = false;
+  // Two statements, not one: ALTER DATABASE … RENAME cannot run in a transaction block.
+  // The comment lives on the database's oid, so it survives the rename.
+  await ctx.connector.withClient("postgres", async (client) => {
+    // A connector may run this again when it lost the connection. If the rename had landed by then,
+    // `dbName` is the finished copy: dropping it would leave neither.
+    const { rows } = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [staging]);
+    if (rows.length === 0) {
+      if (renaming) {
+        return;
+      }
+      throw new Error(`the finished copy "${staging}" is gone — "${dbName}" was left as it was`);
+    }
+    await client.query(dropDatabaseSql(dbName));
+    renaming = true;
+    await client.query(`ALTER DATABASE "${staging}" RENAME TO "${dbName}";`);
   });
 }
 
@@ -301,6 +317,21 @@ function snapshotStagingTarget(naming: NamingConfig): string {
   return staging;
 }
 
+/**
+ * The name for a backup taken now. Names count in seconds and a copy drops what has its
+ * target's name, so while an earlier backup has this one, wait for the next second.
+ */
+async function freeBackupDbName(ctx: WorktreeOpsContext): Promise<string> {
+  const name = backupDbName(timestamp(), ctx.naming);
+  if (!(await databaseExists(ctx.connector, name))) {
+    return name;
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, 1000 - (Date.now() % 1000));
+  });
+  return freeBackupDbName(ctx);
+}
+
 /** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
 export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   assertNamingSafe(ctx.naming);
@@ -308,7 +339,7 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
-  const name = backupDbName(timestamp(), ctx.naming);
+  const name = await freeBackupDbName(ctx);
   await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, () => cloneViaDump(ctx, baseDbName, name));
   log(ctx, `backup ready: ${name}`);
   return name;
@@ -422,35 +453,37 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
  * Shared tail of {@link promoteWorktreeDb} and {@link restoreBackupDb}: preserve the
  * current base as a NEW timestamped backup, replace base from `source`, then
  * re-snapshot base — so either op is reversible (undo = restore the preservation
- * backup). `backup` is assigned only after its clone succeeds, so the failure path
- * never names a backup that doesn't exist.
+ * backup, whose name it returns; null when there was no base). `backup` is assigned only
+ * after its clone succeeds, so the failure path never names a backup that doesn't exist.
  */
 async function replaceBaseAndSnapshot(
   ctx: WorktreeOpsContext,
   source: string,
   opts: {
     baseMeta: DbMeta;
-    /** How base is rebuilt from `source`; the caller documents why at the call site. */
+    /** How `source` is copied; the caller documents why at the call site. */
     cloneBase: "dump" | "template";
     /** Names the operation in the failure message. */
     opLabel: "promote" | "restore";
-    /** Re-validates the source right before base is replaced (after the preservation backup). */
-    recheck?: () => Promise<void>;
+    /** Re-validates what is about to replace base, in the database `copy`, after the preservation backup. */
+    recheck?: (copy: string) => Promise<void>;
   }
-): Promise<void> {
+): Promise<string | null> {
   const { baseDbName, snapshotDbName } = ctx.naming;
+
+  // The slow copy comes first and lands beside the base, in the snapshot's staging database (the caller holds
+  // its lock): one that fails or is cut short has touched nothing, and the base stays in use meanwhile.
+  const staging = opts.cloneBase === "dump" ? snapshotStagingTarget(ctx.naming) : null;
+  if (staging !== null) {
+    await step(ctx, "copy-source", `copy ${source} (pg_dump | pg_restore)`, () => cloneViaDump(ctx, source, staging));
+  }
 
   let backup: string | null = null;
   if (await databaseExists(ctx.connector, baseDbName)) {
     // Instant TEMPLATE clone: base is overwritten moments later anyway, so kicking
     // its connections here is fine (unlike the standalone backup action, which stays
     // dump/restore to leave the dev server's base connections alone).
-    const preserved = backupDbName(timestamp(), ctx.naming);
-    // Same-second collision (restoring a backup taken this second): the preservation
-    // backup would DROP the very database being restored before cloning from it.
-    if (preserved === source) {
-      throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
-    }
+    const preserved = await freeBackupDbName(ctx);
     await step(ctx, "preserve-base", `preserve ${baseDbName} -> ${preserved} (TEMPLATE)`, () =>
       cloneViaTemplate(ctx, baseDbName, preserved)
     );
@@ -462,22 +495,17 @@ async function replaceBaseAndSnapshot(
 
   // Outside the try: a refusal here leaves base untouched, so the "base may be
   // missing" recovery message below would be wrong.
-  await opts.recheck?.();
+  await opts.recheck?.(staging ?? source);
 
   try {
-    await step(
-      ctx,
-      "replace-base",
-      `replace ${baseDbName} with ${source}${opts.cloneBase === "template" ? " (TEMPLATE)" : " (pg_dump | pg_restore)"}`,
-      async () => {
-        if (opts.cloneBase === "template") {
-          await cloneViaTemplate(ctx, source, baseDbName);
-        } else {
-          await cloneViaDump(ctx, source, baseDbName);
-        }
-        await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
+    await step(ctx, "replace-base", `replace ${baseDbName} with ${source} (${staging === null ? "TEMPLATE" : "rename"})`, async () => {
+      if (staging === null) {
+        await cloneViaTemplate(ctx, source, baseDbName);
+      } else {
+        await swapIn(ctx, staging, baseDbName);
       }
-    );
+      await setDbComment(ctx.connector, baseDbName, opts.baseMeta);
+    });
 
     await rebuildSnapshotStep(ctx, "template");
   } catch (error) {
@@ -494,31 +522,36 @@ async function replaceBaseAndSnapshot(
   if (backup) {
     log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
   }
+  return backup;
 }
 
-/** Origin-side context for the promote guard, resolved by callers (core has no git access). */
-interface PromoteOriginContext {
+/** What to promote, and what its migrations are judged against. Origin state is resolved by callers (core has no git access). */
+export interface PromoteRequest {
   /** Origin's default branch (e.g. "origin/main"), for refusal copy. */
   defaultBranch?: string | null;
+  mainWorktreePath: string;
   /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
   originMigrations?: string[] | null;
+  /** The worktree database to promote. */
+  source: string;
+  /** The worktree it belongs to. */
+  worktreePath: string;
 }
 
 /**
  * Refuse promote unless the source DB's applied migrations are consistent with the
  * main checkout (no ahead/behind/pending) and, when origin state is known, with
  * origin's default branch (no behind-origin). Skipped entirely for adapters that do
- * not guard promote (the "none" adapter), which instead warns.
+ * not guard promote (the "none" adapter): {@link promoteWorktreeDb} warns about those.
+ * Exported for callers that want the refusal before they ask for a confirmation.
+ * `copy` is the copy of the source to judge in its place, once there is one.
  */
-async function assertPromoteSafe(
+export async function assertPromoteSafe(
   ctx: WorktreeOpsContext,
-  source: string,
-  worktreePath: string,
-  mainWorktreePath: string,
-  origin: PromoteOriginContext = {}
+  { defaultBranch, mainWorktreePath, originMigrations, source, worktreePath }: PromoteRequest,
+  copy: string = source
 ): Promise<void> {
   if (!ctx.migrations.guardsPromote) {
-    warn(ctx, "no migration adapter — cannot verify schema safety; promoting without a guard");
     return;
   }
 
@@ -530,7 +563,7 @@ async function assertPromoteSafe(
     );
   }
 
-  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, source, [worktreePath, mainWorktreePath]);
+  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, copy, [worktreePath, mainWorktreePath]);
   if (applied === null) {
     throw new RefusalError(
       `refusing to promote: could not read applied migrations from "${source}" — apply migrations in this worktree first`
@@ -545,10 +578,10 @@ async function assertPromoteSafe(
     applied,
     dbExists: true,
     mainOnDisk,
-    originMigrations: origin.originMigrations ?? undefined,
+    originMigrations: originMigrations ?? undefined,
     worktreeOnDisk,
   });
-  const originName = origin.defaultBranch ?? "origin";
+  const originName = defaultBranch ?? "origin";
 
   const blocker = firstPromoteBlocker(assessment);
   if (blocker === null) {
@@ -830,17 +863,10 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
  * is backed up first so the operation is reversible. Guarded by the migration
  * adapter — refuses when the source is ahead/behind/pending relative to main, or
  * (when the caller supplies origin state) when the main checkout is behind origin.
+ * Returns the name of that backup; null when there was no base to back up.
  */
-export async function promoteWorktreeDb(
-  ctx: WorktreeOpsContext,
-  {
-    defaultBranch,
-    mainWorktreePath,
-    originMigrations,
-    source,
-    worktreePath,
-  }: { source: string; worktreePath: string; mainWorktreePath: string } & PromoteOriginContext
-): Promise<void> {
+export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<string | null> {
+  const { source } = request;
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("source database", source);
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -852,19 +878,21 @@ export async function promoteWorktreeDb(
     throw new RefusalError(`refusing to promote "${source}" onto itself`);
   }
 
-  const guard = () => assertPromoteSafe(ctx, source, worktreePath, mainWorktreePath, { defaultBranch, originMigrations });
-  await guard();
+  if (!ctx.migrations.guardsPromote) {
+    warn(ctx, "no migration adapter — cannot verify schema safety; promoting without a guard");
+  }
+  await assertPromoteSafe(ctx, request);
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
   // (pg_dump needs no exclusivity), and the source must survive the promote.
-  await withSnapshotLock(ctx, () =>
+  const backup = await withSnapshotLock(ctx, () =>
     replaceBaseAndSnapshot(ctx, source, {
       baseMeta: { promotedFrom: source, promotedAt: nowIso() },
       cloneBase: "dump",
       opLabel: "promote",
-      // The preservation backup takes a moment; migrations applied to the source (or a
-      // main-checkout change) during it must not be promoted unguarded.
-      recheck: guard,
+      // The copy can take minutes, in which the source and the main checkout can both get
+      // migrations: the copy is what must match, not the source as it is by now.
+      recheck: (copy) => assertPromoteSafe(ctx, request, copy),
     })
   );
 
@@ -879,6 +907,7 @@ export async function promoteWorktreeDb(
   } catch (error) {
     warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
   }
+  return backup;
 }
 
 /**

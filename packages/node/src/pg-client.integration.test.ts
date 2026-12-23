@@ -65,6 +65,24 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
   });
 
   it(
+    "survives a forced drop of the database it is idle on: only the next query fails",
+    async () => {
+      const connector = createConnector(baseUri);
+      await connector.withClient("postgres", (client) => client.query("CREATE DATABASE dropped_meanwhile;"));
+      await expect(
+        connector.withClient("dropped_meanwhile", async (client) => {
+          await connector.withClient("postgres", (other) => other.query("DROP DATABASE dropped_meanwhile WITH (FORCE);"));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 200);
+          });
+          return client.query("SELECT 1");
+        })
+      ).rejects.toThrow(/connection/i);
+    },
+    TIMEOUT
+  );
+
+  it(
     "testConnection reports a reachable, CREATE-DATABASE-capable base DB",
     async () => {
       const result = await testConnection(baseUri, [16]);
