@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // pg-tool-runner is the only consumer of node:child_process in its import graph
 // (node:fs / node:path stay real so the on-disk bundle lookups run for real).
 const spawnMock = vi.hoisted(() => vi.fn());
-vi.mock("node:child_process", () => ({ spawn: spawnMock }));
+const execFileMock = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", () => ({ execFile: execFileMock, spawn: spawnMock }));
 
 import {
   availablePgMajorsAt,
@@ -387,5 +388,35 @@ describe("formatBytes / formatProgress", () => {
     expect(formatProgress(2_000_000, 1_000_000)).toBe("2.0 MB / ~1.0 MB (99%)");
     expect(formatProgress(500, null)).toBe("500 B copied");
     expect(formatProgress(500, 0)).toBe("500 B copied");
+  });
+});
+
+describe("dumpSchema", () => {
+  type Done = (error: Error | null, stdout: string, stderr: string) => void;
+
+  it("asks pg_dump for the schema alone, without waiting long for a lock", async () => {
+    const root = makeRoot();
+    bundleMajor(root, 16);
+    execFileMock.mockImplementation((_file: string, _args: string[], _opts: unknown, done: Done) => done(null, "CREATE TABLE t ();", ""));
+
+    await expect(createPgToolRunnerAt(root, "postgres://u:p@h:5433/app").dumpSchema("app")).resolves.toBe("CREATE TABLE t ();");
+    const [file, args, opts] = execFileMock.mock.calls[0];
+    expect(file).toBe(join(root, "16", "bin", "pg_dump"));
+    expect(args).toEqual(
+      expect.arrayContaining(["-p", "5433", "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", "app"])
+    );
+    expect(opts.env.PGPASSWORD).toBe("p");
+  });
+
+  it("rejects with what pg_dump said, else with the error itself", async () => {
+    const root = makeRoot();
+    bundleMajor(root, 16);
+    const runner = createPgToolRunnerAt(root, "postgres://u:p@h:5433/app");
+    execFileMock.mockImplementationOnce((_file: string, _args: string[], _opts: unknown, done: Done) =>
+      done(new Error("Command failed: /long/command line"), "", "pg_dump: error: canceling statement due to lock timeout\n")
+    );
+    await expect(runner.dumpSchema("app")).rejects.toThrow(/^pg_dump: error: canceling statement due to lock timeout$/);
+    execFileMock.mockImplementationOnce((_file: string, _args: string[], _opts: unknown, done: Done) => done(new Error("ENOENT"), "", ""));
+    await expect(runner.dumpSchema("app")).rejects.toThrow("ENOENT");
   });
 });

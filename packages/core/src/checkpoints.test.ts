@@ -71,7 +71,7 @@ describe("saveCheckpoint", () => {
 
     await expect(saveCheckpoint(ctx, DB, "Good")).resolves.toBe(CKPT);
 
-    expect(pg.sqlLog).toContain(`CREATE DATABASE "${CKPT}" TEMPLATE "${DB}";`);
+    expect(pg.sqlLog).toContain(`CREATE DATABASE "${CKPT}" TEMPLATE "${DB}" STRATEGY FILE_COPY;`);
     expect(pg.sqlLog.some((sql) => sql.includes("pg_terminate_backend") && sql.includes(`'${DB}'`))).toBe(true);
     expect(pg.comments.get(CKPT)).toMatchObject({ checkpointName: "good", checkpointOf: DB });
     expect(events.map((e) => e.type)).toEqual(["step:start", "step:done"]);
@@ -124,7 +124,7 @@ describe("restoreCheckpoint", () => {
     await restoreCheckpoint(ctx, DB, "good");
 
     expect(pg.sqlLog).toContain(`DROP DATABASE IF EXISTS "${DB}" WITH (FORCE);`);
-    expect(pg.sqlLog).toContain(`CREATE DATABASE "${DB}" TEMPLATE "${CKPT}";`);
+    expect(pg.sqlLog).toContain(`CREATE DATABASE "${DB}" TEMPLATE "${CKPT}" STRATEGY FILE_COPY;`);
     expect(pg.comments.get(DB)).toMatchObject({ clonedAt: "2026-01-01T00:00:00.000Z", clonedFrom: "app_snap", restoredFrom: CKPT });
     expect(pg.dbs.has(CKPT)).toBe(true);
   });
@@ -185,7 +185,7 @@ describe("forkWorktreeDb", () => {
 
     await forkWorktreeDb(ctx, DB, FORK);
 
-    expect(pg.sqlLog).toContain(`CREATE DATABASE "${FORK}" TEMPLATE "${DB}";`);
+    expect(pg.sqlLog).toContain(`CREATE DATABASE "${FORK}" TEMPLATE "${DB}" STRATEGY FILE_COPY;`);
     expect(pg.comments.get(FORK)).toMatchObject({ clonedFrom: DB });
   });
 

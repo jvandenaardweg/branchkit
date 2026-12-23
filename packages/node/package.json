@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@branchkit/core": "workspace:*",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0"
   },
   "scripts": {
     "test": "vitest run",
@@ -26,6 +27,7 @@
     "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/pg-copy-streams": "^1.2.5",
     "@vitest/coverage-v8": "5.1.2",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
