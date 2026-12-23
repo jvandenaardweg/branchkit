@@ -60,7 +60,7 @@ export function startPictures({ reduced, signal }: Stage) {
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
-/** The demo goes through its three moments once, until the visitor picks one. The green edge of a moment is its clock. */
+/** The demo goes through its moments once, until the visitor picks one. The green edge of a moment is its clock. */
 function startDemo({ reduced, signal }: Stage) {
   const demo = $("#demo");
   const shots = $$(".shot", demo);

@@ -81,10 +81,13 @@ function Hero() {
           <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
         </h1>
         <p className="lede">
-          A command-line tool for your local Postgres. Any git worktree can have its own copy of the database, data included.
+          <span>
+            A free, open source <span className="whole">command-line</span> tool for your local Postgres.
+          </span>{" "}
+          <span>Any git worktree can have its own copy of the database, data included.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt">Copy the prompt</CopyButton>
+          <CopyButton kind="prompt">Copy install prompt</CopyButton>
           <CopyButton kind="install" className="line">
             Copy install command
           </CopyButton>
@@ -125,7 +128,7 @@ function Problem() {
           Your branches aren’t <br />
           as separate as you think.
         </h2>
-        <p>Git makes it easy to work on three things at once. Until two of them need a different database.</p>
+        <p>With git worktrees you can work on three things at once. They still share one dev database.</p>
       </div>
       <ul className="cards steps">
         <Step picture={<CodePerBranch />} title="Git splits your code.">
@@ -144,10 +147,14 @@ function Problem() {
 
 function Start() {
   return (
-    <Section id="start" title="Create it and run your app on it.">
+    <Section
+      id="start"
+      title="Give a branch its database. Run your app on it."
+      sub="On the Postgres you already run. No account, and your data stays on your machine."
+    >
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
-          Once per repo. It finds your dev database and makes an idle copy to clone from.
+          Once per repo. It finds your dev database and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
           Run it in a git worktree to give it its own database, data included. On Postgres 18, a 4&nbsp;GB database takes about
@@ -157,11 +164,6 @@ function Start() {
           Starts your app on the branch’s database.
         </Card>
       </ul>
-      <div className="cell row">
-        <p>
-          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
-        </p>
-      </div>
     </Section>
   );
 }
@@ -176,27 +178,34 @@ const BRANCHES = [
 
 function Migrations() {
   return (
-    <section id="migrations" className="beside" aria-labelledby="h-migrations">
-      <div className="cell">
-        <h2 id="h-migrations">See where every branch stands.</h2>
-        <p>One command compares the migrations in each database with main.</p>
-        <p className="orms">
-          <img src={prisma} alt="" width={22} height={22} />
-          <img src={drizzle} alt="" width={37} height={20} />
-          Works with Prisma and Drizzle.
-        </p>
+    <section id="migrations" aria-labelledby="h-migrations">
+      <div className="beside">
+        <div className="cell">
+          <h2 id="h-migrations">See which branch is missing a migration.</h2>
+          <p>One command compares the migrations in each database with main.</p>
+          <p className="orms">
+            <img src={prisma} alt="" width={22} height={22} />
+            <img src={drizzle} alt="" width={37} height={20} />
+            Works with Prisma and Drizzle.
+          </p>
+        </div>
+        <div className="cell panel term">
+          <p>
+            <span>$ </span>branchkit
+          </p>
+          <ul>
+            {BRANCHES.map(({ name, migration, status, ink }) => (
+              <li key={name}>
+                <b>{name}</b> {migration && <span>{migration}</span>} <i className={ink}>{status}</i>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
-      <div className="cell panel term">
+      <div className="cell row">
         <p>
-          <span>$ </span>branchkit
+          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
         </p>
-        <ul>
-          {BRANCHES.map(({ name, migration, status, ink }) => (
-            <li key={name}>
-              <b>{name}</b> {migration && <span>{migration}</span>} <i className={ink}>{status}</i>
-            </li>
-          ))}
-        </ul>
       </div>
     </section>
   );
@@ -207,7 +216,7 @@ function Keep() {
     <Section
       id="keep"
       title={<>Check&nbsp;it. Diff&nbsp;it. Promote&nbsp;it.</>}
-      sub="See what a branch did to its database before you keep it."
+      sub="Be sure which database you’re on, see what changed, then keep it."
     >
       <ul className="cards">
         <Card picture={<CheckPicture />} command="branchkit check">
@@ -248,18 +257,18 @@ function Agents() {
         <h2 id="h-agents">
           <span>Three agents at work.</span> <span>None of them waits.</span>
         </h2>
-        <p>Your agent gives every task its own copy of your database. So you can start the next one before the first is done.</p>
+        <p>Give every task its own copy of your database, and start the next one before the first is done.</p>
       </div>
       <ul className="cards steps">
         <Step picture={<AskPicture />} title="It asks first.">
           <Either
-            own="Before it changes your database, it asks which one to use. Pick a copy, and every task gets its own."
+            own="Before it changes your database, it asks which one to use. Pick a copy, and this task gets its own."
             shared="Before it changes your database, it asks which one to use. Pick the shared one, and every task changes the same data."
           />
         </Step>
         <Step picture={<SideBySidePicture />} title={<Either own="They work side by side." shared="They share one." />}>
           <Either
-            own="Three branches, three databases, all with your data in it. Nobody waits and nobody gets in the way."
+            own="Three branches, three databases. Nobody waits and nobody gets in the way."
             shared="Three branches on one database. What one agent changes, the other two have to live with."
           />
         </Step>
@@ -294,7 +303,7 @@ function Skill() {
         <p>
           <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="prompt">Copy the prompt</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </div>
     </section>
   );
@@ -303,7 +312,7 @@ function Skill() {
 function Install() {
   return (
     <section className="close" id="install" aria-labelledby="h-close">
-      <h2 id="h-close">Give your next branch its own database.</h2>
+      <h2 id="h-close">Try it on your next branch.</h2>
       <div className="install">
         <code>
           <span className="sigil">$ </span>
@@ -313,8 +322,8 @@ function Install() {
         <CopyButton kind="install">Copy install command</CopyButton>
       </div>
       <p className="needs">
-        macOS and Linux. Node 22 or newer. Postgres 13 or newer, with pg_dump and pg_restore. Free and open source, AGPL-3.0. No account, no
-        telemetry.
+        macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
+        source, AGPL-3.0. No account, no telemetry.
       </p>
     </section>
   );
@@ -340,7 +349,7 @@ export function HomePage() {
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt">Copy the prompt</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </header>
       <main id="main">
         <Hero />
@@ -350,9 +359,9 @@ export function HomePage() {
           </div>
           <Problem />
           <Start />
-          <Migrations />
-          <Keep />
           <Cli />
+          <Keep />
+          <Migrations />
           <Agents />
           <Skill />
           <Install />

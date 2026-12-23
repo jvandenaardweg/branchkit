@@ -10,6 +10,7 @@ import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
+import { comparedSoFar, tableName } from "./diff-lines";
 
 export interface SchemaComparison {
   base: string;
@@ -59,16 +60,25 @@ interface CompareOptions {
   signal?: AbortSignal;
 }
 
-/** Compare the rows of `name` with the base's. Reads every table of both in full, or `only` one. */
+/**
+ * Compare the rows of `name` with the base's. Reads every table of both in full, or `only` one: a step of its
+ * own, as that can take minutes.
+ */
 export async function compareData(
   context: CliContext,
   name: string,
   { limit, ...options }: CompareOptions = {}
 ): Promise<{ data: DataDiff; detail: DataDiffDetail }> {
-  const { detail, summary } = await computeDataDiff(context.ctx.connector, context.naming.baseDbName, name, {
+  const { connector, onEvent } = context.ctx;
+  const { baseDbName } = context.naming;
+  const step = `compare ${options.only ? tableName(options.only) : name} with ${baseDbName}`;
+  onEvent({ data: step, type: "step:start" });
+  const { detail, summary } = await computeDataDiff(connector, baseDbName, name, {
     ...options,
+    onProgress: (progress) => onEvent({ data: comparedSoFar(progress), type: "progress" }),
     pkListCap: limit,
-  });
+    // Also when it fails, unlike core's steps: a promote goes on then.
+  }).finally(() => onEvent({ data: step, type: "step:done" }));
   const isSame = (entry: TableDataDiff): boolean =>
     entry.status === "identical" && entry.columnsOnlyInBase.length + entry.columnsOnlyInWorktree.length === 0;
   return { data: { ...summary, tables: summary.tables.filter((entry) => !isSame(entry)) }, detail };
@@ -81,10 +91,9 @@ export async function compareWithBase(
   worktreePath: string | null,
   options?: CompareOptions
 ): Promise<{ detail: DataDiffDetail; diff: BranchDiff }> {
-  const [{ comparison }, { data, detail }] = await Promise.all([
-    compareSchemas(context, name, worktreePath),
-    compareData(context, name, options),
-  ]);
+  // Not at the same time: a failure of this one would leave the long one running.
+  const { comparison } = await compareSchemas(context, name, worktreePath);
+  const { data, detail } = await compareData(context, name, options);
   return { detail, diff: { ...comparison, data } };
 }
 

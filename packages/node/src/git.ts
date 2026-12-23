@@ -365,7 +365,7 @@ interface PorcelainWorktree {
 }
 
 /** Every worktree record `git worktree list --porcelain` reports, in git's order (primary first). */
-async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
+export async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
   const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
   const records: PorcelainWorktree[] = [];
   let current: PorcelainWorktree | null = null;

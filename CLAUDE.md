@@ -29,7 +29,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`diff`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`diff`/`config`/`tree`/`ls`/`rm`/`cleanup`/`reset`/`checkpoint`/`skill`/`update`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
 | `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
@@ -120,6 +120,10 @@ template to have zero active connections and the dev server is always connected 
 - Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
   overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
   140, double quotes, semicolons. **Vitest** for tests.
+- **Keep research out of the repo.** Research notes, reports and their results go in the
+  maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
+  even if a skill says to save a Markdown file here, and don't paste them into issues or pull
+  requests. If you can't reach that folder, give the result in your reply.
 
 ## Commit conventions
 

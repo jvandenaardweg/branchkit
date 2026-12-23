@@ -3,6 +3,7 @@
  * Base and branch stand side by side in each. For `diff`, for `promote` before it asks, and for the interactive view.
  */
 import {
+  type DataDiffProgress,
   type DataDiffTableRef,
   ROW_DIFF_CAP,
   type RowDiff,
@@ -31,11 +32,15 @@ const widest = (texts: string[]): number => texts.reduce((width, text) => Math.m
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
 
 /** Text from a database on one line: a value, a name or a default must not move the cursor or colour the terminal. */
-const escaped = (text: string): string =>
+export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** `value` as a shell takes it. */
 const quoted = (value: string): string => (/^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`);
+
+/** How far a comparison is, e.g. `table 12 of 64: orders`; empty while it lists the tables, and for the one table it was asked for. */
+export const comparedSoFar = ({ table: name, tablesDone, tablesTotal }: DataDiffProgress): string =>
+  name === undefined || tablesTotal === 1 ? "" : `table ${tablesDone + 1} of ${tablesTotal}: ${escaped(name)}`;
 
 /** The command that shows a table, or the row with these key values; `option` goes first, as nothing after a `--` is one. */
 export const diffCommand = (name: string, key: string[] = [], option?: "--json"): string =>

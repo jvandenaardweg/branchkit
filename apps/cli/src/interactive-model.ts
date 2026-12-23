@@ -8,6 +8,7 @@ import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
 import { clip, fieldText, keycap, wrap } from "./init-view";
 import type { Key } from "./interactive";
+import { loadingLine } from "./loading";
 import type { ToolsIssue } from "./pg-tools";
 import { cut, type Paint, painter, textWidth } from "./text-width";
 import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, tilde, type TreeDb } from "./tree";
@@ -321,10 +322,6 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
   }
 }
 
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-export const spinnerFrame = (now: number): string => SPINNER[Math.floor(now / 100) % SPINNER.length];
-
 const BAR_WIDTH = 20;
 
 /** `████████░░░░░░░░░░░░`, never full before the copy is done (the total is an estimate). */
@@ -333,21 +330,20 @@ export function progressBar(bytes: number, totalBytes: number): string {
   return `${"█".repeat(filled)}${"░".repeat(BAR_WIDTH - filled)}`;
 }
 
-function formatElapsed(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-}
-
 /** At most this many running actions get a busy line each; the rest are counted on the last. */
 export const MAX_BUSY_LINES = 4;
 
-/** One running action's current step and progress, e.g. `⠼ running: refresh … 7% · 3s`. */
+/** How far the current step of an action is, as far as that is known: `████░░ 12 MB / ~40 MB (30%)`, `table 12 of 64: orders`. */
+export function howFar({ progress }: Activity): string {
+  return progress === null ? "" : `${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}`;
+}
+
+/** One running action's current step and progress, e.g. `⠼ refresh … 7%  ·  3s`. */
 function busyLine(activity: Activity, now: number): string {
   const step = activity.steps.findLast((candidate) => !candidate.done)?.label ?? activity.title;
-  const { progress } = activity;
-  const copied = progress ? `  ${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}` : "";
+  const far = howFar(activity);
   const warning = activity.warning ? `  ${activity.warning}` : "";
-  return `${spinnerFrame(now)} running: ${step}${copied}  ·  ${formatElapsed(now - activity.startedAt)}${warning}`;
+  return `${loadingLine(far === "" ? step : `${step}  ${far}`, activity.startedAt, now)}${warning}`;
 }
 
 /** The busy lines: one per running action, oldest first, so parallel actions each show their own progress. */
@@ -426,7 +422,7 @@ export function editField({ cursor, value }: Field, key: Key): Field {
 export type Prompt =
   | { kind: "confirm"; question: string }
   | { cursor?: number; kind: "input"; label: string; value: string }
-  | { kind: "status"; text: string; tone: "error" | "info" | "ok" };
+  | { kind: "status"; text: string; tone: "error" | "info" | "loading" | "ok" };
 
 /** What the view says where the branch databases will be, while there are none; empty once there is one. */
 export function emptyHint(dbs: TreeDb[]): string[] {
@@ -684,6 +680,8 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
 
 const INPUT_HELP = "enter save  ctrl+u clear  esc cancel";
 
+const TONE = { error: "red", info: "dim", loading: "cyan", ok: "green" } as const;
+
 /** The prompt, folded to the terminal's width: a question keeps its `[y/N]`, an input the end of what was typed. */
 function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
   switch (prompt.kind) {
@@ -699,8 +697,7 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
       return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
     }
     default: {
-      const style = prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim";
-      return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(style, line));
+      return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(TONE[prompt.tone], line));
     }
   }
 }

@@ -25,6 +25,7 @@ import {
 import { clip, keyLine, wrap } from "./init-view";
 import type { Key } from "./interactive";
 import { lineWidth } from "./interactive-model";
+import { loadingLine } from "./loading";
 import { type Paint, painter, textWidth } from "./text-width";
 import { shorten } from "./tree";
 
@@ -71,6 +72,8 @@ export interface DiffView {
   /** The place in each step: the tables, the table and the row. */
   places: Place[];
   project: string;
+  /** When the page began to read what the open step lists. */
+  readingSince: number;
   /** The open row; null on the steps above it. */
   row: DifferingRow | null;
   /** Per table (by tableKey) the rows that differ, or why they could not be read. Absent while they are. */
@@ -89,6 +92,7 @@ export const openDiff = (compared: { detail: DataDiffDetail; diff: BranchDiff },
   drawn: { entries: 0, fits: 1, from: [], sections: [], selected: 0 },
   places: [START, START, START],
   project,
+  readingSince: 0,
   row: null,
   rows: new Map(),
   table: null,
@@ -138,13 +142,22 @@ const listed = ({ items, titles }: Block, opens?: (index: number) => Entry["open
   titles,
 });
 
-/** What the open step lists, in at most `columns`. */
-function sectionsOf(view: DiffView, color: boolean, columns: number): Section[] {
+/** What is still being read for the open step; null when it is all there. */
+function toRead({ row, rows, table, values }: DiffView): string | null {
+  if (row !== null) {
+    return values === null ? "read the row" : null;
+  }
+  return table?.data === undefined || rows.has(tableKey(table.ref)) ? null : "read the rows";
+}
+
+/** What the open step lists, in at most `columns`; `reading` in place of what is still being read. */
+function sectionsOf(view: DiffView, reading: string | null, color: boolean, columns: number): Section[] {
   const paint = painter(color);
   const { diff, row, table, values } = view;
   const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
     entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
   });
+  const loading: Section = { entries: [{ lines: [`  ${paint("cyan", reading ?? "")}`] }] };
   if (table === null) {
     const items = tableItems(diff);
     const others = otherLines(diff, color);
@@ -159,7 +172,7 @@ function sectionsOf(view: DiffView, color: boolean, columns: number): Section[] 
     const rows = table.data === undefined ? [] : view.rows.get(tableKey(table.ref));
     const above = schema === null ? [] : [listed(schema)];
     if (rows === undefined || typeof rows === "string") {
-      return [...above, rows === undefined ? text("reading the rows…", "dim") : text(rows, "red")];
+      return [...above, rows === undefined ? loading : text(rows, "red")];
     }
     if (rows.length === 0) {
       return [...above, text(noRowsNote(table))];
@@ -172,7 +185,7 @@ function sectionsOf(view: DiffView, color: boolean, columns: number): Section[] 
     ];
   }
   if (values === null || typeof values === "string") {
-    return [values === null ? text("reading the row…", "dim") : text(values, "red")];
+    return [values === null ? loading : text(values, "red")];
   }
   const { block, notes } = rowBlock(table.name, values, color, columns);
   return [
@@ -212,15 +225,20 @@ export function diffPage(
   view: DiffView,
   color: boolean,
   width: number,
-  height: number
+  height: number,
+  now: number
 ): Pick<DiffView, "drawn" | "places"> & { lines: string[] } {
   const paint = painter(color);
   const room = lineWidth(width);
   const step = stepOf(view);
   const { row, table, values } = view;
+  const what = toRead(view);
+  const reading = what === null ? null : loadingLine(what, view.readingSince, now);
   // Laying out a row takes a while when its values are large, and most keys only scroll.
-  const from = [table, row, values, table && view.rows.get(tableKey(table.ref)), color, room];
-  const sections = from.every((part, index) => part === view.drawn.from[index]) ? view.drawn.sections : sectionsOf(view, color, room);
+  const from = [table, row, values, table && view.rows.get(tableKey(table.ref)), reading, color, room];
+  const sections = from.every((part, index) => part === view.drawn.from[index])
+    ? view.drawn.sections
+    : sectionsOf(view, reading, color, room);
   const entries = sections.flatMap((section) => section.entries);
   let next = 0;
   /** Every line of the list, with the entry it is of and the titles it stands below. */
