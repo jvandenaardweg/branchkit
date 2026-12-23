@@ -422,6 +422,8 @@ imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/`
 that directory into `~/.agents/skills/`, which Codex, OpenCode, Grok Build, Antigravity and
 GitHub Copilot read, and into Codex's and OpenCode's own skill directories when those tools
 are installed. The skill is baked into the bundle, so it always matches the installed CLI.
+`npx skills add jvandenaardweg/branchkit` installs the newest one from GitHub instead, which can
+name commands that your version does not have yet.
 
 Or hand the whole setup to your agent:
 
