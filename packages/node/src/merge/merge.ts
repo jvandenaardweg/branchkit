@@ -23,7 +23,7 @@ import { queryRows, withClients } from "./session";
 import { addIds, CREATE_STATE_SQL, type MergeSide, type Point, pointsOf, readIds, readOwnColumns, writePoints } from "./state";
 import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, reserveIds, type StayedRow } from "./stays";
 import { keepForUndo } from "./undo";
-import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, noteMerge, writeRows } from "./write";
+import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, writeRows } from "./write";
 
 export interface MergeRequest {
   base: string;
@@ -185,12 +185,18 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const links = [...catalog.foreignKeys, ...Object.entries(refs).map(toLink), ...known(Object.entries(remembered.refs ?? {}), toLink)];
     const loader = { source, start, target };
     const loaded = new Map<string, Change>();
+    const leftOut = new Map<string, Change>();
     for (const [index, table] of [...catalog.tables.values()].entries()) {
       const change = changeOf(table, index);
-      if (!skipped.has(table.name) && (await loadChange(loader, change, view.isFresh(table.name)))) {
+      const isSkipped = skipped.has(table.name);
+      // Of a skipped table only its new rows matter, to what points at them.
+      if (isSkipped && !links.some(({ child, parent }) => parent === table.name && !skipped.has(child))) {
+        continue;
+      }
+      if (await loadChange(loader, change, view.isFresh(table.name))) {
         await markNew(loader, change);
-        loaded.set(table.name, change);
-        if (table.obstacle !== null) {
+        (isSkipped ? leftOut : loaded).set(table.name, change);
+        if (table.obstacle !== null && !isSkipped) {
           throw new RefusalError(
             `${table.label} has changes, but it ${table.obstacle}, so they can't be merged. --skip ${table.label} leaves it alone`
           );
@@ -212,7 +218,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     /** Everything up to writing, in the target's transaction. */
     async function work(changes: Map<string, Change>, take: Take): Promise<MergePlan> {
-      const { held, numbers, stayed } = await leaveBehind(target, changes, links);
+      const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links);
       const loose = await findLooseIds(target, catalog, changes.values(), links, numbers);
       return { held, loose, stayed, warnings, ...(await planChanges(target, catalog, changes, take)) };
     }
@@ -246,6 +252,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {
             await target.query("ROLLBACK");
             return { ...plan, merged: false };
+          }
+          if (plan.tables.length === 0 && !(await movesStart(target, changes.values()))) {
+            await target.query("ROLLBACK"); // So the merge before this one can still be undone.
+            return { ...plan, merged: true };
           }
 
           for (const change of changes.values()) {

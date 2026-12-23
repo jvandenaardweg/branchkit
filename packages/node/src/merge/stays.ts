@@ -134,18 +134,24 @@ export async function reserveIds(target: Client, changes: Iterable<Change>): Pro
 
 /**
  * Takes the rows that stay behind out of `after`, and the changes that this leaves nothing of out of `changes`.
- * `numbers`: those of the rows that stay.
+ * `skipped`: what the source changed in tables that are left alone. Its new rows stay behind as well, for what
+ * points at them, but they are not in `stayed`. `numbers`: those of the rows that stay.
  */
 export async function leaveBehind(
   target: Client,
   changes: Map<string, Change>,
+  skipped: Map<string, Change>,
   links: Link[]
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
-  for (const { after, table } of changes.values()) {
-    if (table.counted !== null) {
+  for (const { after, table } of [...changes.values(), ...skipped.values()]) {
+    const reasons = [
+      ...(table.counted ? [`a.${table.counted.column} IS NOT NULL AND ${isTaken(table, table.counted, target)}`] : []),
+      ...(skipped.has(table.name) ? [`NOT EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)})`] : []),
+    ];
+    if (reasons.length > 0) {
       const { rowCount } = await target.query(
-        `UPDATE ${after} a SET ${WHY} = 'its number is taken' WHERE a.${IS_NEW} AND a.${table.counted.column} IS NOT NULL AND ${isTaken(table, table.counted, target)}`
+        `UPDATE ${after} a SET ${WHY} = 'its number is taken' WHERE a.${IS_NEW} AND (${reasons.map((reason) => `(${reason})`).join(" OR ")})`
       );
       some ||= Number(rowCount) > 0;
     }
@@ -155,7 +161,7 @@ export async function leaveBehind(
   }
 
   const near = links.flatMap((link) => {
-    const [child, parent] = [changes.get(link.child), changes.get(link.parent)];
+    const [child, parent] = [changes.get(link.child), changes.get(link.parent) ?? skipped.get(link.parent)];
     return child && parent ? [{ child, link, parent }] : [];
   });
   /** Whether the row `child` of the source points at a row that stays. */
@@ -170,11 +176,13 @@ export async function leaveBehind(
         `UPDATE ${child.after} a SET ${WHY} = ${target.escapeLiteral(`it points at ${parent.table.label}`)}
           WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND ${isStranded(pair, "a")}`
       );
-      const up = await target.query(
-        `UPDATE ${parent.after} a SET ${WHY} = ${target.escapeLiteral(`it belongs to ${child.table.label}`)}
-          WHERE a.${IS_NEW} AND a.${WHY} IS NULL
-            AND EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND c.${WHY} IS NOT NULL AND ${pointsAt("a", "c", link)})`
-      );
+      const up = skipped.has(parent.table.name)
+        ? { rowCount: 0 }
+        : await target.query(
+            `UPDATE ${parent.after} a SET ${WHY} = ${target.escapeLiteral(`it belongs to ${child.table.label}`)}
+              WHERE a.${IS_NEW} AND a.${WHY} IS NULL
+                AND EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND c.${WHY} IS NOT NULL AND ${pointsAt("a", "c", link)})`
+          );
       more ||= Number(down.rowCount) + Number(up.rowCount) > 0;
     }
   }
@@ -208,15 +216,18 @@ export async function leaveBehind(
 
   const numbers: RowId[] = [];
   const stayed: StayedRow[] = [];
-  for (const [name, change] of changes) {
+  for (const [name, change] of [...changes, ...skipped]) {
     const { after, table } = change;
     const rows = await queryRows<{ id: string | null; key: string[]; reason: string }>(
       target,
       `SELECT ${rowKey("a", table)} AS key, ${WHY} AS reason, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS id
         FROM ${after} a WHERE ${WHY} IS NOT NULL ORDER BY ${rowOrder("a", table)}`
     );
-    stayed.push(...rows.map(({ key, reason }) => ({ key, reason, table: table.label })));
     numbers.push(...rows.flatMap(({ id }) => (id === null ? [] : [{ id, table: name }])));
+    if (skipped.has(name)) {
+      continue;
+    }
+    stayed.push(...rows.map(({ key, reason }) => ({ key, reason, table: table.label })));
     await target.query(`DELETE FROM ${after} WHERE ${WHY} IS NOT NULL`);
     if (!(await dropUnchanged(target, change))) {
       changes.delete(name);

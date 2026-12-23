@@ -209,6 +209,43 @@ suite("a merge on a real Postgres", () => {
     expect({ stayed: stayed.map(({ table }) => table), tables }).toEqual({ stayed: ["orders", "activity"], tables: [] });
   });
 
+  it("does not bring a row that points at a new row of a skipped table", async () => {
+    const db = await shop();
+    await db.run(
+      "branch",
+      `INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New');
+       INSERT INTO orders (customer_id, total) VALUES (11, 500), (1, 501); UPDATE orders SET customer_id = 11, total = 0 WHERE id = 3`
+    );
+    const rest = {
+      held: [{ columns: ["customer_id"], key: ["3"], table: "orders" }],
+      stayed: [{ key: ["41"], reason: "it points at customers", table: "orders" }],
+    };
+    expect(await db.plan("branch", { skip: ["customers"] })).toMatchObject(rest);
+    // There, 11 is now somebody else.
+    await db.run("base", "INSERT INTO customers (email, name) VALUES ('base@x.dev', 'New in base')");
+    const tables = [{ deleted: 0, inserted: 1, table: "orders", updated: 1 }];
+    expect(await db.merge("branch", { skip: ["customers"] })).toMatchObject({ ...rest, tables });
+    // The other way round, nothing keeps the orders: only what they would point at counts.
+    await db.run("branch", "UPDATE customers SET name = 'Renamed' WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (2, 502)");
+    expect((await db.plan("branch", { skip: ["orders"] })).tables).toEqual([{ deleted: 0, inserted: 0, table: "customers", updated: 1 }]);
+  });
+
+  it("brings a row that points at one of a skipped table which both have", async () => {
+    const db = await shop(`CREATE TABLE labels (name text PRIMARY KEY);
+      CREATE TABLE labelled (order_id int REFERENCES orders, label text REFERENCES labels, PRIMARY KEY (order_id, label));`);
+    await db.run("base", "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 700)");
+    await db.run(
+      "branch",
+      "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO labelled VALUES (5, 'red'), (41, 'red')"
+    );
+    const { stayed, tables } = await db.merge("branch", { skip: ["labels"] });
+    expect(stayed).toEqual([
+      { key: ["41"], reason: "its number is taken", table: "orders" },
+      { key: ["41", "red"], reason: "it points at orders", table: "labelled" },
+    ]);
+    expect(tables).toEqual([{ deleted: 0, inserted: 1, table: "labelled", updated: 0 }]);
+  });
+
   it("never gives a number out twice while an app keeps adding rows", async () => {
     const db = await shop();
     const app = await Promise.all([1, 2, 3].map(() => db.connect("base")));
@@ -435,6 +472,16 @@ suite("a merge on a real Postgres", () => {
     expect(await Promise.all([contents("base"), contents("start")])).toEqual(before);
     await expect(db.undo("base")).rejects.toThrow(/can't be undone any more/);
     expect((await db.merge("branch")).tables).toEqual(tables);
+  });
+
+  it("can still undo a merge after one that found nothing new", async () => {
+    const db = await shop();
+    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); UPDATE customers SET plan = 'pro' WHERE id = 1");
+    await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
+    const { stayed, tables } = await db.merge("branch");
+    expect(stayed).toHaveLength(1);
+    expect(await db.merge("branch")).toMatchObject({ merged: true, stayed, tables: [] });
+    expect(await db.undo("base")).toEqual(tables);
   });
 
   it("does not undo a merge when that would lose what was written since", async () => {

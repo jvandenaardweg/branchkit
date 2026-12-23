@@ -232,13 +232,15 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
 
 /**
  * Which rows of the source stay behind. `own`: `table id` of the numbers that are the same row on both sides; `last`:
- * where the target's counters are, null before their first number. Returns the source as the merge should see it.
+ * where the target's counters are, null before their first number; `skip`: tables that are left alone. Returns the
+ * source as the merge should see it.
  */
 export function keepBehind(
   schema: OracleSchema,
   { source, start, target }: States,
   own: Set<string>,
-  last: Map<string, bigint | null>
+  last: Map<string, bigint | null>,
+  skip: Set<string>
 ): { free: string[]; held: string[]; source: State; stayed: string[] } {
   const free: string[] = [];
   const isNew = new Map<string, Set<string>>();
@@ -259,8 +261,15 @@ export function keepBehind(
       const counter = last.get(name) ?? null;
       const isPast = counter !== null && (counted?.down ? BigInt(id) >= counter : BigInt(id) <= counter);
       if (own.has(`${name} ${id}`) || (here && isSame(table, here.values, values)) || !(used.has(id) || isPast)) {
-        free.push(`${name} ${id}`);
+        if (!skip.has(name)) {
+          free.push(`${name} ${id}`);
+        }
       } else {
+        stays.get(name)?.add(key);
+      }
+    }
+    for (const [key] of skip.has(name) ? added : []) {
+      if (!rowsOf(target, name).has(key)) {
         stays.get(name)?.add(key);
       }
     }
@@ -278,6 +287,9 @@ export function keepBehind(
         [child, columns, parent, parentColumns],
         [parent, parentColumns, child, columns],
       ] as const) {
+        if (skip.has(one) || (skip.has(other) && other !== parent)) {
+          continue;
+        }
         const linked = valuesOf(other, stayedOf(other), others);
         for (const key of isNew.get(one) ?? []) {
           const value = valueOf(tableOf(schema, one), values(source, one, key), ones);
@@ -292,6 +304,9 @@ export function keepBehind(
   const seen: State = new Map([...source].map(([name, rows]) => [name, new Map([...rows].filter(([key]) => !stayedOf(name).has(key)))]));
   const held = new Set<string>();
   for (const { child, columns, parent, parentColumns } of schema.foreignKeys) {
+    if (skip.has(child)) {
+      continue;
+    }
     const table = tableOf(schema, child);
     const gone = valuesOf(parent, stayedOf(parent), parentColumns);
     for (const [key, row] of rowsOf(source, child)) {
@@ -307,6 +322,10 @@ export function keepBehind(
       rowsOf(seen, child).set(key, { count: 1, values: { ...now, ...Object.fromEntries(columns.map((column) => [column, old[column]])) } });
       held.add(`${child} ${key}`);
     }
+  }
+  for (const name of skip) {
+    seen.set(name, rowsOf(start, name));
+    stays.delete(name);
   }
   const stayed = new Set(
     [...stays].flatMap(([name, keys]) => [...keys].map((key) => `${name} ${tableOf(schema, name).key.length > 0 ? key : ""}`))

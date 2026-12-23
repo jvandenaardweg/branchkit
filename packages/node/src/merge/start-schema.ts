@@ -126,7 +126,7 @@ export async function migrateStart(
     if (missing.length === 0) {
       return start;
     }
-    onEvent({ data: `run ${missing.join(", ")} on the data the branch began with`, type: "log" });
+    onEvent({ data: `run ${missing.join(", ")} on the data the branch began with`, step: "migrate-start", type: "step:start" });
     const scripts = await readScripts(migrations, missing);
     // Its rows are of before this migration.
     await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);

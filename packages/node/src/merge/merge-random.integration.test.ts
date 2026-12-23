@@ -104,6 +104,8 @@ suite("random work, merged", () => {
     if (random.chance(0.3)) {
       await databases.forgetPoints();
     }
+    const skip = random.chance(0.25) ? [random.pick(ORACLE_SCHEMA.tables), random.pick(ORACLE_SCHEMA.tables)].map(nameOf) : [];
+    count("skipped", skip.length);
 
     const checkPoints = async (): Promise<void> => {
       const tables = ORACLE_SCHEMA.tables.map(({ name, schema = "public" }) => `"${schema}"."${name}"`);
@@ -130,11 +132,11 @@ suite("random work, merged", () => {
     };
     /** What the merge should do now. */
     const expected = async (side: "source" | "target" | null): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
-      const kept = keepBehind(ORACLE_SCHEMA, states, own[into], await counters());
+      const kept = keepBehind(ORACLE_SCHEMA, states, own[into], await counters(), new Set(skip));
       return { ...kept, ...mergeStates(ORACLE_SCHEMA, { ...states, source: kept.source }, side) };
     };
     const merge = (side: "source" | "target" | null): ReturnType<MergeDatabases["merge"]> =>
-      databases.merge(from, { take: side === null ? undefined : take(side) });
+      databases.merge(from, { skip, take: side === null ? undefined : take(side) });
     const checkRows = (got: MergePlan, wanted: Awaited<ReturnType<typeof expected>>): void => {
       expect({ held: rowsOf(got.held), stayed: rowsOf(got.stayed) }, label).toEqual({ held: wanted.held, stayed: wanted.stayed });
     };
@@ -142,7 +144,7 @@ suite("random work, merged", () => {
     // Without a side to take: it merges when nothing clashes, else it names every conflict and changes nothing.
     let side: "source" | "target" | null = null;
     let wanted = await expected(null);
-    const shown = await databases.plan(from);
+    const shown = await databases.plan(from, { skip });
     checkRows(shown, wanted);
     const ofData = wanted.conflicts.filter(isAboutData);
     if (ofData.length > 0) {
@@ -230,7 +232,7 @@ suite("random work, merged", () => {
       expect(differences(wanted.result, await read(into)), label).toEqual([]);
       expect(differences(wanted.source, await read("start")), label).toEqual([]);
     }
-    const again = await databases.merge(from);
+    const again = await databases.merge(from, { skip });
     expect({ conflicts: again.conflicts, tables: again.tables }, label).toEqual({ conflicts: [], tables: [] });
     return true;
   }

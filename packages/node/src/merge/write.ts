@@ -102,6 +102,21 @@ export async function keepsOldRows(target: Client, { after, before, table }: Cha
   return some;
 }
 
+/** Whether {@link moveStart} would change anything: not when the source only has rows that stay behind. */
+export async function movesStart(target: Client, changes: Iterable<Change>): Promise<boolean> {
+  for (const { after, before, table } of changes) {
+    const contents = (rows: string): string => `SELECT ${rowText("t", table)} FROM ${rows} t`;
+    const { some } = await queryRow<{ some: boolean }>(
+      target,
+      `SELECT EXISTS (${contents(before)} EXCEPT ALL ${contents(after)}) OR EXISTS (${contents(after)} EXCEPT ALL ${contents(before)}) AS some`
+    );
+    if (some) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Moves the start on to what the source is now, inside a transaction of it that the caller commits. */
 export async function moveStart(start: Client, target: Client, changes: Iterable<Change>): Promise<void> {
   await start.query("SET LOCAL session_replication_role = replica");
