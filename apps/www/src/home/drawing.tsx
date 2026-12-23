@@ -143,7 +143,7 @@ interface LabelProps {
   y: number;
   children: string;
   /** Quiet by default. */
-  look?: "ink" | "red" | "green" | "big" | "say" | "say off" | "note";
+  look?: "ink" | "red" | "green" | "big";
   at?: number;
   anchor?: "start" | "middle" | "end";
   /** Says again what the card before it says. Only shown where the cards are stacked. */

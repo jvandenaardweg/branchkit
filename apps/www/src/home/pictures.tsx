@@ -317,7 +317,7 @@ export function PromotePicture() {
   );
 }
 
-/* ---------- The agent's question, and where each answer leads ---------- */
+/* ---------- The agent's question, where the line splits ---------- */
 
 /** The agents take turns, after "your agent". start.ts decides whose turn it is. */
 function AgentTile({
@@ -356,107 +356,80 @@ function AgentTile({
   );
 }
 
-function QuestionWide() {
-  return (
-    <Picture size={[1240, 440]} className="wide">
-      <Dash d="M0 220H98M150 0V168M150 318V440M960 0V68M960 172V268M960 372V440" />
-      <Wire d="M202 220H262" ink="w" takes={0.3} />
-      <Wire d="M762 228C860 228 812 120 908 120" ink="g" at={0.7} takes={0.9} light={0.6} />
-      <Wire d="M762 296C850 296 822 320 908 320" ink="q" at={0.4} takes={0.8} />
-      <AgentTile x={150} y={220} size={104} label={{ x: 150, y: 298, anchor: "middle" }} />
-      <Dot x={202} y={220} ink="w" />
-      <rect className="w tile" x={262} y={96} width={500} height={248} rx={12} />
-      <Dot x={262} y={220} ink="w" at={0.2} />
-      <Label x={294} y={142} look="say" anchor="start">
-        This needs a migration.
-      </Label>
-      <Label x={294} y={172} look="say" anchor="start">
-        Which database should it use?
-      </Label>
-      <Appear at={0.5}>
-        <rect className="chosen" x={280} y={202} width={464} height={52} rx={6} />
-      </Appear>
-      <Label x={300} y={235} look="say" anchor="start">
-        Branched
-      </Label>
-      <Label x={402} y={235} look="note" anchor="start">
-        A copy for this worktree only.
-      </Label>
-      <Label x={300} y={303} look="say off" anchor="start">
-        Shared
-      </Label>
-      <Label x={402} y={303} look="note" anchor="start">
-        Stay on the dev database.
-      </Label>
-      <Dot x={762} y={228} ink="g" />
-      <Dot x={762} y={296} ink="q" />
-      <DatabaseTile x={960} y={120} size={104} ink="g" at={1.4} />
-      <Dot x={908} y={120} ink="g" at={1.4} />
-      <DatabaseTile x={960} y={320} size={104} ink="w" />
-      <Dot x={908} y={320} ink="w" />
-      <Label x={1034} y={115} look="big" at={1.5} anchor="start">
-        checkout
-      </Label>
-      <Label x={1034} y={141} at={1.5} anchor="start">
-        branchkit new
-      </Label>
-      <Label x={1034} y={315} look="big" anchor="start">
-        dev database
-      </Label>
-      <Label x={1034} y={341} anchor="start">
-        branchkit use-base
-      </Label>
-    </Picture>
-  );
-}
+/** Where the line splits. The dot turns green with the answer. */
+const Split = ({ x, y }: { x: number; y: number }) => (
+  <>
+    <circle className="w ring" cx={x} cy={y} r={14} />
+    <Dot x={x} y={y} ink="w" r={7} solid />
+    <Halo x={x} y={y} ink="g" at={1.6} r={20} />
+    <Dot x={x} y={y} ink="g" at={1.6} r={7} solid />
+  </>
+);
 
-function QuestionNarrow() {
-  return (
-    <Picture size={[358, 520]} className="narrow">
-      <Dash d="M179 0V22M0 64H137M0 404H46M138 404H220M312 404H358" />
-      <Wire d="M179 106V136" ink="w" takes={0.3} />
-      <Wire d="M92 304V358" ink="g" at={0.6} takes={0.5} light={0.3} />
-      <Wire d="M266 304V358" ink="q" at={0.4} takes={0.5} />
-      <AgentTile x={179} y={64} size={84} label={{ x: 234, y: 69, anchor: "start" }} />
-      <Dot x={179} y={106} ink="w" />
-      <rect className="w tile" x={16} y={136} width={326} height={168} rx={12} />
-      <Dot x={179} y={136} ink="w" at={0.2} />
-      <Label x={34} y={176} look="say" anchor="start">
-        This needs a migration.
-      </Label>
-      <Label x={34} y={202} look="say" anchor="start">
-        Which database should it use?
-      </Label>
-      <Appear at={0.4}>
-        <rect className="chosen" x={28} y={230} width={128} height={52} rx={6} />
-      </Appear>
-      <Label x={92} y={262} look="say">
-        Branched
-      </Label>
-      <Label x={266} y={262} look="say off">
-        Shared
-      </Label>
-      <Dot x={92} y={304} ink="g" />
-      <Dot x={266} y={304} ink="q" />
-      <DatabaseTile x={92} y={404} size={92} ink="g" at={1} />
-      <Dot x={92} y={358} ink="g" at={1} />
-      <DatabaseTile x={266} y={404} size={92} ink="w" />
-      <Dot x={266} y={358} ink="w" />
-      <Label x={92} y={478} look="big" at={1.1}>
-        checkout
-      </Label>
-      <Label x={92} y={500} at={1.1}>
-        branchkit new
-      </Label>
-      <Label x={266} y={478} look="big">
-        dev database
-      </Label>
-      <Label x={266} y={500}>
-        branchkit use-base
-      </Label>
-    </Picture>
-  );
-}
+const QuestionWide = () => (
+  <Picture size={[1240, 400]} className="wide">
+    <Dash d="M0 200H124M900 0V54M900 154V246M900 346V400" />
+    <Wire d="M236 200H560" ink="w" takes={0.6} light={0.4} />
+    <Wire d="M560 200C705 200 682 296 850 296" ink="q" at={0.9} takes={0.7} />
+    <Wire d="M560 200C705 200 682 104 850 104" ink="g" at={1.8} takes={0.7} light={0.5} />
+    <AgentTile x={180} y={200} size={112} label={{ x: 180, y: 284, anchor: "middle" }} />
+    <Dot x={236} y={200} ink="w" />
+    <Split x={560} y={200} />
+    <Label x={560} y={158} look="big" at={0.6}>
+      Which database?
+    </Label>
+    <DatabaseTile x={900} y={104} size={100} ink="g" at={2.3} />
+    <Dot x={850} y={104} ink="g" at={2.3} />
+    <Label x={976} y={100} look="big" anchor="start">
+      Branched
+    </Label>
+    <Label x={976} y={126} anchor="start">
+      branchkit new
+    </Label>
+    <DatabaseTile x={900} y={296} size={100} ink="q" />
+    <Dot x={850} y={296} ink="q" />
+    <Label x={976} y={292} look="big" anchor="start">
+      Shared
+    </Label>
+    <Label x={976} y={318} anchor="start">
+      branchkit use-base
+    </Label>
+  </Picture>
+);
+
+const QuestionNarrow = () => (
+  <Picture size={[358, 440]} className="narrow">
+    <Dash d="M179 0V22M0 64H137M0 314H46M138 314H220M312 314H358" />
+    <Wire d="M179 106V172" ink="w" takes={0.3} />
+    <Wire d="M179 172C179 230 266 203 266 268" ink="q" at={0.9} takes={0.6} />
+    <Wire d="M179 172C179 230 92 203 92 268" ink="g" at={1.8} takes={0.6} light={0.4} />
+    <AgentTile x={179} y={64} size={84} label={{ x: 234, y: 69, anchor: "start" }} />
+    <Dot x={179} y={106} ink="w" />
+    <Split x={179} y={172} />
+    <Label x={214} y={164} look="big" at={0.4} anchor="start">
+      Which
+    </Label>
+    <Label x={214} y={187} look="big" at={0.4} anchor="start">
+      database?
+    </Label>
+    <DatabaseTile x={92} y={314} size={92} ink="g" at={2.2} />
+    <Dot x={92} y={268} ink="g" at={2.2} />
+    <Label x={92} y={390} look="big">
+      Branched
+    </Label>
+    <Label x={92} y={413}>
+      branchkit new
+    </Label>
+    <DatabaseTile x={266} y={314} size={92} ink="q" />
+    <Dot x={266} y={268} ink="q" />
+    <Label x={266} y={390} look="big">
+      Shared
+    </Label>
+    <Label x={266} y={413}>
+      branchkit use-base
+    </Label>
+  </Picture>
+);
 
 export const Question = () => (
   <>

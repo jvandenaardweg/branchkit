@@ -118,23 +118,22 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .q { stroke: var(--wire); } .w { stroke: var(--ink); } .g { stroke: var(--leaf); } .r { stroke: var(--coral); }
 .dash { stroke-dasharray: 5 7; opacity: .75; }
 .tile, .dot { fill: var(--back, var(--panel)); }
-.solid { stroke: none; } .q.solid { fill: #77766f; } .g.solid { fill: var(--leaf); } .r.solid { fill: var(--coral); }
+.solid { stroke: none; } .w.solid { fill: var(--ink); } .q.solid { fill: #77766f; } .g.solid { fill: var(--leaf); } .r.solid { fill: var(--coral); }
 .halo { stroke: none; } .g.halo { fill: rgb(47 191 125 / .2); } .r.halo { fill: rgb(239 106 90 / .2); }
 .pair { fill: rgb(241 240 234 / .07); stroke: #77766f; }
-.chosen { fill: rgb(47 191 125 / .1); stroke: var(--leaf); }
+.ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
 .pic text { font: 14px var(--mono); letter-spacing: -.03em; fill: var(--quiet); stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
-.pic .ink, .pic .big, .pic .say { fill: var(--ink); } .pic .off { fill: var(--quiet); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); }
+.pic .ink, .pic .big { fill: var(--ink); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); }
 .pic .big { font: 500 19px var(--sans); letter-spacing: -.01em; }
-.pic .say { font: 500 20px var(--sans); letter-spacing: -.012em; stroke: none; } .pic .note { font: 17px var(--sans); letter-spacing: 0; stroke: none; }
 .split .pic text { font-size: 15px; }
 .own .w { stroke: #fff; } .own .q { stroke: #7cc4a0; } .own .pic text { fill: #d9f0e3; } .own .pic .ink { fill: #fff; }
 /* A small picture needs larger letters. */
-@media (max-width: 1200px) { .card .pic text { font-size: 17px; } .panel .wide text:not(.say, .note, .big) { font-size: 18px; } }
+@media (max-width: 1200px) { .card .pic text { font-size: 17px; } .panel .wide text:not(.big) { font-size: 18px; } }
 @media (max-width: 999px) {
-  .split .pic text { font-size: 21px; } .panel .wide text:not(.say, .note, .big) { font-size: 23px; }
-  #question .wide text:not(.say, .note, .big) { font-size: 19px; } #question .wide .say, #question .wide .big { font-size: 22px; } #question .wide .note { font-size: 19px; }
+  .split .pic text { font-size: 21px; } .panel .wide text:not(.big) { font-size: 23px; }
+  #question .wide text:not(.big) { font-size: 19px; } #question .wide .big { font-size: 22px; }
 }
 @media (min-width: 1000px) { .repeats { display: none; } }
 @media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; max-width: 480px; margin: 0 auto; } }
@@ -155,10 +154,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .plays .pic:not(.now, .in) :is(.d, .f) { opacity: 0; }
   .pic:is(.now, .in) .d { stroke-dasharray: 1; animation: draw var(--l, .7s) var(--pace, cubic-bezier(.5, 0, .3, 1)) calc(var(--t) + var(--o, 0s)) both; }
   .pic:is(.now, .in) .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .pic.in .ring { animation: ring .9s .7s ease-out both; }
   .pic:is(.now, .in) .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes ring { from { opacity: .7; } to { opacity: 0; scale: 2.4; } }
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 /* Next to each other, the pictures play one after the other, so a line runs from card to card. */
 @media (min-width: 1000px) {
