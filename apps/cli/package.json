@@ -4,7 +4,7 @@
   "private": true,
   "description": "The Branchkit CLI: database branching for local Postgres, for you and your AI agents.",
   "author": "Jordy van den Aardweg",
-  "license": "AGPL-3.0-or-later",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "tsx src/index.ts",

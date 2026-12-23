@@ -12,7 +12,7 @@ releasing. For what the tool _does_ and how to use it, see the [README](README.m
 - Add a test that fails without your change, and run the [checks](#develop).
 - Give the pull request a [Conventional Commits](#releasing) title: it becomes a line in the
   changelog.
-- Your contribution is released under the project's license, [AGPL-3.0-or-later](LICENSE).
+- Your contribution is released under the project's license, [Apache-2.0](LICENSE).
 
 Found a security problem? Report it [in private](SECURITY.md).
 

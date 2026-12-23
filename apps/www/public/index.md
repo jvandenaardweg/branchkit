@@ -4,7 +4,7 @@
 
 Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree can have its own database, cloned on the Postgres you already run.
 
-- No account, no telemetry. Free and open source, AGPL-3.0.
+- No account, no telemetry. Free and open source, Apache-2.0.
 - Works with any ORM or migration tool. For Prisma (7 and 8) and Drizzle it also shows whether each branch's migrations match the main checkout.
 - For local development, not for production databases.
 
