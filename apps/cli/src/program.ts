@@ -291,12 +291,14 @@ export function buildProgram(io: Io): Command {
     });
 
   program
-    .command("feedback [message...]")
+    .command("feedback")
     .description("write a GitHub issue about Branchkit and open it in your browser; you submit it there")
+    // One argument: of an unquoted text, `--yes` or `--json` would be taken as branchkit's own.
+    .argument("[message]", 'what you want to say, in quotes, e.g. "diff is slow"')
     .helpGroup("Setup:")
     .action(
-      run<[string[]]>(async (_cmds, globals, words) => {
-        await (await import("./feedback")).runFeedback(globals, io, words);
+      run<[string | undefined]>(async (_cmds, globals, message) => {
+        await (await import("./feedback")).runFeedback(globals, io, message);
       })
     );
 
@@ -366,7 +368,7 @@ function runsWithoutDashes(argv: string[]): boolean {
   return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
 }
 
-/** Verbs that end without the update line: the view shows it itself, what `run` started had the last word, and `feedback` uses no network. */
+/** Verbs that end without the update line: the view shows it itself, what `run` started had the last word, and `feedback` sends nothing. */
 const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "feedback", "run", "update"]);
 
 /** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
