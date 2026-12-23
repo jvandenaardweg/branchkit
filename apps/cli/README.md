@@ -465,8 +465,8 @@ flowchart LR
 ```
 
 - **Cloning is a template copy**: `CREATE DATABASE … TEMPLATE snapshot`, not a
-  `pg_dump`/`pg_restore` per branch. It is near-instant, most of all on copy-on-write
-  filesystems like APFS, ZFS and Btrfs.
+  `pg_dump`/`pg_restore` per branch. It copies the whole database, so a small one takes a
+  moment and a large one takes longer.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
   dev server is always attached to base, so the snapshot is kept idle for exactly this.
 - **Provenance lives in the databases**, as a JSON `COMMENT ON DATABASE`. There is no datastore:
