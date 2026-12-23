@@ -44,6 +44,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
+| `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. The command sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
 ## Setup

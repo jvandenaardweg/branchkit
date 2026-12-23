@@ -285,6 +285,16 @@ export function buildProgram(io: Io): Command {
       );
     });
 
+  program
+    .command("feedback [message...]")
+    .description("write a GitHub issue about Branchkit and open it in your browser; you submit it there")
+    .helpGroup("Setup:")
+    .action(
+      run<[string[]]>(async (_cmds, globals, words) => {
+        await (await import("./feedback")).runFeedback(globals, io, words);
+      })
+    );
+
   program.command("check-for-update", { hidden: true }).action(async () => {
     await (await import("./update")).check();
   });
@@ -351,8 +361,8 @@ function runsWithoutDashes(argv: string[]): boolean {
   return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
 }
 
-/** Verbs that end without the update line: the view shows it itself, and what `run` started had the last word. */
-const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "run", "update"]);
+/** Verbs that end without the update line: the view shows it itself, what `run` started had the last word, and `feedback` uses no network. */
+const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "feedback", "run", "update"]);
 
 /** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
 async function noticeUpdate(program: Command, io: Io): Promise<void> {
