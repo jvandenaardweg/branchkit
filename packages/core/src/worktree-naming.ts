@@ -5,7 +5,7 @@
  * these constants and helpers. Keep all naming logic here so the app can never
  * predict a different name than the operations actually create.
  *
- * This module depends only on the equally dependency-free `./errors`, so it is safe
+ * This module depends only on the equally dependency-free `./errors` and `./branch-id`, so it is safe
  * to import from the tsx CLI and from the app's renderer alike.
  *
  * Every naming helper takes the project's {@link NamingConfig} explicitly — there is
@@ -13,6 +13,7 @@
  * project's (or the generic `app_development`) names by omission.
  */
 
+import { branchById, type LocalBranches } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { RefusalError } from "./errors";
 
@@ -276,8 +277,8 @@ export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean 
 /**
  * Dev-prefixed databases not claimed by any live worktree (and not
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
- * claimed when it is linked to a live worktree (`links`), or when ANY live branch derives its name (so slug collisions keep it
- * alive as long as one of the colliding branches exists). Branches whose slug
+ * claimed when it is linked to a live worktree or belongs to a live branch by its id (`links`), or when ANY live
+ * branch derives its name (so slug collisions keep it alive as long as one of the colliding branches exists). Branches whose slug
  * is empty derive the bare prefix and claim nothing. Each live branch also
  * claims its shadow database name, so an opt-in shadow DB is never reported as
  * an orphan while its worktree lives — but IS orphaned (and swept) with it.
@@ -294,7 +295,11 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
   // A database linked to a live worktree is claimed by that link whatever its name —
   // the worktree's branch may have been renamed since (see worktree-link.ts).
   for (const [dbName, meta] of links?.metas ?? []) {
-    if (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) {
+    const branch = branchById(meta, links?.localBranches);
+    if (
+      (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) ||
+      (branch !== undefined && liveBranches.includes(branch))
+    ) {
       claimed.add(dbName);
       claimed.add(shadowDbNameFor(dbName));
     }
@@ -305,6 +310,8 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
 /** Link provenance for {@link findOrphanDbNames}: each database's meta and the tokens of live worktrees. */
 export interface OrphanLinkInfo {
   liveTokens: ReadonlySet<string>;
+  /** With their ids, so that a live branch claims the database it had under an earlier name. */
+  localBranches?: LocalBranches;
   metas: Iterable<readonly [string, DbMeta]>;
 }
 

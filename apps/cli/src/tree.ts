@@ -3,6 +3,7 @@
  * from. Pure — {@link buildTree} turns catalog rows and git worktrees into flat rows
  * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
  */
+import type { LocalBranches } from "@branchkit/core/branch-id";
 import {
   type MigrationStatus,
   migrationPillLabel,
@@ -79,7 +80,7 @@ export interface TreeInput {
   /** The invoking worktree's root, to mark its row when it has no database; undefined in the primary checkout. */
   herePath?: string;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
-  localBranches?: ReadonlySet<string>;
+  localBranches?: LocalBranches;
   naming: NamingConfig;
   /** Paths of the worktrees that chose the shared base. */
   sharing?: ReadonlySet<string>;
@@ -138,7 +139,7 @@ export function buildTree({ catalog, checkpoints, currentDb, herePath, localBran
       catalog.map((db) => db.name),
       liveBranches,
       naming,
-      { liveTokens, metas: catalog.map((db) => [db.name, db.meta] as const) }
+      { liveTokens, localBranches, metas: catalog.map((db) => [db.name, db.meta] as const) }
     )
   );
   const row = (name: string, role: TreeDb["role"], fields: Partial<TreeDb>): TreeDb => ({

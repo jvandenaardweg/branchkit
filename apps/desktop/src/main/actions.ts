@@ -90,12 +90,20 @@ export interface RunActionDeps {
  * new worktree claims a database the UI still shows as orphaned.
  */
 async function computeOrphans(deps: RunActionDeps, ops: WorktreeOps): Promise<string[]> {
-  const [dbs, worktrees] = await Promise.all([ops.listWorktreeDbsWithMeta(deps.ctx.connector, deps.ctx.naming), deps.listWorktrees()]);
+  const [dbs, worktrees, { context }] = await Promise.all([
+    ops.listWorktreeDbsWithMeta(deps.ctx.connector, deps.ctx.naming),
+    deps.listWorktrees(),
+    deps.getMainWorktreeRoot().then(deps.linkState ?? worktreeLinkState),
+  ]);
   return findOrphanDbNames(
     dbs.map((db) => db.name),
     worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
     deps.ctx.naming,
-    { liveTokens: new Set(worktrees.flatMap((wt) => (wt.token ? [wt.token] : []))), metas: dbs.map((db) => [db.name, db.meta] as const) }
+    {
+      liveTokens: new Set(worktrees.flatMap((wt) => (wt.token ? [wt.token] : []))),
+      localBranches: context.localBranches,
+      metas: dbs.map((db) => [db.name, db.meta] as const),
+    }
   );
 }
 

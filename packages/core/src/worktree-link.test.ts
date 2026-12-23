@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { branchById, branchNow, type LocalBranches } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { isRefusalError } from "./errors";
 import {
@@ -11,6 +12,7 @@ import {
   isWorktreeToken,
   linkedRepo,
   matchWorktreeDb,
+  recordedLink,
   SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
@@ -33,6 +35,9 @@ function wt(branch: string | null, token: string | null = T1, path = "/w/feat"):
 function db(name: string, meta: DbMeta = {}): DbWithMeta {
   return { meta, name };
 }
+
+/** Local branches without an id. */
+const named = (...names: string[]): LocalBranches => new Map(names.map((name) => [name, []]));
 
 describe("isWorktreeToken", () => {
   it("accepts only the generated shape", () => {
@@ -168,7 +173,7 @@ describe("matchWorktreeDb", () => {
 
   it("treats a branch switch as a new branch, not a rename: the old branch keeps its database", () => {
     const dbs = [db("app_dev_feat", { worktreeBranch: "feat", worktreeToken: T1 })];
-    const context: LinkContext = { liveWorktrees: new Map([[T1, "other"]]), localBranches: new Set(["feat", "other"]) };
+    const context: LinkContext = { liveWorktrees: new Map([[T1, "other"]]), localBranches: named("feat", "other") };
     expect(matchWorktreeDb(wt("other"), dbs, context, NAMING)).toEqual({ dbName: "app_dev_other", kind: "new" });
     // …and a second worktree on that old branch may take its database.
     expect(matchWorktreeDb(wt("feat", T2), dbs, context, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
@@ -179,20 +184,20 @@ describe("matchWorktreeDb", () => {
       db("app_dev_feat", { worktreeBranch: "feat", worktreeToken: T1 }),
       db("app_dev_other", { worktreeBranch: "other", worktreeToken: T1 }),
     ];
-    const context: LinkContext = { liveWorktrees: new Map([[T1, "other"]]), localBranches: new Set(["other"]) };
+    const context: LinkContext = { liveWorktrees: new Map([[T1, "other"]]), localBranches: named("other") };
     expect(matchWorktreeDb(wt("other"), dbs, context, NAMING)).toMatchObject({ dbName: "app_dev_other", renamedFrom: null });
     expect(matchWorktreeDb(wt("renamed"), [dbs[0]], context, NAMING)).toMatchObject({ dbName: "app_dev_feat", renamedFrom: "feat" });
   });
 
   it("keeps a detached worktree on its linked database (mid-rebase)", () => {
     const dbs = [db("app_dev_feat", { worktreeBranch: "feat", worktreeToken: T1 })];
-    const context: LinkContext = { liveWorktrees: new Map([[T1, null]]), localBranches: new Set(["feat"]) };
+    const context: LinkContext = { liveWorktrees: new Map([[T1, null]]), localBranches: named("feat") };
     expect(matchWorktreeDb(wt(null), dbs, context, NAMING)).toMatchObject({ dbName: "app_dev_feat", kind: "linked" });
   });
 
   it("refuses to pick between the databases of several branches on a detached HEAD, unless one was made detached", () => {
     const dbs = [db("app_dev_a", { worktreeBranch: "a", worktreeToken: T1 }), db("app_dev_b", { worktreeBranch: "b", worktreeToken: T1 })];
-    const context: LinkContext = { liveWorktrees: new Map([[T1, null]]), localBranches: new Set(["a", "b"]) };
+    const context: LinkContext = { liveWorktrees: new Map([[T1, null]]), localBranches: named("a", "b") };
     expect(() => matchWorktreeDb(wt(null), dbs, context, NAMING)).toThrow(
       /detached HEAD and has several databases \(app_dev_a, app_dev_b\)/
     );
@@ -207,7 +212,123 @@ describe("matchWorktreeDb", () => {
   });
 });
 
+describe("a branch's id", () => {
+  const ID = "br_aaaaaaaaaaaa";
+  /** Made on feature/a in a worktree that is gone, or in the one with token T1. */
+  const old = (meta: DbMeta = {}): DbWithMeta =>
+    db("app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: ID, worktreePath: "/w/a", worktreeToken: T1, ...meta });
+  const context = (branches: Array<[string, string[]]>, live: Array<[string, string | null]> = []): LinkContext => ({
+    liveWorktrees: new Map(live),
+    localBranches: new Map(branches),
+  });
+  const renamed: Array<[string, string[]]> = [
+    ["feature/a", []],
+    ["feature/login", [ID]],
+  ];
+
+  it("says what the recorded branch is called now", () => {
+    const { meta } = old();
+    expect(branchNow(meta, new Map(renamed))).toBe("feature/login");
+    // `git branch -c` copies the id: the recorded name goes first, and of several others none is the one.
+    const copies: Array<[string, string[]]> = [
+      ["copy", [ID]],
+      ["feature/login", [ID]],
+    ];
+    expect(branchNow(meta, new Map([...copies, ["feature/a", [ID]]]))).toBe("feature/a");
+    expect([branchNow(meta, new Map(copies)), branchById(meta, new Map(copies))]).toEqual(["feature/a", undefined]);
+    // `git branch -M` over another branch leaves it the ids of both.
+    expect(branchNow(meta, new Map([["feature/login", ["br_bbbbbbbbbbbb", ID]]]))).toBe("feature/login");
+    // Deleted, unknown, or made before there were ids.
+    expect(branchNow(meta, named("feature/a"))).toBe("feature/a");
+    expect(branchNow(meta, undefined)).toBe("feature/a");
+    expect(branchNow({ worktreeBranch: "feature/a" }, new Map(renamed))).toBe("feature/a");
+    expect(branchNow({}, new Map(renamed))).toBeUndefined();
+  });
+
+  it("finds the database of a renamed branch in a new worktree, whatever its name", () => {
+    expect(matchWorktreeDb(wt("feature/login", T2), [old()], context(renamed, [[T2, "feature/login"]]), NAMING)).toEqual({
+      dbName: "app_dev_feature_a",
+      kind: "adopted",
+      renamedFrom: "feature/a",
+    });
+    // Also in one that would go on with what a deleted branch left.
+    const left = db("app_dev_gone", { worktreeBranch: "gone", worktreeToken: T2 });
+    expect(matchWorktreeDb(wt("feature/login", T2), [left, old()], context(renamed), NAMING).dbName).toBe("app_dev_feature_a");
+    // One that was made for the branch under its own name goes first.
+    const own = db("app_dev_feature_login", { worktreeBranch: "feature/login", worktreeBranchId: ID });
+    expect(matchWorktreeDb(wt("feature/login", T2), [old(), own], context([["feature/login", [ID]]]), NAMING)).toEqual({
+      dbName: "app_dev_feature_login",
+      kind: "adopted",
+    });
+    // The primary checkout works on the base.
+    expect(matchWorktreeDb({ ...wt("feature/login", null), isPrimary: true }, [old()], context(renamed), NAMING)).toEqual({
+      dbName: "app_dev_feature_login",
+      kind: "new",
+    });
+  });
+
+  it("keeps a renamed worktree on its database although the old name is another branch now", () => {
+    const now = context(renamed, [
+      [T1, "feature/login"],
+      [T2, "feature/a"],
+    ]);
+    expect(matchWorktreeDb(wt("feature/login"), [old()], now, NAMING)).toEqual({
+      dbName: "app_dev_feature_a",
+      kind: "linked",
+      renamedFrom: "feature/a",
+    });
+  });
+
+  it("refuses a new branch with the old name the database of the renamed one", () => {
+    const refusal = /it is the database of the branch feature\/login, which was called feature\/a before — rename this branch/;
+    const live: Array<[string, string]> = [[T1, "feature/login"]];
+    expect(() => matchWorktreeDb(wt("feature/a", T2), [old()], context(renamed, live), NAMING)).toThrow(refusal);
+    expect(() => matchWorktreeDb(wt("feature/a", T2), [old()], context(renamed), NAMING)).toThrow(refusal);
+    // Made in the very worktree.
+    expect(() => matchWorktreeDb(wt("feature/a"), [old()], context(renamed, [[T1, "feature/a"]]), NAMING)).toThrow(refusal);
+    // Also once the new name is recorded.
+    expect(() => matchWorktreeDb(wt("feature/a", T2), [old({ worktreeBranch: "feature/login" })], context(renamed, live), NAMING)).toThrow(
+      /it is the database of the branch feature\/login — rename this branch/
+    );
+    // A detached worktree whose folder makes the same name gets another one.
+    const detached = { ...old(), name: "app_dev_wt_feat" };
+    expect(matchWorktreeDb(wt(null, T2), [detached], context(renamed), NAMING)).toEqual({ dbName: `app_dev_${T2}`, kind: "new" });
+  });
+
+  it("gives a branch that was deleted and made again the database, as without ids", () => {
+    for (const ids of [[], ["br_bbbbbbbbbbbb"]]) {
+      expect(matchWorktreeDb(wt("feature/a", T2), [old()], context([["feature/a", ids]]), NAMING)).toEqual({
+        dbName: "app_dev_feature_a",
+        kind: "adopted",
+      });
+    }
+  });
+
+  it("is kept in a link that does not know it, while the branch is the same", () => {
+    const { meta } = old();
+    const linkOf = (branch: string, id?: string) => worktreeLinkFor({ ...wt(branch), token: T1 }, id);
+    const link = linkOf("feature/a");
+    expect(recordedLink(meta, link).worktreeBranchId).toBe(ID);
+    expect(recordedLink(meta, linkOf("feature/login")).worktreeBranchId).toBeUndefined();
+    expect(recordedLink(meta, linkOf("feature/a", "br_bbbbbbbbbbbb")).worktreeBranchId).toBe("br_bbbbbbbbbbbb");
+    const same = { ...meta, worktreePath: "/w/feat" };
+    expect(hasWorktreeLink(same, link)).toBe(true);
+    expect(hasWorktreeLink(same, linkOf("feature/a", "br_bbbbbbbbbbbb"))).toBe(false);
+  });
+});
+
 describe("findOrphanDbNames with links", () => {
+  it("keeps the database a live branch had under an earlier name", () => {
+    const names = ["app_dev_feature_a", "app_dev_feature_a_shadow"];
+    const links = {
+      liveTokens: new Set<string>(),
+      localBranches: new Map([["feature/login", ["br_aaaaaaaaaaaa"]]]),
+      metas: new Map<string, DbMeta>([["app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: "br_aaaaaaaaaaaa" }]]),
+    };
+    expect(findOrphanDbNames(names, ["feature/login"], NAMING, links)).toEqual([]);
+    expect(findOrphanDbNames(names, ["main"], NAMING, links)).toEqual(names);
+  });
+
   it("keeps a renamed branch's database while its worktree lives, and orphans it once gone", () => {
     const metas = new Map<string, DbMeta>([["app_dev_jordy_abc", { worktreeToken: T1 }]]);
     const names = ["app_dev_jordy_abc", "app_dev_jordy_abc_shadow"];

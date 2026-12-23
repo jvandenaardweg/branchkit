@@ -11,13 +11,21 @@ import { constants, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { branchById, branchNow } from "@branchkit/core/branch-id";
 import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
-import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, type WorktreeDbMatch } from "@branchkit/core/worktree-link";
+import {
+  assignWorktreeDbs,
+  dbOfBranch,
+  type LinkContext,
+  linkContextOf,
+  matchWorktreeDb,
+  type WorktreeDbMatch,
+} from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
@@ -58,7 +66,8 @@ import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdic
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
 import { diffCommand, escaped, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
-import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
+import { otherBranchLines, otherSettings } from "./env-owner";
+import { envFor, envSpot, envSpotProblem, familyOf, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
 import { painter, table } from "./text-width";
@@ -148,16 +157,20 @@ export function progress(io: Io): OnEvent {
 /**
  * This invocation's worktree database. What makes it this worktree's is recorded on it at once. After a branch
  * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
- * goes on with what a removed one on its branch left: `prune` would still take that for a leftover.
+ * goes on with what a removed one on its branch left: `prune` would still take that for a leftover. When it does not
+ * have its branch's id yet: a rename could not be told from a deleted branch once the worktree is gone.
  */
 export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
-  const { link, match } = await resolveWorktreeDb({
+  const { lacksBranchId, link, match } = await resolveWorktreeDb({
     connector: context.ctx.connector,
     naming: context.naming,
     worktreePath: context.worktreePath,
   });
   if (link !== null && (match.kind === "adopted" || (match.kind === "linked" && match.renamedFrom !== null))) {
     await linkWorktreeDb(context.ctx, match.dbName, link);
+  } else if (link !== null && lacksBranchId) {
+    // Only the owner of a database can record something on it, and no command depends on this.
+    await linkWorktreeDb(context.ctx, match.dbName, link).catch(() => undefined);
   }
   return match;
 }
@@ -165,7 +178,7 @@ export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch
 /** This invocation's worktree database as what a command acts on. */
 async function ownTarget(context: CliContext, io: Io): Promise<Target> {
   const match = await resolveOwnDb(context);
-  if (match.kind === "linked" && match.renamedFrom !== null) {
+  if (match.kind !== "new" && match.renamedFrom) {
     io.err(`${match.dbName} is this worktree's database (its branch was renamed from ${match.renamedFrom})`);
   }
   return { ...context, dbName: match.dbName };
@@ -272,11 +285,21 @@ async function chooseBase(target: Target, io: Io): Promise<RedirectResult> {
   return result;
 }
 
+/** Says that this worktree's env files lead to another branch's database, not to `expected`: a line for each such database. */
+async function envWarnings(context: CliContext, expected: string): Promise<string[]> {
+  const { here, settings } = await otherSettings(context, expected);
+  return otherBranchLines(here, settings);
+}
+
+/** The command that points this worktree's env files to `expected`, the database it uses. */
+export const pointBack = (expected: string, baseDbName: string): string =>
+  `\`branchkit ${expected === baseDbName ? "use-base" : "new"}\` points this worktree to ${expected}`;
+
 /** Off a terminal the reader is an agent, which has to put the question to its user. */
-const undecided = (target: Target, io: Io): RefusalError =>
-  new RefusalError(
-    `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`
-  );
+async function undecided(target: Target, io: Io): Promise<RefusalError> {
+  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  return new RefusalError([...(await envWarnings(target, target.dbName)), question].join("\n"));
+}
 
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
@@ -318,7 +341,8 @@ export async function pointWorktreeAt(
 /** Clone (or with `destructive`, re-clone) `dbName` and point the env files of the worktree at `worktreePath` to it. */
 export async function provisionAt(context: CliContext, dbName: string, worktreePath: string, destructive: boolean): Promise<Provisioned> {
   assertEnvWritable(context, worktreePath);
-  const link = (await worktreeLinkAt(worktreePath)) ?? undefined;
+  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
+  const link = (await worktreeLinkAt(worktreePath, dbs, dbName)) ?? undefined;
   const outcome = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
@@ -376,7 +400,8 @@ export interface BranchDb {
 
 /**
  * The database of `branch`: that of the live worktree that has it checked out — found by its link, so
- * it survives that worktree's earlier renames — else the one with that name, or the one `branch` derives.
+ * it survives that worktree's earlier renames — else the one with that name, the one that is `branch`'s by its id,
+ * or the one `branch` derives.
  * `own`: this worktree's.
  */
 export async function findBranchDb(context: CliContext, branch: string, own?: string): Promise<BranchDb> {
@@ -389,9 +414,13 @@ export async function findBranchDb(context: CliContext, branch: string, own?: st
   const has = (name: string): boolean => dbs.some((db) => db.name === name);
   const dbName =
     [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
-    (has(branch) ? branch : devDbNameForBranch(branch, context.naming));
-  // The names of two branches can make the same one.
-  const isOthers = dbName !== branch && ![null, undefined, branch].includes(assigned.get(dbName)?.branch);
+    (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, context.naming)));
+  // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
+  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, localBranches);
+  const isOthers =
+    dbName !== branch &&
+    (![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
+      (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
   return {
     branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
     dbName,
@@ -574,13 +603,13 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
     let dbName = await chosenDb(target);
     if (dbName === null) {
       if (!(io.interactive && io.choose)) {
-        throw undecided(target, io);
+        throw await undecided(target, io);
       }
       const { baseDbName } = target.naming;
       // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
       const answer = await io.choose<"base" | "later" | "own">(
         "Which database should this worktree use?",
-        ["It has none of its own yet."],
+        ["It has none of its own yet.", ...(await envWarnings(target, target.dbName))],
         [
           { label: "Its own database", note: "a copy for this worktree only", value: "own" },
           { label: `The shared ${baseDbName}`, note: "from now on", value: "base" },
@@ -598,6 +627,10 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
       } else if (answer === "base") {
         await chooseBase(target, io);
         io.err("remembered for this worktree — `branchkit new` gives it its own database later");
+      }
+    } else {
+      for (const line of await envWarnings(target, dbName)) {
+        io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, target.naming.baseDbName)}`);
       }
     }
     env = branchEnv({ ...target, dbName }, process.cwd(), io);
@@ -619,7 +652,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   await withTarget(globals, io, async (target) => {
     const dbName = await chosenDb(target);
     if (dbName === null) {
-      throw undecided(target, io);
+      throw await undecided(target, io);
     }
     const env = branchEnv({ ...target, dbName }, process.cwd(), io);
     // A dotted name (Spring's) is none a shell can set, and one such line would stop the whole eval.
@@ -666,7 +699,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       const target = { ...context, dbName: match.dbName };
       const chosen = await chosenDb(target);
       if (chosen === null) {
-        throw undecided(target, io);
+        throw await undecided(target, io);
       }
       expected = chosen;
     }
@@ -684,9 +717,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const settings = findEnvRefs(worktree, familyOf(context.connectionStringForDb(naming.baseDbName), naming))
-      .filter((ref) => ref.database !== expected)
-      .map(({ database, file, key }) => ({ database, file, key }));
+    const { here, settings } = await otherSettings(context, expected);
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
       ok: `${expected} is what this worktree really uses`,
@@ -699,7 +730,8 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
         (client) =>
           `  ${escaped(client.command)} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
-      ...settings.map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
+      ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
+      ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
     ];
     print(globals, io, { clients: verdict.clients, expected, settings, state: verdict.state, wrong: verdict.wrong }, lines.join("\n"));
     if (verdict.state !== "ok") {
@@ -970,6 +1002,15 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
     const branchByDb = new Map([...assigned].map(([dbName, w]) => [dbName, w.branch]));
     const uses = worktreeUses(worktrees, assigned, sharing);
+    // Its worktree is there, but on another branch.
+    const switchedFrom = new Map(
+      dbs.flatMap(({ meta, name }) => {
+        const branch = branchNow(meta, localBranches);
+        return branch !== undefined && worktrees.some(({ token }) => token !== null && token === meta.worktreeToken)
+          ? [[name, branch]]
+          : [];
+      })
+    );
     const databases = dbs
       .filter((db) => !db.meta.shadowOf)
       .map((db) => ({
@@ -983,7 +1024,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
       }));
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
-      db.branch ?? "(no worktree)",
+      db.branch ?? (switchedFrom.has(db.name) ? `${switchedFrom.get(db.name)} (not checked out)` : "(no worktree)"),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",
     ]);

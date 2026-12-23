@@ -24,6 +24,7 @@ const own: Status = {
     promotable: false,
     state: "ahead",
   },
+  settings: [],
   state: "own",
   worktree: "/code/shop-checkout",
 };
@@ -61,6 +62,27 @@ describe("statusLines", () => {
       "See what changed: branchkit diff",
     ]);
     expect(lines({ ...own, from: "shop_dev_api" }).join("\n")).toContain("Copied from  shop_dev_api, 2h ago");
+  });
+
+  it("says which settings lead to the database of another branch, and what points them back", () => {
+    const setting = { branch: "feature/search", database: "shop_dev_feature_search", file: ".env.local", key: "DATABASE_URL" };
+    const settings = [setting, { ...setting, key: "DIRECT_URL" }, { ...setting, file: "apps/web/.env" }];
+    const line =
+      "you're on feature/checkout, but DATABASE_URL and DIRECT_URL in .env.local and DATABASE_URL in apps/web/.env lead to shop_dev_feature_search, the database of feature/search";
+    expect(lines({ ...own, settings }).slice(-4)).toEqual([
+      "",
+      `! ${line} — \`branchkit new\` points this worktree to ${DB}`,
+      "",
+      "See what changed: branchkit diff",
+    ]);
+    expect(lines({ ...none, database: "shop_development", settings: [setting], state: "base" }).join("\n")).toContain(
+      "leads to shop_dev_feature_search, the database of feature/search — `branchkit use-base` points this worktree to shop_development"
+    );
+    expect(lines({ ...none, settings: [setting] })).toContain(
+      "! you're on feature/checkout, but DATABASE_URL in .env.local leads to shop_dev_feature_search, the database of feature/search"
+    );
+    // The base is no other branch's.
+    expect(lines({ ...own, settings: [{ ...setting, branch: null, database: "shop_development" }] })).toEqual(lines(own));
   });
 
   it("says what to run without a database of its own", () => {

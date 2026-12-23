@@ -5,6 +5,7 @@
  */
 import { homedir } from "node:os";
 
+import { branchNow, carriersOf, type LocalBranches } from "@branchkit/core/branch-id";
 import { judgeOrphans, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
@@ -28,14 +29,16 @@ import { formatAge, formatSize, plural, tilde } from "./tree";
 
 /** A database to drop, as it is shown and as `--json` has it. */
 export interface Orphan {
-  /** The branch its worktree had; null when that was on a detached HEAD. */
+  /** The branch its worktree had, by the name it has now; null when that was on a detached HEAD. */
   branch: string | null;
-  /** Null when git can't say. */
+  /** Null when git can't say: a branch that is not there was deleted, or renamed before it had an id. */
   branchExists: boolean | null;
   /** Labels of the checkpoints that are dropped with it. */
   checkpoints: string[];
   clonedAt: string | null;
   name: string;
+  /** What `branch` was called when the database was linked to it; null when that has not changed. */
+  renamedFrom: string | null;
   sizeBytes: number | null;
   worktreePath: string | null;
 }
@@ -50,6 +53,7 @@ export interface Skipped {
 
 interface Found {
   checkpoints: CheckpointInfo[];
+  localBranches: LocalBranches;
   names: Set<string>;
   orphans: DbWithMeta[];
   skipped: Skipped[];
@@ -80,7 +84,13 @@ async function look(context: CliContext): Promise<Found> {
     listCheckpoints(connector, context.naming),
     listBackends(connector),
   ]);
-  const { repo, worktrees } = await listWorktreeRecords(context.mainWorktreeRoot);
+  const [{ repo, worktrees }, localBranches] = await Promise.all([
+    listWorktreeRecords(context.mainWorktreeRoot),
+    listLocalBranches(context.mainWorktreeRoot),
+  ]);
+  if (localBranches === undefined) {
+    throw new Error(`git can't list the branches of ${context.mainWorktreeRoot}`);
+  }
   const tokens = new Set(worktrees.map((worktree) => worktree.token));
   const folders = new Map<string, "clone" | "unreadable">();
   for (const { meta, name } of dbs) {
@@ -104,9 +114,18 @@ async function look(context: CliContext): Promise<Found> {
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
-  const { orphans, skipped } = judgeOrphans({ connected: new Set(clients.keys()), dbs, folders, naming: context.naming, repo, worktrees });
+  const { orphans, skipped } = judgeOrphans({
+    connected: new Set(clients.keys()),
+    dbs,
+    folders,
+    localBranches,
+    naming: context.naming,
+    repo,
+    worktrees,
+  });
   return {
     checkpoints,
+    localBranches,
     names: new Set(dbs.map((db) => db.name)),
     orphans,
     skipped: skipped.map(({ db, detail, reason }) => ({
@@ -151,12 +170,34 @@ function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null
     : { message: "it changed after it was listed", name: db.name, reason: "changed" };
 }
 
+/** The branch of a database with `meta`: its name now, and whether it is there. */
+function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orphan, "branch" | "branchExists" | "renamedFrom"> {
+  const { worktreeBranch: recorded = null, worktreeBranchId: id } = meta;
+  const branch = branchNow(meta, branches) ?? null;
+  const renamedFrom = branch === recorded ? null : recorded;
+  if (branch === null || branches.has(branch)) {
+    return { branch, branchExists: branch === null ? null : true, renamedFrom };
+  }
+  // Git takes the id away with a branch that is deleted. Without one, or with copies that have it too, there is no telling.
+  const isGone = id !== undefined && carriersOf(id, branches).length === 0;
+  return { branch, branchExists: isGone ? false : null, renamedFrom };
+}
+
+function branchFact({ branch, branchExists, renamedFrom }: Orphan): string | null {
+  if (branch === null) {
+    return null;
+  }
+  const state = branchExists === null ? "was deleted or renamed" : branchExists ? "still exists" : "is gone too";
+  return `branch ${escaped(branch)} ${state}${renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`}`;
+}
+
 const describeOrphans = (orphans: Orphan[], home: string, now: number): string[] =>
-  orphans.flatMap(({ branch, branchExists, checkpoints, clonedAt, name, sizeBytes, worktreePath }) => {
+  orphans.flatMap((orphan) => {
+    const { checkpoints, clonedAt, name, sizeBytes, worktreePath } = orphan;
     const facts = [
       sizeBytes === null ? null : formatSize(sizeBytes),
       clonedAt === null ? null : `created ${formatAge(clonedAt, now)}`,
-      branch === null ? null : `branch ${escaped(branch)}${branchExists === null ? "" : branchExists ? " still exists" : " is gone too"}`,
+      branchFact(orphan),
     ];
     return [
       `  ${escaped(name)}`,
@@ -181,12 +222,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
-    const [all, localBranches] = await Promise.all([look(context), listLocalBranches(context.mainWorktreeRoot)]);
-    const found = onlyNamed(all, names);
+    const found = onlyNamed(await look(context), names);
     const orphans = await Promise.all(
       found.orphans.map(async ({ meta, name }): Promise<Orphan> => ({
-        branch: meta.worktreeBranch ?? null,
-        branchExists: meta.worktreeBranch === undefined ? null : (localBranches?.has(meta.worktreeBranch) ?? null),
+        ...branchOf(meta, found.localBranches),
         checkpoints: checkpointsOf(found, name).map((checkpoint) => checkpoint.name),
         clonedAt: meta.clonedAt ?? null,
         name,
