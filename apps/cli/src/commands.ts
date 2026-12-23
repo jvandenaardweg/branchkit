@@ -54,7 +54,7 @@ import {
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
-import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
+import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable, type OnProgress, showingProgress } from "./diff";
 import { diffCommand, lostDataLine, overviewLines, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { painter, table } from "./text-width";
@@ -78,6 +78,8 @@ export interface Io {
   /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
   interactive?: boolean;
   out(line: string): void;
+  /** Show one line that the next call replaces, and null removes. Only when all output goes to a terminal. */
+  status?(line: string | null): void;
 }
 
 export interface Globals {
@@ -166,6 +168,10 @@ async function confirmed(globals: Globals, io: Io, prompt: string): Promise<bool
   io.err("aborted");
   return false;
 }
+
+/** Run a comparison; on a terminal with a line that says how far it is. */
+const withProgress = <T>(globals: Globals, io: Io, compare: (onProgress: OnProgress) => Promise<T>): Promise<T> =>
+  showingProgress((line) => (globals.json ? undefined : io.status?.(line)), compare);
 
 function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
   io.out(globals.json ? JSON.stringify(result) : human);
@@ -681,7 +687,7 @@ export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] =
     const comparing = (what: string): void => io.err(`→ compare ${what} with ${naming.baseDbName}`);
     if (typed === undefined) {
       comparing(dbName);
-      const { diff } = await compareWithBase(target, dbName, worktreePath);
+      const { diff } = await withProgress(globals, io, (onProgress) => compareWithBase(target, dbName, worktreePath, { onProgress }));
       const [first] = tableItems(diff);
       const more = first === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand(first.name)}`)];
       show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
@@ -712,7 +718,7 @@ export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] =
     }
     comparing(name);
     const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
-    const { data, detail } = await compareData(target, dbName, { limit, only: ref });
+    const { data, detail } = await withProgress(globals, io, (onProgress) => compareData(target, dbName, { limit, onProgress, only: ref }));
     const [entry] = data.tables;
     const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
@@ -753,7 +759,7 @@ export async function planPromote(
   context: CliContext,
   source: string,
   worktreePath: string,
-  opts: { onCompare?: () => void; signal?: AbortSignal } = {}
+  opts: { onCompare?: () => void; onProgress?: OnProgress; signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
   const { ctx, naming } = context;
   const request = await promoteRequest(context, source, worktreePath);
@@ -762,11 +768,13 @@ export async function planPromote(
   opts.onCompare?.();
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
-  const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
-    const why = error instanceof Error ? error.message : String(error);
-    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
-    return null;
-  });
+  const compared = await compareWithBase(context, source, worktreePath, { onProgress: opts.onProgress, signal: opts.signal }).catch(
+    (error: unknown) => {
+      const why = error instanceof Error ? error.message : String(error);
+      notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
+      return null;
+    }
+  );
   if (!ctx.migrations.guardsPromote) {
     notes.push("warning: no Prisma or Drizzle migrations found, so nothing checks that its schema fits the main checkout");
   }
@@ -807,9 +815,12 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
       throw new RefusalError(issue.message);
     }
     const { ctx, dbName, naming, worktreePath } = target;
-    const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath, {
-      onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
-    });
+    const { diff, notes, question, request } = await withProgress(globals, io, (onProgress) =>
+      planPromote(target, dbName, worktreePath, {
+        onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
+        onProgress,
+      })
+    );
     const shown = diff === null ? [] : [...overviewLines(diff, io.color, io.columns), "", lostDataLine(diff, io.color)];
     for (const line of [...shown, ...notes]) {
       io.err(line);

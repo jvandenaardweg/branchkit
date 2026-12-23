@@ -4,7 +4,7 @@ import type { DifferingRow } from "@branchkit/core/table-rows";
 import { describe, expect, it } from "vitest";
 
 import type { BranchDiff } from "./diff";
-import { diffCommand, lostDataLine, overviewLines, rowLines, type TableItem, tableLines } from "./diff-lines";
+import { diffCommand, lostDataLine, overviewLines, progressLine, rowLines, type TableItem, tableLines } from "./diff-lines";
 import { textWidth } from "./text-width";
 
 const ref = (table: string) => ({ schema: "public", table });
@@ -401,5 +401,17 @@ describe("diffCommand", () => {
     expect(diffCommand("orders", ["-5"])).toBe("branchkit diff -- orders -5");
     // After the `--` it would be one more value of the key.
     expect(diffCommand("orders", ["-5"], "--json")).toBe("branchkit diff --json -- orders -5");
+  });
+});
+
+describe("progressLine", () => {
+  const line = (table: string | undefined, tablesTotal: number): string =>
+    progressLine({ phase: "fingerprint", table, tablesDone: 0, tablesTotal }, 98_000, 0);
+
+  it("says which table it is at, of how many, and for how long", () => {
+    expect(line(undefined, 0)).toBe("⠋ listing the tables  ·  1m 38s");
+    expect(line("orders", 64)).toBe("⠋ table 1 of 64: orders  ·  1m 38s");
+    expect(line("orders", 1)).toBe("⠋ orders  ·  1m 38s");
+    expect(line("a\nb", 1)).toContain(String.raw`a\nb`);
   });
 });
