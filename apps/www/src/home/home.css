@@ -112,6 +112,20 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .term li { display: grid; grid-template-columns: 1fr 1.3fr 7em; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
 .term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
 
+/* ---------- The demo: a terminal, and three moments to pick from ---------- */
+.demo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); padding-right: 1px; }
+.demo .panel { grid-row: 1 / 4; display: grid; place-items: center; padding: 56px 64px; }
+/* All three moments are on top of each other, so the window has room for the longest. */
+.window { position: relative; display: grid; width: 100%; max-width: 620px; padding: 64px 24px 24px; border: 1px solid #4b4b47; border-radius: 9px; outline: 1px dashed #45453f; outline-offset: 6px; background: var(--ground); font: 16.5px/1.6 var(--mono); letter-spacing: -.03em; }
+.window::before { content: ""; position: absolute; top: 17px; left: 14px; width: 7px; height: 7px; border-radius: 50%; background: #4b4b47; box-shadow: 13px 0 #4b4b47, 26px 0 #4b4b47; } .window::after { content: ""; position: absolute; inset: 40px 0 auto; border-top: 1px solid var(--line); }
+.shot { grid-area: 1 / 1; min-width: 0; } .shot:not(.on) { visibility: hidden; }
+.cmd { display: flex; } .cmd .sigil { color: #7d7c76; white-space: pre; user-select: none; } .typed { color: var(--leaf); } .out { color: var(--quiet); } .cmd + .out, .out + .cmd { margin-top: 6px; }
+.moment { margin: 0 -1px; padding: 30px 30px 34px; border-radius: 0; background: none; text-align: left; } .moment + .moment { margin-top: -1px; }
+.moment b { display: block; font-size: 19px; font-weight: 480; line-height: 1.3; letter-spacing: -.015em; color: var(--quiet); transition: color .2s; } .moment span { display: block; margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
+.moment[aria-pressed=true] { background: var(--panel); } .moment[aria-pressed=true] b { color: var(--ink); } .moment:focus-visible { outline-offset: -5px; }
+.moment[aria-pressed=true]::before { content: ""; position: absolute; z-index: 2; inset: 0 auto 0 -1px; width: 2px; background: var(--leaf); transform-origin: top; }
+@media (hover: hover) { .moment:hover b { color: var(--ink); } }
+
 /* ---------- Install and footer ---------- */
 .close { margin: 0 12px 12px; padding: 116px 24px 108px; border-radius: 12px; background: var(--green); text-align: center; }
 .install { display: flex; align-items: center; width: min(700px, 100%); margin: 34px auto 0; padding: 6px; background: var(--ground); border-radius: 6px; text-align: left; }
@@ -165,10 +179,16 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .pic.in .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
   .term.in li { animation: fade .4s calc(.3s + var(--i, 0) * .18s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
+  .plays .demo:not(.in) .shot :is(.typed, .out, .cmd ~ .cmd) { visibility: hidden; }
+  .demo.in .on .typed { animation: type calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .25s) both; }
+  .demo.in .on :is(.out, .cmd ~ .cmd) { animation: fade .25s var(--at) both; }
+  .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
   .pic.in .ring { animation: ring .9s .7s ease-out both; }
   .pic.in .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes edge { from { scale: 1 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes ring { from { opacity: .7; } to { opacity: 0; scale: 2.4; } }
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
@@ -210,10 +230,10 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line, .turn { transition: none; } }
 
 /* ---------- Smaller screens ---------- */
-@media (min-width: 1000px) and (max-width: 1239px) { .card > div, .row { padding-inline: 22px; } .card h3 { font-size: 16px; } }
-@media (max-width: 1099px) { .after { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; } }
+@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row { padding-inline: 22px; } .card h3 { font-size: 16px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
+  .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
   .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .term { margin: -1px 0 0; padding-inline: 30px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
 }
@@ -225,6 +245,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .body { padding-bottom: 92px; }
   .split { grid-template-columns: minmax(0, 1fr); } .split .cell { padding-block: 20px 30px; } .split .cell + .cell { margin: -1px 0 0; } .split .pic { margin-bottom: 14px; }
   .split h3, .split p { padding: 0 20px; } .split h3 { font-size: 23px; } .split p { font-size: 17px; }
+  .demo .panel { padding: 34px 16px; } .window { padding: 56px 14px 18px; font-size: 13.5px; } .moment { padding: 22px 20px 24px; }
   .beside { padding-top: 96px; } .beside > div { padding: 28px 20px 24px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
   .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
   .term li { grid-template-columns: 1fr auto; padding: 14px 0; min-height: 0; } .term i { grid-area: 1 / 2; } .term li span { grid-row: 2; font-size: 14.5px; }

@@ -22,26 +22,72 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-/** A picture plays once, when it reaches the middle of the screen, however tall it is. home.css has the motion. */
+/** A picture starts when it reaches the middle of the screen, however tall it is. */
+const MIDDLE = { rootMargin: "-20% 0px -30%" };
+
+/** Every picture plays once. home.css has the motion. */
 export function startPictures({ reduced, signal }: Stage) {
   if (reduced) {
     return;
   }
-  const watcher = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        if (isIntersecting) {
-          target.classList.add("in");
-          watcher.unobserve(target);
-        }
+  const watcher = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) {
+        target.classList.add("in");
+        watcher.unobserve(target);
       }
-    },
-    { rootMargin: "-20% 0px -30%" }
-  );
+    }
+  }, MIDDLE);
   document.documentElement.classList.add("plays");
   for (const picture of $$(".pic:not(.in), .term")) {
     watcher.observe(picture);
   }
+  signal.addEventListener("abort", () => watcher.disconnect());
+}
+
+/** The demo goes through its three moments once, until the visitor picks one. The green edge of a moment is its clock. */
+function startDemo({ reduced, signal }: Stage) {
+  const demo = $("#demo");
+  const shots = $$(".shot", demo);
+  const moments = $$(".moment", demo);
+  const show = (picked: number) => {
+    for (const [i, moment] of moments.entries()) {
+      moment.setAttribute("aria-pressed", String(i === picked));
+      shots[i].classList.toggle("on", i === picked);
+    }
+  };
+  for (const [i, moment] of moments.entries()) {
+    const pick = () => {
+      demo.classList.add("in");
+      demo.classList.remove("auto");
+      show(i);
+    };
+    moment.addEventListener("click", pick, { signal });
+  }
+  if (reduced) {
+    return;
+  }
+  demo.addEventListener(
+    "animationend",
+    ({ animationName, target }) => {
+      if (animationName !== "edge") {
+        return;
+      }
+      const next = moments.indexOf(target as HTMLElement) + 1;
+      if (next === moments.length) {
+        demo.classList.remove("auto");
+      }
+      show(next % moments.length);
+    },
+    { signal }
+  );
+  const watcher = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) {
+      demo.classList.add("in", "auto");
+      watcher.disconnect();
+    }
+  }, MIDDLE);
+  watcher.observe(demo);
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
@@ -89,6 +135,7 @@ export function startHome() {
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
   attempt("pictures", () => startPictures(stage));
+  attempt("demo", () => startDemo(stage));
   attempt("turns", () => startTurns(stage));
   attempt("copy", () => startCopy(stage));
   attempt("header", () => startHeader(stage));

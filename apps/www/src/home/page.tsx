@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AGENTS } from "./agents";
 import { REPO, SITE, SKILL_INSTALL } from "./commands";
 import type { CopyKind } from "./copy";
+import { Demo } from "./demo";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
 import {
@@ -153,12 +154,9 @@ function Start() {
           Starts your app on it.
         </Card>
       </ul>
-      <div className="cell row after">
+      <div className="cell row">
         <p>
           Checkpoints, forks and a tree of every database are in <External href={DOCS}>the docs</External>.
-        </p>
-        <p>
-          Done with a branch? <code>branchkit rm</code> drops its database.
         </p>
       </div>
     </Section>
@@ -219,6 +217,14 @@ function Keep() {
           Makes the branch’s copy your dev database. The old one is kept as a backup.
         </Card>
       </ul>
+    </Section>
+  );
+}
+
+function Cli() {
+  return (
+    <Section id="cli" title="Everything from your terminal." sub="One tool for every branch database, from create to clean up.">
+      <Demo />
     </Section>
   );
 }
@@ -296,6 +302,7 @@ export function HomePage() {
           <Start />
           <Migrations />
           <Keep />
+          <Cli />
           <Agents />
         </div>
         <Install />
