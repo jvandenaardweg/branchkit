@@ -578,6 +578,32 @@ suite("a merge on a real Postgres", () => {
     ]);
   });
 
+  it("brings back the target's old row when the source's version could not go in", async () => {
+    const db = await shop();
+    // From here on, only rows that base writes count as changed there.
+    await db.run("base", "UPDATE products SET price = 5 WHERE name = 'P2'");
+    await db.merge("base");
+    await db.run("base", "INSERT INTO customers (email, name) VALUES ('same@x.dev', 'New')");
+    await db.run("branch", "UPDATE customers SET email = 'same@x.dev' WHERE id = 1");
+    expect(await db.merge("branch", { take: take("target") })).toMatchObject({
+      conflicts: [{ kind: "duplicate" }],
+      merged: true,
+      tables: [],
+    });
+    expect((await db.merge("base")).tables).toEqual([{ deleted: 0, inserted: 1, table: "customers", updated: 1 }]);
+    const emails = "SELECT id, email FROM customers ORDER BY id";
+    expect(await db.run("branch", emails)).toEqual(await db.run("base", emails));
+  });
+
+  it("finds what altering a table did to its rows, which those rows don't tell", async () => {
+    const db = await shop();
+    await db.run("base", "UPDATE products SET name = 'First' WHERE name = 'P1'");
+    await db.merge("base");
+    await db.run("base", "ALTER TABLE products DROP price; ALTER TABLE products ADD price numeric DEFAULT 5");
+    await db.merge("base");
+    expect(await db.run("branch", "SELECT DISTINCT price::int FROM products")).toEqual([{ price: 5 }]);
+  });
+
   it("stops when a conflict appears that was not shown", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET status = 'shipped' WHERE id = 1");
