@@ -194,66 +194,43 @@ function Start() {
   );
 }
 
-/** The ORMs whose migrations Branchkit can read. They share one column, so another one needs no extra room on phones. */
-const ORMS = [
-  { name: "Prisma", logo: prisma, width: 28, height: 28 },
-  { name: "Drizzle", logo: drizzle, width: 44, height: 24 },
-];
-const FEATURES = [
-  { name: "A database for every branch", other: true },
-  { name: "Checkpoints, forks and resets", other: true },
-  { name: "Your agent asks first", other: true },
-  { name: "Migration status", detail: "In sync, pending, or not on main.", other: false },
+/** What `branchkit tree` says about each branch's migrations, in its own words and colors, without the other columns. */
+const TREE = [
+  { name: "shop_dev_checkout", glyph: "✓", status: "in sync", tone: "ok" },
+  { name: "shop_dev_search", glyph: "▼", status: "1 missing", tone: "bad" },
+  { name: "shop_dev_emails", glyph: "⚠", status: "1 pending", tone: "warn" },
+  { name: "shop_dev_invoices", glyph: "▲", status: "1 not on main", tone: "bad" },
 ];
 
-function Mark({ yes }: { yes: boolean }) {
+function Migrations() {
   return (
-    <svg className={yes ? "yes" : "no"} viewBox="0 0 24 24" role="img" aria-label={yes ? "Yes" : "No"}>
-      <path d={yes ? "m5 12.500 4.500 4.500L19 7.500" : "M7 12h10"} />
-    </svg>
-  );
-}
-
-function Orms() {
-  return (
-    <section id="orms" aria-labelledby="h-orms">
+    <section id="migrations" aria-labelledby="h-migrations">
       <div className="sec-head">
-        <h2 id="h-orms">
-          Works with your ORM. <span>And reads your Prisma and Drizzle migrations.</span>
+        <h2 id="h-migrations">
+          See which branch is missing a migration. <span>One command checks them all.</span>
         </h2>
       </div>
-      <div className="cell">
-        <table className="orms" aria-labelledby="h-orms">
-          <thead>
-            <tr>
-              <td />
-              <th scope="col">
-                <span className="orm-logos">
-                  {ORMS.map(({ name, logo, width, height }) => (
-                    <img key={name} src={logo} alt={name} title={name} width={width} height={height} />
-                  ))}
-                </span>
-              </th>
-              <th scope="col">Other</th>
-            </tr>
-          </thead>
-          <tbody>
-            {FEATURES.map(({ name, detail, other }) => (
-              <tr key={name}>
-                <th scope="row">
-                  {name}
-                  {detail && <span>{detail}</span>}
-                </th>
-                <td>
-                  <Mark yes />
-                </td>
-                <td>
-                  <Mark yes={other} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="cell mg">
+        <p>
+          <span aria-hidden="true">$ </span>branchkit tree
+        </p>
+        <ul>
+          {TREE.map(({ name, glyph, status, tone }, i) => (
+            <li key={name}>
+              <span aria-hidden="true">{i === TREE.length - 1 ? "└─" : "├─"}</span>
+              <code>{name}</code>
+              <b className={tone}>
+                <span aria-hidden="true">{glyph} </span>
+                {status}
+              </b>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="cell row mg-orms">
+        <img src={prisma} alt="" width={24} height={24} />
+        <img src={drizzle} alt="" width={37} height={20} />
+        <p>Works with Prisma and Drizzle.</p>
       </div>
     </section>
   );
@@ -390,7 +367,7 @@ export function HomePage() {
         <div className="body">
           <Problem />
           <Start />
-          <Orms />
+          <Migrations />
           <Agents />
           <Install />
         </div>

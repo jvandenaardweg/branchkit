@@ -340,16 +340,11 @@ h1 span { display: block; }
 .ag-node svg { width: 34px; height: 34px; padding: 0; border: 0; background: none; }
 .ag-node { width: 160px; } .ag-who { white-space: nowrap; transition: opacity .16s; } .ag-who.swap { opacity: 0; }
 .ag-one { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .16s; } .ag-one.on { opacity: 1; transition-delay: .16s; }
-/* ---------- ORMs: what works with what ---------- */
-.orms { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.orms :is(th, td) { height: 76px; padding: 10px; border-top: 1px solid var(--line); font-weight: 400; line-height: 1.3; text-align: center; }
-.orms tr > :first-child { width: 46%; padding-left: 30px; font-size: 19px; text-align: left; } .orms tr > * + * { border-left: 1px solid var(--line); }
-.orms thead :is(th, td) { height: 84px; border-top: 0; font-size: 19px; font-weight: 500; }
-.orms tbody th span { display: block; margin-top: 3px; font-size: 16px; color: var(--quiet); }
-.orm-logos { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; }
-.orms svg { display: block; width: 28px; height: 28px; margin: 0 auto; fill: none; stroke: var(--leaf); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } .orms .no { stroke: #7d7c76; }
-@media (max-width: 600px) {
-  .orms tr > :first-child { padding: 10px 6px 10px 20px; font-size: 16.5px; } .orms tr > :last-child { width: 22%; } .orms thead :is(th, td) { height: 76px; font-size: 16.5px; }
-  .orms tbody th span { font-size: 15px; } .orm-logos { gap: 12px 16px; }
-}
-@media (max-width: 330px) { .orms tr > :first-child { padding: 10px 2px 10px 12px; font-size: 15.5px; } .orms tr > * + * { padding-inline: 2px; } .orm-logos { gap: 10px; } .orm-logos img { max-width: 34px; } }
+/* ---------- Migrations: what `branchkit tree` prints ---------- */
+.mg { padding: 46px 24px 50px; font: clamp(15px, 1.8vw, 24px)/1.75 var(--mono); letter-spacing: -.035em; }
+.mg > * { max-width: 28.750em; margin-inline: auto; } .mg p > span, .mg li > span { color: #7d7c76; } .mg ul { margin-top: 12px; }
+.mg li { display: flex; gap: .5em; white-space: nowrap; } .mg code { flex: 1; } .mg b { min-width: 9.500em; font-weight: 400; }
+.mg .ok { color: var(--leaf); } .mg .warn { color: var(--yellow); } .mg .bad { color: var(--coral); }
+.mg-orms { justify-content: center; gap: 14px; } .mg-orms img { flex: none; } .mg-orms p { margin-left: 4px; }
+@media (max-width: 600px) { .mg { padding: 30px 14px 32px; letter-spacing: -.05em; } .mg b { min-width: 0; } .mg-orms { flex-direction: row; align-items: center; gap: 10px; padding-inline: 12px; } }
+@media (max-width: 350px) { .mg { font-size: 12px; } } @media (max-width: 300px) { .mg { padding-inline: 8px; font-size: 11px; } }
