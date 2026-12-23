@@ -409,7 +409,7 @@ export function PromotePicture() {
   );
 }
 
-/* ---------- The agent's question, where the line splits ---------- */
+/* ---------- The agent's question. The line goes to the answer only. ---------- */
 
 /** The agents take turns, after "your agent". start.ts decides whose turn it is. */
 function AgentTile({
@@ -448,8 +448,8 @@ function AgentTile({
   );
 }
 
-/** Where the line splits. The dot turns green with the answer. */
-const Split = ({ x, y }: { x: number; y: number }) => (
+/** Where the agent asks. The dot turns green with the answer. */
+const QuestionDot = ({ x, y }: { x: number; y: number }) => (
   <>
     <circle className="w ring" cx={x} cy={y} r={14} />
     <Dot x={x} y={y} ink="w" r={7} solid />
@@ -462,16 +462,16 @@ const ANSWERS = "The agent asks: which database? Branched is branchkit new. Shar
 
 const QuestionWide = () => (
   <Picture size={[1240, 400]} className="wide" says={ANSWERS}>
-    <Dash d="M0 200H124M900 0V54M900 154V246M900 346V400" />
+    <Dash d="M0 200H124M900 0V54M900 346V400" />
     <Wire d="M236 200H560" ink="w" takes={0.6} light={0.4} />
-    <Wire d="M560 200C705 200 682 296 850 296" ink="q" at={0.9} takes={0.7} />
     <Wire d="M560 200C705 200 682 104 850 104" ink="g" at={1.8} takes={0.7} light={0.5} />
     <AgentTile x={180} y={200} size={112} label={{ x: 180, y: 284, anchor: "middle" }} />
     <Dot x={236} y={200} ink="w" />
-    <Split x={560} y={200} />
+    <QuestionDot x={560} y={200} />
     <Label x={560} y={158} ink="w" big at={0.6}>
       Which database?
     </Label>
+    <DatabaseTile x={900} y={104} size={100} ink="q" />
     <DatabaseTile x={900} y={104} size={100} ink="g" at={2.3} />
     <Dot x={850} y={104} ink="g" at={2.3} />
     <Label x={976} y={100} ink="w" big anchor="start">
@@ -481,7 +481,6 @@ const QuestionWide = () => (
       branchkit new
     </Label>
     <DatabaseTile x={900} y={296} size={100} ink="q" />
-    <Dot x={850} y={296} ink="q" />
     <Label x={976} y={292} ink="w" big anchor="start">
       Shared
     </Label>
@@ -493,19 +492,19 @@ const QuestionWide = () => (
 
 const QuestionNarrow = () => (
   <Picture size={[358, 440]} className="narrow" says={ANSWERS}>
-    <Dash d="M179 0V22M0 64H137M0 314H46M138 314H220M312 314H358" />
+    <Dash d="M179 0V22M0 64H137M0 314H46M312 314H358" />
     <Wire d="M179 106V172" ink="w" takes={0.3} />
-    <Wire d="M179 172C179 230 266 203 266 268" ink="q" at={0.9} takes={0.6} />
     <Wire d="M179 172C179 230 92 203 92 268" ink="g" at={1.8} takes={0.6} light={0.4} />
     <AgentTile x={179} y={64} size={84} label={{ x: 234, y: 69, anchor: "start" }} />
     <Dot x={179} y={106} ink="w" />
-    <Split x={179} y={172} />
+    <QuestionDot x={179} y={172} />
     <Label x={214} y={164} ink="w" big at={0.4} anchor="start">
       Which
     </Label>
     <Label x={214} y={187} ink="w" big at={0.4} anchor="start">
       database?
     </Label>
+    <DatabaseTile x={92} y={314} size={92} ink="q" />
     <DatabaseTile x={92} y={314} size={92} ink="g" at={2.2} />
     <Dot x={92} y={268} ink="g" at={2.2} />
     <Label x={92} y={390} ink="w" big>
@@ -515,7 +514,6 @@ const QuestionNarrow = () => (
       branchkit new
     </Label>
     <DatabaseTile x={266} y={314} size={92} ink="q" />
-    <Dot x={266} y={268} ink="q" />
     <Label x={266} y={390} ink="w" big>
       Shared
     </Label>
