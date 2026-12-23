@@ -17,6 +17,9 @@ import type { RowId } from "./state";
 const IS_NEW = "branchkit_new";
 const WHY = "branchkit_why";
 
+/** Why a row stays, when it is not for another one that does. */
+export const TAKEN = "its number is taken";
+
 /** A new row of the source that does not come over. */
 export interface StayedRow {
   key: string[];
@@ -187,7 +190,7 @@ export async function leaveBehind(
     ];
     if (reasons.length > 0) {
       const { rowCount } = await target.query(
-        `UPDATE ${after} a SET ${WHY} = 'its number is taken' WHERE a.${IS_NEW} AND (${reasons.map((reason) => `(${reason})`).join(" OR ")})`
+        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND (${reasons.map((reason) => `(${reason})`).join(" OR ")})`
       );
       some ||= Number(rowCount) > 0;
     }

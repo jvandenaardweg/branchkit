@@ -80,6 +80,10 @@ describe("mergeLines", () => {
     expect(shown).toContain("  … and 5 more (--json lists them all)");
     expect(shown).toContain("1,200 new rows stay in shop_dev_a");
     expect(shown).toContain("  … and 1,190 more (--json lists them all)");
+    expect(shown).toContain("shop_dev_a: an id never changes, and shop gave the number to another row");
+    expect(text({ stayed: [{ key: ["1"], reason: "it points at phone_numbers", table: "calls" }] })).toContain(
+      "1 new row stays in shop_dev_a\n"
+    );
     expect(shown).toContain("1 row in shop still points where it did: the new row stays behind\n  refunds 7  order_id");
     expect(shown.split("\n").at(-1)).toBe("warning: shop has large objects. Those are not merged");
   });

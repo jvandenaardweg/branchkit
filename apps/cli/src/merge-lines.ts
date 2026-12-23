@@ -1,7 +1,7 @@
 /** What a merge does, or did, as lines to read. */
 import type { Conflict, ConflictKind } from "@branchkit/node/merge/classify";
 import type { TablePlan } from "@branchkit/node/merge/plan";
-import type { HeldReference, StayedRow } from "@branchkit/node/merge/stays";
+import { type HeldReference, type StayedRow, TAKEN } from "@branchkit/node/merge/stays";
 
 import { columnsBlock, escaped, flat, quoted, STYLE } from "./diff-lines";
 import { cut, type Paint, painter, table } from "./text-width";
@@ -146,7 +146,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
     stayed.length === 0
       ? []
       : listed(
-          `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => /number/.test(reason)) ? `: an id never changes, and ${into} gave the number to another row` : ""}`,
+          `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave the number to another row` : ""}`,
           alignedRows(stayed.slice(0, MAX_ROWS).map((row) => [rowName(row), escaped(row.reason)])),
           stayed.length
         ),
