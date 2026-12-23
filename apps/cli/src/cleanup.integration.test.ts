@@ -284,6 +284,33 @@ suite("cleanup against a real Postgres", () => {
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_saved_late", "shop_dev_saved", "shop_dev_taken"]);
   }, 90_000);
 
+  it("counts a client of a checkpoint or of the shadow database as one of the database", async () => {
+    for (const branch of ["saved", "shadowed"]) {
+      const path = await worktree(branch);
+      await ok("checkpoint", "save", "one", "--worktree", path);
+      removeWorktree(path);
+    }
+    await sql('CREATE DATABASE "shop_dev_shadowed_shadow"');
+    await sql(`COMMENT ON DATABASE "shop_dev_shadowed_shadow" IS '{"shadowOf":"shop_dev_shadowed"}'`);
+    const before = await branchDbs();
+    const clients = ["ckpt_shop_dev_saved_one", "shop_dev_shadowed_shadow"].map(
+      (name) => new Client({ application_name: "my app", connectionString: uriFor(name) })
+    );
+    await Promise.all(clients.map((client) => client.connect()));
+
+    const { dropped, skipped } = await cleanup("--yes");
+
+    expect(dropped).toEqual([]);
+    expect(skipped).toEqual([
+      { message: "1 open connection (my app in ckpt_shop_dev_saved_one)", name: "shop_dev_saved", reason: "in-use" },
+      { message: "1 open connection (my app in shop_dev_shadowed_shadow)", name: "shop_dev_shadowed", reason: "in-use" },
+    ]);
+    expect(await branchDbs()).toEqual(before);
+    await Promise.all(clients.map((client) => client.end()));
+    expect((await cleanup("--yes")).dropped).toHaveLength(2);
+    expect(await branchDbs()).toEqual([]);
+  }, 90_000);
+
   it("does not disconnect a client that it can't see: Postgres refuses the drop, and it says so", async () => {
     removeWorktree(await worktree("busy"));
     // To a role of its own, the connections of another one are hidden.
@@ -301,6 +328,18 @@ suite("cleanup against a real Postgres", () => {
     expect([code, result.orphans.length, result.dropped, reasons(result.skipped)]).toEqual([0, 1, [], { shop_dev_busy: "in-use" }]);
     expect((await client.query("SELECT 1")).rows).toHaveLength(1);
     await client.end();
+  }, 60_000);
+
+  it("never prints a control character that is in a database's name, and doesn't drop such a one", async () => {
+    removeWorktree(await worktree("old"));
+    await sql('ALTER DATABASE "shop_dev_old" RENAME TO "shop_dev_old\u001B[2J"');
+
+    const { code, err, out } = await cli(["cleanup", "--yes", "--worktree", repo]);
+
+    expect(code).toBe(1);
+    expect(err).toContain("shop_dev_old");
+    expect(`${err}${out}`).not.toContain("\u001B");
+    expect(await branchDbs()).toHaveLength(1);
   }, 60_000);
 
   it("goes on after a drop that fails, names it, and exits 1", async () => {

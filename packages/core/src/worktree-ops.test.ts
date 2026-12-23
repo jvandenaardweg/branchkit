@@ -352,8 +352,14 @@ describe("dropWorktreeDb", () => {
     expect(pg.sqlLog.some((s) => s.includes('DROP DATABASE IF EXISTS "app_dev_wt_x" WITH (FORCE)'))).toBe(true);
 
     pg.dbs.add("app_dev_wt_x");
+    pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
+    pg.sqlLog.length = 0;
     await dropWorktreeDb(ctx, "app_dev_wt_x", { force: false });
-    expect(pg.sqlLog).toContain('DROP DATABASE IF EXISTS "app_dev_wt_x";');
+    expect(pg.sqlLog.filter((s) => s.startsWith("DROP"))).toEqual([
+      'DROP DATABASE IF EXISTS "app_dev_wt_x_shadow";',
+      'DROP DATABASE IF EXISTS "app_dev_wt_x";',
+    ]);
   });
 
   it("refuses to drop the base or snapshot database", async () => {

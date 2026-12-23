@@ -42,7 +42,7 @@ export interface SkippedDb<D extends DbWithMeta> {
 }
 
 export interface OrphanInput<D extends DbWithMeta> {
-  /** Databases a client is connected to. */
+  /** Databases a client is connected to, or to something that is dropped along with them. */
   connected: ReadonlySet<string>;
   /** Every database with the project's dev prefix. */
   dbs: readonly D[];

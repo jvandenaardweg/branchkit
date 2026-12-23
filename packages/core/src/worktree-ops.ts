@@ -888,7 +888,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   await setDbComment(ctx.connector, dbName, { ...rest, ...link });
 }
 
-/** Drop a worktree database, disconnecting its clients; with `force: false` Postgres refuses while it has any. */
+/** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
@@ -899,14 +899,15 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
   // pinned shadow must survive like any other pinned database.
   const shadowName = shadowDbNameFor(dbName);
   const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
-  await dropDatabase(ctx.connector, dbName, opts.force);
+  // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
   if (shadowMeta?.shadowOf === dbName) {
     if (shadowMeta.protectedAt) {
       log(ctx, `keeping ${shadowName} — protected (pinned)`);
     } else {
-      await dropDatabase(ctx.connector, shadowName);
+      await dropDatabase(ctx.connector, shadowName, opts.force);
     }
   }
+  await dropDatabase(ctx.connector, dbName, opts.force);
   log(ctx, `dropped ${dbName} (if it existed)`);
 }
 

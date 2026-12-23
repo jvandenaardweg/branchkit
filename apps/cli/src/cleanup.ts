@@ -60,7 +60,7 @@ function skipMessage(reason: SkipReason, detail: string | null, clients: string[
   return {
     absent: `its worktree ${where} is locked, and its folder is not there now`,
     clone: `made for a worktree of another clone: ${where}`,
-    "in-use": `${plural(clients.length, "open connection")} (${[...new Set(clients.map((name) => name || "unnamed"))].join(", ")})`,
+    "in-use": `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`,
     older: "made by an older Branchkit, which did not record the clone it is for",
     pinned: "pinned",
     project: `belongs to another project, whose base is ${where}`,
@@ -89,15 +89,24 @@ async function look(context: CliContext): Promise<Found> {
       }
     }
   }
-  const connected = new Set(backends.map((backend) => backend.database));
+  // A connection to what is dropped along with a database, its shadow or a checkpoint, is one to that database.
+  const parents = new Map([
+    ...checkpoints.map(({ dbName, of }) => [dbName, of] as const),
+    ...dbs.flatMap(({ meta, name }) => (meta.shadowOf === undefined ? [] : [[name, meta.shadowOf] as const])),
+  ]);
+  const clients = backends.map(({ application, database }) => {
+    const parent = parents.get(database);
+    return { database: parent ?? database, name: `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}` };
+  });
+  const connected = new Set(clients.map((client) => client.database));
   const { orphans, skipped } = judgeOrphans({ connected, dbs, folders, naming: context.naming, repo, worktrees });
   return {
     checkpoints,
     names: new Set(dbs.map((db) => db.name)),
     orphans,
     skipped: skipped.map(({ db, detail, reason }) => {
-      const clients = backends.filter((backend) => backend.database === db.name).map((backend) => backend.application);
-      return { message: skipMessage(reason, detail, clients, homedir()), name: db.name, reason };
+      const names = clients.filter((client) => client.database === db.name).map((client) => client.name);
+      return { message: skipMessage(reason, detail, names, homedir()), name: db.name, reason };
     }),
   };
 }
@@ -134,7 +143,7 @@ const describeOrphans = (orphans: Orphan[], home: string, now: number): string[]
       branch === null ? null : `branch ${escaped(branch)}${branchExists === null ? "" : branchExists ? " still exists" : " is gone too"}`,
     ];
     return [
-      `  ${name}`,
+      `  ${escaped(name)}`,
       `    ${facts.filter((fact) => fact !== null).join(" · ")}`,
       ...(worktreePath === null ? [] : [`    worktree was ${escaped(tilde(worktreePath, home))}`]),
       ...(checkpoints.length === 0 ? [] : [`    with its ${plural(checkpoints.length, "checkpoint")}: ${escaped(checkpoints.join(", "))}`]),
@@ -194,7 +203,7 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
     const failed: Array<{ error: string; name: string }> = [];
     const skipped = [...found.skipped];
     for (const [index, db] of found.orphans.entries()) {
-      status(`dropping ${index + 1} of ${orphans.length}: ${db.name}`);
+      status(`dropping ${index + 1} of ${orphans.length}: ${escaped(db.name)}`);
       try {
         const change = changedSince(found, db, await look(context));
         if (change !== null) {
@@ -231,11 +240,12 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
         dropped.reduce((sum, db) => sum + db.checkpoints.length, 0)
       )}`,
       ...dropped.map(
-        ({ checkpoints, name }) => `  ${name}${checkpoints.length === 0 ? "" : ` with checkpoints: ${escaped(checkpoints.join(", "))}`}`
+        ({ checkpoints, name }) =>
+          `  ${escaped(name)}${checkpoints.length === 0 ? "" : ` with checkpoints: ${escaped(checkpoints.join(", "))}`}`
       ),
       // The others are in the list above the question.
       ...describeSkipped(late),
-      ...(failed.length === 0 ? [] : ["", "Not dropped:", table(failed.map(({ error, name }) => [`  ${name}`, escaped(error)]))]),
+      ...(failed.length === 0 ? [] : ["", "Not dropped:", table(failed.map(({ error, name }) => [`  ${escaped(name)}`, escaped(error)]))]),
     ];
     print(globals, io, { dropped, failed, orphans, skipped }, human.join("\n"));
     if (failed.length > 0) {
