@@ -10,7 +10,8 @@ prerendered, so we can add dynamic routes later without changing the deploy mode
 
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 draws the pictures and handles the buttons once the page has loaded. The picture under the title
-is `hero-picture.ts` alone, so it can be replaced without touching the rest.
+is `hero-picture.ts` alone, so it can be replaced without touching the rest. Under it, `story.ts` plays
+the steps from one shared database to one per branch, on the board that `board.ts` draws.
 
 The image in link previews, `public/og.png`, is a picture of the header. After changing the header,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are

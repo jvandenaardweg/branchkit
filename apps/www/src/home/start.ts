@@ -1,8 +1,9 @@
 import { startCopy } from "./copy";
 import { startHero } from "./hero-picture";
-import { startAgents, startClose, startComparison } from "./pictures";
+import { startAgents, startClose } from "./pictures";
 import { $, $$, attempt, createStage } from "./scenes";
 import type { Stage } from "./scenes";
+import { startStory } from "./story";
 
 /** The top bar offers the prompt once the hero's own buttons have scrolled away. */
 function startHeader({ signal }: Stage) {
@@ -53,7 +54,7 @@ export function startHome() {
     makeRoom = startHero(stage);
   });
   attempt("close", () => startClose(stage));
-  attempt("comparison", () => startComparison(stage));
+  attempt("story", () => startStory(stage));
   attempt("agents", () => startAgents(stage));
   attempt("copy", () => startCopy(stage, (el) => makeRoom(el)));
   attempt("header", () => startHeader(stage));

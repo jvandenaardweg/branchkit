@@ -15,17 +15,13 @@ export interface Solid {
 }
 
 export interface Frame {
-  /** 0 and 1 are the page's own ink, 2 is yellow on green, 3 is green. */
+  /** 0 and 1 are the page's own ink, 3 is green. */
   ink?: number;
   dim?: number;
   /** Where the light comes from. */
   angle?: number;
   /** How far a band of light has travelled down each database; -9 is off. */
   sweep?: number[];
-  /** How far each tier is knocked sideways. */
-  slip?: number[];
-  /** Damage: x, y and how far it has spread. */
-  hit?: number[];
   drop?: number;
   /** Database 0 is the green copy, behind database 1. */
   pair?: boolean;
@@ -45,11 +41,10 @@ const bottomOf = (b: Solid, shape: Shape) => b.y + b.r * (shape.k + 3 * shape.ti
 const VERTEX = `#version 300 es
 precision highp float;
 in vec3 cell;                                           // x, y in css px, and which database it belongs to
-uniform vec2 uRes; uniform float uDpr, uPitch, uDim; uniform vec3 uSolid, uSlip, uHit;
+uniform vec2 uRes; uniform float uDpr, uPitch, uDim; uniform vec3 uSolid;
 uniform vec4 uDb[3];                                    // centre x, centre y of the lid, radius, light angle
 uniform float uSweep[3]; uniform int uInk, uPair;             // a pair: database 0 is the green copy, behind database 1
 out vec3 vInk; out float vR;
-float hash(vec2 p) { return fract(sin(p.x * 12.9898 + p.y * 78.233) * 43758.5453); }
 void main() {
   int code = int(cell.z), id = code & 3; float cut = (float(code >> 2) + .5) / 256.; vec4 d = uDb[id]; vec2 p = cell.xy;
   float R = d.z, k = uSolid.x, T = uSolid.y * R, G = uSolid.z * R, a = d.w, light = -1., deep = 0., soft = uPitch * .75, cover = 1.;
@@ -59,7 +54,7 @@ void main() {
   }
   vec2 L = vec2(sin(a), cos(a));
   for (int i = 0; i < 3; i++) {
-    float x = (p.x - d.x - uSlip[i] * R) / R;
+    float x = (p.x - d.x) / R;
     if (abs(x) >= 1.) continue;
     float z = sqrt(1. - x * x), e = k * R * z, yc = d.y + float(i) * (T + G);
     if (p.y < yc - e || p.y > yc + e + T) continue;
@@ -92,10 +87,7 @@ void main() {
   light = clamp(light, 0., 1.);
   light *= cover;
   vec3 high = vec3(.945, .941, .918), low = vec3(.33, .33, .315); float a1 = pow(light, 1.4) * 1.18, a2 = .08 + light * 1.8;
-  if (uInk == 2) { high = vec3(1., .953, .69); low = vec3(0., .33, .19); a1 = smoothstep(.10, .80, light); a2 = cover * (.25 + .55 * (1. - smoothstep(.0, .24, light))); }
   if (uInk == 3 || (uPair > 0 && id == 0)) { high = mix(vec3(.18, .75, .49), vec3(1., .953, .69), step(.62, light)); low = vec3(.05, .34, .21); }
-  float reach = length((p - uHit.xy) / vec2(R, R * .92)) + (hash(p) - .5) * .62;
-  if (uInk < 2 && uHit.z > 0. && reach < uHit.z * 1.12) { high = vec3(.965, .50, .42); low = vec3(.45, .17, .145); a1 *= 1.12; }
   a1 *= uDim; a2 *= uDim;                               // a database that fades loses its cells one by one
   bool top = a1 > cut;
   if (!top && a2 <= cut) { gl_Position = vec4(3.); gl_PointSize = 0.; return; }
@@ -140,7 +132,7 @@ export function printer(canvas: HTMLCanvasElement): Printer {
   gl.linkProgram(program);
   gl.useProgram(program);
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const [uPair, uDb, uSweep, uSlip, uHit, uDim, uInk] = ["uPair", "uDb[0]", "uSweep[0]", "uSlip", "uHit", "uDim", "uInk"].map(at);
+  const [uPair, uDb, uSweep, uDim, uInk] = ["uPair", "uDb[0]", "uSweep[0]", "uDim", "uInk"].map(at);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   const slot = gl.getAttribLocation(program, "cell");
   gl.enableVertexAttribArray(slot);
@@ -185,8 +177,8 @@ export function printer(canvas: HTMLCanvasElement): Printer {
       gl.uniform1f(at("uPitch"), s);
       gl.uniform3f(at("uSolid"), shape.k, shape.tier, shape.gap);
     },
-    draw({ ink = 0, dim = 1, angle = -0.5, sweep = [-9, -9, -9], slip = [0, 0, 0], hit = [0, 0, 0], drop = 0, pair = false, move = [] }) {
-      const frame = JSON.stringify([ink, dim, angle, sweep, slip, hit, drop, pair, move]);
+    draw({ ink = 0, dim = 1, angle = -0.5, sweep = [-9, -9, -9], drop = 0, pair = false, move = [] }) {
+      const frame = JSON.stringify([ink, dim, angle, sweep, drop, pair, move]);
       if (frame === drawn) {
         return;
       }
@@ -199,8 +191,6 @@ export function printer(canvas: HTMLCanvasElement): Printer {
       gl.uniform1i(uPair, pair ? 1 : 0);
       gl.uniform4fv(uDb, flat);
       gl.uniform1fv(uSweep, sweep);
-      gl.uniform3fv(uSlip, slip);
-      gl.uniform3fv(uHit, hit);
       gl.uniform1f(uDim, dim);
       gl.uniform1i(uInk, ink);
       gl.clearColor(0, 0, 0, 0);
@@ -208,8 +198,8 @@ export function printer(canvas: HTMLCanvasElement): Printer {
       // Only the columns the database is in now.
       for (const [i, { first, x0, s, columns, rows }] of grids.entries()) {
         const { r } = dbs[i];
-        const from = Math.max(0, Math.floor((flat[i * 4] + (Math.min(...slip) - 1) * r - x0) / s));
-        const to = Math.min(columns, Math.ceil((flat[i * 4] + (Math.max(...slip) + 1) * r - x0) / s) + 1);
+        const from = Math.max(0, Math.floor((flat[i * 4] - r - x0) / s));
+        const to = Math.min(columns, Math.ceil((flat[i * 4] + r - x0) / s) + 1);
         if (to > from) {
           gl.drawArrays(gl.POINTS, first + from * rows, (to - from) * rows);
         }
@@ -235,7 +225,7 @@ function flatPrinter(canvas: HTMLCanvasElement): Printer {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
     },
-    draw({ ink = 0, dim = 1, hit = [0, 0, 0], pair = false }) {
+    draw({ ink = 0, dim = 1, pair = false }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       const step = shape.tier + shape.gap;
@@ -252,9 +242,8 @@ function flatPrinter(canvas: HTMLCanvasElement): Printer {
               light = 0.5;
             }
             if (light) {
-              const hurt = hit[2] && Math.hypot(x - hit[0], y - hit[1]) < b.r;
               const green = ink === 3 || (pair && b === dbs[0]);
-              ctx.fillStyle = ink === 2 ? "#fff3b0" : green ? "#1f8a59" : hurt ? "#ef6a5a" : "#c9c8c1";
+              ctx.fillStyle = green ? "#1f8a59" : "#c9c8c1";
               ctx.beginPath();
               ctx.arc(x, y, s * 0.9 * Math.sqrt(light) * dim, 0, 7);
               ctx.fill();

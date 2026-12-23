@@ -62,9 +62,6 @@ export function solidIn(el: Element, host: HTMLElement): Solid {
   return { x: b.x, y: b.t + (SOLID.k * b.w) / 2, r: b.w / 2 };
 }
 
-/** The point just above the back edge of a lid; `u` runs from -1 on the left to 1 on the right. */
-export const lid = (s: Solid, u: number) => ({ x: s.x + u * s.r, y: s.y - SOLID.k * s.r * Math.sqrt(1 - u * u) - 9 });
-
 export function sheet(canvas: HTMLCanvasElement, w: number, h: number) {
   const dpr = ratio();
   canvas.width = Math.round(w * dpr);

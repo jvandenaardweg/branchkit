@@ -8,11 +8,12 @@ import { startHome } from "./start";
 
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
-/** Phones leave out the part before the slash. */
-const BRANCHES = [
-  { prefix: "feature/", name: "checkout", action: "applies a migration" },
-  { prefix: "fix/", name: "search", action: "runs its seed" },
-  { prefix: "feature/", name: "invoices", action: "resets the database" },
+/** The steps of the picture in the problem section. */
+const STEPS = [
+  { title: "One shared database", text: "One branch migrates, the other breaks." },
+  { title: <code>branchkit new</code>, text: "Every branch gets a copy of its own." },
+  { title: "A database per branch", text: "Same migration. The other carries on." },
+  { title: <code>git merge</code>, text: "Then migrate your dev database." },
 ];
 
 function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
@@ -43,33 +44,6 @@ function PauseButton() {
         <path d="M5 2.5v13L15.5 9z" />
       </svg>
     </button>
-  );
-}
-
-function BranchName({ prefix, name }: { prefix: string; name: string }) {
-  return (
-    <span className="name">
-      <span className="pre">{prefix}</span>
-      {name}
-    </span>
-  );
-}
-
-function BranchCards() {
-  return (
-    <ul className="ac-cards">
-      {BRANCHES.map(({ prefix, name }) => (
-        <li key={name} className="ac-card">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 3v12M18 9a9 9 0 0 1-9 9" />
-            <circle cx="18" cy="6" r="3" />
-            <circle cx="6" cy="18" r="3" />
-          </svg>
-          <BranchName prefix={prefix} name={name} />
-          <b className="ac-out">No change.</b>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -109,52 +83,41 @@ function Hero() {
 function Problem() {
   return (
     <section id="problem" aria-labelledby="h-problem">
-      <div className="sec-head">
+      <div className="cell st" id="story">
         <h2 id="h-problem">
           Git keeps your files apart. <span>The database is still shared.</span>
         </h2>
-      </div>
-      <div className="ac" id="story">
-        <div className="cell ac-bar" role="group" aria-label="What one branch does">
-          {BRANCHES.map(({ prefix, name, action }, i) => (
-            <button key={name} type="button" aria-pressed={i === 0}>
-              <span className="say">
-                <BranchName prefix={prefix} name={name} />
-                <b>{action}</b>
-              </span>
-              {/* The same words in reverse, uncovered from left to right while the action plays. */}
-              <span className="over" aria-hidden="true">
-                <BranchName prefix={prefix} name={name} />
-                <b>{action}</b>
-              </span>
-            </button>
+        <ol className="st-steps">
+          {STEPS.map(({ title, text }, i) => (
+            <li key={text}>
+              <button type="button" aria-labelledby={`st-${i}`} aria-current={i === 0 ? "step" : "false"}>
+                <i />
+              </button>
+              <p id={`st-${i}`}>
+                <b>{title}</b> <span>{text}</span>
+              </p>
+            </li>
           ))}
-        </div>
-        <div className="ac-split">
-          <div className="cell ac-side ac-bad">
-            <canvas className="dots" aria-hidden="true" />
-            <canvas className="wires" aria-hidden="true" />
-            <p className="side-tag">Without Branchkit</p>
-            <h3>One shared database</h3>
-            <BranchCards />
-            <div className="ac-dbs">
-              <i className="db" />
-            </div>
-            <p className="ac-end">What one branch does to it happens to all of them.</p>
-          </div>
-          <div className="cell ac-side own">
-            <canvas className="dots" aria-hidden="true" />
-            <canvas className="wires" aria-hidden="true" />
-            <p className="side-tag">With Branchkit</p>
-            <h3>A database per branch</h3>
-            <BranchCards />
-            <div className="ac-dbs">
-              <i className="db" />
-              <i className="db" />
-              <i className="db" />
-            </div>
-            <p className="ac-end">Each one works on its own copy. The others carry on.</p>
-          </div>
+        </ol>
+        <div className="st-pic" aria-hidden="true">
+          <canvas />
+          <canvas />
+          <p className="st-tag">
+            <span>Before</span>
+            <span>After</span>
+          </p>
+          <ul className="st-names">
+            <li data-name="dev">dev database</li>
+            <li data-name="checkout">
+              <code>checkout</code>
+              <b>Migrated.</b>
+              <b>Merged.</b>
+            </li>
+            <li data-name="search">
+              <code>search</code>
+              <b className="bad">Drift detected.</b>
+            </li>
+          </ul>
         </div>
         <PauseButton />
       </div>
