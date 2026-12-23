@@ -15,6 +15,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   prefix alone (no provenance check), so it only ever runs behind the delete-project
   confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
+  A promote or restore makes both copies (`<snapshot>_next`, `<snapshot>_next_base`) while base stays
+  in use, then `swapInBase` renames base to the backup and the copy to base. Keep that ONE query
+  string: Postgres runs it as one transaction, so a failure or a kill can never leave no base.
   Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
   advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
   the unlocked functions (`refreshSnapshotLocked`), never the exported ones.

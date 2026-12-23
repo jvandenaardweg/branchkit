@@ -1163,6 +1163,21 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await backups()).toEqual([]);
     }, 60_000);
 
+    it("refuses a base whose backup could not be restored, before it compares or asks", async () => {
+      const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
+      const [{ v }] = await sql("postgres", recorded);
+      const setVersion = (version: unknown) =>
+        sql("postgres", `UPDATE pg_database SET datcollversion = '${version}' WHERE datname = 'e2e_promote'`);
+      await setVersion("0.1");
+      const result = await promote("--yes");
+      await setVersion(v);
+
+      expect(result.code).toBe(2);
+      expect(result.err.join("\n")).toMatch(
+        /^error: refusing to promote: the server's collation library changed[^]*REFRESH COLLATION VERSION;$/
+      );
+    }, 60_000);
+
     it("replaces the base and the snapshot, keeps the old base as a backup, and leaves the branch in use", async () => {
       const app = new Client({ connectionString: uriFor(branchDb) });
       await app.connect();
@@ -1237,8 +1252,8 @@ suite("standalone CLI against a real Postgres", () => {
       expect(process.listenerCount("SIGINT")).toBe(listeners);
     }, 60_000);
 
-    // Last: it leaves the project without a base.
-    it("interactive: a promote that fails halfway names the backup, and the tree shows it", async () => {
+    it("interactive: a promote that fails at the swap leaves the base as it was, and says so", async () => {
+      const before = [await names("e2e_promote"), await backups()];
       const failing = ({ ctx, ...context }: CliContext): CliContext => ({
         ...context,
         ctx: {
@@ -1256,11 +1271,8 @@ suite("standalone CLI against a real Postgres", () => {
       });
       const last = (await pressIn(["b", "y"], failing)).at(-1) ?? "";
 
-      const backup = (await backups()).at(-1) ?? "";
-      expect(last).toMatch(/error: connection lost — promote failed after preserving e2e_promote/);
-      expect(last.replaceAll(/\s+/g, " ")).toContain(`restore from "${backup}"`);
-      // Once in the message, and once as a row.
-      expect(last.split("\r\n").some((line) => line.includes(backup) && !line.includes('"'))).toBe(true);
+      expect(last).toMatch(/error: connection lost — promote failed: e2e_promote was not replaced and is as it was/);
+      expect([await names("e2e_promote"), await backups()]).toEqual(before);
     }, 60_000);
   });
 

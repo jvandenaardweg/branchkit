@@ -19,6 +19,7 @@ import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, ty
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
+  assertBaseCanBeBackup,
   assertPromoteSafe,
   dropCheckpoint,
   dropCheckpointsOf,
@@ -690,6 +691,7 @@ export async function planPromote(
   const { ctx, naming } = context;
   const request = await promoteRequest(context, source, worktreePath);
   await assertPromoteSafe(ctx, request);
+  await assertBaseCanBeBackup(ctx, "promote");
   opts.onCompare?.();
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
