@@ -396,11 +396,11 @@ describe("text from a database", () => {
 
 describe("diffCommand", () => {
   it("can be pasted into a shell", () => {
-    expect(diffCommand("orders")).toBe("branchkit diff orders");
-    expect(diffCommand("Order Items", ["a b", ""])).toBe("branchkit diff 'Order Items' 'a b' ''");
-    expect(diffCommand("orders", ["-5"])).toBe("branchkit diff -- orders -5");
+    expect(diffCommand(["orders"])).toBe("branchkit diff orders");
+    expect(diffCommand(["Order Items", "a b", ""])).toBe("branchkit diff 'Order Items' 'a b' ''");
+    expect(diffCommand(["orders", "-5"])).toBe("branchkit diff -- orders -5");
     // After the `--` it would be one more value of the key.
-    expect(diffCommand("orders", ["-5"], "--json")).toBe("branchkit diff --json -- orders -5");
+    expect(diffCommand(["orders", "-5"], "--json")).toBe("branchkit diff --json -- orders -5");
   });
 });
 

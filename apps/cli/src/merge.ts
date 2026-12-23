@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
-import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
+import { getBranchForPath } from "@branchkit/node/git";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
@@ -17,7 +17,19 @@ import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/und
 import { assertCanMerge } from "@branchkit/node/merge/write";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { confirmed, findBranchDb, type Globals, hasOwnDb, type Io, noOwnDb, print, progress, resolveOwnDb } from "./commands";
+import {
+  confirmed,
+  findBranchDb,
+  type Globals,
+  hasOwnDb,
+  type Io,
+  isBaseName,
+  namedBranchDb,
+  noOwnDb,
+  print,
+  progress,
+  resolveOwnDb,
+} from "./commands";
 import { type CliContext, withContext } from "./context";
 import { compareMigrations } from "./diff";
 import { quoted } from "./diff-lines";
@@ -88,42 +100,30 @@ interface Place {
   from: MergeSide;
 }
 
-const names = (branches: string[]): string =>
-  branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
-
 /** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
 async function resolvePlace(context: CliContext, name: string | undefined): Promise<Place> {
   const { isPrimaryCheckout, mainWorktreeRoot, naming, worktreePath } = context;
   const { baseDbName } = naming;
-  const [mainBranch, defaultBranch] = await Promise.all([getBranchForPath(mainWorktreeRoot), defaultBranchRef(mainWorktreeRoot)]);
-  const isBase = name !== undefined && [baseDbName, mainBranch, defaultBranch?.replace(/^origin\//, "")].includes(name);
   const intoBase = (branch: string): string => `\`branchkit merge ${quoted(branch)} --worktree ${quoted(mainWorktreeRoot)}\``;
 
   if (isPrimaryCheckout) {
-    if (name === undefined) {
-      const { branches } = await findBranchDb(context, baseDbName);
-      throw new RefusalError(`say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\`\n${names(branches)}`);
-    }
-    const { branches, dbName, exists, path } = await findBranchDb(context, name);
-    if (exists) {
-      return { branchDb: dbName, branchPath: path, from: "branch" };
-    }
-    throw new RefusalError(
-      isBase
-        ? `this checkout works on ${baseDbName} itself. To bring its changes into a branch, run \`branchkit merge ${quoted(name)}\` in that branch's worktree`
-        : `branch "${name}" has no database to merge (${dbName} does not exist)\n${names(branches)}`
-    );
+    const { dbName, path } = await namedBranchDb(context, name, {
+      base: `To bring its changes into a branch, run \`branchkit merge ${quoted(name ?? baseDbName)}\` in that branch's worktree`,
+      none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
+      verb: "merge",
+    });
+    return { branchDb: dbName, branchPath: path, from: "branch" };
   }
 
   const { dbName: own } = await resolveOwnDb(context);
   if (!(await hasOwnDb({ ...context, dbName: own }))) {
     throw noOwnDb("merge");
   }
-  if (isBase) {
+  if (name !== undefined && (await isBaseName(context, name))) {
     return { branchDb: own, branchPath: worktreePath, from: "base" };
   }
   const branch = (await readWorktreeIdentity(worktreePath)).branch ?? own;
-  const fromBase = `\`branchkit merge ${quoted(mainBranch ?? baseDbName)}\``;
+  const fromBase = `\`branchkit merge ${quoted((await getBranchForPath(mainWorktreeRoot)) ?? baseDbName)}\``;
   if (name === undefined) {
     throw new RefusalError(
       `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${intoBase(branch)}`

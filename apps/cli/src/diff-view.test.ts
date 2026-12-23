@@ -227,6 +227,11 @@ describe("diffPage", () => {
     expect(draw(bare)).toContain("  It has no other columns.");
   });
 
+  it("names the branch in the command it gives, as that need not be the one of this checkout", () => {
+    const table = { data: entry("events", { mode: "too-large" }), name: "events", ref: ref("events") };
+    expect(draw(openView({ table })).join(" ").replaceAll(/\s+/g, " ")).toContain("For one of them: branchkit diff coupons events <id>");
+  });
+
   it("says so when nothing differs", () => {
     const same = { ...diff, data: { ...diff.data, tables: [] }, migrations: null, schema: { enums: [], tables: [] } };
     expect(draw(openView({ diff: same }))).toContain("  No differences.");

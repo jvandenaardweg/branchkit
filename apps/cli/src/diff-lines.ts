@@ -50,14 +50,11 @@ export function quoted(value: string): string {
 export const comparedSoFar = ({ table: name, tablesDone, tablesTotal }: DataDiffProgress): string =>
   name === undefined || tablesTotal === 1 ? "" : `table ${tablesDone + 1} of ${tablesTotal}: ${escaped(name)}`;
 
-/** The command that shows a table, or the row with these key values; `option` goes first, as nothing after a `--` is one. */
-export const diffCommand = (name: string, key: string[] = [], option?: "--json"): string =>
-  [
-    "branchkit diff",
-    ...(option ? [option] : []),
-    ...(key.some((value) => value.startsWith("-")) ? ["--"] : []),
-    ...[name, ...key].map(quoted),
-  ].join(" ");
+/** `diff` for a table, or a row by its key; `option` goes first, as nothing after a `--` is one. */
+export function diffCommand(names: string[], option?: "--json"): string {
+  const options = [...(option ? [option] : []), ...(names.some((name) => name.startsWith("-")) ? ["--"] : [])];
+  return ["branchkit diff", ...options, ...names.map(quoted)].join(" ");
+}
 
 /** A table as it is shown: with its schema when that is not `public`. */
 export const tableName = (ref: DataDiffTableRef): string => escaped(dataDiffTableName(ref));
@@ -495,11 +492,11 @@ export const unlisted = ({ data }: TableItem, rows: DifferingRow[]): number => {
   return counts ? KINDS.reduce((sum, kind) => sum + counts[kind], 0) - rows.length : 0;
 };
 
-/** Why no rows are listed. */
-export function noRowsNote({ data, name, schema }: TableItem): string {
+/** Why no rows are listed. `branchArg`: the branch that `diff` has to be given before the table, if any. */
+export function noRowsNote({ data, name, schema }: TableItem, branchArg: string[] = []): string {
   const total = rowsCell(data, painter(false));
   if (data?.mode === "too-large") {
-    return `Rows: ${total}. Over ${count(ROW_DIFF_CAP)} are too many to compare one by one. For one of them: ${diffCommand(name)} <id>`;
+    return `Rows: ${total}. Over ${count(ROW_DIFF_CAP)} are too many to compare one by one. For one of them: ${diffCommand([...branchArg, name])} <id>`;
   }
   if (total === "same") {
     return schema === undefined ? "The same in both." : "The rows are the same.";
@@ -512,19 +509,19 @@ export function noRowsNote({ data, name, schema }: TableItem): string {
 const title = (name: string, change: SchemaChange | undefined, paint: Paint): string =>
   `${paint("bold", name)} ${change === "added" || change === "removed" ? `is ${paint(STYLE[change], WORD[change])}` : "compared with base"}`;
 
-/** What differs in one table: its columns, then which rows. */
-export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean, columns: number): string[] {
+/** What differs in one table: its columns, then which rows. `branchArg`: as in {@link noRowsNote}. */
+export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean, columns: number, branchArg: string[] = []): string[] {
   const paint = painter(color);
   const schema = schemaBlock(item, color, columns);
   const more = unlisted(item, rows);
   const below =
     rows.length === 0
-      ? wrap(noRowsNote(item), columns - 2).map((line) => `  ${line}`)
+      ? wrap(noRowsNote(item, branchArg), columns - 2).map((line) => `  ${line}`)
       : [
           ...flat(rowsBlock(rows, color, columns)),
           ...(more > 0 ? [`  ${paint("dim", `… ${count(more)} more. To list them, run branchkit and press enter on this branch.`)}`] : []),
           "",
-          paint("dim", `One row: ${diffCommand(item.name, Object.values(rows[0].pk))}`),
+          paint("dim", `One row: ${diffCommand([...branchArg, item.name, ...Object.values(rows[0].pk)])}`),
         ];
   return [title(item.name, item.schema?.change, paint), ...(schema === null ? [] : ["", ...flat(schema)]), "", ...below];
 }
@@ -580,30 +577,33 @@ function valuePairs(name: string, base: string | null | undefined, branch: strin
 /** Which side a row is only on; "changed" for one that both have. */
 const rowChange = ({ base, worktree }: RowDiff): RowDiffBucket => (base === null ? "added" : worktree === null ? "removed" : "changed");
 
-/** A row as each side has it: the values that differ, or all there are of a row only one side has. And what that leaves out. */
-export function rowBlock(name: string, row: RowDiff, color: boolean, columns: number): { block: Block | null; notes: string[] } {
+/**
+ * A row as each side has it: the values that differ, or all there are of a row only one side has. And what that leaves out.
+ * `names`: what `diff` is given before the row's key.
+ */
+export function rowBlock(names: string[], row: RowDiff, color: boolean, columns: number): { block: Block | null; notes: string[] } {
   const change = rowChange(row);
   const [base, branch] = [row.base ?? {}, row.worktree ?? {}];
-  const names = [...new Set([...Object.keys(branch), ...Object.keys(base)])];
-  const shown = names.filter((column) => (valueIn(base, column) ?? null) !== (valueIn(branch, column) ?? null));
+  const all = [...new Set([...Object.keys(branch), ...Object.keys(base)])];
+  const shown = all.filter((column) => (valueIn(base, column) ?? null) !== (valueIn(branch, column) ?? null));
   const pairs = shown.flatMap((column) => valuePairs(column, valueIn(base, column), valueIn(branch, column)));
   const drawn = pairs.length === 0 ? null : pairsBlock(pairs, sidesOf(change), color, columns);
-  const left = names.length - shown.length;
+  const left = all.length - shown.length;
   const others = left === 1 ? "The other column is" : `The other ${count(left)} columns are`;
   const notes = [
     ...(change === "changed" && shown.length === 0 ? ["The same in both."] : []),
     ...(change === "changed" && shown.length > 0 && left > 0 ? [`${others} the same.`] : []),
     ...(change !== "changed" && left > 0 ? [`${others} empty.`] : []),
-    ...(change !== "changed" && names.length === 0 ? ["It has no other columns."] : []),
-    ...(drawn?.isCut ? [`Long values are cut. In full: ${diffCommand(name, Object.values(row.pk), "--json")}`] : []),
+    ...(change !== "changed" && all.length === 0 ? ["It has no other columns."] : []),
+    ...(drawn?.isCut ? [`Long values are cut. In full: ${diffCommand([...names, ...Object.values(row.pk)], "--json")}`] : []),
   ];
   return { block: drawn, notes };
 }
 
-/** One row in full. */
-export function rowLines(name: string, row: RowDiff, color: boolean, columns: number): string[] {
+/** One row in full. `branchArg`: as in {@link noRowsNote}. */
+export function rowLines(name: string, row: RowDiff, color: boolean, columns: number, branchArg: string[] = []): string[] {
   const paint = painter(color);
-  const { block, notes } = rowBlock(name, row, color, columns);
+  const { block, notes } = rowBlock([...branchArg, name], row, color, columns);
   return [
     title(`${name} ${keyText(row.pk)}`, rowChange(row), paint),
     ...(block === null ? [] : ["", ...flat(block)]),

@@ -19,6 +19,7 @@ branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
+branchkit diff feature/checkout  # in the primary checkout: the same for that branch
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
 branchkit merge feature/checkout # in the primary checkout: bring what that branch changed into the base
@@ -34,7 +35,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
-| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. | no |
+| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
 | `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
@@ -244,6 +245,9 @@ orders 1042 compared with base
   The other 3 columns are the same.
 ```
 
+- In the primary checkout, which works on the base itself, name the branch first, as with `merge`:
+  `branchkit diff feature/coupons orders`. That also works when the branch's worktree is gone. In a worktree,
+  `branchkit diff main` is the same as `branchkit diff`.
 - It reads every table of both databases, which can take a minute when they are large. On a terminal it
   shows which table it is at.
 - `diff <table>` lists 10 rows of each kind. For more, open the table in `branchkit`.
