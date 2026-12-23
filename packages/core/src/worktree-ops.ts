@@ -16,7 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
-import { type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
+import { type DbKind, type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
@@ -218,16 +218,41 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(naming, dbName);
   const meta = await readDbMeta(connector, dbName);
-  const kind = isBackupDbName(dbName, naming) ? "backup" : (kindOf(meta) ?? "branch");
+  // What is recorded goes before the name. A backup from before kinds were written has nothing, or what base had.
+  const kind = meta.kind ?? (isBackupDbName(dbName, naming) ? "backup" : (kindOf(meta) ?? "branch"));
+  assertKind(dbName, { kind }, ["backup", ...BRANCH_KINDS]);
   await setDbComment(connector, dbName, kind, { ...meta, protectedAt: value ? nowIso() : undefined });
+}
+
+/** What a database can be that has the name of a branch's: a shadow is dropped and replaced like one. */
+const BRANCH_KINDS: readonly DbKind[] = ["branch", "shadow"];
+
+/**
+ * Refuse a database that is recorded as something else than its name says. The names of two projects on one server can
+ * overlap: the snapshot of `shop_dev_tools` looks like a branch of `shop`. One without a record passes.
+ */
+function assertKind(dbName: string, { kind }: DbMeta, expected: readonly DbKind[]): void {
+  if (kind !== undefined && !expected.includes(kind)) {
+    throw new RefusalError(`refusing to operate on "${dbName}": it is recorded as a ${kind}, of another project on this server`);
+  }
+}
+
+/** Refuse to drop or replace a database that is pinned, or that is not one of the `expected` kinds. */
+async function assertExpendable(connector: PgConnector, dbName: string, expected: readonly DbKind[]): Promise<void> {
+  const meta = await readDbMeta(connector, dbName);
+  assertKind(dbName, meta, expected);
+  assertNotPinned(dbName, meta);
+}
+
+function assertNotPinned(dbName: string, { protectedAt }: DbMeta): void {
+  if (protectedAt) {
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+  }
 }
 
 /** Refuse a destructive operation while the database is pinned. */
 export async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
-  const meta = await readDbMeta(connector, dbName);
-  if (meta.protectedAt) {
-    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
-  }
+  assertNotPinned(dbName, await readDbMeta(connector, dbName));
 }
 
 async function createEmptyDatabase(connector: PgConnector, dbName: string): Promise<void> {
@@ -814,7 +839,7 @@ function assertBackupDb(naming: NamingConfig, name: string, verb: "drop" | "rest
 
 export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void> {
   assertBackupDb(ctx.naming, name, "drop");
-  await assertNotProtectedDb(ctx.connector, name);
+  await assertExpendable(ctx.connector, name, ["backup"]);
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
 }
@@ -857,6 +882,7 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
   if (!(await databaseExists(ctx.connector, name))) {
     throw new Error(`backup database "${name}" does not exist — nothing to restore`);
   }
+  assertKind(name, await readDbMeta(ctx.connector, name), ["backup"]);
 
   // Warn — never block — when the backup's applied migrations are behind the main
   // checkout: the restored base will need migrations run. Silent when unknown.
@@ -1180,7 +1206,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   assertClaimableWorktreeName(ctx.naming, dbName);
-  await assertNotProtectedDb(ctx.connector, dbName);
+  await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
   const { snapshotDbName } = ctx.naming;
   // A re-clone (reset) replaces the database and its comment: keep its worktree link
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
@@ -1259,7 +1285,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
-  await assertNotProtectedDb(ctx.connector, dbName);
+  await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
   // The shadow (if the project ever opted in) is useless without its parent — drop
   // it too, but ONLY a database whose provenance says it is this parent's shadow:
   // a branch literally named "<x>_shadow" legitimately owns the same name, and a
@@ -1317,7 +1343,7 @@ export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: strin
 
 /**
  * Drop a batch of orphaned worktree databases (names the caller computed via
- * findOrphanDbNames), skipping pinned ones instead of failing the whole sweep.
+ * findOrphanDbNames), skipping pinned ones, and another project's, instead of failing the whole sweep.
  * A non-dev-prefixed name is a caller bug and aborts.
  */
 export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }> {
@@ -1329,15 +1355,16 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
       throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`);
     }
   }
-  // One batched pin read + one session for all drops, instead of two fresh
+  // One batched read of what is recorded + one session for all drops, instead of two fresh
   // connections per orphan. Each DROP still autocommits as its own statement.
   const metas = await readDbMetas(ctx.connector, dbNames);
   const dropped: string[] = [];
   const skipped: string[] = [];
   await ctx.connector.withClient("postgres", async (client) => {
     for (const dbName of dbNames) {
-      if (metas.get(dbName)?.protectedAt) {
-        log(ctx, `skipping ${dbName} — protected`);
+      const { kind = "branch", protectedAt } = metas.get(dbName) ?? {};
+      if (protectedAt || !BRANCH_KINDS.includes(kind)) {
+        log(ctx, `skipping ${dbName} — ${protectedAt ? "protected" : `recorded as a ${kind}, of another project`}`);
         skipped.push(dbName);
         continue;
       }
@@ -1346,7 +1373,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
       dropped.push(dbName);
     }
   });
-  log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length} protected`);
+  log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length}`);
   await dropUnusedStarts(ctx);
   return { dropped, skipped };
 }
@@ -1547,9 +1574,7 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
   // Database comments are not copied by TEMPLATE and die with the DROP — carry them over.
   const meta = await readDbMeta(ctx.connector, dbName);
-  if (meta.protectedAt) {
-    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
-  }
+  assertNotPinned(dbName, meta);
   const { start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, checkpointDb, dbName);

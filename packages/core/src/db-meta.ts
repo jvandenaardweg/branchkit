@@ -5,7 +5,7 @@
  * reader interprets provenance identically instead of drifting.
  */
 import type { PgConnector } from "./pg-ports";
-import { assertSafeIdentifier } from "./worktree-naming";
+import { assertSafeIdentifier, CHECKPOINT_DB_PREFIX } from "./worktree-naming";
 
 /** What a comment can say, of any kind of database: {@link FIELDS} has which kind has what. */
 export interface DbMeta {
@@ -131,7 +131,10 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
   if (meta.snapshotAt !== undefined) {
     return "snapshot";
   }
-  if (meta.clonedFrom !== undefined || meta.worktreeToken !== undefined) {
+  // Of the two that can be restored, only a branch goes back to a checkpoint. That can be all a comment from then says: when
+  // its database was dropped before the restore.
+  const isRolledBack = meta.restoredFrom?.startsWith(CHECKPOINT_DB_PREFIX) ?? false;
+  if (meta.clonedFrom !== undefined || meta.worktreeToken !== undefined || meta.start !== undefined || isRolledBack) {
     return "branch";
   }
   return meta.promotedFrom === undefined && meta.restoredFrom === undefined && meta.mergedFrom === undefined ? undefined : "base";

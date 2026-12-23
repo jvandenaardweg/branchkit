@@ -9,6 +9,9 @@ const at = "2026-12-01T10:00:00.000Z";
 const OLDER: Array<[DbKind | undefined, string]> = [
   ["branch", `{"clonedFrom":"shop_snapshot","clonedAt":"${at}","worktreeBranch":"feat/x","worktreePath":"/code/x","worktreeToken":"wt_1"}`],
   ["branch", `{"worktreeBranch":"feat/x","worktreePath":"/code/x","worktreeToken":"wt_1"}`],
+  // All it had, when it was made again from a checkpoint after it was dropped.
+  ["branch", `{"restoredAt":"${at}","restoredFrom":"ckpt_shop_dev_x_before"}`],
+  ["branch", `{"mergedFrom":"shop_dev_y","mergedAt":"${at}","start":"a1"}`],
   ["checkpoint", `{"checkpointName":"before","checkpointOf":"shop_dev_x","clonedAt":"${at}","start":"a1","startPoint":"1/2"}`],
   ["shadow", `{"shadowOf":"shop_dev_x","clonedAt":"${at}"}`],
   ["snapshot", `{"baseWrites":"12","clonedFrom":"shop_development","snapshotAt":"${at}","startId":"a1","syncPoint":"1/2"}`],
