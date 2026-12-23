@@ -517,11 +517,11 @@ export const OneFailsPicture = () => (
               <Run key={name} d={`M0 ${y}H330`} ink="g" across={330} />
             )
           )}
-          <path className="w solid" d="M96 131l9 9-9 9-9-9z" />
-          <Appear at={1.2}>
+          <path className="q solid" d="M96 131l9 9-9 9-9-9z" />
+          <Appear at={0.2}>
             <path className="g solid" d="M96 131l9 9-9 9-9-9z" />
           </Appear>
-          <Label x={96} y={112} ink="w">
+          <Label x={96} y={112} ink="w" at={0.1}>
             checkpoint
           </Label>
           {TASKS.map(({ name, y }) => (
