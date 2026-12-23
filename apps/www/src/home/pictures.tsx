@@ -189,9 +189,6 @@ export function NewPicture() {
       <DatabaseTile x={206} y={92} size={84} ink="g" at={0.4} />
       <Dot x={164} y={92} ink="g" at={0.4} />
       <Dot x={248} y={92} ink="g" at={0.9} />
-      <Label x={82} y={78} ink="w" at={0.4}>
-        1.4 s
-      </Label>
       <Label x={206} y={158} ink="w" at={0.6}>
         checkout
       </Label>

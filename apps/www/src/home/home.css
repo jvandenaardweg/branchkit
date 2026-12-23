@@ -99,7 +99,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (hover: hover) { .row a:hover { text-decoration-color: currentColor; } }
 .row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .row .see { white-space: nowrap; }
-.row .note { font-size: 15px; color: #8f8e87; }
 .orms { display: flex; align-items: center; gap: 12px; }
 
 /* ---------- Install and footer ---------- */
@@ -199,10 +198,10 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Smaller screens ---------- */
 @media (min-width: 1000px) and (max-width: 1239px) { .card > div, .row { padding-inline: 22px; } .card h3 { font-size: 16px; } }
+@media (max-width: 1099px) { .after { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
-  .after { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; }
 }
 @media (min-width: 761px) { .install wbr { display: none; } }
 @media (max-width: 760px) {

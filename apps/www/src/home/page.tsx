@@ -148,7 +148,7 @@ function Start() {
           Once per repo. It finds your dev database and makes an idle copy to clone from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
-          Run it in a git worktree to give it its own database. 1.4&nbsp;s&nbsp;for&nbsp;412&nbsp;MB.
+          Run it in a git worktree to give it its own database, data included.
         </Card>
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on it.
@@ -158,7 +158,9 @@ function Start() {
         <p>
           Checkpoints, forks and a tree of every database are in <External href={DOCS}>the docs</External>.
         </p>
-        <p className="note">1.4 s measured on an Apple M5 Max with PostgreSQL 18.</p>
+        <p>
+          Done with a branch? <code>branchkit rm</code> drops its database.
+        </p>
       </div>
     </Section>
   );
