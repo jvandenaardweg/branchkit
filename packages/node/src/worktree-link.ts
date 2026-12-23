@@ -288,7 +288,8 @@ export async function listLocalBranches(repoDir: string): Promise<LocalBranches 
   }
 }
 
-const BRANCH_ID_ATTEMPTS = 10;
+/** How long to wait for another process that writes to the config. A lock can also be left behind, and then this delays every command. */
+const BRANCH_ID_WAIT_MS = 1000;
 
 /**
  * The id of `branch`, giving it one when it has none. Null when the config can't be written (a sandboxed agent):
@@ -296,7 +297,8 @@ const BRANCH_ID_ATTEMPTS = 10;
  */
 async function ensureBranchId(repoDir: string, branch: string): Promise<string | null> {
   const read = async (): Promise<string | null> => (await readBranchIds(repoDir)).get(branch)?.[0] ?? null;
-  for (let attempt = 0; attempt < BRANCH_ID_ATTEMPTS; attempt += 1) {
+  const deadline = Date.now() + BRANCH_ID_WAIT_MS;
+  while (Date.now() < deadline) {
     const id = await read();
     if (id !== null) {
       return id;
@@ -311,7 +313,7 @@ async function ensureBranchId(repoDir: string, branch: string): Promise<string |
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {
         return null;
       }
-      // Git does not wait for the lock on its config, which each `new` that runs now needs for a moment.
+      // Each `new` that runs now needs the lock for a moment. Older versions of git don't wait for it, newer ones do for a second.
       await sleep(10 + Math.random() * 40);
     }
   }
