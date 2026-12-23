@@ -194,12 +194,12 @@ function Start() {
   );
 }
 
-/** What works with any ORM, and what Branchkit can only do when it can read the migrations: with Prisma and Drizzle. */
+/** What works with every ORM, and what Branchkit can only do when it can read the migrations: with Prisma and Drizzle. */
 const FEATURES = [
-  { name: "A database for every branch", any: true },
-  { name: "Checkpoints, forks and resets", any: true },
-  { name: "Your agent asks first", any: true },
-  { name: "Migration status", detail: "In sync, pending, or not on main.", any: false },
+  { name: "A database for every branch", other: true },
+  { name: "Checkpoints, forks and resets", other: true },
+  { name: "Your agent asks first", other: true },
+  { name: "Migration status", detail: "In sync, pending, or not on main.", other: false },
 ];
 
 function Mark({ yes }: { yes: boolean }) {
@@ -215,7 +215,7 @@ function Orms() {
     <section id="orms" aria-labelledby="h-orms">
       <div className="sec-head">
         <h2 id="h-orms">
-          Works with any ORM, or none. <span>Prisma and Drizzle also get migration status.</span>
+          Works with your ORM. <span>And reads your Prisma and Drizzle migrations.</span>
         </h2>
       </div>
       <div className="cell">
@@ -223,28 +223,37 @@ function Orms() {
           <thead>
             <tr>
               <td />
-              <th scope="col">Any ORM, or none</th>
               <th scope="col">
-                <span className="orm-logos">
-                  <img src={prisma} alt="" width={26} height={26} />
-                  <img src={drizzle} alt="" width={42} height={23} />
-                </span>
-                Prisma, Drizzle
+                <img src={prisma} alt="" width={28} height={28} />
+                Prisma
+              </th>
+              <th scope="col">
+                <img src={drizzle} alt="" width={48} height={26} />
+                Drizzle
+              </th>
+              <th scope="col">
+                <svg className="dots-3" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h.01M12 12h.01M19 12h.01" />
+                </svg>
+                Other
               </th>
             </tr>
           </thead>
           <tbody>
-            {FEATURES.map(({ name, detail, any }) => (
+            {FEATURES.map(({ name, detail, other }) => (
               <tr key={name}>
                 <th scope="row">
                   {name}
                   {detail && <span>{detail}</span>}
                 </th>
                 <td>
-                  <Mark yes={any} />
+                  <Mark yes />
                 </td>
                 <td>
                   <Mark yes />
+                </td>
+                <td>
+                  <Mark yes={other} />
                 </td>
               </tr>
             ))}
