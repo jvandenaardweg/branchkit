@@ -35,7 +35,7 @@ const SPOTS = [
 function OverviewWide() {
   return (
     <Picture size={[1240, 470]} className="wide" first>
-      <Dash d="M620 0V141M620 382V470M0 235H526M714 235H1240M330 0V70M330 210V296M330 436V470M910 0V70M910 210V296M910 436V470" />
+      <Dash d="M620 0V141M620 382V470M-144 235H526M714 235H1384M330 0V70M330 210V296M330 436V470M910 0V70M910 210V296M910 436V470" />
       {SPOTS.map(({ app, x, y, side, at }) => {
         const [start, near, far, page] = [620 + side * 94, x - side * 52, x + side * 52, x + side * 158];
         return (
