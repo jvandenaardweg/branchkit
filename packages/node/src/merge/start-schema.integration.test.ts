@@ -326,6 +326,15 @@ suite("the start of a branch, and migrations", () => {
       expect(await db.run("branch", "SELECT price FROM plans ORDER BY id")).toEqual([{ price: 12 }, { price: 25 }]);
     });
 
+    it("knows the only row of a new table again after somebody changed it", async () => {
+      const db = await create();
+      const sql = "CREATE TABLE settings (id serial PRIMARY KEY, theme text); INSERT INTO settings (theme) VALUES ('light')";
+      await migrate(db, ["base", "branch"], "20260210000000_settings", sql);
+      await db.run("branch", "UPDATE settings SET theme = 'dark'");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [{ table: "settings", updated: 1 }] });
+    });
+
     it("sees that a migration numbered the rows of another table in another order", async () => {
       const db = await withRoles();
       await db.run("branch", "UPDATE customers SET name = 'renamed' WHERE id = 2");
@@ -356,6 +365,30 @@ suite("the start of a branch, and migrations", () => {
         warnings: [`a migration added teams ${id} to both databases, with another key in each, so ${db.names.base} can have it twice now`],
       });
       expect((await db.merge("base")).warnings).toHaveLength(1);
+    });
+
+    it("knows a row again for which the migration says the id, where others get a random one", async () => {
+      const db = await create("CREATE TABLE teams (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text);");
+      const sql = "INSERT INTO teams VALUES ('00000000-0000-4000-8000-000000000001', 'support')";
+      await migrate(db, ["base", "branch"], "20260210000000_support", sql);
+      await db.run("branch", "UPDATE teams SET name = 'help'");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: [{ inserted: 0, table: "teams", updated: 1 }],
+        warnings: [],
+      });
+    });
+
+    it("keeps a row that points at nothing when it takes out what others point at", async () => {
+      // One of the two columns is empty, so Postgres does not look for the other.
+      const notes = `CREATE TABLE notes (role_id int PRIMARY KEY, what text, FOREIGN KEY (role_id, what) REFERENCES rights (role_id, what));
+        INSERT INTO notes VALUES (99, NULL);`;
+      const db = await create(ROLES + notes);
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      await bringAlong(db);
+      expect(await db.run("start", "SELECT role_id FROM notes")).toEqual([{ role_id: 99 }]);
     });
 
     it("does not mix up the rows of migrations that one command ran", async () => {

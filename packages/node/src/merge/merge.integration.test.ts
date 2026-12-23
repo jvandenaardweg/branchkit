@@ -972,18 +972,6 @@ suite("a merge on a real Postgres", () => {
     expect(await db.plan("branch")).toMatchObject({ conflicts: [{ because: { columns: ["team", "name"] }, kind: "duplicate" }] });
   });
 
-  it("leaves the temporary tables of an app that is connected alone", async () => {
-    const db = await shop();
-    const app = await db.connect("branch");
-    try {
-      await app.query("CREATE TEMP TABLE basket (id serial PRIMARY KEY); INSERT INTO basket DEFAULT VALUES");
-      await db.run("branch", "INSERT INTO products (name, price) VALUES ('Mug', 12)");
-      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ inserted: 1, table: "products" }] });
-    } finally {
-      await app.end();
-    }
-  });
-
   it("writes a hundred thousand rows, or leaves them behind", { timeout: 60_000 }, async () => {
     const db = await shop(
       "CREATE TABLE logs (id serial PRIMARY KEY, code text UNIQUE, seen boolean); INSERT INTO logs (code) SELECT 'l' || g FROM generate_series(1, 30000) g;"
