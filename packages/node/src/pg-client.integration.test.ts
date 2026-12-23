@@ -10,12 +10,13 @@
  * Docker-less CI stays green); the fast fake-`pg` suites remain the coverage floor.
  */
 import { execFileSync } from "node:child_process";
+import type { Socket } from "node:net";
 
 import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createConnector, createDbLock, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
+import { createConnector, createDbLock, createPooledConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
 
 function hasDocker(): boolean {
   try {
@@ -63,6 +64,47 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
   afterAll(async () => {
     await container?.stop();
   });
+
+  it(
+    "survives a forced drop of the database it is idle on: only the next query fails",
+    async () => {
+      const connector = createConnector(baseUri);
+      await connector.withClient("postgres", (client) => client.query("CREATE DATABASE dropped_meanwhile;"));
+      await expect(
+        connector.withClient("dropped_meanwhile", async (client) => {
+          await connector.withClient("postgres", (other) => other.query("DROP DATABASE dropped_meanwhile WITH (FORCE);"));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 200);
+          });
+          return client.query("SELECT 1");
+        })
+      ).rejects.toThrow(/connection/i);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "the pooled connector retries when the server is gone in the middle of a query, instead of ending the process",
+    async () => {
+      const connector = createPooledConnector(baseUri);
+      let runs = 0;
+      try {
+        const rows = connector.withClient("postgres", async (client) => {
+          runs += 1;
+          const query = client.query("SELECT 1 AS one");
+          if (runs === 1) {
+            (client as unknown as { connection: { stream: Socket } }).connection.stream.destroy();
+          }
+          return (await query).rows;
+        });
+        await expect(rows).resolves.toEqual([{ one: 1 }]);
+        expect(runs).toBe(2);
+      } finally {
+        await connector.end();
+      }
+    },
+    TIMEOUT
+  );
 
   it(
     "testConnection reports a reachable, CREATE-DATABASE-capable base DB",

@@ -1,4 +1,4 @@
-import { INSTALL, PROMPT, SITE, SKILL_INSTALL } from "./commands";
+import { INSTALL, PROMPT, SKILL_INSTALL } from "./commands";
 import { threshold } from "./printer";
 import { $, ratio } from "./scenes";
 import type { Stage } from "./scenes";
@@ -7,7 +7,6 @@ const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
   install: { text: INSTALL, title: "Install command copied.", next: "Run it in your terminal." },
   skill: { text: SKILL_INSTALL, title: "Command copied.", next: "Run it in your terminal." },
-  link: { text: SITE, title: "Link copied.", next: "Send it to your computer and open it there." },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -38,7 +37,7 @@ async function copyText(text: string) {
   }
 }
 
-type Cell = [x: number, y: number, at: number];
+type Cell = [x: number, y: number, at: number, shown: string | null];
 const CELL = 4;
 
 /** Paints a canvas of cells over `el` for `length` ms. `at` says when a cell changes, `colour` what it shows. */
@@ -63,18 +62,22 @@ function play(
   const cells: Cell[] = [];
   for (let j = 0; j * CELL < h; j++) {
     for (let i = 0; i * CELL < w; i++) {
-      cells.push([i * CELL, j * CELL, at(i * CELL, j * CELL, threshold(i, j) / 256)]);
+      cells.push([i * CELL, j * CELL, at(i * CELL, j * CELL, threshold(i, j) / 256), null]);
     }
   }
   const begin = performance.now();
   const frame = (now: number) => {
     const t = now - begin;
-    ctx.clearRect(0, 0, w, h);
-    for (const [x, y, when] of cells) {
+    for (const cell of cells) {
+      const [x, y, when, shown] = cell;
       const fill = colour(t, when);
-      if (fill) {
-        ctx.fillStyle = fill;
-        ctx.fillRect(x, y, CELL, CELL);
+      if (fill !== shown) {
+        cell[3] = fill;
+        ctx.clearRect(x, y, CELL, CELL);
+        if (fill) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(x, y, CELL, CELL);
+        }
       }
     }
     if (t < length && el.isConnected) {
@@ -175,26 +178,8 @@ export function startCopy({ reduced, signal }: Stage, makeRoom: (el: HTMLElement
     }, 12_000);
   };
 
-  /** On phones: the share menu. False where there is none, so the link is copied instead. */
-  const share = async () => {
-    if (!navigator.share) {
-      return false;
-    }
-    close();
-    try {
-      await navigator.share({ title: "Branchkit", url: SITE });
-      return true;
-    } catch (error) {
-      // Closing the menu does nothing.
-      return error instanceof DOMException && error.name === "AbortError";
-    }
-  };
-
   const copy = async (button: HTMLElement) => {
     const kind = button.dataset.copy as CopyKind;
-    if (kind === "link" && (await share())) {
-      return;
-    }
     const host = button.closest<HTMLElement>(".duo, .install, .row, .top");
     if (!host) {
       return;

@@ -110,6 +110,9 @@ export function createConnector(connectionString: string, options: ConnectorOpti
   return {
     async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       const client = new Client(clientConfigFor(connectionString, database, options.queryTimeoutMs));
+      // A forced drop of this database can end the connection between two queries: the next query
+      // then fails, but without a listener the event itself would end the process.
+      client.on("error", () => {});
       try {
         await client.connect();
         return await fn(client as unknown as SqlClient);
@@ -195,6 +198,8 @@ export function createPooledConnector(connectionString: string, options: PooledC
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.
   pool.on("error", () => {});
+  // The same while a query runs: that query rejects, but the pool itself doesn't listen to a client it has handed out.
+  pool.on("connect", (client) => client.on("error", () => {}));
   const fallback = createConnector(connectionString, options);
 
   async function runOnPool<T>(fn: (client: SqlClient) => Promise<T>): Promise<T> {

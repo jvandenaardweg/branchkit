@@ -41,6 +41,9 @@ vi.mock("pg", () => {
     constructor(config: unknown) {
       pg.clientConfigs.push(config);
     }
+    on() {
+      return this;
+    }
     connect() {
       return pg.clientConnect();
     }

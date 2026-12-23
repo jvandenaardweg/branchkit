@@ -609,7 +609,7 @@ export function PromoteControl({
           {state === "loading" ? <p className="text-faint text-xs">Comparing data with base…</p> : null}
           {state === "error" ? <p className="text-faint text-xs">Data comparison unavailable.</p> : null}
           {line ? (
-            line.lostRows > 0 ? (
+            line.tone === "red" ? (
               <Notice className="w-full" tone="red">
                 {line.text}
               </Notice>

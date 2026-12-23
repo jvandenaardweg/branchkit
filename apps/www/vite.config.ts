@@ -15,6 +15,8 @@ export default defineConfig({
       prerender: {
         enabled: true,
         crawlLinks: true,
+        // A file in public/, linked in the footer.
+        filter: ({ path }) => path !== "/index.md",
       },
     }),
     react(),

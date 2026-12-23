@@ -16,6 +16,20 @@ The image in link previews, `public/og.png`, is a picture of the header. After c
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
+## The markdown version for agents
+
+Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
+[`public/index.md`](./public/index.md). The same file is at `/index.md`, linked in the footer, and at
+`/llms.txt`. It is written by hand: change it along with the page or the CLI's commands. The build
+fails when its install command, requirements or measured time differ from the page.
+
+```bash
+curl -H "Accept: text/markdown" https://branchkit.dev
+```
+
+The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
+Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
+
 ## Develop
 
 From the repo root:

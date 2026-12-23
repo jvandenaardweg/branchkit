@@ -9,7 +9,6 @@ import type { Stage } from "./scenes";
 export function startHero({ reduced, isPaused, wake, addScene }: Stage) {
   const canvas = $<HTMLCanvasElement>("#hero-art");
   const box = $(".hero");
-  const pause = $(".motion", box);
   const art = printer(canvas);
   const shape = { k: 0.21, tier: 0.19, gap: 0.034 };
   let r = 0;
@@ -29,6 +28,7 @@ export function startHero({ reduced, isPaused, wake, addScene }: Stage) {
       const under = $(".hero-in", box).getBoundingClientRect().bottom - box.getBoundingClientRect().top;
       r = Math.min(372, w * (w > 600 ? 0.27 : 0.335));
       off = r * (w > 600 ? 0.68 : 0.46);
+      // On phones the pause button stands just above this. home.css puts it there, so it is in place before this runs.
       top = Math.max(under + 44, h - r * (w > 600 ? 0.8 : 1.2));
       const y = top + r * shape.k;
       const low = h + 9;
@@ -44,8 +44,6 @@ export function startHero({ reduced, isPaused, wake, addScene }: Stage) {
         shape,
         0
       );
-      pause.style.top = w < 600 ? `${top - 45}px` : "";
-      pause.style.bottom = w < 600 ? "auto" : "";
     },
     (t) => {
       const back = 1 - ease((t - 1.3) / 1.5);

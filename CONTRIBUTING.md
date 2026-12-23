@@ -134,7 +134,7 @@ pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 
 - **Never guess database names or reimplement migration logic in the app** — import from
   `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in the desktop app and `branchkit-desktop`** via `assessMigrationStatus`,
+- **Promote is guarded identically in `branchkit`, the desktop app and `branchkit-desktop`** via `assessMigrationStatus`,
   compared against the primary worktree.
 - **DB names are string-interpolated into SQL**, so every name must pass
   `assertSafeIdentifier` / originate from `slugifyBranch`, and destructive ops must refuse

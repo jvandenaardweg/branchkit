@@ -55,6 +55,23 @@ its own database later on.
 4. **Roll back when it goes wrong** — `branchkit checkpoint restore <name> --yes` returns
    the database to the checkpoint, in place. Same name, same URL.
 
+## Bringing the data back to the base
+
+Only when the user asks for it: `branchkit promote` **replaces** the shared base with a copy of
+this worktree's database. It is not a merge: rows only the base has are gone from it afterwards.
+
+1. **Merge the code first** — it refuses (exit 2) while a migration of this database is not in
+   the main checkout. The message names the migration and the fix; `--yes` does not skip this.
+2. **Look** — `branchkit promote` without `--yes` changes nothing off a terminal: it prints what
+   differs and what the base loses on stderr, and exits 2.
+3. **Ask** — tell the user how many base rows and which base columns will be lost, any table it could not
+   count, and that every app on the base is disconnected.
+4. **Promote** — on a yes, `branchkit promote --yes --json`. Tell the user the name of the
+   `backup` it returns: the old base. They go back to it by selecting it in `branchkit` and
+   pressing `r`.
+
+## Other commands
+
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
 in the new worktree. To see what exists: `branchkit ls --json`, or
 `branchkit tree --json` for sizes, worktree paths and each branch's migration state.
@@ -64,7 +81,8 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 - **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON
   object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
   database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `check` → `{state, expected, wrong, clients,
-  settings}`; `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
+  settings}`; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
+  are now only in the backup; `diff` is null when the comparison failed); `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
   `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
@@ -78,7 +96,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 
 ## What the help text leaves out
 
-- **Destructive commands** (`reset`, `rm`, `checkpoint restore`, `checkpoint rm`) ask for
+- **Destructive commands** (`reset`, `rm`, `promote`, `checkpoint restore`, `checkpoint rm`) ask for
   confirmation on a terminal and refuse with exit 2 off one. Pass `--yes` once the user
   has asked for that outcome.
 - **`checkpoint save` and `new --from` disconnect the source database's clients** for the

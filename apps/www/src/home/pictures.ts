@@ -32,6 +32,17 @@ const ACTS = [
 ];
 const ACT_SECONDS = 6.4;
 
+/** The point just right of a database's wall, halfway one of its three tiers. */
+const wall = ({ x, y, r }: Solid, tier: number) => ({ x: x + r + 7, y: y + r * (0.18 + 0.42 * tier) });
+
+/** The line from a branch to its database: down to the lid, or sideways to the wall when the database stands next to it. */
+function wireTo(card: ReturnType<typeof boxIn>, end: { x: number; y: number }, beside: boolean) {
+  const [x, y] = beside ? [card.l - 8, card.y] : [card.x, card.b + 9];
+  const middle = beside ? (x + end.x) / 2 : (y + end.y) / 2;
+  const bend = beside ? `${middle} ${y} ${middle} ${end.y}` : `${x} ${middle} ${end.x} ${middle}`;
+  return trace(`M${x} ${y}C${bend} ${end.x} ${end.y}`);
+}
+
 /** Comparison: one action, and what it does to all three branches on both sides. */
 export function startComparison({ reduced, signal, isPaused, addScene }: Stage) {
   const box = $("#story");
@@ -51,6 +62,9 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
   let start = 0;
   let auto = !reduced;
   let shown = "";
+  let wired = "";
+  /** On phones the databases stand next to the branches instead of under them. */
+  let beside = false;
 
   const paint = (landed: boolean, spread: boolean) => {
     const key = `${act}/${landed}/${spread}`;
@@ -77,6 +91,7 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
     box,
     reduced ? 6 : 0,
     () => {
+      wired = "";
       for (const side of sides) {
         const w = side.el.clientWidth;
         const h = side.el.clientHeight;
@@ -84,12 +99,12 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
         side.solids = side.dbs.map((db) => solidIn(db, side.el));
         const { r } = side.solids[0];
         side.art.layout(w, h, ratio(), side.solids, r > 90 ? 5.2 : r > 45 ? 4.2 : 3);
+        const sideways = side.solids[0].x < boxIn(side.cards[0], side.el).l;
+        beside = sideways;
         side.lines = side.cards.map((el, i) => {
-          const card = boxIn(el, side.el);
-          const end = side === good ? lid(side.solids[i], 0) : lid(side.solids[0], [-0.52, 0, 0.52][i]);
-          const y = card.b + 9;
-          const middle = (y + end.y) / 2;
-          return trace(`M${card.x} ${y}C${card.x} ${middle} ${end.x} ${middle} ${end.x} ${end.y}`);
+          const db = side.solids[side === good ? i : 0];
+          const end = sideways ? wall(db, side === good ? 1 : i) : lid(db, side === good ? 0 : [-0.52, 0, 0.52][i]);
+          return wireTo(boxIn(el, side.el), end, sideways);
         });
       }
     },
@@ -111,13 +126,18 @@ export function startComparison({ reduced, signal, isPaused, addScene }: Stage) 
       if (c < ACT_SECONDS + 1) {
         tabs[act].style.setProperty("--go", String(auto ? clamp(c / ACT_SECONDS) : 1));
       }
-      const end = lid(bad.solids[0], [-0.5, 0, 0.5][who]);
-      bad.art.draw({ angle: -0.62, slip: [0.085 * hurt, -0.06 * hurt, 0.02 * hurt], hit: [end.x, end.y, hurt * 1.5] });
+      const end = beside ? wall(bad.solids[0], who) : lid(bad.solids[0], [-0.5, 0, 0.5][who]);
+      bad.art.draw({ angle: -0.62, slip: [0.085 * hurt, -0.06 * hurt, 0.02 * hurt], hit: [end.x, end.y, hurt * (beside ? 1.7 : 1.5)] });
       good.art.draw({
         ink: 2,
         angle: -0.62,
         sweep: [0, 1, 2].map((i) => (i === who && c > 0.95 && c < 2.6 ? ((c - 1) / 1.4) * 1.3 - 0.1 : -9)),
       });
+      const lines = `${act}/${sent}/${spread}/${c < 2.2}`;
+      if (lines === wired) {
+        return;
+      }
+      wired = lines;
       for (const side of sides) {
         const { ctx } = side.wires;
         side.wires.clear();
@@ -168,6 +188,7 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
   let before = 0;
   let turn = 0;
   let loop = 0;
+  let wired = "";
 
   const next = () => {
     turn = (turn + 1) % names.length;
@@ -185,6 +206,7 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
     pic,
     0,
     () => {
+      wired = "";
       const w = pic.clientWidth;
       const h = pic.clientHeight;
       const a = solidIn(baseEl, pic);
@@ -218,13 +240,20 @@ export function startAgents({ reduced, signal, isPaused, addScene }: Stage) {
       const sweep = (side: number) => [goal === side && beat > 0.9 ? (beat - 1) * 1.1 - 0.1 : -9, -9, -9];
       base.draw({ ink: 0, dim: 0.82 + 0.18 * (1 - on), angle: -0.62, sweep: sweep(0) });
       own.draw({ ink: 3, dim: on, angle: -0.62, sweep: sweep(1) });
+      // From 1.6 on, the comet and its tail are past the end of the line.
+      const comes = Math.min(beat * 1.2, 1.6);
+      const lines = `${goal}/${on}/${comes}`;
+      if (lines === wired) {
+        return;
+      }
+      wired = lines;
       wires.clear();
       dotted(wires.ctx, toBase, "#4b4b47", 1.2);
       dotted(wires.ctx, toOwn, "#4b4b47", 1.2);
       dotted(wires.ctx, toBase, "#f1f0ea", (f) => (f <= 1 - on ? 2 : 0));
       dotted(wires.ctx, toOwn, "#fff3b0", (f) => (f <= on ? 2 : 0));
       if (!reduced) {
-        dotted(wires.ctx, goal ? toOwn : toBase, "#ffffff", (f) => comet(f, beat * 1.2));
+        dotted(wires.ctx, goal ? toOwn : toBase, "#ffffff", (f) => comet(f, comes));
       }
     }
   );

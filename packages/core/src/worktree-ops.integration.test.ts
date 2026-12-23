@@ -18,6 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
+import { interceptQueries } from "./testing/fake-pg";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -55,11 +56,12 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
   let container: StartedPostgreSqlContainer;
   let connector: PgConnector;
   let tools: PgToolRunner;
+  let uriFor: (db: string) => string;
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:16").start();
     const baseUri = container.getConnectionUri();
-    const uriFor = (db: string): string => {
+    uriFor = (db) => {
       const url = new URL(baseUri);
       url.pathname = `/${db}`;
       return url.toString();
@@ -245,6 +247,86 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       // The restore's own writes into base must not make the new snapshot read as stale.
       await new Promise((resolve) => setTimeout(resolve, 1500));
       expect(await readSnapshotDataFreshness(connector, NAMING)).toMatchObject({ state: "fresh" });
+    },
+    TIMEOUT
+  );
+
+  it(
+    "a promote leaves base in use until the swap, then makes the old base itself the backup",
+    async () => {
+      const { ctx } = makeCtx();
+      await createWorktreeDb(ctx, "itest_dev_promote");
+      const [before] = await run("postgres", "SELECT oid FROM pg_database WHERE datname = 'itest_base'");
+      const app = new Client({ connectionString: uriFor("itest_base") });
+      app.on("error", () => {}); // The swap disconnects it.
+      await app.connect();
+      let written: Promise<unknown> | undefined;
+      const onEvent: OnEvent = (event) => {
+        if (event.type === "step:done" && event.step === "copy-base") {
+          written = app.query("INSERT INTO widget VALUES (1000)");
+        }
+      };
+
+      const backup = await promoteWorktreeDb(
+        { ...ctx, onEvent },
+        { mainWorktreePath: "/main", source: "itest_dev_promote", worktreePath: "/wt" }
+      );
+      await expect(written).resolves.toMatchObject({ rowCount: 1 });
+      await app.end().catch(() => {});
+
+      const after = await run("postgres", "SELECT oid FROM pg_database WHERE datname = $1", [backup]);
+      expect(after).toEqual([before]);
+      expect(await widgetCount("itest_base")).toBe(3);
+      expect(await widgetCount(backup as string)).toBe(4);
+      expect(await dbExists("itest_snap_next_base")).toBe(false);
+      expect(await dbExists("itest_snap_next")).toBe(false);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "a swap that fails at its last statement leaves base, its rows and its name as they were",
+    async () => {
+      const { ctx, events } = makeCtx();
+      await createWorktreeDb(ctx, "itest_dev_promote");
+      await run("itest_dev_promote", "INSERT INTO widget VALUES (7)");
+      const failing = interceptQueries(connector, (query, text, values) =>
+        query(text.includes('RENAME TO "itest_base"') ? `${text} ALTER DATABASE "itest_none" RENAME TO "itest_x";` : text, values)
+      );
+
+      await expect(
+        promoteWorktreeDb({ ...ctx, connector: failing }, { mainWorktreePath: "/main", source: "itest_dev_promote", worktreePath: "/wt" })
+      ).rejects.toThrow(/"itest_none" does not exist/);
+
+      expect(await widgetCount("itest_base")).toBe(3);
+      const names = (await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'itest%' ORDER BY 1")).map(
+        (row) => row.datname
+      );
+      expect(names).toEqual(["itest_base", "itest_dev_promote", "itest_snap"]);
+      expect(events.find((event) => event.type === "error")?.data).toMatch(/itest_base was not replaced/);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "a promote refuses a base whose backup could not be restored, or that has a subscription",
+    async () => {
+      const { ctx } = makeCtx();
+      await createWorktreeDb(ctx, "itest_dev_promote");
+      const promote = () => promoteWorktreeDb(ctx, { mainWorktreePath: "/main", source: "itest_dev_promote", worktreePath: "/wt" });
+
+      await run("postgres", "UPDATE pg_database SET datcollversion = '0.1' WHERE datname = 'itest_base'");
+      await expect(promote()).rejects.toThrow(/collation library changed since itest_base was made/);
+      await repairCollation(ctx);
+
+      await run(
+        "itest_base",
+        "CREATE SUBSCRIPTION itest_sub CONNECTION 'dbname=none' PUBLICATION p WITH (connect = false, slot_name = NONE)"
+      );
+      await expect(promote()).rejects.toThrow(/itest_base has the logical replication subscription "itest_sub"/);
+      await run("itest_base", "DROP SUBSCRIPTION itest_sub");
+
+      await expect(promote()).resolves.toMatch(/^itest_base_bak_/);
     },
     TIMEOUT
   );

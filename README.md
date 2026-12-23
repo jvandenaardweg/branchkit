@@ -57,6 +57,7 @@ A few more commands you will use:
 | `branchkit checkpoint restore <name>` | Go back to that save point. |
 | `branchkit new --from <branch>` | Start from another branch's database. |
 | `branchkit check` | Ask Postgres which database your running app uses. |
+| `branchkit promote` | Make the branch's database your new base. The old one is kept as a backup. |
 | `branchkit rm` | Drop the branch's database when you are done. |
 
 The [documentation](apps/cli/README.md) has every command, the setup options, how it works and

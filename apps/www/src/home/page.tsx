@@ -86,15 +86,20 @@ function Hero() {
         </p>
         <div className="duo">
           <CopyButton kind="prompt">Copy the prompt</CopyButton>
-          <CopyButton kind="install" className="line on-desk">
+          <CopyButton kind="install" className="line">
             Copy install command
           </CopyButton>
-          <CopyButton kind="link" className="line on-phone">
-            Send to my computer
-          </CopyButton>
         </div>
-        <p className="agent-line on-desk">Paste the prompt into your coding agent, or run the command in your terminal.</p>
-        <p className="agent-line on-phone">Paste the prompt into your coding agent, or open this page on your computer to install it.</p>
+        <div className="agent-line">
+          <ul>
+            {AGENTS.map(({ name, logo, width, height }) => (
+              <li key={name}>
+                <img src={logo} alt={name} width={Math.round(width * 0.7)} height={Math.round(height * 0.7)} />
+              </li>
+            ))}
+          </ul>
+          <p>Works with any AI coding agent.</p>
+        </div>
       </div>
       <PauseButton />
     </section>
@@ -113,8 +118,10 @@ function Problem() {
         <div className="cell ac-bar" role="group" aria-label="What one branch does">
           {BRANCHES.map(({ prefix, name, action }, i) => (
             <button key={name} type="button" aria-pressed={i === 0}>
-              <BranchName prefix={prefix} name={name} />
-              <b>{action}</b>
+              <span className="say">
+                <BranchName prefix={prefix} name={name} />
+                <b>{action}</b>
+              </span>
               {/* The same words in reverse, uncovered from left to right while the action plays. */}
               <span className="over" aria-hidden="true">
                 <BranchName prefix={prefix} name={name} />
@@ -147,9 +154,9 @@ function Problem() {
               <i className="db" />
             </div>
             <p className="ac-end">Each one works on its own copy. The others carry on.</p>
-            <PauseButton />
           </div>
         </div>
+        <PauseButton />
       </div>
     </section>
   );
@@ -325,6 +332,7 @@ export function HomePage() {
         <External href={REPO}>GitHub</External>
         <External href={DOCS}>Docs</External>
         <External href={`${REPO}/blob/main/LICENSE`}>License</External>
+        <a href="/index.md">Markdown</a>
       </footer>
       <div className="sr" role="status" aria-live="polite" id="live" />
     </>

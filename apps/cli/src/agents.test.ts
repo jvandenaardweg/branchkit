@@ -17,7 +17,7 @@ describe("agent setup", () => {
 
   it("allows only commands that keep data, and never `run`", () => {
     expect(ALLOWED_RULES).toContain("Bash(branchkit new --json)");
-    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
+    expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
   });
 
   it("adds the rules to Claude Code's settings once, keeping the rest", () => {

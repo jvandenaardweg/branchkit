@@ -202,6 +202,13 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ fresh?: boolean }]>((cmds, globals, opts) => cmds.runReset(globals, io, opts)));
 
   program
+    .command("promote")
+    .description(
+      "replace the base with a copy of this worktree's database, after a backup of the base (destructive; needs pg_dump/pg_restore)"
+    )
+    .action(run((cmds, globals) => cmds.runPromote(globals, io)));
+
+  program
     .command("rm")
     .description("drop this worktree's database and its checkpoints (destructive)")
     .action(run((cmds, globals) => cmds.runRm(globals, io)));

@@ -11,6 +11,19 @@ function unescapeLikePrefix(pattern: string): string {
   return pattern.replace(/%$/, "").replace(/\\_/g, "_").replace(/\\%/g, "%").replace(/\\\\/g, "\\");
 }
 
+/** `connector` with `query` in place of every client's own, which it gets as `run`. */
+export function interceptQueries(
+  connector: PgConnector,
+  query: (run: SqlClient["query"], text: string, values?: unknown[]) => Promise<unknown>
+): PgConnector {
+  return {
+    withClient: (database, fn) =>
+      connector.withClient(database, (client) =>
+        fn({ query: (text, values) => query((...args) => client.query(...args), text, values) as never })
+      ),
+  };
+}
+
 /**
  * In-memory Postgres double implementing both the SQL connector and the
  * dump/restore tool runner. It interprets the exact statements worktree-ops emits
@@ -35,6 +48,10 @@ export class FakePg implements PgConnector, PgToolRunner {
   /** Databases whose files can't be copied (`CREATE DATABASE … TEMPLATE` fails). */
   failTemplateDbs = new Set<string>();
   serverVersionNum = 160_000;
+  /** Logical replication subscriptions by database. */
+  subscriptions = new Map<string, string[]>();
+  /** Recorded and actual collation version by database; absent = in sync. */
+  collations = new Map<string, { actual: string; recorded: string }>();
   /** ALTER DATABASE … REFRESH COLLATION VERSION calls: which DB, over which connection. */
   collationRefreshed: Array<{ connection: string; db: string }> = [];
 
@@ -47,6 +64,10 @@ export class FakePg implements PgConnector, PgToolRunner {
   }
 
   private async run(database: string, text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    const statements = text.split("\n");
+    if (statements.length > 1 && statements.every((statement) => /^(SELECT|ALTER|COMMENT) .*;$/.test(statement))) {
+      return this.runAsOneTransaction(database, statements);
+    }
     this.sqlLog.push(text);
 
     if (text.startsWith("SELECT 1 FROM pg_database WHERE datname = $1")) {
@@ -225,8 +246,25 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: [] };
     }
 
+    if (text.startsWith("SELECT subname FROM pg_subscription")) {
+      return { rows: (this.subscriptions.get(String(values?.[0])) ?? []).map((subname) => ({ subname })) };
+    }
+
+    if (text.startsWith("SELECT datcollversion")) {
+      const name = String(values?.[0]);
+      return { rows: this.dbs.has(name) ? [this.collations.get(name) ?? { actual: null, recorded: null }] : [] };
+    }
+
+    if (text.startsWith("SELECT pg_drop_replication_slot")) {
+      return { rows: [] };
+    }
+
     if (text.startsWith("COMMENT ON DATABASE")) {
       const name = text.match(/COMMENT ON DATABASE "([^"]+)"/)?.[1];
+      if (name && text.endsWith(" IS NULL;")) {
+        this.comments.delete(name);
+        return { rows: [] };
+      }
       if (name && this.failCommentDbs.has(name)) {
         throw new Error(`fake: COMMENT rejected for "${name}"`);
       }
@@ -242,6 +280,21 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     throw new Error(`fake: unhandled SQL: ${text}`);
+  }
+
+  /** Several statements in one string: Postgres undoes them all when one fails. */
+  private async runAsOneTransaction(database: string, statements: string[]): Promise<{ rows: Record<string, unknown>[] }> {
+    const { applied, comments, dbs, drizzleApplied, writes } = this;
+    const before = structuredClone({ applied, comments, dbs, drizzleApplied, writes });
+    try {
+      for (const statement of statements) {
+        await this.run(database, statement);
+      }
+      return { rows: [] };
+    } catch (error) {
+      Object.assign(this, before);
+      throw error;
+    }
   }
 
   dumpRestore(from: string, to: string): Promise<void> {
