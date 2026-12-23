@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
+import { findBranchDb } from "@branchkit/node/checkout";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
@@ -14,25 +15,22 @@ import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
-import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import {
   confirmed,
-  findBranchDb,
   type Globals,
-  hasOwnDb,
   type Io,
   isBaseName,
-  namedBranchDb,
   mainBranch,
-  noOwnDb,
+  namedBranchDb,
   onTheBase,
+  ownDb,
   primaryOnBase,
   print,
-  progress,
-  resolveOwnDb,
+  type Target,
+  withTarget,
 } from "./commands";
-import { type CliContext, withContext } from "./context";
+import type { CliContext } from "./context";
 import { compareMigrations } from "./diff";
 import { quoted } from "./diff-lines";
 import { changedTables, mergeLines, type MergeResult } from "./merge-lines";
@@ -103,12 +101,12 @@ interface Place {
 }
 
 /** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
-async function resolvePlace(context: CliContext, name: string | undefined): Promise<Place> {
-  const { naming, worksOnBase, worktreePath } = context;
+async function resolvePlace(context: Target, name: string | undefined): Promise<Place> {
+  const { checkout, ctx, mainWorktreeRoot, naming, worktreePath } = context;
   const { baseDbName } = naming;
   const intoBase = (branch: string): Promise<string> => onTheBase(context, `branchkit merge ${quoted(branch)}`);
 
-  if (worksOnBase) {
+  if (checkout.state === "primary") {
     const { dbName, path } = await namedBranchDb(context, name, {
       base: `To bring its changes into a branch, run \`branchkit merge ${quoted(name ?? baseDbName)}\` in that branch's worktree`,
       none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
@@ -117,14 +115,11 @@ async function resolvePlace(context: CliContext, name: string | undefined): Prom
     return { branchDb: dbName, branchPath: path, from: "branch" };
   }
 
-  const { dbName: own } = await resolveOwnDb(context);
-  if (!(await hasOwnDb({ ...context, dbName: own }))) {
-    throw noOwnDb("merge");
-  }
+  const own = await ownDb(context, "merge");
   if (name !== undefined && (await isBaseName(context, name))) {
     return { branchDb: own, branchPath: worktreePath, from: "base" };
   }
-  const branch = (await readWorktreeIdentity(worktreePath)).branch ?? own;
+  const branch = checkout.identity.branch ?? own;
   const baseBranch = (await primaryOnBase(context))?.branch ?? (await mainBranch(context));
   const fromBase = `\`branchkit merge ${quoted(baseBranch ?? baseDbName)}\``;
   if (name === undefined) {
@@ -137,7 +132,7 @@ async function resolvePlace(context: CliContext, name: string | undefined): Prom
       `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`
     );
   }
-  const { dbName, exists } = await findBranchDb(context, name, own);
+  const { dbName, exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
   if (!exists) {
     throw new RefusalError(
       `branch "${name}" has no database to merge (${dbName} does not exist)\nHere, ${fromBase} brings in the changes of ${baseDbName}`
@@ -269,7 +264,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
   const { ref = [], skip: skipped = [], take: takes = [] } = opts;
   const choices = parseTake(takes);
   const [refs, skip] = [parseRefs(ref), skipped.flatMap((text) => text.split(","))];
-  return withContext(globals, progress(io), async (context) => {
+  return withTarget(globals, io, async (context) => {
     if (opts.undo) {
       await undo(globals, io, context, name, opts);
       return 0;
@@ -345,7 +340,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
 }
 
 /** `merge --undo` — take the last merge into this checkout's database out of it again. */
-async function undo(globals: Globals, io: Io, context: CliContext, name: string | undefined, opts: MergeOptions): Promise<void> {
+async function undo(globals: Globals, io: Io, context: Target, name: string | undefined, opts: MergeOptions): Promise<void> {
   if (name !== undefined) {
     throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
   }
@@ -354,15 +349,16 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   if (given.length > 0) {
     throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);
   }
-  const { ctx, naming, worksOnBase } = context;
-  const into = worksOnBase ? naming.baseDbName : (await resolveOwnDb(context)).dbName;
+  const { checkout, ctx, naming } = context;
+  const onBase = checkout.state === "primary";
+  const into = checkout.dbName ?? naming.baseDbName;
   const metas = await readDbMetas(ctx.connector, [into]);
   const { mergedAt, mergedFrom } = metas.get(into) ?? {};
   if (mergedAt === undefined || mergedFrom === undefined) {
     throw new RefusalError(`there is no merge into ${into} to undo`);
   }
-  const branch = worksOnBase ? mergedFrom : into;
-  if (!(await hasOwnDb({ ...context, dbName: branch }))) {
+  const branch = onBase ? mergedFrom : into;
+  if (!(await readDbMetas(ctx.connector, [branch])).has(branch)) {
     throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`);
   }
   if (
@@ -374,7 +370,7 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   ) {
     return;
   }
-  if (!worksOnBase) {
+  if (!onBase) {
     await assertNotProtectedDb(ctx.connector, into);
   }
   const connectionString = context.connectionStringForDb(naming.baseDbName);
@@ -383,7 +379,7 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
     undoMerge({ ...merge, branch, connectionString, starts });
   const tables = await withBranchLock(ctx, branch, async () =>
     // A checkpoint or a fork that was made since has what came out of base again as a change of its own.
-    worksOnBase
+    onBase
       ? withStartCopies(ctx, branch, (copy) => hasMerge(connectionString, copy, merge), takeBack)
       : takeBack([{ dbName: (await privateStart(ctx, branch)).dbName, usedBy: [branch] }])
   );

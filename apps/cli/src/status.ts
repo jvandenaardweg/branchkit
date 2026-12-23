@@ -4,20 +4,9 @@
  */
 import { type MigrationStatus, migrationPillLabel } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
-import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
+import { type CheckoutDb, readCheckout, usedDb } from "@branchkit/node/checkout";
 
-import {
-  assessBranches,
-  type Globals,
-  type Io,
-  lookAtApps,
-  mainBranch,
-  placeTree,
-  pointBack,
-  print,
-  progress,
-  resolveOwnDb,
-} from "./commands";
+import { assessBranches, type Globals, type Io, lookAtApps, mainBranch, placeTree, pointBack, print, progress } from "./commands";
 import type { Verdict } from "./connections";
 import { withContext } from "./context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "./env-owner";
@@ -40,8 +29,7 @@ export interface Status {
   migrations: MigrationStatus | null;
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
-  /** `base`: a worktree that chose the shared base. `primary`: the primary checkout, which works on it until its branch gets one. */
-  state: "base" | "own" | "primary" | "undecided";
+  state: CheckoutDb["state"];
   worktree: string;
 }
 
@@ -122,20 +110,15 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
 
 export function runStatus(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { inPrimary, mainWorktreeRoot, naming, worksOnBase, worktreePath } = context;
-    const [{ currentDb, databases, worktrees }, { branch }] = await Promise.all([placeTree(context), readWorktreeIdentity(worktreePath)]);
-    if (currentDb === null) {
-      // It can't be told which database is meant. This throws why, as every command does that uses it.
-      await resolveOwnDb(context);
-    }
-    const here = databases.find(({ current }) => current);
-    // Not from `here`: that is the worktree's own row when another worktree goes by the same database.
-    const own = databases.find(({ name, role }) => role === "branch" && name === currentDb);
+    const { ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
+    const [{ databases, worktrees }, checkout] = await Promise.all([placeTree(context), readCheckout(ctx, worktreePath)]);
+    const { state } = checkout;
+    const { branch } = checkout.identity;
+    const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
     if (own) {
       await assessBranches(context, [own]);
     }
-    const state = worksOnBase ? "primary" : own ? "own" : here?.usesBase ? "base" : "undecided";
-    const uses = own?.name ?? naming.baseDbName;
+    const uses = usedDb(checkout, naming) ?? naming.baseDbName;
     const { onBase, settings } = await otherSettings(context, uses);
     const status: Status = {
       // The rest is worth showing without it.
@@ -152,7 +135,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
-    const isMainBranch = worksOnBase && branch !== null && branch === (await mainBranch(context));
+    const isMainBranch = state === "primary" && branch !== null && branch === (await mainBranch(context));
     const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now(), onBase };
     print(globals, io, { ...status }, statusLines(status, options).join("\n"));
   });

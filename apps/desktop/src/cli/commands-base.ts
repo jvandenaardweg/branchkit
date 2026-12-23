@@ -15,11 +15,11 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
+import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/checkout";
 import { fetchOrigin, type FetchOriginResult, getBranchForPath } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
-import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";

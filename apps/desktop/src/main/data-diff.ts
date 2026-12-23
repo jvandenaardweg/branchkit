@@ -27,8 +27,8 @@ import {
 } from "@branchkit/core/data-diff";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import { listedWorktreeDb } from "@branchkit/node/checkout";
 import type { WorktreeInfo } from "@branchkit/node/git";
-import { listedWorktreeDb } from "@branchkit/node/worktree-link";
 
 import type { DataDiffPayload } from "../shared/api";
 import { requireLinkedWorktree } from "./linked-worktree";

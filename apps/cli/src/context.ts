@@ -42,8 +42,6 @@ export interface CliContext {
   inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
-  /** True in the primary checkout, unless it is on a branch that `new` gave a database of its own there. */
-  worksOnBase: boolean;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
@@ -117,12 +115,12 @@ export interface RepoPlace {
 }
 
 /** Where in its repo the checkout with this identity is. */
-export async function placeOf({ commonDir, isPrimary, path, token }: WorktreeIdentityInfo): Promise<RepoPlace> {
+export async function placeOf({ commonDir, isPrimary, path, worksOnBase }: WorktreeIdentityInfo): Promise<RepoPlace> {
   return {
     inPrimary: isPrimary,
     mainWorktreeRoot: isPrimary ? path : await getMainWorktreeRoot(path),
     settingsFile: settingsIn(commonDir),
-    worksOnBase: isPrimary && token === null,
+    worksOnBase,
     worktreePath: path,
   };
 }
@@ -286,7 +284,7 @@ export async function buildContext(
   onEvent: OnEvent
 ): Promise<CliContext> {
   const place = opts.place ?? (await locateRepo(resolve(opts.worktree ?? process.cwd())));
-  const { inPrimary, mainWorktreeRoot, settingsFile, worksOnBase, worktreePath } = place;
+  const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
@@ -344,7 +342,6 @@ export async function buildContext(
     inPrimary,
     mainWorktreeRoot,
     naming,
-    worksOnBase,
     worktreePath,
   };
 }

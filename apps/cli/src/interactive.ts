@@ -28,7 +28,7 @@ import {
   saveCheckpoint,
   setWorktreeDbProtected,
 } from "@branchkit/core/worktree-ops";
-import { resolveWorktreeDb } from "@branchkit/node/worktree-link";
+import { settleCheckout } from "@branchkit/node/checkout";
 
 import { copyToClipboard } from "./clipboard";
 import {
@@ -198,8 +198,7 @@ async function execute(
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   /** The worktree at `path` can have switched branches since the tree was read: `expected` is then another branch's database. */
   const assertStillOn = async (path: string, expected: string): Promise<void> => {
-    const { identity, match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: path });
-    if (match.dbName !== expected || (identity.isPrimary && identity.token === null)) {
+    if ((await settleCheckout(ctx, path)).dbName !== expected) {
       throw new RefusalError(`${tilde(path, home)} is on another branch now — nothing done, ctrl+r reloads the tree`);
     }
   };
@@ -224,8 +223,8 @@ async function execute(
     case "new":
     case "fork": {
       if (db.role === "worktree") {
-        const { match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: db.path ?? "" });
-        const result = await provisionAt(context, match.dbName, db.path ?? "", false);
+        const { dbName } = await settleCheckout(ctx, db.path ?? "");
+        const result = await provisionAt(context, dbName ?? "", db.path ?? "", false);
         return `${result.name} ready${envNote(result.envFile)}${leftNote(result)}`;
       }
       const dbName = tree.currentDb ?? "";

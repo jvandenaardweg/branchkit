@@ -13,9 +13,9 @@ import { buildMigrationDiff, type MigrationDiff } from "@branchkit/core/migratio
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { listedWorktreeDb } from "@branchkit/node/checkout";
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
-import { listedWorktreeDb } from "@branchkit/node/worktree-link";
 
 import { requireLinkedWorktree } from "./linked-worktree";
 

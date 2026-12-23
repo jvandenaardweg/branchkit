@@ -23,10 +23,10 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/checkout";
 import { type FetchOriginResult, fetchOutcomeLabel, type WorktreeInfo } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
-import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
 
 import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../shared/domain";
 

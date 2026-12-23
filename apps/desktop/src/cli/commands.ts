@@ -25,9 +25,9 @@ import {
   refreshSnapshot,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import type { WorktreeLinkState } from "@branchkit/node/checkout";
 import { fetchOutcomeLabel } from "@branchkit/node/git";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
-import type { WorktreeLinkState } from "@branchkit/node/worktree-link";
 
 import {
   assertPgToolsAvailable,
