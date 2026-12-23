@@ -420,6 +420,10 @@ suite("the start of a branch, and migrations", () => {
       });
     await expect(bringAlong(db, adapter("true"))).rejects.toThrow("true did not run 20260207000000_note on the data the branch began with");
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);
+    // It would run this one too, which neither database has.
+    await migrate(db, [], "20260299000000_later", "SELECT 1");
+    await expect(bringAlong(db, adapter(runs(sql)))).rejects.toThrow(`${db.names.branch} lacks 20260299000000_later, which is in ${dir}`);
+    await rm(join(dir, "prisma/migrations/20260299000000_later"), { recursive: true });
     await bringAlong(db, adapter(runs(sql)));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
   });

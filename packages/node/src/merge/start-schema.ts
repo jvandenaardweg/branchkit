@@ -158,6 +158,14 @@ export async function migrateStart(
     const step = { data: `run ${missing.join(", ")} on the data the branch began with`, step: "migrate-start" };
     onEvent({ ...step, type: "step:start" });
     const scripts = await readScripts(migrations, missing);
+    if (scripts === null) {
+      const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
+      if (ahead.length > 0) {
+        throw new RefusalError(
+          `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run it there first`
+        );
+      }
+    }
     await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
       followNumbers(inStart, others)
     );
