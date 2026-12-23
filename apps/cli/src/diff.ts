@@ -1,90 +1,109 @@
 /**
- * What a branch database has that the base has not, and the other way round: what a promote
- * brings in and what it discards. The comparison is @branchkit/core's; this module lays it out.
+ * What a branch database has that the base has not, and the other way round: what `diff` shows,
+ * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
+ * puts its parts together, and ./diff-lines lays them out.
  */
-import { computeDataDiff, type DataDiff, ROW_DIFF_CAP, type TableDataDiff } from "@branchkit/core/data-diff";
-import { dataDiffSummaryLine, dataDiffTableName, hasUncountedRows } from "@branchkit/core/promote-presentation";
+import { computeDataDiff, type DataDiff, type DataDiffDetail, type DataDiffTableRef, type TableDataDiff } from "@branchkit/core/data-diff";
+import { dataDiffTableName } from "@branchkit/core/promote-presentation";
+import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { painter, table } from "./text-width";
+import { comparedSoFar, tableName } from "./diff-lines";
 
-export interface BranchDiff {
+export interface SchemaComparison {
   base: string;
-  /** The tables that differ, in rows or in columns. */
-  data: DataDiff;
+  /** The git branch the database belongs to; null when it has none. */
+  branch: string | null;
   /** Applied in one of the two only; null when there is no migration history to compare. */
   migrations: { onlyInBase: string[]; onlyInBranch: string[] } | null;
   name: string;
+  schema: SchemaDiff;
 }
 
-async function compareMigrations(context: CliContext, name: string, worktreePath: string): Promise<BranchDiff["migrations"]> {
+export interface BranchDiff extends SchemaComparison {
+  /** The tables that differ, in rows or in columns. */
+  data: DataDiff;
+}
+
+async function compareMigrations(context: CliContext, name: string, journals: string[]): Promise<SchemaComparison["migrations"]> {
   const { connector, migrations } = context.ctx;
   if (!migrations.guardsPromote) {
     return null;
   }
-  const journals = [worktreePath, context.mainWorktreeRoot];
   const [base, branch] = await Promise.all(
     [context.naming.baseDbName, name].map((db) => migrations.listAppliedMigrations(connector, db, journals))
   );
   return base === null || branch === null ? null : { onlyInBase: missingFrom(branch, base), onlyInBranch: missingFrom(base, branch) };
 }
 
-/** Compare the database of the worktree at `worktreePath` with the base as it is now. Reads every table of both. */
-export async function compareWithBase(context: CliContext, name: string, worktreePath: string, signal?: AbortSignal): Promise<BranchDiff> {
-  const { ctx, naming } = context;
-  const [migrations, { summary }] = await Promise.all([
-    compareMigrations(context, name, worktreePath),
-    computeDataDiff(ctx.connector, naming.baseDbName, name, { signal }),
+/** Compare the schema of `name` with the base's, reading no rows. `worktreePath`: its worktree, null when that is gone. */
+export async function compareSchemas(
+  context: CliContext,
+  name: string,
+  worktreePath: string | null
+): Promise<{ comparison: SchemaComparison; tables: DataDiffTableRef[] }> {
+  const { ctx, mainWorktreeRoot, naming } = context;
+  const [identity, migrations, { diff, tables }] = await Promise.all([
+    worktreePath === null ? null : readWorktreeIdentity(worktreePath),
+    compareMigrations(context, name, worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot]),
+    computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
-  const differs = (entry: TableDataDiff): boolean =>
-    entry.status !== "identical" || entry.columnsOnlyInBase.length + entry.columnsOnlyInWorktree.length > 0;
-  return {
-    base: naming.baseDbName,
-    data: { ...summary, tables: summary.tables.filter(differs) },
-    migrations,
-    name,
-  };
+  return { comparison: { base: naming.baseDbName, branch: identity?.branch ?? null, migrations, name, schema: diff }, tables };
 }
 
-const count = (rows: number): string => rows.toLocaleString("en-US");
-
-/** What a promote loses, in one line. */
-export function lostDataLine({ data }: BranchDiff, color: boolean): string {
-  const { text, tone } = dataDiffSummaryLine(data);
-  return tone === "red" ? painter(color)("red", text) : text;
+interface CompareOptions {
+  /** How many rows of each kind `detail` lists per table. */
+  limit?: number;
+  only?: DataDiffTableRef;
+  signal?: AbortSignal;
 }
 
-/** The comparison as text: the schema, then the rows per table. */
-export function diffLines({ base, data, migrations, name }: BranchDiff, color: boolean): string[] {
-  const paint = painter(color);
-  const added = (text: string): string => paint("green", `  + ${text}`);
-  const gone = (text: string): string => paint("red", `  - ${text}`);
-  const schema = [
-    ...(migrations?.onlyInBranch ?? []).map((migration) => added(`migration ${migration}`)),
-    ...(migrations?.onlyInBase ?? []).map((migration) => gone(`migration ${migration}`)),
-    ...data.tables.flatMap(({ columnsOnlyInBase, columnsOnlyInWorktree, ref, status }) => [
-      ...(status === "new" ? [added(`table ${dataDiffTableName(ref)}`)] : []),
-      ...(status === "dropped" ? [gone(`table ${dataDiffTableName(ref)}`)] : []),
-      ...columnsOnlyInWorktree.map((column) => added(`column ${dataDiffTableName(ref)}.${column}`)),
-      ...columnsOnlyInBase.map((column) => gone(`column ${dataDiffTableName(ref)}.${column}`)),
-    ]),
-  ];
-  const rows = data.tables.flatMap((entry) => {
-    // A table only the base has is not compared: all of its rows are the base's alone.
-    const lost = entry.status === "dropped" ? { added: 0, changed: 0, removed: entry.rowCount.base ?? 0 } : null;
-    const counts = entry.counts ?? lost;
-    const cells = counts === null ? [] : [counts.added, counts.changed, counts.removed];
-    return cells.some((n) => n > 0) ? [[`  ${dataDiffTableName(entry.ref)}`, ...cells.map((n) => (n === 0 ? "-" : count(n)))]] : [];
-  });
-  const uncounted = data.tables.filter(hasUncountedRows).map(({ mode, ref, rowCount }) => {
-    const why = mode === "too-large" ? `over ${count(ROW_DIFF_CAP)} rows` : "no primary key to match them by";
-    return `  ${dataDiffTableName(ref)}: ${count(rowCount.base ?? 0)} rows in ${base}, ${count(rowCount.worktree ?? 0)} here (${why})`;
-  });
-  return [
-    `${paint("bold", name)} compared with ${base}`,
-    ...(schema.length > 0 ? ["", "Schema", ...schema] : []),
-    ...(rows.length > 0 ? ["", ...table([["Rows", "ADDED", "CHANGED", "ONLY IN BASE"], ...rows]).split("\n")] : []),
-    ...(uncounted.length > 0 ? ["", "Rows differ, not counted one by one", ...uncounted] : []),
-  ];
+/**
+ * Compare the rows of `name` with the base's. Reads every table of both in full, or `only` one: a step of its
+ * own, as that can take minutes.
+ */
+export async function compareData(
+  context: CliContext,
+  name: string,
+  { limit, ...options }: CompareOptions = {}
+): Promise<{ data: DataDiff; detail: DataDiffDetail }> {
+  const { connector, onEvent } = context.ctx;
+  const { baseDbName } = context.naming;
+  const step = `compare ${options.only ? tableName(options.only) : name} with ${baseDbName}`;
+  onEvent({ data: step, type: "step:start" });
+  const { detail, summary } = await computeDataDiff(connector, baseDbName, name, {
+    ...options,
+    onProgress: (progress) => onEvent({ data: comparedSoFar(progress), type: "progress" }),
+    pkListCap: limit,
+    // Also when it fails, unlike core's steps: a promote goes on then.
+  }).finally(() => onEvent({ data: step, type: "step:done" }));
+  const isSame = (entry: TableDataDiff): boolean =>
+    entry.status === "identical" && entry.columnsOnlyInBase.length + entry.columnsOnlyInWorktree.length === 0;
+  return { data: { ...summary, tables: summary.tables.filter((entry) => !isSame(entry)) }, detail };
+}
+
+/** Compare the database `name` with the base as it is now. Reads every table of both. `worktreePath`: as in {@link compareSchemas}. */
+export async function compareWithBase(
+  context: CliContext,
+  name: string,
+  worktreePath: string | null,
+  options?: CompareOptions
+): Promise<{ detail: DataDiffDetail; diff: BranchDiff }> {
+  // Not at the same time: a failure of this one would leave the long one running.
+  const { comparison } = await compareSchemas(context, name, worktreePath);
+  const { data, detail } = await compareData(context, name, options);
+  return { detail, diff: { ...comparison, data } };
+}
+
+/** The table a user means by `typed`: with or without its schema, and in any case when that leaves one. */
+export function findTable(tables: DataDiffTableRef[], typed: string): DataDiffTableRef | undefined {
+  const names = ({ schema, table }: DataDiffTableRef): string[] => [table, `${schema}.${table}`];
+  const alike = tables.filter((ref) => names(ref).some((name) => name.toLowerCase() === typed.toLowerCase()));
+  return (
+    alike.find((ref) => dataDiffTableName(ref) === typed) ??
+    alike.find((ref) => names(ref)[1] === typed) ??
+    (alike.length === 1 ? alike[0] : undefined)
+  );
 }

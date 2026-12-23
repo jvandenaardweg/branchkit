@@ -50,9 +50,11 @@ import {
 } from "./init-view";
 import { isCancel, isEnter, processTerminal, runInstall, type Terminal } from "./interactive";
 import { applyEvent, busyLines, editField, failureText, type Field, startActivity } from "./interactive-model";
+import { FRAME_MS } from "./loading";
 import { installedToolMajors, localToolsIssue, majorOfTool, type ToolsIssue, toolDirsByMajor } from "./pg-tools";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
+import { painter } from "./text-width";
 import { formatSize, plural, tilde } from "./tree";
 
 /** `skipped`: left with q, nothing saved. `interrupted`: ctrl+c. */
@@ -311,8 +313,8 @@ export async function chooseInline<T>(io: Io, title: string, notes: string[], ch
 async function withProgress(terminal: Terminal, title: string, work: (onEvent: OnEvent) => Promise<void>): Promise<void> {
   const activity = startActivity(title, Date.now());
   const screen = new Screen(terminal);
-  const draw = (): void => screen.draw(busyLines([activity], Date.now()));
-  const ticker = setInterval(draw, 100);
+  const draw = (): void => screen.draw(busyLines([activity], Date.now()).map((line) => painter(terminal.color)("cyan", line)));
+  const ticker = setInterval(draw, FRAME_MS);
   draw();
   try {
     await work((event) => {

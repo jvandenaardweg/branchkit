@@ -58,7 +58,7 @@ describe("help", () => {
   });
 
   it("only suggests a verb that is close", () => {
-    const verbs = ["init", "new", "use-base", "run", "env", "check", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
+    const verbs = ["init", "new", "use-base", "run", "env", "check", "diff", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
 
     expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
     expect(nearestVerb("usebase", verbs)).toBe("use-base");
@@ -92,7 +92,7 @@ describe("outside a git repository", () => {
   it("every verb that needs the repo refuses in words, before it connects to anything", async () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
     try {
-      for (const argv of [["ls"], ["tree"], ["new"], ["env"], ["init"], ["checkpoint", "ls"], ["run", "--", "true"]]) {
+      for (const argv of [["ls"], ["tree"], ["diff"], ["new"], ["env"], ["init"], ["checkpoint", "ls"], ["run", "--", "true"]]) {
         const result = await cli("--worktree", dir, ...argv);
         expect({ argv, code: result.code }).toEqual({ argv, code: 2 });
         expect(result.err).toBe(

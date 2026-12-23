@@ -11,10 +11,12 @@ import { constants, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, type WorktreeDbMatch } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
@@ -53,9 +55,12 @@ import {
 
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
-import { type BranchDiff, compareWithBase, diffLines, lostDataLine } from "./diff";
+import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
+import { diffCommand, lostDataLine, overviewLines, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
-import { table } from "./text-width";
+import { applyEvent, howFar, startActivity } from "./interactive-model";
+import { whileLoading } from "./loading";
+import { painter, table } from "./text-width";
 import { buildTree, formatAge, plural, renderTree, type StartCopyRow, tilde, type TreeDb, type WorktreeUse, worktreeUses } from "./tree";
 
 export interface Io {
@@ -76,6 +81,8 @@ export interface Io {
   /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
   interactive?: boolean;
   out(line: string): void;
+  /** Keep a moving line under what was printed last, with what this returns, until null takes it away. Only when all output goes to a terminal. */
+  loading?(what: (() => string) | null): void;
 }
 
 export interface Globals {
@@ -118,11 +125,19 @@ function runCommand(command: string[], env: NodeJS.ProcessEnv): Promise<number> 
   });
 }
 
-/** Progress on stderr: one line per step, plus warnings — core's detail log lines stay quiet. */
+/**
+ * Progress on stderr: one line per step, on a terminal with a moving one under it, plus warnings — core's
+ * detail log lines stay quiet.
+ */
 export function progress(io: Io): OnEvent {
+  const activity = startActivity("", 0);
   return (event) => {
+    applyEvent(activity, event);
     if (event.type === "step:start") {
       io.err(`→ ${event.data}`);
+      io.loading?.(() => howFar(activity));
+    } else if (event.type === "step:done") {
+      io.loading?.(null);
     } else if (event.type === "error" || event.data.startsWith("warning:")) {
       io.err(event.data);
     }
@@ -130,8 +145,9 @@ export function progress(io: Io): OnEvent {
 }
 
 /**
- * This invocation's worktree database. A branch rename is recorded on it at once: when the old name is
- * used for another branch, it could no longer be told from a switch.
+ * This invocation's worktree database. What makes it this worktree's is recorded on it at once. After a branch
+ * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
+ * goes on with what a removed one on its branch left: `cleanup` would still take that for a leftover.
  */
 async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
   const { link, match } = await resolveWorktreeDb({
@@ -139,7 +155,7 @@ async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
     naming: context.naming,
     worktreePath: context.worktreePath,
   });
-  if (match.kind === "linked" && match.renamedFrom !== null && link !== null) {
+  if (link !== null && (match.kind === "adopted" || (match.kind === "linked" && match.renamedFrom !== null))) {
     await linkWorktreeDb(context.ctx, match.dbName, link);
   }
   return match;
@@ -157,7 +173,7 @@ function withTarget(globals: Globals, io: Io, fn: (target: Target) => Promise<vo
 }
 
 /** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
-async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
+export async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
   if (globals.yes || (await io.confirm(prompt))) {
     return true;
   }
@@ -165,7 +181,7 @@ async function confirmed(globals: Globals, io: Io, prompt: string): Promise<bool
   return false;
 }
 
-function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
+export function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
   io.out(globals.json ? JSON.stringify(result) : human);
 }
 
@@ -594,14 +610,17 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
         worktree,
       });
     };
-    if (opts.wait) {
-      io.err(`waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`);
-    }
-    let verdict = await look();
-    while (verdict.state === "none" && Date.now() < deadline) {
-      await sleep(CHECK_INTERVAL_MS);
-      verdict = await look();
-    }
+    const waitForApp = async (): Promise<Verdict> => {
+      let seen = await look();
+      while (seen.state === "none" && Date.now() < deadline) {
+        await sleep(CHECK_INTERVAL_MS);
+        seen = await look();
+      }
+      return seen;
+    };
+    const verdict = opts.wait
+      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
+      : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
     const settings = findEnvRefs(worktree, familyOf(baseUrl, naming))
       .filter((ref) => ref.database !== expected)
@@ -648,6 +667,67 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
   });
 }
 
+/** Off a terminal there is no width to stay in, but a long value must still not make a line of pages. */
+const DIFF_COLUMNS = 160;
+
+/** How many of the rows that differ in a table `diff` lists, of each kind: to read, and for a program. */
+const DIFF_ROWS = 10;
+const DIFF_ROWS_JSON = 1000;
+
+/**
+ * `diff` — what this worktree's database has that the base has not, and the other way round, in three steps:
+ * the tables that differ, one `table`, and one row of it by its primary key. Only reads.
+ * Row values are printed only for that one row: agents may run the bare command unasked.
+ */
+export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] = []): Promise<void> {
+  return withTarget(globals, io, async (target) => {
+    assertBranchWorktree(target);
+    if (!(await hasOwnDb(target))) {
+      throw noOwnDb("compare");
+    }
+    const { ctx, dbName, naming, worktreePath } = target;
+    const columns = io.columns ?? DIFF_COLUMNS;
+    const show = (json: object, lines: string[]): void => print(globals, io, { ...json }, lines.join("\n"));
+    if (typed === undefined) {
+      const { diff } = await compareWithBase(target, dbName, worktreePath);
+      const [first] = tableItems(diff);
+      const more = first === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand(first.name)}`)];
+      show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
+      return;
+    }
+    const { comparison, tables } = await compareSchemas(target, dbName, worktreePath);
+    const ref = findTable(tables, typed);
+    if (ref === undefined) {
+      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${typed}`);
+    }
+    const name = tableName(ref);
+    if (pk.length > 0) {
+      const { base, branch, name: database } = comparison;
+      const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
+      if (pkColumns.length === 0) {
+        throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`);
+      }
+      if (pkColumns.length !== pk.length) {
+        throw new RefusalError(
+          `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand(name)} ${pkColumns.map((column) => `<${column}>`).join(" ")}`
+        );
+      }
+      if (row === null) {
+        throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`);
+      }
+      show({ base, branch, name: database, row, table: ref }, rowLines(name, row, io.color, columns));
+      return;
+    }
+    const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
+    const { data, detail } = await compareData(target, dbName, { limit, only: ref });
+    const [entry] = data.tables;
+    const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
+    const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
+    const [item = { name, ref }] = tableItems({ data, schema });
+    show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns));
+  });
+}
+
 /** The promote of `source`, the database of the worktree at `worktreePath`, with what its guard needs to judge it. */
 export async function promoteRequest(context: CliContext, source: string, worktreePath: string): Promise<PromoteRequest> {
   const { mainWorktreeRoot } = context;
@@ -680,16 +760,15 @@ export async function planPromote(
   context: CliContext,
   source: string,
   worktreePath: string,
-  opts: { onCompare?: () => void; signal?: AbortSignal } = {}
+  opts: { signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
   const { ctx, naming } = context;
   const request = await promoteRequest(context, source, worktreePath);
   await assertPromoteSafe(ctx, request);
   await assertBaseCanBeBackup(ctx, "promote");
-  opts.onCompare?.();
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
-  const diff = await compareWithBase(context, source, worktreePath, opts.signal).catch((error: unknown) => {
+  const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = error instanceof Error ? error.message : String(error);
     notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
     return null;
@@ -698,7 +777,7 @@ export async function planPromote(
     notes.push("warning: no Prisma or Drizzle migrations found, so nothing checks that its schema fits the main checkout");
   }
   const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;
-  return { diff, notes, question, request };
+  return { diff: compared?.diff ?? null, notes, question, request };
 }
 
 /** Core's promote, which ctrl+c or a kill no longer ends once it replaces the base: the snapshot would keep the old data, unnoticed. A second one does. */
@@ -734,10 +813,8 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
       throw new RefusalError(issue.message);
     }
     const { ctx, dbName, naming, worktreePath } = target;
-    const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath, {
-      onCompare: () => io.err(`→ compare ${dbName} with ${naming.baseDbName}`),
-    });
-    const shown = diff === null ? [] : [...diffLines(diff, io.color), "", lostDataLine(diff, io.color)];
+    const { diff, notes, question, request } = await planPromote(target, dbName, worktreePath);
+    const shown = diff === null ? [] : [...overviewLines(diff, io.color, io.columns), "", lostDataLine(diff, io.color)];
     for (const line of [...shown, ...notes]) {
       io.err(line);
     }

@@ -6,16 +6,18 @@
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
-import { clip, fieldText, wrap } from "./init-view";
+import { clip, fieldText, keycap, wrap } from "./init-view";
 import type { Key } from "./interactive";
+import { loadingLine } from "./loading";
 import type { ToolsIssue } from "./pg-tools";
-import { type Paint, painter, takeStart, textWidth } from "./text-width";
+import { cut, type Paint, painter, textWidth } from "./text-width";
 import { formatAge, formatSize, headerLine, rowLabel, shorten, snapshotSync, tilde, type TreeDb } from "./tree";
 
 export type ActionId =
   | "backup"
   | "checkpoint"
   | "copy"
+  | "diff"
   | "drop"
   | "env"
   | "fork"
@@ -162,6 +164,7 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
     case "branch": {
       const live = db.path !== null && !db.orphan;
       actions.push(
+        { id: "diff", key: "enter", label: "compare with base" },
         { id: "copy", key: "c", label: "copy URL" },
         live && { id: "env", key: "e", label: "write to env file" },
         { id: "checkpoint", key: "s", label: "save checkpoint" },
@@ -215,6 +218,8 @@ export function touchedBy(
       return [naming.baseDbName, naming.snapshotDbName];
     case "restore":
       return db.role === "backup" ? [db.name, naming.baseDbName, naming.snapshotDbName] : [db.name, db.from ?? ""];
+    case "diff":
+      return [db.name, naming.baseDbName];
     case "promote":
       return [db.name, naming.baseDbName, naming.snapshotDbName];
     case "reset":
@@ -317,10 +322,6 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
   }
 }
 
-const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
-export const spinnerFrame = (now: number): string => SPINNER[Math.floor(now / 100) % SPINNER.length];
-
 const BAR_WIDTH = 20;
 
 /** `████████░░░░░░░░░░░░`, never full before the copy is done (the total is an estimate). */
@@ -329,21 +330,20 @@ export function progressBar(bytes: number, totalBytes: number): string {
   return `${"█".repeat(filled)}${"░".repeat(BAR_WIDTH - filled)}`;
 }
 
-function formatElapsed(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
-}
-
 /** At most this many running actions get a busy line each; the rest are counted on the last. */
 export const MAX_BUSY_LINES = 4;
 
-/** One running action's current step and progress, e.g. `⠼ running: refresh … 7% · 3s`. */
+/** How far the current step of an action is, as far as that is known: `████░░ 12 MB / ~40 MB (30%)`, `table 12 of 64: orders`. */
+export function howFar({ progress }: Activity): string {
+  return progress === null ? "" : `${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}`;
+}
+
+/** One running action's current step and progress, e.g. `⠼ refresh … 7%  ·  3s`. */
 function busyLine(activity: Activity, now: number): string {
   const step = activity.steps.findLast((candidate) => !candidate.done)?.label ?? activity.title;
-  const { progress } = activity;
-  const copied = progress ? `  ${progress.totalBytes ? `${progressBar(progress.bytes, progress.totalBytes)} ` : ""}${progress.text}` : "";
+  const far = howFar(activity);
   const warning = activity.warning ? `  ${activity.warning}` : "";
-  return `${spinnerFrame(now)} running: ${step}${copied}  ·  ${formatElapsed(now - activity.startedAt)}${warning}`;
+  return `${loadingLine(far === "" ? step : `${step}  ${far}`, activity.startedAt, now)}${warning}`;
 }
 
 /** The busy lines: one per running action, oldest first, so parallel actions each show their own progress. */
@@ -375,7 +375,7 @@ export function toolsIssueText(issue: ToolsIssue): string {
 }
 
 /** A failed action's status line: the error, plus the pg tool's own reason and core's way back when they gave one. */
-export function failureText(error: unknown, activity: Activity): string {
+export function failureText(error: unknown, activity: Activity = startActivity("", 0)): string {
   const message = error instanceof Error ? error.message : String(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
   // pg_restore 17+ writes `SET transaction_timeout`, which older servers reject: only
@@ -422,7 +422,7 @@ export function editField({ cursor, value }: Field, key: Key): Field {
 export type Prompt =
   | { kind: "confirm"; question: string }
   | { cursor?: number; kind: "input"; label: string; value: string }
-  | { kind: "status"; text: string; tone: "error" | "info" | "ok" };
+  | { kind: "status"; text: string; tone: "error" | "info" | "loading" | "ok" };
 
 /** What the view says where the branch databases will be, while there are none; empty once there is one. */
 export function emptyHint(dbs: TreeDb[]): string[] {
@@ -532,7 +532,7 @@ export function helpLines(color: boolean, width: number): string[] {
     ["q", "quit (ctrl+c also while an action runs)"],
   ];
   const notes = [
-    "The letters next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
+    "The keys next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
     "While you type a name: Enter saves it, Esc cancels, ctrl+u clears it.",
     "⌂ marks the worktree you are in.",
   ];
@@ -555,7 +555,7 @@ const MIN_TREE_ROWS = 3;
 const ACTIONS_LABEL = " ACTIONS  ";
 
 /** The widest a drawn line may be: one short of the terminal, whose last column a line-clearing code can wipe. */
-const lineWidth = (width: number): number => Math.max(1, width - 1);
+export const lineWidth = (width: number): number => Math.max(1, width - 1);
 
 /** A row's shortcuts in the lines they take on a terminal `width` wide; always at least one line. */
 export function foldActions<T extends { key: string; label: string }>(actions: T[], width: number): T[][] {
@@ -587,7 +587,7 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
   }
   return count > 1 || textWidth(facts[0] ?? "") <= width
     ? headerLine(facts.slice(0, count), paint, " · ")
-    : paint("bold", `${takeStart(facts[0] ?? "", width - 1)}…`);
+    : paint("bold", cut(facts[0] ?? "", width));
 }
 
 /**
@@ -599,12 +599,10 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   const paint = painter(frame.color);
   const width = lineWidth(frame.width);
   const fold = (text: string): string[] => (textWidth(text) <= width ? [text] : wrap(text, width));
-  // A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide.
-  const keycap = (key: string, locked = false): string => (frame.color ? paint(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`);
   const actionRows = foldActions(frame.actions, frame.width);
   const actions = Array.from({ length: Math.max(actionRows.length, frame.actionRows ?? 0) }, (_, index) => {
     const row = (actionRows[index] ?? []).map(
-      (action) => `${keycap(action.key, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
+      (action) => `${keycap(action.key, frame.color, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
     );
     const label = index === 0 ? ` ${paint("dim", "ACTIONS")}  ` : " ".repeat(ACTIONS_LABEL.length);
     return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
@@ -617,7 +615,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
       moves = moves.filter((entry) => entry.key !== dropped);
     }
   }
-  const move = moves.map(({ key, label }) => `${keycap(key)} ${label}`).join("  ");
+  const move = moves.map(({ key, label }) => `${keycap(key, frame.color)} ${label}`).join("  ");
   // header, blank, columns, …rows…, rule, …panel…, rule, …actions…, move, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.
@@ -682,6 +680,8 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
 
 const INPUT_HELP = "enter save  ctrl+u clear  esc cancel";
 
+const TONE = { error: "red", info: "dim", loading: "cyan", ok: "green" } as const;
+
 /** The prompt, folded to the terminal's width: a question keeps its `[y/N]`, an input the end of what was typed. */
 function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
   switch (prompt.kind) {
@@ -697,8 +697,7 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
       return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
     }
     default: {
-      const style = prompt.tone === "error" ? "red" : prompt.tone === "ok" ? "green" : "dim";
-      return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(style, line));
+      return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(TONE[prompt.tone], line));
     }
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   bucketRowHashes,
@@ -9,6 +9,7 @@ import {
   fetchRowDiffPage,
   fingerprintSql,
   keysetPageSql,
+  pinSession,
   quoteIdent,
   rollupTotals,
   rowPageSql,
@@ -18,6 +19,8 @@ import {
 } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { dataDiffSummaryLine } from "./promote-presentation";
+import { listDifferingRows, readRow } from "./table-rows";
+import { interceptQueries } from "./testing/fake-pg";
 
 // ---------------------------------------------------------------------------
 // Fake: a two-database server that answers exactly the SQL the engine emits.
@@ -25,6 +28,8 @@ import { dataDiffSummaryLine } from "./promote-presentation";
 
 interface FakeTable {
   columns: string[];
+  /** The columns with JSON in them. */
+  json?: string[];
   pk: string[];
   ref: DataDiffTableRef;
   /** Column → text value (null for SQL NULL). */
@@ -90,11 +95,8 @@ class FakeDataPg implements PgConnector {
   }
 
   private sharedFromRow(sql: string): string[] {
-    const match = sql.match(/ROW\(([^)]*)\)/);
-    if (!match) {
-      return [];
-    }
-    return match[1].split(", ").map((quoted) => quoted.replaceAll('"', ""));
+    const [, row = ""] = sql.match(/ROW\((.*?)\)::text\)(?:,| AS)/) ?? [];
+    return [...row.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   }
 
   private run(db: string, sql: string, values?: unknown[]): { rows: Record<string, unknown>[] } {
@@ -109,7 +111,8 @@ class FakeDataPg implements PgConnector {
     }
     if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS tbl")) {
       const tables = this.dbs.get(db) ?? [];
-      const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : (t: FakeTable) => t.columns;
+      const columns = (t: FakeTable) => (sql.includes("'jsonb'::regtype") ? (t.json ?? []) : t.columns);
+      const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : columns;
       return { rows: tables.flatMap((t) => names(t).map((name) => ({ name, schema: t.ref.schema, tbl: t.ref.table }))) };
     }
     if (sql.startsWith("SELECT count(*)::text AS n")) {
@@ -121,7 +124,7 @@ class FakeDataPg implements PgConnector {
     if (sql.includes(" AS h FROM ")) {
       const table = this.table(db, sql);
       const shared = this.sharedFromRow(sql);
-      const limit = Number(sql.match(/LIMIT (\d+)$/)?.[1]);
+      const limit = Number(sql.match(/LIMIT (\d+)\)/)?.[1]);
       const cursor = sql.includes("WHERE") ? (values as string[]) : null;
       const sorted = [...table.rows].sort((a, b) => (pkGreater(pkOf(table, a), pkOf(table, b)) ? 1 : -1));
       const page = sorted.filter((row) => cursor === null || pkGreater(pkOf(table, row), cursor)).slice(0, limit);
@@ -139,7 +142,7 @@ class FakeDataPg implements PgConnector {
       for (let i = 0; i < flat.length; i += table.pk.length) {
         wanted.add(JSON.stringify(flat.slice(i, i + table.pk.length)));
       }
-      const valueColumns = [...(sql.match(/"([^"]+)"::text AS v\d+/g) ?? [])].map((m) => m.replace(/"::text AS v\d+$/, "").slice(1));
+      const valueColumns = [...sql.matchAll(/"([^"]+)"::text\)? AS v\d+/g)].map((match) => match[1]);
       const rows = table.rows
         .filter((row) => wanted.has(JSON.stringify(pkOf(table, row))))
         .map((row) => ({
@@ -181,24 +184,24 @@ describe("sharedColumns", () => {
 });
 
 describe("SQL builders", () => {
-  it("fingerprintSql hashes the shared columns, order-independently", () => {
-    expect(fingerprintSql(REF, ["id", "email"])).toBe(
+  it("fingerprintSql hashes the values, order-independently", () => {
+    expect(fingerprintSql(REF, ['"id"', '"email"'])).toBe(
       'SELECT count(*)::text AS n, coalesce(sum((\'x\' || substr(md5(ROW("id", "email")::text), 1, 16))::bit(64)::bigint), 0)::text AS fp' +
         ' FROM "public"."users"'
     );
   });
 
-  it("fingerprintSql with no shared columns degrades to a bare count", () => {
+  it("fingerprintSql with no values degrades to a bare count", () => {
     expect(fingerprintSql(REF, [])).toBe(`SELECT count(*)::text AS n, '0' AS fp FROM "public"."users"`);
   });
 
-  it("keysetPageSql pages by composite PK with a row-wise cursor", () => {
-    expect(keysetPageSql(REF, ["a", "b"], ["a", "b", "v"], true, 100)).toBe(
-      'SELECT "a"::text AS k0, "b"::text AS k1, md5(ROW("a", "b", "v")::text) AS h FROM "public"."users"' +
-        ' WHERE ("a", "b") > ($1, $2) ORDER BY "a", "b" LIMIT 100'
+  it("keysetPageSql pages by composite PK with a row-wise cursor, and hashes the rows of the page only", () => {
+    expect(keysetPageSql(REF, ["a", "b"], ['"a"', '"b"', '"v"'], true, 100)).toBe(
+      'SELECT "a"::text AS k0, "b"::text AS k1, md5(ROW("a", "b", "v")::text) AS h FROM' +
+        ' (SELECT * FROM "public"."users" WHERE ("a", "b") > ($1, $2) ORDER BY "a", "b" LIMIT 100) AS page ORDER BY "a", "b"'
     );
-    expect(keysetPageSql(REF, ["id"], ["id"], false, 5)).toBe(
-      'SELECT "id"::text AS k0, md5(ROW("id")::text) AS h FROM "public"."users" ORDER BY "id" LIMIT 5'
+    expect(keysetPageSql(REF, ["id"], ['"id"'], false, 5)).toBe(
+      'SELECT "id"::text AS k0, md5(ROW("id")::text) AS h FROM (SELECT * FROM "public"."users" ORDER BY "id" LIMIT 5) AS page ORDER BY "id"'
     );
   });
 
@@ -207,6 +210,7 @@ describe("SQL builders", () => {
       'SELECT "a"::text AS k0, "b"::text AS k1, "v"::text AS v0 FROM "public"."users"' +
         ' WHERE ("a", "b") IN (($1, $2), ($3, $4)) ORDER BY "a", "b"'
     );
+    expect(rowPageSql(REF, ["id"], ["v"], 1, true)).toContain('md5("v"::text) AS v0');
   });
 });
 
@@ -322,6 +326,30 @@ describe("computeDataDiff", () => {
     expect(pg.sqlLog.some((entry) => entry.sql.includes(" AS h FROM "))).toBe(false);
   });
 
+  it("does not hash a table twice when the number of rows already differs", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A"), userRow("2", "b@x.com", "B")]));
+    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "A")]));
+
+    const { summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables[0]).toMatchObject({ counts: { added: 0, changed: 0, removed: 1 }, rowCount: { base: 2, worktree: 1 } });
+    const hashing = pg.sqlLog.filter(({ sql }) => sql.includes("md5("));
+    expect(hashing).toHaveLength(2);
+    expect(hashing.every(({ sql }) => sql.includes(" AS h FROM "))).toBe(true);
+  });
+
+  it("hashes a JSON column by itself, on both sides also when only one has JSON in it", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "{}")]));
+    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "[]")], { json: ["name"] }));
+
+    const { summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables[0].counts).toEqual({ added: 0, changed: 1, removed: 0 });
+    const hashing = pg.sqlLog.filter(({ sql }) => sql.includes("md5("));
+    expect(hashing).toHaveLength(4);
+    expect(hashing.every(({ sql }) => sql.includes('ROW("id", "email", md5("name"::text))::text'))).toBe(true);
+  });
+
   it("buckets added, changed, and removed rows with drill-down detail", async () => {
     const pg = new FakeDataPg();
     pg.addTable("base", usersTable([userRow("1", "a@x.com", "A"), userRow("2", "b@x.com", "Bob"), userRow("3", "c@x.com", "C")]));
@@ -376,6 +404,33 @@ describe("computeDataDiff", () => {
 
     const { summary } = await computeDataDiff(pg, "base", "wt");
     expect(summary.tables).toEqual([]);
+  });
+
+  it("excludes Prisma 8's own tables, but not one of yours with such a name", async () => {
+    const pg = new FakeDataPg();
+    for (const ref of [
+      { schema: "prisma", table: "config" },
+      { schema: "prisma", table: "contract" },
+      { schema: "prisma", table: "ledger" },
+      { schema: "prisma", table: "signatures" },
+      { schema: "public", table: "ledger" },
+    ]) {
+      pg.addTable("wt", usersTable([], { ref }));
+    }
+    const { summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables.map((table) => table.ref)).toEqual([{ schema: "public", table: "ledger" }]);
+  });
+
+  it("compares one table when asked for one", async () => {
+    const pg = new FakeDataPg();
+    const orders = { schema: "public", table: "orders" };
+    for (const db of ["base", "wt"]) {
+      pg.addTable(db, usersTable([userRow("1", `${db}@x.com`, "A")]));
+      pg.addTable(db, usersTable([userRow("1", `${db}@x.com`, "A")], { ref: orders }));
+    }
+    const { summary } = await computeDataDiff(pg, "base", "wt", { only: orders });
+    expect(summary.tables.map((table) => table.ref)).toEqual([orders]);
+    expect(pg.sqlLog.some((entry) => entry.sql.includes('"users"'))).toBe(false);
   });
 
   it("hashes only shared columns and reports column drift", async () => {
@@ -452,18 +507,155 @@ describe("computeDataDiff", () => {
     expect(phases).toEqual(["enumerate", "fingerprint", "rows"]);
   });
 
+  it("goes on when the server can't tell whether its client is still there", async () => {
+    const query = vi.fn((sql: string) =>
+      sql.includes("client_connection_check_interval") ? Promise.reject(new Error("must be set to 0")) : Promise.resolve({ rows: [] })
+    );
+    await expect(pinSession({ query })).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it("pins each session in one round trip and batches catalog metadata per side", async () => {
     const pg = new FakeDataPg();
     pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")]));
     pg.addTable("wt", usersTable([userRow("1", "a@x.com", "A")]));
 
     await computeDataDiff(pg, "base", "wt");
-    const pins = pg.sqlLog.filter((entry) => entry.sql.startsWith("SET "));
+    const pins = pg.sqlLog.filter((entry) => entry.sql.includes("; SET "));
     expect(pins).toHaveLength(2);
-    expect(pins[0].sql).toContain("; SET ");
-    // 3 catalog queries per side (tables, all columns, all PKs) — none per table.
+    // 4 catalog queries per side (tables, all columns, all PKs, JSON columns) — none per table.
     const catalog = pg.sqlLog.filter((entry) => entry.sql.startsWith("SELECT n.nspname AS schema"));
-    expect(catalog).toHaveLength(6);
+    expect(catalog).toHaveLength(8);
+  });
+});
+
+const AVATARS = { schema: "public", table: "avatars" };
+const AUDIT = { schema: "public", table: "audit_log" };
+
+/** Two databases with a table that differs, and one that only one of them has each. */
+function seededRows(): FakeDataPg {
+  const pg = new FakeDataPg();
+  const users = usersTable([]);
+  pg.addTable("base", { ...users, rows: ["1", "2", "3", "4"].map((id) => userRow(id, `${id}@x.com`, "A")) });
+  pg.addTable("wt", {
+    ...users,
+    columns: [...users.columns, "status"],
+    rows: [
+      { ...userRow("1", "1@x.com", "B"), status: "paid" },
+      { ...userRow("2", "new@x.com", "B"), status: null },
+      { ...userRow("9", "9@x.com", null), status: "open" },
+    ],
+  });
+  const avatars = ["1", "2"].map((id) => ({ id, url: `u${id}` }));
+  pg.addTable("wt", { columns: ["url", "id"], pk: ["id"], ref: AVATARS, rows: avatars });
+  pg.addTable("base", { columns: ["note"], pk: [], ref: AUDIT, rows: [{ note: "n1" }] });
+  return pg;
+}
+
+describe("listDifferingRows", () => {
+  const list = async (pg: PgConnector, limit: number, ref = REF) => {
+    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+    const entry = summary.tables.find((table) => tableKey(table.ref) === tableKey(ref)) as TableDataDiff;
+    return listDifferingRows(pg, "base", "wt", entry, { detail, limit });
+  };
+
+  it("lists the changed, the new and the lost rows, with the columns that differ and no values", async () => {
+    expect(await list(seededRows(), 10)).toEqual([
+      { change: "changed", columns: ["name"], pk: { id: "1" } },
+      { change: "changed", columns: ["email", "name"], pk: { id: "2" } },
+      { change: "added", columns: [], pk: { id: "9" } },
+      { change: "removed", columns: [], pk: { id: "3" } },
+      { change: "removed", columns: [], pk: { id: "4" } },
+    ]);
+    expect((await list(seededRows(), 1)).map(({ pk }) => pk.id)).toEqual(["1", "9", "3"]);
+  });
+
+  it("lists the rows of a table only one side has, when it has a key to tell them by", async () => {
+    expect(await list(seededRows(), 1, AVATARS)).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
+    expect(await list(seededRows(), 1, AUDIT)).toEqual([]);
+  });
+
+  it("lists none of a table whose rows could not be matched", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")], { pk: [] }));
+    pg.addTable("wt", usersTable([]));
+    expect(await list(pg, 10)).toEqual([]);
+  });
+
+  it("leaves out a row that was deleted since the comparison", async () => {
+    const pg = seededRows();
+    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+    const users = pg.dbs.get("wt")?.find(({ ref }) => ref.table === "users");
+    users?.rows.shift();
+    const entry = summary.tables.find(({ ref }) => ref.table === "users") as TableDataDiff;
+    const rows = await listDifferingRows(pg, "base", "wt", entry, { detail, limit: 10 });
+    expect(rows.filter(({ change }) => change === "changed").map(({ pk }) => pk.id)).toEqual(["2"]);
+  });
+
+  it("opens one session per database, and reads the changed rows a page at a time", async () => {
+    const pg = new FakeDataPg();
+    const ref = { schema: "public", table: "members" };
+    const rows = (role: string) => Array.from({ length: 250 }, (_, i) => ({ org: "1", role, user: String(i).padStart(3, "0") }));
+    pg.addTable("base", { columns: ["org", "user", "role"], pk: ["org", "user"], ref, rows: rows("x") });
+    pg.addTable("wt", { columns: ["org", "user", "role"], pk: ["org", "user"], ref, rows: rows("y") });
+    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+    const opened: string[] = [];
+    const counting: PgConnector = {
+      withClient: (database, fn) => {
+        opened.push(database);
+        return pg.withClient(database, fn);
+      },
+    };
+    pg.sqlLog = [];
+    expect(await listDifferingRows(counting, "base", "wt", summary.tables[0], { detail, limit: 1000 })).toHaveLength(250);
+    expect(opened).toEqual(["base", "wt"]);
+    expect(pg.sqlLog.filter(({ sql }) => sql.includes(" IN ("))).toHaveLength(6);
+    // The values have to read the same as in every other comparison.
+    expect(pg.sqlLog[0].sql).toContain("SET TimeZone = 'UTC'");
+  });
+});
+
+describe("readRow", () => {
+  const read = (pk: string[], ref = REF, pg: PgConnector = seededRows()) => readRow(pg, "base", "wt", ref, pk);
+
+  it("reads a row as each side has it, with every column that side has", async () => {
+    expect(await read(["1"])).toEqual({
+      pkColumns: ["id"],
+      row: {
+        base: { email: "1@x.com", name: "A" },
+        pk: { id: "1" },
+        worktree: { email: "1@x.com", name: "B", status: "paid" },
+      },
+    });
+    expect((await read(["9"])).row).toEqual({
+      base: null,
+      pk: { id: "9" },
+      worktree: { email: "9@x.com", name: null, status: "open" },
+    });
+    expect((await read(["2"], AVATARS)).row).toEqual({ base: null, pk: { id: "2" }, worktree: { url: "u2" } });
+  });
+
+  it("has none for a key that neither side has, or that is no key of this table", async () => {
+    expect(await read(["77"])).toEqual({ pkColumns: ["id"], row: null });
+    expect(await read(["1", "2"])).toEqual({ pkColumns: ["id"], row: null });
+    expect(await read(["1"], AUDIT)).toEqual({ pkColumns: [], row: null });
+    expect(await read(["1"], { schema: "public", table: "nope" })).toEqual({ pkColumns: [], row: null });
+  });
+
+  it("has no key to find rows by when the two sides have different ones", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", usersTable([]));
+    pg.addTable("wt", usersTable([], { pk: ["email"] }));
+    expect((await read(["1"], REF, pg)).pkColumns).toEqual([]);
+  });
+
+  it("takes a value that the key can't have for a row that is not there, and passes on any other failure", async () => {
+    const failing = (code: string): PgConnector =>
+      interceptQueries(seededRows(), (run, text, values) =>
+        text.includes(") IN (") ? Promise.reject(Object.assign(new Error("no such luck"), { code })) : run(text, values)
+      );
+    expect((await read(["abc"], REF, failing("22P02"))).row).toBeNull();
+    await expect(read(["1"], REF, failing("57014"))).rejects.toThrow("no such luck");
   });
 });
 
@@ -501,5 +693,8 @@ describe("fetchRowDiffPage", () => {
     const vanished = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [["99"], ["2"]] });
     expect(vanished.pksInPage).toBe(2);
     expect(vanished.rows).toHaveLength(1);
+    // Deleted on one side since: there is nothing left to compare it with.
+    const halfGone = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "changed", pks: [["1"], ["2"], ["3"]] });
+    expect(halfGone.rows.map((row) => row.pk)).toEqual([{ id: "1" }]);
   });
 });

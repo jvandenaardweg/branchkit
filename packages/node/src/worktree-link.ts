@@ -9,18 +9,21 @@ import { execFile } from "node:child_process";
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import {
   assignWorktreeDbs,
+  isRepoId,
   isWorktreeToken,
   type LinkContext,
   linkContextOf,
   matchWorktreeDb,
+  REPO_ID_FILE,
   type WorktreeDbMatch,
   type WorktreeIdentity,
   type WorktreeLink,
@@ -73,7 +76,7 @@ async function headBranch(worktreePath: string, gitDir: string): Promise<string 
 }
 
 /** The branch a rebase in progress will return to: git detaches HEAD meanwhile, but the work is still that branch's. */
-async function rebasingBranch(gitDir: string): Promise<string | null> {
+export async function rebasingBranch(gitDir: string): Promise<string | null> {
   for (const state of ["rebase-merge", "rebase-apply"]) {
     try {
       return branchOfRef((await readFile(join(gitDir, state, "head-name"), "utf8")).trim());
@@ -84,17 +87,30 @@ async function rebasingBranch(gitDir: string): Promise<string | null> {
   return null;
 }
 
-async function readToken(file: string): Promise<string | null> {
+async function readId(file: string, isId: (value: string) => boolean): Promise<string | null> {
   try {
     const value = (await readFile(file, "utf8")).trim();
-    return isWorktreeToken(value) ? value : null;
+    return isId(value) ? value : null;
   } catch {
     return null;
   }
 }
 
+const readToken = (file: string): Promise<string | null> => readId(file, isWorktreeToken);
+
+/**
+ * The clone whose shared git dir is `commonDir`, as a database's provenance has it: its id and where it is, since a
+ * copied repository has the same id. Null when it has none yet, or none that can be read.
+ */
+export async function readRepoId(commonDir: string): Promise<string | null> {
+  const id = await readId(join(commonDir, REPO_ID_FILE), isRepoId);
+  return id === null ? null : `${id}@${await realpath(commonDir)}`;
+}
+
 /** A worktree as far as linking goes, plus whether it is the primary checkout (which never gets a token). */
 export interface WorktreeIdentityInfo extends WorktreeIdentity {
+  /** The git dir all worktrees of the clone share. */
+  commonDir: string;
   isPrimary: boolean;
   /** Where the token is (or would be) stored. */
   tokenFile: string;
@@ -107,40 +123,63 @@ export async function readWorktreeIdentity(worktreePath: string): Promise<Worktr
   const isPrimary = location.gitDir === location.commonDir;
   return {
     branch: location.branch,
+    commonDir: location.commonDir,
     isPrimary,
     path: location.root,
+    repo: await readRepoId(location.commonDir),
     token: isPrimary ? null : await readToken(tokenFile),
     tokenFile,
   };
 }
 
-/** A fresh token: `wt_` + 12 base32 characters. */
-export function newWorktreeToken(): string {
+/** 12 random base32 characters. */
+function randomId(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-  return `wt_${[...randomBytes(12)].map((byte) => alphabet[byte % 32]).join("")}`;
+  return [...randomBytes(12)].map((byte) => alphabet[byte % 32]).join("");
+}
+
+/** A fresh token: `wt_` + 12 base32 characters. */
+export const newWorktreeToken = (): string => `wt_${randomId()}`;
+
+/** The id in `file`, writing `fresh` there first when there is none; null when it can be neither read nor written. */
+async function ensureId(file: string, fresh: string, isId: (value: string) => boolean): Promise<string | null> {
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    // `wx`: two hooks firing at once must not each write a different one.
+    await writeFile(file, `${fresh}\n`, { flag: "wx" });
+    return fresh;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      // An unwritable admin dir (a sandboxed agent): stay unlinked, fall back to the branch name.
+      return null;
+    }
+  }
+  // The process that made the file may still have to write to it.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const id = await readId(file, isId);
+    if (id !== null) {
+      return id;
+    }
+    await sleep(10);
+  }
+  return null;
 }
 
 /**
- * The identity with a token, writing one into the worktree's git admin directory when it
- * has none yet. The primary checkout is returned unchanged (token null): it works on base.
+ * The identity with a token and its clone's id, writing them into the git admin directories when there are
+ * none yet. The primary checkout is returned unchanged (token null): it works on base.
  */
 export async function ensureWorktreeToken(identity: WorktreeIdentityInfo): Promise<WorktreeIdentityInfo> {
-  if (identity.isPrimary || identity.token !== null) {
+  if (identity.isPrimary || (identity.token !== null && identity.repo)) {
     return identity;
   }
-  const token = newWorktreeToken();
-  try {
-    await mkdir(dirname(identity.tokenFile), { recursive: true });
-    // `wx`: two hooks firing at once must not each write a different token.
-    await writeFile(identity.tokenFile, `${token}\n`, { flag: "wx" });
+  const { commonDir, tokenFile } = identity;
+  const token = identity.token ?? (await ensureId(tokenFile, newWorktreeToken(), isWorktreeToken));
+  if (identity.repo) {
     return { ...identity, token };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      return { ...identity, token: await readToken(identity.tokenFile) };
-    }
-    // An unwritable admin dir (a sandboxed agent): stay unlinked, fall back to the branch name.
-    return identity;
   }
+  await ensureId(join(commonDir, REPO_ID_FILE), `repo_${randomId()}`, isRepoId);
+  return { ...identity, repo: await readRepoId(commonDir), token };
 }
 
 /** A live linked worktree as its git admin dir records it. */
@@ -243,7 +282,7 @@ export interface ResolveWorktreeDbOptions {
 
 /**
  * Resolve a worktree's database (see `matchWorktreeDb` for the order) and the link to
- * store on it. Writes the worktree's token file when it has none, so the next run finds
+ * store on it. Writes the worktree's token file (and the clone's id) when it has none, so the next run finds
  * the database by token even after a branch rename. One catalog query plus two git calls.
  */
 export async function resolveWorktreeDb(opts: ResolveWorktreeDbOptions): Promise<ResolvedWorktreeDb> {

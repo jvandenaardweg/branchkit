@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
  * The commands that change nothing or only add: an agent may run them without asking.
  * `run` is left out (it starts any command), and so is everything that drops or replaces data.
  */
-export const SAFE_COMMANDS = ["new", "use-base", "env", "check", "ls", "tree", "checkpoint ls"];
+export const SAFE_COMMANDS = ["new", "use-base", "env", "check", "diff", "ls", "tree", "checkpoint ls"];
 
 /**
  * Claude Code permission rules: each command exactly, bare and with `--json`. No wildcard: any

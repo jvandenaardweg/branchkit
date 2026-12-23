@@ -1,6 +1,6 @@
 /**
  * Bare `branchkit` on a terminal: the `tree` overview as a full-screen view you move
- * through and act on — copy a database's connection string, write it into its
+ * through and act on — compare a branch's database with the base, copy a connection string, write it into its
  * worktree's env file, fork, checkpoint, reset, restore, promote, pin and drop. Every action is
  * the same @branchkit/core operation the plain verbs run; this module only routes
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
@@ -10,9 +10,11 @@ import { constants, homedir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 
+import { tableKey } from "@branchkit/core/data-diff";
 import type { InjectionSettings } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
+import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
@@ -43,7 +45,9 @@ import {
   shareBaseAt,
 } from "./commands";
 import { buildContext, type CliContext } from "./context";
-import { diffLines, lostDataLine } from "./diff";
+import { compareWithBase } from "./diff";
+import { lostDataLine, overviewLines } from "./diff-lines";
+import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
 import {
   type Action,
@@ -61,7 +65,9 @@ import {
   failureText,
   foldActions,
   helpLines,
+  howFar,
   layoutFrame,
+  lineWidth,
   needsPgTools,
   type PromoteView,
   type Prompt,
@@ -72,7 +78,9 @@ import {
   touchedBy,
   updateLines,
 } from "./interactive-model";
+import { FRAME_MS, loadingLine, whileLoading } from "./loading";
 import type { ToolsIssue } from "./pg-tools";
+import { painter } from "./text-width";
 import { rowLabel, tableView, tilde, type TreeDb } from "./tree";
 import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "./update";
 import { VERSION } from "./version";
@@ -298,6 +306,9 @@ export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
   });
 }
 
+/** How many rows of each kind the comparison page lists per table. */
+const DIFF_ROWS = 500;
+
 /** An action running in the background. */
 interface Job {
   activity: Activity;
@@ -477,6 +488,34 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     }
   };
 
+  let loading = 0;
+  /**
+   * Keep the lines that say what is loading moving until `work` is over: also while that reports nothing. Or
+   * until `signal` gives it up, as Postgres can take long to come to an end then.
+   */
+  const moving = async <T>(work: Promise<T>, signal?: AbortSignal): Promise<T> => {
+    loading += 1;
+    ticker ??= setInterval(draw, FRAME_MS);
+    const givenUp = new Promise<never>((_, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+    try {
+      return await Promise.race([work, givenUp]);
+    } finally {
+      loading -= 1;
+      if (loading === 0) {
+        clearInterval(ticker);
+        ticker = undefined;
+      }
+    }
+  };
+
+  /** The context with an event sink of its own, so concurrent actions never mix up each other's steps. */
+  const reportingTo = (activity: Activity): CliContext => ({
+    ...context,
+    ctx: { ...context.ctx, onEvent: (event) => applyEvent(activity, event) },
+  });
+
   /** Run work in the background: the loop keeps taking keys while it works. */
   const background = (
     title: string,
@@ -491,14 +530,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       usesTools: holds.usesTools,
     };
     jobs.push(job);
-    // The spinner and the elapsed time move even while a step reports nothing.
-    ticker ??= setInterval(draw, 100);
-    // Its own event sink, so concurrent jobs never mix up each other's steps.
-    const onEvent: OnEvent = (event) => applyEvent(job.activity, event);
-    const own: CliContext = { ...context, ctx: { ...context.ctx, onEvent } };
     const finish = async (): Promise<void> => {
       try {
-        const done = await work(own);
+        const done = await work(reportingTo(job.activity));
         report({ kind: "status", text: done, tone: "ok" });
         await after();
       } catch (error) {
@@ -514,14 +548,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         await reload().catch(() => undefined);
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
-        if (jobs.length === 0) {
-          clearInterval(ticker);
-          ticker = undefined;
-        }
         draw();
       }
     };
-    job.done = finish();
+    job.done = moving(finish());
   };
 
   const start = (action: Action, db: TreeDb, input: string): void =>
@@ -591,16 +621,28 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     return key;
   };
 
+  /** Say on the status line that `what` goes on until `work` is over. */
+  const lookUp = <T>(what: string, work: Promise<T>): Promise<T> => {
+    const since = Date.now();
+    prompt = {
+      kind: "status",
+      get text() {
+        return loadingLine(what, since, Date.now());
+      },
+      tone: "loading",
+    };
+    draw();
+    return moving(work);
+  };
+
   /** v: show what a newer Branchkit brings, and install it on a yes. */
   const offerUpdate = async (): Promise<void> => {
-    prompt = { kind: "status", text: "looking up what changed…", tone: "info" };
-    draw();
     let release: Release;
     try {
       // Asked again: the version offered can be a day old, and so can its checksum.
-      release = await updates.latest();
+      release = await lookUp("look up what changed", updates.latest());
     } catch (error) {
-      prompt = { kind: "status", text: failureText(error, startActivity("", 0)), tone: "error" };
+      prompt = { kind: "status", text: failureText(error), tone: "error" };
       return;
     }
     const changes = plainNotes(release.notes);
@@ -630,26 +672,48 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
   };
 
+  const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
+
+  /** What a page shows while it compares a branch with the base, and the context that comparison reports to. */
+  const comparingPage = (db: TreeDb): { own: CliContext; page: PromoteView } => {
+    const activity = startActivity("", Date.now());
+    return {
+      own: reportingTo(activity),
+      page: {
+        get body() {
+          const line = loadingLine(howFar(activity), activity.startedAt, Date.now());
+          return [`→ compare ${db.name} with ${context.naming.baseDbName}`, painter(terminal.color)("cyan", line)];
+        },
+        notes: [],
+        prompt: hint("Press Esc to cancel."),
+      },
+    };
+  };
+
+  /** What a page shows for a branch that could not be `done`. */
+  const failedPage = (db: TreeDb, done: string, error: unknown): PromoteView => ({
+    body: [`${db.name} was not ${done}`],
+    notes: [...failureText(error).split("\n"), ""],
+    prompt: hint("Press any key to go back."),
+  });
+
   /** b: show what a promote changes and loses, and ask. Whether the answer was yes. */
   const confirmPromote = async (db: TreeDb): Promise<boolean> => {
-    const { baseDbName } = context.naming;
     const cancel = new AbortController();
-    const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
-    const comparing: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], notes: [], prompt: hint("Press Esc to cancel.") };
+    const { own, page: comparing } = comparingPage(db);
     let view = comparing;
-    void planPromote(context, db.name, db.path ?? "", { signal: cancel.signal })
+    void moving(planPromote(own, db.name, db.path ?? "", { signal: cancel.signal }), cancel.signal)
       .then(
         ({ diff, notes, question }) => {
           const lost = diff === null ? [] : [lostDataLine(diff, terminal.color)];
           view = {
-            body: diff === null ? [] : diffLines(diff, terminal.color),
+            body: diff === null ? [] : overviewLines(diff, terminal.color, lineWidth(terminal.columns()) - 1),
             notes: [...lost, ...notes],
             prompt: { kind: "confirm", question },
           };
         },
         (error: unknown) => {
-          const why = failureText(error, startActivity("", 0)).split("\n");
-          view = { body: [`${db.name} was not promoted`], notes: [...why, ""], prompt: hint("Press any key to go back.") };
+          view = failedPage(db, "promoted", error);
         }
       )
       .then(draw);
@@ -667,6 +731,66 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     return drawn.view.prompt.kind === "confirm" && key.name === "y";
   };
 
+  /** enter: what a branch's database and the base have that the other has not, to walk through until esc. */
+  const browseDiff = async (db: TreeDb): Promise<void> => {
+    const { connector } = context.ctx;
+    const cancel = new AbortController();
+    const { own, page: comparing } = comparingPage(db);
+    const state: { message: PromoteView; view: DiffView | null } = { message: comparing, view: null };
+    /** Read what the page now shows and has not read yet: the rows of a table that was opened, or the one row. */
+    const read = async (view: DiffView): Promise<void> => {
+      view.readingSince = Date.now();
+      const { row, table } = view;
+      const [base, name] = [view.diff.base, view.diff.name];
+      if (row !== null && table !== null) {
+        const values = await readRow(connector, base, name, table.ref, Object.values(row.pk)).then(
+          (found) => found.row ?? "This row is gone from both since they were compared.",
+          failureText
+        );
+        // Unless another row was opened meanwhile.
+        if (view.row === row) {
+          view.values = values;
+        }
+      } else if (table?.data !== undefined && !view.rows.has(tableKey(table.ref))) {
+        const listed = listDifferingRows(connector, base, name, table.data, { detail: view.detail, limit: DIFF_ROWS });
+        view.rows.set(tableKey(table.ref), await listed.catch(failureText));
+      }
+      draw();
+    };
+    void moving(compareWithBase(own, db.name, db.orphan ? null : db.path, { limit: DIFF_ROWS, signal: cancel.signal }), cancel.signal)
+      .then((compared) => {
+        state.view = openDiff(compared, tree.project);
+      })
+      .catch((error: unknown) => {
+        state.message = failedPage(db, "compared", error);
+      })
+      .then(draw);
+    for (;;) {
+      const key = await showPage(() => {
+        const [color, width, height] = [terminal.color, terminal.columns(), terminal.rows()];
+        if (state.view === null) {
+          return promoteLines(state.message, color, width, height);
+        }
+        const { lines, ...drawn } = diffPage(state.view, color, width, height, Date.now());
+        // Where the page really is: a scroll past the end stops there.
+        Object.assign(state.view, drawn);
+        return lines;
+      });
+      const { view } = state;
+      const change = view === null ? (isCancel(key) ? null : {}) : diffKey(view, key);
+      if (isQuit(key) || state.message !== comparing || change === null) {
+        break;
+      }
+      if (view !== null) {
+        Object.assign(view, change);
+        if (change.table || change.row) {
+          void moving(read(view));
+        }
+      }
+    }
+    cancel.abort();
+  };
+
   const run = async (action: Action, db: TreeDb): Promise<void> => {
     if (action.locked) {
       prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
@@ -674,6 +798,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     }
     if (toolsIssue && needsPgTools(action.id)) {
       prompt = { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" };
+      return;
+    }
+    if (action.id === "diff") {
+      prompt = null;
+      await browseDiff(db);
       return;
     }
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
@@ -737,8 +866,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       } else if (key.ctrl && key.name === "r") {
         // What other terminals, the desktop app or psql changed since this view last looked.
         // Not waited for: behind a running clone it takes as long as that does, and keys must keep working.
-        prompt = { kind: "status", text: "reloading…", tone: "info" };
-        void reload()
+        void lookUp("reload", reload())
           .then(
             () => report({ kind: "status", text: "reloaded", tone: "info" }),
             (error: unknown) =>
@@ -761,7 +889,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         move(rows.length - 1);
       } else if (key.name !== "resize") {
         const db = rows[selected];
-        const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === key.name);
+        const pressed = isEnter(key) ? "enter" : key.name;
+        const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === pressed);
         if (action?.id === "install-tools") {
           await install();
         } else if (action && db) {
@@ -794,8 +923,8 @@ export async function runInteractive(
     // A clone can't be stopped halfway, and until its last step the new database has no record of where it belongs.
     const clones = running.filter((job) => !job.usesTools);
     if (clones.length > 0) {
-      io.err(`finishing ${clones.map((job) => job.activity.title).join(", ")} (ctrl+c stops waiting)`);
-      await Promise.all(clones.map((job) => job.done));
+      const titles = clones.map((job) => job.activity.title).join(", ");
+      await whileLoading(io, `finishing ${titles} (ctrl+c stops waiting)`, () => Promise.all(clones.map((job) => job.done)));
     }
     await context.dispose();
   }

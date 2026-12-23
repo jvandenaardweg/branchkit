@@ -1,8 +1,6 @@
 import { startCopy } from "./copy";
-import { startHero } from "./hero-picture";
-import { startAgents, startClose, startComparison } from "./pictures";
-import { $, $$, attempt, createStage } from "./scenes";
-import type { Stage } from "./scenes";
+import { $, $$, attempt } from "./stage";
+import type { Stage } from "./stage";
 
 /** The top bar offers the prompt once the hero's own buttons have scrolled away. */
 function startHeader({ signal }: Stage) {
@@ -24,39 +22,100 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-function startPause({ reduced, signal, wake }: Stage) {
-  const root = document.documentElement;
-  const buttons = $$("[data-motion]");
-  for (const button of buttons) {
-    button.style.display = reduced ? "none" : "";
-    button.addEventListener(
-      "click",
-      () => {
-        const paused = root.classList.toggle("paused");
-        for (const other of buttons) {
-          other.setAttribute("aria-label", paused ? "Play motion" : "Pause motion");
-        }
-        wake();
-      },
-      { signal }
-    );
+/** Something starts once a part of it is a little way up the screen, so nobody misses the start. */
+const IN_VIEW = { rootMargin: "-20% 0px -12%", threshold: 0.2 };
+const isInView = (entry: IntersectionObserverEntry) => entry.intersectionRatio >= IN_VIEW.threshold;
+
+/** Every picture plays once. home.css has the motion. */
+export function startPictures({ reduced, signal }: Stage) {
+  if (reduced) {
+    return;
   }
-  signal.addEventListener("abort", () => root.classList.remove("paused"));
+  const watcher = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (isInView(entry)) {
+        entry.target.classList.add("in");
+        entry.target.classList.remove("waits");
+        watcher.unobserve(entry.target);
+      }
+    }
+  }, IN_VIEW);
+  document.documentElement.classList.add("plays");
+  for (const picture of $$(".pic, .term")) {
+    watcher.observe(picture);
+  }
+  // Another answer to the agent's question: its pictures play again, and the lines don't wait for the question. The library has no question.
+  const agents = document.querySelector("#agents");
+  agents?.addEventListener(
+    "change",
+    () => {
+      agents.classList.add("answered");
+      for (const picture of $$(".pic", agents)) {
+        picture.classList.remove("in");
+        watcher.observe(picture);
+      }
+    },
+    { signal }
+  );
+  signal.addEventListener("abort", () => watcher.disconnect());
+}
+
+/** The demo goes through its moments once, until the visitor picks one. The green edge of a moment is its clock. */
+function startDemo({ reduced, signal }: Stage) {
+  const demo = $("#demo");
+  const shots = $$(".shot", demo);
+  const moments = $$(".moment", demo);
+  const terminal = $(".panel", demo);
+  const show = (picked: number) => {
+    for (const [i, moment] of moments.entries()) {
+      moment.setAttribute("aria-pressed", String(i === picked));
+      shots[i].classList.toggle("on", i === picked);
+    }
+  };
+  for (const [i, moment] of moments.entries()) {
+    const pick = () => {
+      demo.classList.add("in");
+      demo.classList.remove("auto");
+      show(i);
+      // On a phone it is above the moments, and often off the screen.
+      terminal.scrollIntoView({ block: "nearest" });
+    };
+    moment.addEventListener("click", pick, { signal });
+  }
+  if (reduced) {
+    return;
+  }
+  demo.addEventListener(
+    "animationend",
+    ({ animationName, target }) => {
+      if (animationName !== "edge") {
+        return;
+      }
+      const next = moments.indexOf(target as HTMLElement) + 1;
+      if (next === moments.length) {
+        demo.classList.remove("auto");
+      }
+      show(next % moments.length);
+    },
+    { signal }
+  );
+  const watcher = new IntersectionObserver(([entry]) => {
+    if (isInView(entry)) {
+      demo.classList.add("in", "auto");
+      watcher.disconnect();
+    }
+  }, IN_VIEW);
+  watcher.observe(demo);
+  signal.addEventListener("abort", () => watcher.disconnect());
 }
 
 /** Brings the static page to life. Returns how to stop it. */
 export function startHome() {
   const controller = new AbortController();
-  const stage = createStage(controller.signal);
-  let makeRoom: ReturnType<typeof startHero> = () => {};
-  attempt("hero", () => {
-    makeRoom = startHero(stage);
-  });
-  attempt("close", () => startClose(stage));
-  attempt("comparison", () => startComparison(stage));
-  attempt("agents", () => startAgents(stage));
-  attempt("copy", () => startCopy(stage, (el) => makeRoom(el)));
+  const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
+  attempt("pictures", () => startPictures(stage));
+  attempt("demo", () => startDemo(stage));
+  attempt("copy", () => startCopy(stage));
   attempt("header", () => startHeader(stage));
-  attempt("pause", () => startPause(stage));
   return () => controller.abort();
 }

@@ -53,6 +53,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
   worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
   never map a worktree to a database by `devDbNameForBranch` alone.
+- `orphans.ts` — `judgeOrphans`, which databases may be dropped together without a look at each (the CLI's
+  `cleanup`): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
+  In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
@@ -66,6 +69,9 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `data-diff.ts` — exact data diff of a worktree DB vs the current base (per-table
   fingerprint short-circuit + PK-matched row buckets), powering the pre-promote review
   in the app and CLI. Advisory only — it never gates promote.
+- `table-rows.ts` — the rows behind that diff's counts: which ones and in which columns, or one row as each side has it.
+- `schema-diff.ts` — the schema of a worktree DB vs the current base (columns, constraints,
+  indexes, enums), read from the catalogs of both; the CLI's `diff`. Never writes DDL.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
 - `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
   (migrate + injection command) use on cancel/timeout.
