@@ -1550,6 +1550,38 @@ describe("a clone with a snapshotSync", () => {
     await createWorktreeDb(ctx, "app_dev_wt_x");
     expect(pg.sqlLog).toContain('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev";');
   });
+
+  it("shares the files from Postgres 18 on, and copies them where the file system can't", async () => {
+    const copy = 'CREATE DATABASE "app_dev_wt_x" TEMPLATE "app_snap" STRATEGY FILE_COPY;';
+    const disconnect = expect.stringMatching(/^SELECT pg_terminate_backend.*'app_snap'/);
+    const last = (pg: FakePg): string[] =>
+      pg.sqlLog.slice(pg.sqlLog.indexOf("SET file_copy_method = 'clone';"), pg.sqlLog.lastIndexOf(copy) + 1);
+
+    const shared = setup();
+    shared.pg.serverVersionNum = 180_000;
+    await createWorktreeDb(shared.ctx, "app_dev_wt_x");
+    expect(last(shared.pg)).toEqual(["SET file_copy_method = 'clone';", disconnect, copy]);
+
+    const copied = setup();
+    copied.pg.serverVersionNum = 180_000;
+    copied.pg.failClone = true;
+    await createWorktreeDb(copied.ctx, "app_dev_wt_x");
+    expect(last(copied.pg)).toEqual([
+      "SET file_copy_method = 'clone';",
+      disconnect,
+      copy,
+      "SET file_copy_method = 'copy';",
+      disconnect,
+      copy,
+    ]);
+
+    // Trying the other way would only wait for the client once more.
+    const inUse = setup();
+    inUse.pg.serverVersionNum = 180_000;
+    inUse.pg.failTemplateDbs.add("app_snap");
+    await expect(createWorktreeDb(inUse.ctx, "app_dev_wt_x")).rejects.toThrow(/being accessed/);
+    expect(inUse.pg.sqlLog.filter((sql) => sql === copy)).toHaveLength(1);
+  });
 });
 
 describe("syncSnapshotBeforeClone edge cases", () => {

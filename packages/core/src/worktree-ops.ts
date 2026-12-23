@@ -269,20 +269,42 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await ctx.connector.withClient("postgres", async (client) => {
-    const option = await fileCopyOption(client);
-    await client.query(disconnectClientsSql(fromDb));
-    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${option};`);
+    await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
   });
 }
 
 /**
- * Makes `CREATE DATABASE … TEMPLATE` copy files instead of pages through the WAL, the default
+ * `CREATE DATABASE … TEMPLATE` that copies files instead of pages through the WAL, the default
  * since Postgres 15: seconds instead of up to a minute at 5 GB, and no slower for a small
  * database. Older versions always copy files and don't know the option.
+ *
+ * Postgres 18 and later can also let the copy share the files until either side changes them, on
+ * a file system that can (APFS, XFS, Btrfs): that takes no time and no space. Where it can't,
+ * Postgres refuses, and the files are copied after all. `first` runs right before each attempt.
  */
-async function fileCopyOption(client: SqlClient): Promise<string> {
+async function createFromTemplate(client: SqlClient, fromDb: string, toDb: string, first?: string): Promise<void> {
   const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num");
-  return Number(rows[0]?.server_version_num) >= 150_000 ? " STRATEGY FILE_COPY" : "";
+  const version = Number(rows[0]?.server_version_num);
+  const create = async (): Promise<void> => {
+    if (first !== undefined) {
+      await client.query(first);
+    }
+    await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${version >= 150_000 ? " STRATEGY FILE_COPY" : ""};`);
+  };
+  if (version < 180_000) {
+    return create();
+  }
+  try {
+    await client.query("SET file_copy_method = 'clone';");
+    await create();
+  } catch (error) {
+    await client.query("SET file_copy_method = 'copy';");
+    // A client in the way (55006) has nothing to do with how the files are copied.
+    if ((error as { code?: unknown } | null)?.code === "55006") {
+      throw error;
+    }
+    await create();
+  }
 }
 
 /** Whether anyone is connected to `dbName`. Half a second's patience: our own last connection may still be closing. */
@@ -314,7 +336,7 @@ async function cloneViaTemplateIfIdle(ctx: WorktreeOpsContext, fromDb: string, t
       return false;
     }
     try {
-      await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${await fileCopyOption(client)};`);
+      await createFromTemplate(client, fromDb, toDb);
       return true;
     } catch (error) {
       // A client connected just now, the role does not own `fromDb`, its collation version changed, …
