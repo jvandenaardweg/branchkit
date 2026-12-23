@@ -243,10 +243,10 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 760px) {
   body { font-size: 16.5px; }
   .hero-in { padding-block: 52px; } .lede { margin-top: 18px; font-size: 17px; }
-  .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; font-size: 17px; } .lead { padding-inline: 20px; } .lead p { margin-top: 18px; } .lead .over { margin: 0 0 12px; font-size: 14px; }
+  .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; padding-inline: 12px; font-size: 17px; } .lead { padding-inline: 20px; } .lead p { margin-top: 18px; padding: 0; } .lead .over { margin: 0 0 12px; font-size: 14px; }
   .body { padding-bottom: 92px; }
   .demo .panel { padding: 34px 16px; } .window { padding: 56px 14px 18px; font-size: 13.5px; } .moment { padding: 22px 20px 24px; }
-  .beside { padding-top: 96px; } .beside > div { padding: 28px 20px 24px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
+  .beside { margin-top: -1px; padding-top: 0; } .beside > div { padding: 28px 20px 24px; } .beside > div:first-child { padding: 70px 20px 36px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
   .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
   .term li { grid-template-columns: 1fr auto; padding: 14px 0; min-height: 0; } .term i { grid-area: 1 / 2; } .term li span { grid-row: 2; font-size: 14.5px; }
   .card > div { padding: 24px 20px; } .row { column-gap: 24px; padding-inline: 20px; }
@@ -266,6 +266,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
 @media (max-width: 480px) { .sec-head br { display: none; } }
+/* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
+@media (max-width: 384px) { .window { font-size: 13px; } }
+@media (max-width: 370px) { .demo.in .on .typed { animation: fade .25s calc(var(--at) + .25s) both; } }
 @media (max-width: 379px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } .card h3 { font-size: 15px; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {

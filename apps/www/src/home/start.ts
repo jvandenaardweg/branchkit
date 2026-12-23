@@ -22,8 +22,8 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-/** A picture starts when it reaches the middle of the screen, however tall it is. */
-const MIDDLE = { rootMargin: "-20% 0px -30%" };
+/** Something starts once its top is a little way up the screen, so nobody stops at a picture that is in view but empty. */
+const IN_VIEW = { rootMargin: "-20% 0px -12%" };
 
 /** Every picture plays once. home.css has the motion. */
 export function startPictures({ reduced, signal }: Stage) {
@@ -37,7 +37,7 @@ export function startPictures({ reduced, signal }: Stage) {
         watcher.unobserve(target);
       }
     }
-  }, MIDDLE);
+  }, IN_VIEW);
   document.documentElement.classList.add("plays");
   for (const picture of $$(".pic:not(.in), .term")) {
     watcher.observe(picture);
@@ -50,6 +50,7 @@ function startDemo({ reduced, signal }: Stage) {
   const demo = $("#demo");
   const shots = $$(".shot", demo);
   const moments = $$(".moment", demo);
+  const terminal = $(".panel", demo);
   const show = (picked: number) => {
     for (const [i, moment] of moments.entries()) {
       moment.setAttribute("aria-pressed", String(i === picked));
@@ -61,6 +62,8 @@ function startDemo({ reduced, signal }: Stage) {
       demo.classList.add("in");
       demo.classList.remove("auto");
       show(i);
+      // On a phone it is above the moments, and often off the screen.
+      terminal.scrollIntoView({ block: "nearest" });
     };
     moment.addEventListener("click", pick, { signal });
   }
@@ -86,7 +89,7 @@ function startDemo({ reduced, signal }: Stage) {
       demo.classList.add("in", "auto");
       watcher.disconnect();
     }
-  }, MIDDLE);
+  }, IN_VIEW);
   watcher.observe(demo);
   signal.addEventListener("abort", () => watcher.disconnect());
 }
