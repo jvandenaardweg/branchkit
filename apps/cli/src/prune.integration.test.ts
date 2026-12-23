@@ -155,6 +155,7 @@ suite("prune against a real Postgres", () => {
         checkpoints: ["before"],
         clonedAt: expect.any(String),
         name: "shop_dev_old",
+        renamedFrom: null,
         sizeBytes: expect.any(Number),
         worktreePath: old,
       },

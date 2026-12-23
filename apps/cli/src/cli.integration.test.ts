@@ -523,6 +523,7 @@ suite("standalone CLI against a real Postgres", () => {
       database: FEATURE_DB,
       from: NAMING.snapshotDbName,
       migrations: null,
+      settings: [],
       state: "own",
       worktree: feature,
     });

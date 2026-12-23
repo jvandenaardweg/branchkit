@@ -246,6 +246,29 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
   });
 
+  it("leaves the database of a renamed branch alone when a new branch with the old name loses its worktree", async () => {
+    const { deps, pg } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+    });
+    const { linkState } = deps;
+    const localBranches = new Map([
+      ["feature/foo", []],
+      ["feature/login", ["br_aaaaaaaaaaaa"]],
+    ]);
+    deps.linkState = async (path) => {
+      const state = await linkState(path);
+      return { ...state, context: { ...state.context, localBranches } };
+    };
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreeBranch: "feature/foo", worktreeBranchId: "br_aaaaaaaaaaaa" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
   it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
     // git lists the canonical path; the hook hands us a symlink to the same directory.
     const real = await realpath(await tmpWorktree());

@@ -154,13 +154,15 @@ describe("worktreeDataDiff", () => {
     const controller = new AbortController();
     const doomed = worktreeDataDiff(d, "/repo/wt-feature", { signal: controller.signal });
     await vi.waitFor(() => expect(compute).toHaveBeenCalledTimes(1));
+    // Listened to from the start: it settles while the rejoin below is still asking git.
+    const cancelled = expect(doomed).rejects.toThrow(/cancelled/);
     controller.abort(); // lone waiter leaves — the run is doomed but still in flight
 
     // The rejoin must start a FRESH compute instead of inheriting the cancellation.
     const rejoined = await worktreeDataDiff(d, "/repo/wt-feature");
     expect(rejoined.summary).toBe(SUMMARY);
     expect(compute).toHaveBeenCalledTimes(2);
-    await expect(doomed).rejects.toThrow(/cancelled/);
+    await cancelled;
     // The doomed run settling afterwards must not have evicted the fresh state:
     // the fresh result was cached and is served without a third compute.
     expect((await worktreeDataDiff(d, "/repo/wt-feature")).fromCache).toBe(true);

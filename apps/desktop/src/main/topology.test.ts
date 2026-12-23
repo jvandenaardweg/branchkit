@@ -161,7 +161,13 @@ describe("buildTopology", () => {
       deps({
         adapter: new FakeAdapter({}, {}),
         databases,
-        listLocalBranches: () => Promise.resolve(new Set(["feat/x", "feat-x"])),
+        listLocalBranches: () =>
+          Promise.resolve(
+            new Map([
+              ["feat/x", []],
+              ["feat-x", []],
+            ])
+          ),
         worktrees,
       })
     );

@@ -9,8 +9,11 @@
  * git together with the worktree; the database's provenance comment carries the same
  * token. The admin directory's NAME is not used — git reuses it after a removal.
  *
+ * Without its worktree a database is its branch's, which has an id for the same reason (see branch-id.ts).
+ *
  * Pure: the git and catalog reads live in `@branchkit/node/worktree-link`.
  */
+import { branchById, branchNow, type LocalBranches } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { RefusalError } from "./errors";
 import { devDbNameForBranch, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
@@ -40,6 +43,8 @@ export function isRepoId(value: string): boolean {
 export interface WorktreeIdentity {
   /** Checked-out branch, or the one being rebased; null on any other detached HEAD. */
   branch: string | null;
+  /** The primary checkout, which works on the base. */
+  isPrimary?: boolean;
   /** The worktree's root directory. */
   path: string;
   /** The id of the clone it belongs to; null or absent when none was written yet. */
@@ -51,15 +56,20 @@ export interface WorktreeIdentity {
 /** The provenance fields that link a database to its worktree. */
 export interface WorktreeLink {
   worktreeBranch?: string;
+  worktreeBranchId?: string;
   worktreePath: string;
   worktreeRepo?: string;
   worktreeToken: string;
 }
 
-export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }): WorktreeLink {
+/** `branchId`: the id its branch carries, when it has one. */
+export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }, branchId?: string): WorktreeLink {
   const link: WorktreeLink = { worktreePath: identity.path, worktreeToken: identity.token };
   if (identity.branch !== null) {
     link.worktreeBranch = identity.branch;
+    if (branchId) {
+      link.worktreeBranchId = branchId;
+    }
   }
   if (identity.repo) {
     link.worktreeRepo = identity.repo;
@@ -82,12 +92,19 @@ export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined
   return meta.worktreeRepo !== undefined && meta.worktreeRepo === link.worktreeRepo ? link.worktreeRepo : SEVERAL_REPOS;
 }
 
+/** What to record of `link` on a database with `meta`. An id that is not known now is kept while the branch is the same. */
+export function recordedLink(meta: DbMeta, link: WorktreeLink): WorktreeLink {
+  const known = meta.worktreeBranch === link.worktreeBranch ? meta.worktreeBranchId : undefined;
+  return { ...link, worktreeBranchId: link.worktreeBranchId ?? known, worktreeRepo: linkedRepo(meta, link) };
+}
+
 /** Whether `meta` already carries exactly this link. */
 export function hasWorktreeLink(meta: DbMeta, link: WorktreeLink): boolean {
   return (
     meta.worktreeToken === link.worktreeToken &&
     meta.worktreePath === link.worktreePath &&
     meta.worktreeBranch === link.worktreeBranch &&
+    (link.worktreeBranchId === undefined || meta.worktreeBranchId === link.worktreeBranchId) &&
     meta.worktreeRepo === linkedRepo(meta, link)
   );
 }
@@ -136,8 +153,13 @@ export type WorktreeDbMatch =
       /** The branch it was linked under, when the worktree's branch was renamed since. */
       renamedFrom: string | null;
     }
-  /** An existing database found by its derived name that no live worktree holds: link it. */
-  | { dbName: string; kind: "adopted" }
+  /** An existing database that no live worktree holds, found by its branch's id or its derived name: link it. */
+  | {
+      dbName: string;
+      kind: "adopted";
+      /** What the branch was called when the database was linked, when its id says that it was renamed since. */
+      renamedFrom?: string;
+    }
   /** Nothing exists yet: create this name. */
   | { dbName: string; kind: "new" };
 
@@ -147,10 +169,10 @@ export interface LinkContext {
   liveWorktrees: ReadonlyMap<string, string | null>;
   /**
    * The repo's local branches. A linked database is followed after its recorded branch
-   * disappeared (a rename) but not while that branch still exists (a switch to another
-   * branch). Undefined: unknown — every linked database is followed.
+   * disappeared (a rename) but not while that branch still exists, under whatever name its id
+   * says (a switch to another branch). Undefined: unknown — every linked database is followed.
    */
-  localBranches?: ReadonlySet<string>;
+  localBranches?: LocalBranches;
 }
 
 /**
@@ -159,14 +181,14 @@ export interface LinkContext {
  * is detached (a bisect, a checked-out commit).
  */
 function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
-  const recorded = db.meta.worktreeBranch;
-  return (
-    branch === null ||
-    recorded === undefined ||
-    recorded === branch ||
-    context.localBranches === undefined ||
-    !context.localBranches.has(recorded)
-  );
+  const own = branchNow(db.meta, context.localBranches);
+  return branch === null || own === undefined || own === branch || !context.localBranches?.has(own);
+}
+
+/** The database that belongs to `branch` by the id it carries: the one linked under its current name, else one from before a rename. */
+export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBranches?: LocalBranches): DbWithMeta | undefined {
+  const own = dbs.filter((db) => branchById(db.meta, localBranches) === branch);
+  return own.find((db) => db.meta.worktreeBranch === branch) ?? own[0];
 }
 
 /**
@@ -176,13 +198,15 @@ function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext
  *    first, else one whose recorded branch was renamed away (a branch switch is not a
  *    rename: the old branch keeps its database). Detached with the databases of several
  *    branches, it is refused: picking one could drop or reset the wrong branch's;
- * 2. the name derived from the branch (or, detached, from the worktree directory) when that
- *    database is unlinked, or linked to a worktree that is gone or no longer on it — it is
- *    adopted;
+ * 2. the database that is the branch's by its id, whatever its name (never in the primary
+ *    checkout, which works on the base), else the one with the name derived from the branch
+ *    (or, detached, from the worktree directory) — adopted when it is unlinked, or linked to a
+ *    worktree that is gone or no longer on it;
  * 3. that same name, new.
  *
- * A derived name that ANOTHER live worktree still holds is refused for a branch (a slug
- * collision, as before) and replaced by the token name for a detached worktree.
+ * A database that ANOTHER live worktree still holds, or that is another existing branch's by
+ * its id, is refused for a branch (a slug collision, or the old name of a renamed branch) and
+ * replaced by the token name for a detached worktree.
  *
  * `branchOverride` (the desktop CLI's `--branch`) names the database explicitly and skips
  * the token lookup.
@@ -195,16 +219,23 @@ export function matchWorktreeDb(
   branchOverride?: string
 ): WorktreeDbMatch {
   const { token } = identity;
+  const { localBranches } = context;
+  const byId =
+    branchOverride === undefined && identity.branch !== null && !identity.isPrimary
+      ? dbOfBranch(identity.branch, dbs, localBranches)
+      : undefined;
   if (branchOverride === undefined && token !== null) {
     const linked = dbs.filter((db) => db.meta.worktreeToken === token);
-    const current = linked.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch);
+    const onBranch = linked.filter((db) => (branchNow(db.meta, localBranches) ?? null) === identity.branch);
+    const current = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch) ?? onBranch[0];
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
       throw new RefusalError(
         `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`
       );
     }
-    const followed = current ?? linked.find((db) => followsLink(db, identity.branch, context));
+    // What the id says goes before the guess that a branch which is gone was renamed to this one.
+    const followed = current ?? (byId ? undefined : linked.find((db) => followsLink(db, identity.branch, context)));
     if (followed) {
       const was = followed.meta.worktreeBranch;
       const renamedFrom = was !== undefined && identity.branch !== null && was !== identity.branch ? was : null;
@@ -212,11 +243,12 @@ export function matchWorktreeDb(
     }
   }
   const branch = branchOverride ?? identity.branch;
-  const dbName = branch === null ? detachedDbNameFor(identity.path, token, cfg) : devDbNameForBranch(branch, cfg);
-  const existing = dbs.find((db) => db.name === dbName);
+  const derived = branch === null ? detachedDbNameFor(identity.path, token, cfg) : devDbNameForBranch(branch, cfg);
+  const existing = byId ?? dbs.find((db) => db.name === derived);
   if (!existing) {
-    return { dbName, kind: "new" };
+    return { dbName: derived, kind: "new" };
   }
+  const dbName = existing.name;
   const holder = existing.meta.worktreeToken;
   const held =
     branchOverride === undefined &&
@@ -224,16 +256,22 @@ export function matchWorktreeDb(
     holder !== token &&
     context.liveWorktrees.has(holder) &&
     followsLink(existing, context.liveWorktrees.get(holder) ?? null, context);
-  if (!held) {
-    return { dbName, kind: "adopted" };
+  const recorded = existing.meta.worktreeBranch;
+  const owner = branchOverride === undefined ? branchById(existing.meta, localBranches) : undefined;
+  const isOthers = owner !== undefined && owner !== branch;
+  if (!(held || isOthers)) {
+    return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
   if (branch === null && token !== null) {
     const fallback = tokenDbNameFor(token, cfg);
     return { dbName: fallback, kind: dbs.some((db) => db.name === fallback) ? "adopted" : "new" };
   }
-  const owner = existing.meta.worktreeBranch ?? "another branch";
+  if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
+    const before = owner === recorded ? "" : `, which was called ${recorded} before`;
+    throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`);
+  }
   throw new RefusalError(
-    `refusing to use "${dbName}": it belongs to the worktree at ${existing.meta.worktreePath ?? "?"} (${owner}), whose branch derives the same name — rename this branch`
+    `refusing to use "${dbName}": it belongs to the worktree at ${existing.meta.worktreePath ?? "?"} (${recorded ?? "another branch"}), whose branch derives the same name — rename this branch`
   );
 }
 
@@ -243,7 +281,7 @@ export interface ListedWorktree extends WorktreeIdentity {
 }
 
 /** The {@link LinkContext} of a worktree listing (plus the repo's local branches, when known). */
-export function linkContextOf(worktrees: readonly ListedWorktree[], localBranches?: ReadonlySet<string>): LinkContext {
+export function linkContextOf(worktrees: readonly ListedWorktree[], localBranches?: LocalBranches): LinkContext {
   const liveWorktrees = new Map(worktrees.flatMap((w) => (w.token === null ? [] : [[w.token, w.branch] as const])));
   return localBranches === undefined ? { liveWorktrees } : { liveWorktrees, localBranches };
 }
@@ -258,7 +296,7 @@ export function assignWorktreeDbs<W extends ListedWorktree>(
   worktrees: readonly W[],
   dbs: readonly DbWithMeta[],
   cfg: NamingConfig,
-  localBranches?: ReadonlySet<string>
+  localBranches?: LocalBranches
 ): Map<string, W> {
   const context = linkContextOf(worktrees, localBranches);
   const byDb = new Map<string, W>();

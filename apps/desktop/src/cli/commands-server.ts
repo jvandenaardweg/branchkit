@@ -118,7 +118,11 @@ async function computeOrphans(args: ServerCommandArgs, deps: CommandDeps): Promi
   const cli = await contextFor(deps, startDir, records[0]?.path, args);
   const [dbs, { context }] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
   const branches = records.map((record) => record.branch).filter((branch): branch is string => branch !== null);
-  const links = { liveTokens: new Set(context.liveWorktrees.keys()), metas: dbs.map((db) => [db.name, db.meta] as const) };
+  const links = {
+    liveTokens: new Set(context.liveWorktrees.keys()),
+    localBranches: context.localBranches,
+    metas: dbs.map((db) => [db.name, db.meta] as const),
+  };
   return {
     cli,
     orphans: findOrphanDbNames(

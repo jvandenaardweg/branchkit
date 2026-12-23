@@ -1,4 +1,5 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import type { LocalBranches } from "@branchkit/core/branch-id";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
@@ -47,7 +48,7 @@ export interface TopologyDeps {
   /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
-  listLocalBranches?: () => Promise<Set<string> | undefined>;
+  listLocalBranches?: () => Promise<LocalBranches | undefined>;
   naming: NamingConfig;
   /** Read a file's content on a git ref (for hash-based adapters reading a committed migration journal). */
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
@@ -250,7 +251,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     databases.map((db) => db.name),
     claimedBranches,
     deps.naming,
-    { liveTokens, metas: metas.map((db) => [db.name, db.meta] as const) }
+    { liveTokens, localBranches, metas: metas.map((db) => [db.name, db.meta] as const) }
   ).map((name) => {
     const db = byName.get(name) as CatalogDb;
     return {

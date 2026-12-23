@@ -6,6 +6,7 @@
  *
  * Pure: the git side is `@branchkit/node/worktree-records`.
  */
+import type { LocalBranches } from "./branch-id";
 import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase, findOrphanDbNames, type NamingConfig } from "./worktree-naming";
 
@@ -50,6 +51,8 @@ export interface OrphanInput {
   dbs: readonly DbWithMeta[];
   /** What is still in the folder a database's worktree had, by database; nothing for one whose folder is empty or reused. */
   folders: ReadonlyMap<string, "clone" | "unreadable">;
+  /** The clone's branches: a worktree on a renamed one claims the database it had before. */
+  localBranches: LocalBranches;
   naming: NamingConfig;
   /** The clone, as a database's `worktreeRepo` has it; null when it has no id yet. */
   repo: string | null;
@@ -57,8 +60,12 @@ export interface OrphanInput {
   worktrees: readonly WorktreeRecord[];
 }
 
-/** The databases none of `worktrees` claims, by its link or by the name it would get. */
-function unclaimed(dbs: readonly DbWithMeta[], worktrees: readonly WorktreeRecord[], naming: NamingConfig): Set<string> {
+/** The databases none of `worktrees` claims, by its link, by its branch's id or by the name it would get. */
+function unclaimed(
+  dbs: readonly DbWithMeta[],
+  worktrees: readonly WorktreeRecord[],
+  { localBranches, naming }: Pick<OrphanInput, "localBranches" | "naming">
+): Set<string> {
   const assigned = assignWorktreeDbs(worktrees, dbs, naming);
   const orphans = findOrphanDbNames(
     dbs.map((db) => db.name),
@@ -66,6 +73,7 @@ function unclaimed(dbs: readonly DbWithMeta[], worktrees: readonly WorktreeRecor
     naming,
     {
       liveTokens: new Set(worktrees.flatMap((worktree) => (worktree.token === null ? [] : [worktree.token]))),
+      localBranches,
       metas: dbs.map((db) => [db.name, db.meta] as const),
     }
   );
@@ -109,13 +117,13 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     dbs,
     // The primary checkout works on the base, whatever its branch.
     worktrees.filter((worktree) => worktree.folder === "there" && !worktree.isMain),
-    naming
+    input
   );
-  const unrecorded = unclaimed(dbs, worktrees, naming);
+  const unrecorded = unclaimed(dbs, worktrees, input);
   // Git still has a record of a worktree with this link, or on this branch.
   const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
     worktrees.find((worktree) => worktree.token !== null && worktree.token === db.meta.worktreeToken) ??
-    worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], naming).has(db.name));
+    worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], input).has(db.name));
 
   const judge = (db: DbWithMeta): Omit<SkippedDb, "db"> | null => {
     const { protectedAt, worktreePath, worktreeRepo, worktreeToken } = db.meta;
