@@ -363,6 +363,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       // What `run` and `env` refuse to go on without, `status` just says.
       expect(await status()).toMatchObject({ branch: "choice", database: null, state: "undecided" });
+      expect((await cli("checkpoint", "ls", "--worktree", choice)).json).toEqual({ checkpoints: [], database: null });
       const shared = await cli("use-base", "--worktree", choice);
       expect(shared.code, shared.err.join("\n")).toBe(0);
       expect(shared.json.database).toBe("e2e_app");

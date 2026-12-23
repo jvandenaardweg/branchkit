@@ -166,7 +166,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
     the backup; `diff` is null when the comparison failed.
   - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
-    `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`.
+    `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
   - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none.
   - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`.
   - `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:

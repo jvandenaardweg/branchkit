@@ -58,7 +58,9 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
         : dbName === null
           ? noCheckpoints(naming)
           : `no checkpoints of ${dbName}`;
-    print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database: dbName }, human);
+    // A name that a database of its own would get is not that of a database.
+    const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;
+    print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database }, human);
   });
 }
 
