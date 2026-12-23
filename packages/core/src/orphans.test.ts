@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DbMeta } from "./db-meta";
 import { judgeOrphans, type OrphanInput, type WorktreeRecord } from "./orphans";
-import type { DbWithMeta } from "./worktree-link";
+import { type DbWithMeta, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase } from "./worktree-naming";
 
 const naming = defaultNamingForBase("shop_development");
@@ -32,7 +32,7 @@ const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
   name: `shop_dev_${branch}`,
 });
 
-function judge(dbs: DbWithMeta[], input: Partial<OrphanInput<DbWithMeta>> = {}): { orphans: string[]; skipped: string[] } {
+function judge(dbs: DbWithMeta[], input: Partial<OrphanInput> = {}): { orphans: string[]; skipped: string[] } {
   const { orphans, skipped } = judgeOrphans({
     connected: new Set(),
     dbs,
@@ -99,6 +99,7 @@ describe("judgeOrphans", () => {
     const old = db("old", "a");
 
     expect(judge([db("old", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" })]).skipped).toEqual(["shop_dev_old clone /code/old"]);
+    expect(judge([db("old", "a", { worktreeRepo: SEVERAL_REPOS })]).skipped).toEqual(["shop_dev_old clone"]);
     expect(judge([old], { repo: null }).skipped).toEqual(["shop_dev_old clone /code/old"]);
     expect(judge([db("old", "a", { worktreeRepo: undefined })]).skipped).toEqual(["shop_dev_old older"]);
     expect(judge([old], { folders: new Map([[old.name, "clone"]]) }).skipped).toEqual(["shop_dev_old clone /code/old"]);
@@ -130,6 +131,13 @@ describe("judgeOrphans", () => {
     // A branch of this project that is called tools/dev/x.
     const ours = { ...tools, meta: { ...tools.meta, clonedFrom: "shop_snapshot" } };
     expect(judge([{ meta: {}, name: "shop_dev_tools" }, ours]).orphans).toEqual(["shop_dev_tools_dev_x"]);
+  });
+
+  it("skips one whose branch the primary checkout is on now", () => {
+    expect(judge([db("old", "a")], { worktrees: [{ ...main, branch: "old" }] })).toEqual({
+      orphans: [],
+      skipped: ["shop_dev_old primary /code/shop"],
+    });
   });
 
   it("skips a pinned one and one that is in use", () => {

@@ -335,8 +335,23 @@ describe("linkWorktreeDb", () => {
     expect(pg.comments.get("app_dev_wt_x")).toEqual({
       protectedAt: "2026-01-01T00:00:00.000Z",
       worktreePath: "/w/feat",
+      worktreeRepo: LINK.worktreeRepo,
       worktreeToken: LINK.worktreeToken,
     });
+  });
+
+  it("remembers that a worktree of another clone had the database, also when it is replaced", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_snap");
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+    const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
+
+    await linkWorktreeDb(ctx, "app_dev_wt_x", other);
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...other, worktreeRepo: "several" });
+    await createWorktreeDb(ctx, "app_dev_wt_x", other);
+    expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
   });
 });
 

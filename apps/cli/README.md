@@ -41,7 +41,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `cleanup` | List the branch databases whose worktree is gone, and drop them with their checkpoints after a yes. `--dry-run` only lists them. | yes |
+| `cleanup [database…]` | List the branch databases whose worktree is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
@@ -279,14 +279,19 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 ```
 
 - It only drops a database that was made for a worktree of this clone, which git no longer has. It leaves alone,
-  and says why, one that is pinned, in use, or made in another clone of the repo.
+  and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
+  the main checkout is on now.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
+  After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
+- Name databases to drop only those: `branchkit cleanup shop_dev_old_search`.
 - After a worktree's folder is deleted by hand, git still has a record of it: run `git worktree prune` first.
   If you moved the folder instead, `git worktree repair` in it brings the worktree back.
 - A fork of a dropped database is a full copy, so it stays.
-- It looks again right before each drop, and skips a database that changed since you saw the list. When one
-  drop fails, it goes on with the others, names the one that failed and exits 1.
-- To drop one that it leaves alone, select it in `branchkit` and press `d`.
+- It looks again right before each drop, and skips a database that changed since you saw the list. It never
+  disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
+  with the others, names the one that failed and exits 1.
+- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
+  (a pinned one first needs `p`).
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit

@@ -15,18 +15,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { Orphan, Skipped } from "./cleanup";
 import type { Io } from "./commands";
-import { parsePgMajor } from "./pg-tools";
 import { runCli } from "./program";
-
-function systemPgMajor(): number | null {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    execFileSync("sh", ["-c", "command -v pg_restore"], { stdio: "ignore" });
-    return parsePgMajor(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }));
-  } catch {
-    return null;
-  }
-}
+import { systemPgMajor } from "./testing/system-pg";
 
 interface Result {
   dropped: Array<{ checkpoints: string[]; name: string }>;
@@ -179,6 +169,7 @@ suite("cleanup against a real Postgres", () => {
 
     const done = await cli(["cleanup", "--worktree", repo], () => Promise.resolve(true));
     expect(done).toMatchObject({ code: 0, out: "dropped 1 database and 1 checkpoint\n  shop_dev_old with checkpoints: before" });
+    expect(done.err).toMatch(/\n→ drop 1 database and 1 checkpoint$/);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
     expect(await sql("SELECT 1 FROM pg_database WHERE datname IN ('shop_development', 'shop_snapshot')")).toHaveLength(2);
     expect((await cli(["cleanup", "--yes", "--worktree", repo])).out).toBe("nothing to clean up: no branch database has lost its worktree");
@@ -232,6 +223,45 @@ suite("cleanup against a real Postgres", () => {
     expect((await cleanup("--yes")).dropped.map(({ name }) => name)).toEqual(["shop_dev_busy", "shop_dev_deleted"]);
   }, 120_000);
 
+  it("leaves alone what a worktree of another clone uses too, or a new one on the same branch", async () => {
+    // Two clones on one base, each with a worktree on the same branch: one database.
+    await worktree("shared");
+    const clone = join(tmp, "clone");
+    execFileSync("git", ["clone", "-q", repo, clone]);
+    writeFileSync(join(clone, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+    const theirs = join(tmp, "theirs");
+    git(clone, "worktree", "add", "-q", "-b", "shared", theirs);
+    await ok("env", "--worktree", theirs);
+    git(clone, "worktree", "remove", "--force", theirs);
+    const inClone = await cli(["cleanup", "--yes", "--json", "--worktree", clone]);
+    expect((JSON.parse(inClone.out) as Result).skipped).toEqual([
+      { message: "another clone of the repo may use it too", name: "shop_dev_shared", reason: "clone" },
+    ]);
+
+    // A new worktree goes on with what a removed one left, and then leaves the branch.
+    removeWorktree(await worktree("reused"));
+    const next = join(tmp, "next");
+    git(repo, "worktree", "add", "-q", next, "reused");
+    await ok("env", "--worktree", next);
+    git(next, "switch", "-q", "--detach");
+    expect(await cleanup("--yes")).toMatchObject({ dropped: [], orphans: [] });
+    expect(await branchDbs()).toEqual(["shop_dev_reused", "shop_dev_shared"]);
+  }, 90_000);
+
+  it("drops only the databases that are named", async () => {
+    for (const branch of ["a", "b"]) {
+      removeWorktree(await worktree(branch));
+    }
+    await worktree("c");
+
+    const result = await cleanup("shop_dev_a", "shop_dev_c", "shop_dev_typo", "--yes");
+
+    expect(result.orphans.map(({ name }) => name)).toEqual(["shop_dev_a"]);
+    expect(result.dropped).toEqual([{ checkpoints: [], name: "shop_dev_a" }]);
+    expect(reasons(result.skipped)).toEqual({ shop_dev_c: "claimed", shop_dev_typo: "missing" });
+    expect(await branchDbs()).toEqual(["shop_dev_b", "shop_dev_c"]);
+  }, 60_000);
+
   it("drops nothing in a repo that is not the databases' own, while their worktrees are there", async () => {
     await worktree("feature");
     const unrelated = join(tmp, "unrelated");
@@ -277,9 +307,9 @@ suite("cleanup against a real Postgres", () => {
       "  shop_dev_still",
       "",
       "Left alone:",
-      "  shop_dev_gone   something else dropped it already",
+      "  shop_dev_gone   there is no branch database with this name",
       "  shop_dev_saved  it changed after it was listed",
-      "  shop_dev_taken  a worktree uses it now",
+      "  shop_dev_taken  a worktree uses it",
     ]);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_saved_late", "shop_dev_saved", "shop_dev_taken"]);
   }, 90_000);

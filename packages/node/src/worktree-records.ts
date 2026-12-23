@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import type { WorktreeRecord } from "@branchkit/core/orphans";
 import { isWorktreeToken, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
@@ -34,14 +34,14 @@ async function readAdminDir(adminDir: string): Promise<{ branch: string | null; 
   const pointer = gitdir?.trim() ?? "";
   return {
     branch: await rebasingBranch(adminDir),
-    path: pointer === "" ? adminDir : dirname(isAbsolute(pointer) ? pointer : resolve(adminDir, pointer)),
+    path: pointer === "" ? adminDir : dirname(resolve(adminDir, pointer)),
     token: token !== null && isWorktreeToken(token.trim()) ? token.trim() : null,
   };
 }
 
 /**
  * Every worktree the clone at `repoDir` has a record of, the primary checkout first, and the clone's id. Throws
- * when any can't be read.
+ * when a record can't be read. An id that can't be is null: then no database is this clone's.
  */
 export async function listWorktreeRecords(repoDir: string): Promise<{ repo: string | null; worktrees: WorktreeRecord[] }> {
   const [listed, commonDir] = await Promise.all([readPorcelainWorktrees(repoDir), gitCommonDir(repoDir)]);

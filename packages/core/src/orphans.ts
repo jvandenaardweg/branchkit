@@ -6,7 +6,7 @@
  *
  * Pure: the git side is `@branchkit/node/worktree-records`.
  */
-import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree } from "./worktree-link";
+import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase, findOrphanDbNames, type NamingConfig } from "./worktree-naming";
 
 /** A worktree git has a record of, whether or not its folder is there. */
@@ -18,13 +18,15 @@ export interface WorktreeRecord extends ListedWorktree {
 export type SkipReason =
   /** Its worktree is locked, and its folder is not there now: on a disk that is not mounted, for one. */
   | "absent"
-  /** It was made in another clone of the repo, whose worktrees git doesn't list here; or in a copy of this one. */
+  /** It was made or used in another clone of the repo, or a copy of this one, whose worktrees git doesn't list here. */
   | "clone"
   /** Something has it open. */
   | "in-use"
-  /** Made by a version that did not record the clone yet. */
+  /** The clone it was made in is not recorded: a version before that made it. */
   | "older"
   | "pinned"
+  /** The primary checkout is on its branch: whoever moved the work there may still want its data. */
+  | "primary"
   /** It belongs to a project whose names start like this one's. */
   | "project"
   /** Its worktree's folder is gone, but git still has the record: deleted by hand, or moved. */
@@ -34,22 +36,22 @@ export type SkipReason =
   /** There is still something where its worktree was, and git can't read it. */
   | "unreadable";
 
-export interface SkippedDb<D extends DbWithMeta> {
-  db: D;
-  /** The worktree's path, or (`project`) the other base; null when the reason says it all. */
+export interface SkippedDb {
+  db: DbWithMeta;
+  /** The worktree's path, or (`project`) the other base; null when the reason says it all, or nothing more is known. */
   detail: string | null;
   reason: SkipReason;
 }
 
-export interface OrphanInput<D extends DbWithMeta> {
+export interface OrphanInput {
   /** Databases a client is connected to, or to something that is dropped along with them. */
   connected: ReadonlySet<string>;
   /** Every database with the project's dev prefix. */
-  dbs: readonly D[];
+  dbs: readonly DbWithMeta[];
   /** What is still in the folder a database's worktree had, by database; nothing for one whose folder is empty or reused. */
   folders: ReadonlyMap<string, "clone" | "unreadable">;
   naming: NamingConfig;
-  /** The clone's id; null when it has none yet. */
+  /** The clone, as a database's `worktreeRepo` has it; null when it has no id yet. */
   repo: string | null;
   /** Every worktree the clone has a record of. */
   worktrees: readonly WorktreeRecord[];
@@ -99,22 +101,23 @@ function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], naming: Nami
 }
 
 /** Split the databases that no worktree of the repo uses into the ones to drop and the ones to leave alone. */
-export function judgeOrphans<D extends DbWithMeta>(input: OrphanInput<D>): { orphans: D[]; skipped: Array<SkippedDb<D>> } {
+export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipped: SkippedDb[] } {
   const { connected, folders, naming, repo, worktrees } = input;
   // A shadow database goes with its parent.
   const dbs = input.dbs.filter((db) => db.meta.shadowOf === undefined);
   const unused = unclaimed(
     dbs,
-    worktrees.filter((worktree) => worktree.folder === "there"),
+    // The primary checkout works on the base, whatever its branch.
+    worktrees.filter((worktree) => worktree.folder === "there" && !worktree.isMain),
     naming
   );
   const unrecorded = unclaimed(dbs, worktrees, naming);
   // Git still has a record of a worktree with this link, or on this branch.
-  const holderOf = (db: D): WorktreeRecord | undefined =>
+  const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
     worktrees.find((worktree) => worktree.token !== null && worktree.token === db.meta.worktreeToken) ??
-    worktrees.find((worktree) => worktree.folder !== "there" && !unclaimed([db], [worktree], naming).has(db.name));
+    worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], naming).has(db.name));
 
-  const judge = (db: D): Omit<SkippedDb<D>, "db"> | null => {
+  const judge = (db: DbWithMeta): Omit<SkippedDb, "db"> | null => {
     const { protectedAt, worktreePath, worktreeRepo, worktreeToken } = db.meta;
     const project = otherProjectOf(db, dbs, naming);
     if (project !== null) {
@@ -127,11 +130,12 @@ export function judgeOrphans<D extends DbWithMeta>(input: OrphanInput<D>): { orp
       return { detail: null, reason: "older" };
     }
     if (worktreeRepo !== repo) {
-      return { detail: worktreePath, reason: "clone" };
+      return { detail: worktreeRepo === SEVERAL_REPOS ? null : worktreePath, reason: "clone" };
     }
     if (!unrecorded.has(db.name)) {
       const holder = holderOf(db);
-      return { detail: holder?.path ?? worktreePath, reason: holder?.folder === "absent" ? "absent" : "unpruned" };
+      const reason = holder?.isMain ? "primary" : holder?.folder === "absent" ? "absent" : "unpruned";
+      return { detail: holder?.path ?? worktreePath, reason };
     }
     const folder = folders.get(db.name);
     if (folder !== undefined) {
@@ -143,8 +147,8 @@ export function judgeOrphans<D extends DbWithMeta>(input: OrphanInput<D>): { orp
     return connected.has(db.name) ? { detail: null, reason: "in-use" } : null;
   };
 
-  const orphans: D[] = [];
-  const skipped: Array<SkippedDb<D>> = [];
+  const orphans: DbWithMeta[] = [];
+  const skipped: SkippedDb[] = [];
   for (const db of dbs) {
     if (unused.has(db.name)) {
       const verdict = judge(db);

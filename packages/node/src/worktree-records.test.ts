@@ -1,5 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -50,8 +61,7 @@ describe("listWorktreeRecords", () => {
 
     const { repo: id, worktrees: records } = await listWorktreeRecords(repo);
 
-    expect(id).toMatch(/^repo_[a-z2-7]{12}$/);
-
+    expect(id).toMatch(/^repo_[a-z2-7]{12}@.+\/repo\/\.git$/);
     expect(records[0]).toEqual({ branch: "main", folder: "there", isMain: true, path: repo, token: null });
     expect(Object.fromEntries(records.slice(1).map(({ branch, folder, token }) => [branch, [folder, token]]))).toEqual({
       deleted: ["gone", deleted.token],
@@ -124,6 +134,21 @@ describe("listWorktreeRecords", () => {
     chmodSync(tokenFile, 0o600);
     writeFileSync(tokenFile, "x\n");
     expect((await listWorktreeRecords(repo)).worktrees[1]).toMatchObject({ branch: "feature", token: null });
+  });
+});
+
+describe("the id of a copied repository", () => {
+  it("is another one, although the file with it was copied too", async () => {
+    await addWorktree(repo, "feature");
+    const copy = join(dir, "copy");
+    cpSync(repo, copy, { recursive: true });
+
+    const [original, copied] = await Promise.all([listWorktreeRecords(repo), listWorktreeRecords(copy)]);
+
+    expect(readFileSync(join(copy, ".git", "branchkit-repo-id"), "utf8")).toBe(
+      readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8")
+    );
+    expect(copied.repo).not.toBe(original.repo);
   });
 });
 

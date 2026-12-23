@@ -21,11 +21,19 @@ export const WORKTREE_TOKEN_FILE = "branchkit-id";
 /** File name of the clone's own id, in the git directory all its worktrees share. */
 export const REPO_ID_FILE = "branchkit-repo-id";
 
+/** What a database's `worktreeRepo` says when worktrees of several clones have used it: no clone can call it its own. */
+export const SEVERAL_REPOS = "several";
+
 const TOKEN_PATTERN = /^wt_[a-z0-9]{12}$/;
 
 /** Whether `value` has the shape of a worktree token (anything else in the file is ignored). */
 export function isWorktreeToken(value: string): boolean {
   return TOKEN_PATTERN.test(value);
+}
+
+/** Whether `value` has the shape of the id in a clone's {@link REPO_ID_FILE}. */
+export function isRepoId(value: string): boolean {
+  return /^repo_[a-z0-9]{12}$/.test(value);
 }
 
 /** What a worktree is, as far as linking goes. */
@@ -59,13 +67,28 @@ export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }):
   return link;
 }
 
+/**
+ * The `worktreeRepo` of a database with `meta` once `link` is recorded on it. A clone doesn't see the worktrees of
+ * another one, so it takes over a database of the same branch name without knowing that it is in use there.
+ */
+export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined {
+  if (meta.worktreeRepo === SEVERAL_REPOS) {
+    return SEVERAL_REPOS;
+  }
+  if (meta.worktreeToken === undefined || meta.worktreeToken === link.worktreeToken) {
+    return link.worktreeRepo ?? meta.worktreeRepo;
+  }
+  // From another worktree: of this clone, or it can't be told.
+  return meta.worktreeRepo !== undefined && meta.worktreeRepo === link.worktreeRepo ? link.worktreeRepo : SEVERAL_REPOS;
+}
+
 /** Whether `meta` already carries exactly this link. */
 export function hasWorktreeLink(meta: DbMeta, link: WorktreeLink): boolean {
   return (
     meta.worktreeToken === link.worktreeToken &&
     meta.worktreePath === link.worktreePath &&
     meta.worktreeBranch === link.worktreeBranch &&
-    (link.worktreeRepo === undefined || meta.worktreeRepo === link.worktreeRepo)
+    meta.worktreeRepo === linkedRepo(meta, link)
   );
 }
 

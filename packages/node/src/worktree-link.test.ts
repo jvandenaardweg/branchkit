@@ -128,7 +128,7 @@ describe("resolveWorktreeDb", () => {
       worktreeRepo: created.identity.repo,
       worktreeToken: created.identity.token,
     });
-    expect(readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8").trim()).toBe(created.identity.repo);
+    expect(created.identity.repo).toBe(`${readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8").trim()}@${join(repo, ".git")}`);
     expect(readFileSync(created.identity.tokenFile, "utf8").trim()).toBe(created.identity.token);
 
     git(wt, "branch", "-m", "jordy/eng-42");
@@ -211,6 +211,17 @@ describe("link robustness", () => {
     } finally {
       chmodSync(adminDir, 0o700);
     }
+  });
+
+  it("waits for the id that another process is still writing", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
+    const file = join(repo, ".git", "branchkit-repo-id");
+    writeFileSync(file, "");
+    const linked = ensureWorktreeToken(await readWorktreeIdentity(wt));
+    setTimeout(() => writeFileSync(file, "repo_aaaaaaaaaaaa\n"), 15);
+
+    expect((await linked).repo).toBe(`repo_aaaaaaaaaaaa@${join(repo, ".git")}`);
   });
 
   it("reads live worktrees and their branches, with relative gitdir paths too", async () => {

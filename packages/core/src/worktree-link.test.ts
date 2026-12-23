@@ -9,7 +9,9 @@ import {
   detachedDbNameFor,
   hasWorktreeLink,
   isWorktreeToken,
+  linkedRepo,
   matchWorktreeDb,
+  SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
 } from "./worktree-link";
@@ -61,6 +63,24 @@ describe("worktreeLinkFor / hasWorktreeLink", () => {
     expect(withRepo).toEqual({ ...link, worktreeRepo: "repo_aaaaaaaaaaaa" });
     expect(hasWorktreeLink(link, withRepo)).toBe(false);
     expect(hasWorktreeLink(withRepo, link)).toBe(true);
+    // Also for good, instead of written again on every run.
+    expect(hasWorktreeLink({ ...withRepo, worktreeRepo: SEVERAL_REPOS }, withRepo)).toBe(true);
+  });
+
+  it("keeps a database one clone's only while no other one can have used it", () => {
+    const link = (repo: string | undefined, token = T1) => ({ worktreePath: "/w/x", worktreeRepo: repo, worktreeToken: token });
+    // New, made by hand, or this worktree's since before the clone was recorded.
+    expect(linkedRepo({}, link("a"))).toBe("a");
+    expect(linkedRepo(link(undefined), link("a"))).toBe("a");
+    // The repo was moved. When its id can't be read, what is known stays.
+    expect(linkedRepo(link("a"), link("b"))).toBe("b");
+    expect(linkedRepo(link("a"), link(undefined))).toBe("a");
+    // What another worktree left.
+    expect(linkedRepo(link("a", T2), link("a"))).toBe("a");
+    expect(linkedRepo(link("b", T2), link("a"))).toBe(SEVERAL_REPOS);
+    expect(linkedRepo(link(undefined, T2), link("a"))).toBe(SEVERAL_REPOS);
+    expect(linkedRepo(link(undefined, T2), link(undefined))).toBe(SEVERAL_REPOS);
+    expect(linkedRepo(link(SEVERAL_REPOS), link("a"))).toBe(SEVERAL_REPOS);
   });
 });
 

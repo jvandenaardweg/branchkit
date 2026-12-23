@@ -11,6 +11,7 @@ import {
   type CheckpointInfo,
   dropCheckpoint,
   dropWorktreeDb,
+  isObjectInUse,
   listCheckpoints,
   listWorktreeDbsWithMeta,
 } from "@branchkit/core/worktree-ops";
@@ -43,8 +44,8 @@ export interface Orphan {
 export interface Skipped {
   message: string;
   name: string;
-  /** `changed`, `claimed` and `dropped`: what happened to it while the question was open. */
-  reason: SkipReason | "changed" | "claimed" | "dropped";
+  /** `changed`: while the question was open; `claimed`: a worktree has it; `missing`: there is no such branch database. */
+  reason: SkipReason | "changed" | "claimed" | "missing";
 }
 
 interface Found {
@@ -59,10 +60,11 @@ function skipMessage(reason: SkipReason, detail: string | null, clients: string[
   const where = tilde(detail ?? "", home);
   return {
     absent: `its worktree ${where} is locked, and its folder is not there now`,
-    clone: `made for a worktree of another clone: ${where}`,
+    clone: detail === null ? "another clone of the repo may use it too" : `made for a worktree of another clone: ${where}`,
     "in-use": `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`,
-    older: "made by an older Branchkit, which did not record the clone it is for",
+    older: "nothing records which clone it was made in, as with an older Branchkit",
     pinned: "pinned",
+    primary: `the main checkout is on its branch: ${where}`,
     project: `belongs to another project, whose base is ${where}`,
     unlinked: "nothing records which worktree it was made for",
     unpruned: `the folder of its worktree is gone, but git still lists it: ${where}. If you deleted it, run \`git worktree prune\` first`,
@@ -82,8 +84,10 @@ async function look(context: CliContext): Promise<Found> {
   const tokens = new Set(worktrees.map((worktree) => worktree.token));
   const folders = new Map<string, "clone" | "unreadable">();
   for (const { meta, name } of dbs) {
-    if (meta.worktreePath !== undefined && meta.worktreeToken !== undefined && !tokens.has(meta.worktreeToken)) {
-      const still = await worktreeStillAt(meta.worktreePath, meta.worktreeToken);
+    const { worktreePath, worktreeRepo, worktreeToken } = meta;
+    // One of another clone is left alone whatever is there.
+    if (worktreePath !== undefined && worktreeToken !== undefined && worktreeRepo === repo && !tokens.has(worktreeToken)) {
+      const still = await worktreeStillAt(worktreePath, worktreeToken);
       if (still !== null) {
         folders.set(name, still);
       }
@@ -94,20 +98,22 @@ async function look(context: CliContext): Promise<Found> {
     ...checkpoints.map(({ dbName, of }) => [dbName, of] as const),
     ...dbs.flatMap(({ meta, name }) => (meta.shadowOf === undefined ? [] : [[name, meta.shadowOf] as const])),
   ]);
-  const clients = backends.map(({ application, database }) => {
+  const clients = new Map<string, string[]>();
+  for (const { application, database } of backends) {
     const parent = parents.get(database);
-    return { database: parent ?? database, name: `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}` };
-  });
-  const connected = new Set(clients.map((client) => client.database));
-  const { orphans, skipped } = judgeOrphans({ connected, dbs, folders, naming: context.naming, repo, worktrees });
+    const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
+    clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
+  }
+  const { orphans, skipped } = judgeOrphans({ connected: new Set(clients.keys()), dbs, folders, naming: context.naming, repo, worktrees });
   return {
     checkpoints,
     names: new Set(dbs.map((db) => db.name)),
     orphans,
-    skipped: skipped.map(({ db, detail, reason }) => {
-      const names = clients.filter((client) => client.database === db.name).map((client) => client.name);
-      return { message: skipMessage(reason, detail, names, homedir()), name: db.name, reason };
-    }),
+    skipped: skipped.map(({ db, detail, reason }) => ({
+      message: skipMessage(reason, detail, clients.get(db.name) ?? [], homedir()),
+      name: db.name,
+      reason,
+    })),
   };
 }
 
@@ -117,22 +123,32 @@ const checkpointsOf = (found: Found, name: string): CheckpointInfo[] => found.ch
 const fingerprint = (found: Found, db: DbWithMeta): string =>
   JSON.stringify([db.meta, checkpointsOf(found, db.name).map((checkpoint) => [checkpoint.name, checkpoint.savedAt])]);
 
+/** Why the database called `name` is not one to drop. */
+const whyNot = (found: Found, name: string): Skipped =>
+  found.skipped.find((other) => other.name === name) ??
+  (found.names.has(name)
+    ? { message: "a worktree uses it", name, reason: "claimed" }
+    : { message: "there is no branch database with this name", name, reason: "missing" });
+
+/** `found` for only the databases called `names`; all of it without any. */
+function onlyNamed(found: Found, names: string[]): Found {
+  if (names.length === 0) {
+    return found;
+  }
+  const orphans = found.orphans.filter((db) => names.includes(db.name));
+  const others = [...new Set(names)].filter((name) => !orphans.some((db) => db.name === name));
+  return { ...found, orphans, skipped: others.map((name) => whyNot(found, name)) };
+}
+
 /** Why `db`, shown as in `before`, is no longer one to drop; null when it still is. */
 function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null {
-  const { name } = db;
-  const current = now.orphans.find((orphan) => orphan.name === name);
-  if (current !== undefined) {
-    return fingerprint(before, db) === fingerprint(now, current)
-      ? null
-      : { message: "it changed after it was listed", name, reason: "changed" };
+  const current = now.orphans.find((orphan) => orphan.name === db.name);
+  if (current === undefined) {
+    return whyNot(now, db.name);
   }
-  const skipped = now.skipped.find((other) => other.name === name);
-  if (skipped !== undefined) {
-    return skipped;
-  }
-  return now.names.has(name)
-    ? { message: "a worktree uses it now", name, reason: "claimed" }
-    : { message: "something else dropped it already", name, reason: "dropped" };
+  return fingerprint(before, db) === fingerprint(now, current)
+    ? null
+    : { message: "it changed after it was listed", name: db.name, reason: "changed" };
 }
 
 const describeOrphans = (orphans: Orphan[], home: string, now: number): string[] =>
@@ -154,18 +170,19 @@ const describeSkipped = (skipped: Skipped[]): string[] =>
   skipped.length === 0 ? [] : ["", "Left alone:", table(skipped.map(({ message, name }) => [`  ${escaped(name)}`, escaped(message)]))];
 
 /** `2 databases and 1 checkpoint`. */
-const count = (databases: number, checkpoints: number): string =>
-  `${plural(databases, "database")}${checkpoints === 0 ? "" : ` and ${plural(checkpoints, "checkpoint")}`}`;
-
-/** Postgres's code for a database that has clients. */
-const OBJECT_IN_USE = "55006";
+function count(dbs: Array<{ checkpoints: string[] }>): string {
+  const checkpoints = dbs.flatMap((db) => db.checkpoints).length;
+  return `${plural(dbs.length, "database")}${checkpoints === 0 ? "" : ` and ${plural(checkpoints, "checkpoint")}`}`;
+}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } = {}): Promise<void> {
+/** Drops all it finds, or only the databases called `names`: so that a yes to an earlier list is not one to what came after it. */
+export function runCleanup(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
-    const [found, localBranches] = await Promise.all([look(context), listLocalBranches(context.mainWorktreeRoot)]);
+    const [all, localBranches] = await Promise.all([look(context), listLocalBranches(context.mainWorktreeRoot)]);
+    const found = onlyNamed(all, names);
     const orphans = await Promise.all(
       found.orphans.map(async ({ meta, name }): Promise<Orphan> => ({
         branch: meta.worktreeBranch ?? null,
@@ -190,42 +207,39 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
     for (const line of [...listing, ""]) {
       io.err(line);
     }
-    const total = count(
-      orphans.length,
-      orphans.reduce((sum, orphan) => sum + orphan.checkpoints.length, 0)
-    );
-    if (!(await confirmed(globals, io, `This DROPS ${total}. There is no backup of them.`))) {
+    if (!(await confirmed(globals, io, `This DROPS ${count(orphans)}. There is no backup of them.`))) {
       return;
     }
 
     const dropped: Array<{ checkpoints: string[]; name: string }> = [];
     const failed: Array<{ error: string; name: string }> = [];
-    const skipped = [...found.skipped];
+    /** Left alone after the yes. */
+    const late: Skipped[] = [];
     let current = "";
-    io.err(`→ drop ${total}`);
+    io.err(`→ drop ${count(orphans)}`);
     io.loading?.(() => current);
     for (const [index, db] of found.orphans.entries()) {
       current = `${index + 1} of ${orphans.length}: ${escaped(db.name)}`;
       try {
         const change = changedSince(found, db, await look(context));
         if (change !== null) {
-          skipped.push(change);
+          late.push(change);
           continue;
         }
         // Not forced: when something connected just now, or this role can't see that it did, Postgres refuses.
         await dropWorktreeDb(ctx, db.name, { force: false });
       } catch (error) {
-        if ((error as { code?: unknown }).code === OBJECT_IN_USE) {
-          skipped.push({ message: "something is connected to it", name: db.name, reason: "in-use" });
-          continue;
+        if (isObjectInUse(error)) {
+          late.push({ message: "something is connected to it", name: db.name, reason: "in-use" });
+        } else {
+          failed.push({ error: messageOf(error), name: db.name });
         }
-        failed.push({ error: messageOf(error), name: db.name });
         continue;
       }
       const checkpoints: string[] = [];
       for (const checkpoint of checkpointsOf(found, db.name)) {
         try {
-          await dropCheckpoint(ctx, db.name, checkpoint.name);
+          await dropCheckpoint(ctx, db.name, checkpoint.name, { force: false });
           checkpoints.push(checkpoint.name);
         } catch (error) {
           failed.push({ error: messageOf(error), name: checkpoint.dbName });
@@ -235,12 +249,8 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
     }
     io.loading?.(null);
 
-    const late = skipped.slice(found.skipped.length);
     const human = [
-      `dropped ${count(
-        dropped.length,
-        dropped.reduce((sum, db) => sum + db.checkpoints.length, 0)
-      )}`,
+      `dropped ${count(dropped)}`,
       ...dropped.map(
         ({ checkpoints, name }) =>
           `  ${escaped(name)}${checkpoints.length === 0 ? "" : ` with checkpoints: ${escaped(checkpoints.join(", "))}`}`
@@ -249,7 +259,7 @@ export function runCleanup(globals: Globals, io: Io, opts: { dryRun?: boolean } 
       ...describeSkipped(late),
       ...(failed.length === 0 ? [] : ["", "Not dropped:", table(failed.map(({ error, name }) => [`  ${escaped(name)}`, escaped(error)]))]),
     ];
-    print(globals, io, { dropped, failed, orphans, skipped }, human.join("\n"));
+    print(globals, io, { dropped, failed, orphans, skipped: [...found.skipped, ...late] }, human.join("\n"));
     if (failed.length > 0) {
       throw new Error(`${plural(failed.length, "database")} could not be dropped`);
     }

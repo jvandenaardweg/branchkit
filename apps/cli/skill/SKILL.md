@@ -89,8 +89,9 @@ this worktree's database. It is not a merge: rows only the base has are gone fro
 without a backup, also those of other sessions. So ask the user first, every time:
 
 1. `branchkit cleanup --dry-run --json` lists them and changes nothing.
-2. Show the user `orphans` (name, branch, checkpoints), and wait for a yes. When they want to keep one, don't run it.
-3. `branchkit cleanup --yes --json`, then report `dropped` and `failed`. `skipped` says why the others were left alone.
+2. Show the user `orphans` (name, branch, checkpoints), and ask which ones may go.
+3. `branchkit cleanup <name>... --yes --json` with exactly the names they agreed to: without names it also drops what
+   became an orphan since. Then report `dropped` and `failed`. `skipped` says why the others were left alone.
 
 ## Other commands
 

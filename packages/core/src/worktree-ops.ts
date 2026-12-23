@@ -18,7 +18,7 @@ import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
-import { hasWorktreeLink, type WorktreeLink } from "./worktree-link";
+import { hasWorktreeLink, linkedRepo, type WorktreeLink } from "./worktree-link";
 import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
@@ -308,10 +308,13 @@ async function swapIn(ctx: WorktreeOpsContext, staging: string, dbName: string, 
   });
 }
 
-/** Runs `fn` again when Postgres refused because a client was connected (55006, object_in_use); rethrows anything else. */
+/** Whether Postgres refused because a client was connected (55006, object_in_use). */
+export const isObjectInUse = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "55006";
+
+/** Runs `fn` again when Postgres refused because a client was connected; rethrows anything else. */
 function retryWhenInUse<T>(fn: () => Promise<T>): (error: unknown) => Promise<T> {
   return (error) => {
-    if ((error as { code?: unknown } | null)?.code === "55006") {
+    if (isObjectInUse(error)) {
       return fn();
     }
     throw error;
@@ -812,12 +815,7 @@ function existingLink({ worktreeBranch, worktreePath, worktreeRepo, worktreeToke
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
-  return {
-    ...(worktreeBranch === undefined ? {} : { worktreeBranch }),
-    worktreePath,
-    ...(worktreeRepo === undefined ? {} : { worktreeRepo }),
-    worktreeToken,
-  };
+  return { worktreeBranch, worktreePath, worktreeRepo, worktreeToken };
 }
 
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */
@@ -830,11 +828,12 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   const { snapshotDbName } = ctx.naming;
   // A re-clone (reset) replaces the database and its comment: keep its worktree link
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
-  const keptLink = link ?? existingLink(await readDbMeta(ctx.connector, dbName));
+  const meta = await readDbMeta(ctx.connector, dbName);
+  const newLink = link === undefined ? existingLink(meta) : { ...link, worktreeRepo: linkedRepo(meta, link) };
   await syncSnapshotBeforeClone(ctx);
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, snapshotDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...keptLink });
+    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink });
   });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
@@ -884,8 +883,8 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined) {
     return;
   }
-  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, worktreeRepo: _repo, ...rest } = meta;
-  await setDbComment(ctx.connector, dbName, { ...rest, ...link });
+  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
+  await setDbComment(ctx.connector, dbName, { ...rest, ...link, worktreeRepo: linkedRepo(meta, link) });
 }
 
 /** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
@@ -1160,10 +1159,15 @@ export async function restoreCheckpoint(ctx: WorktreeOpsContext, dbName: string,
   });
 }
 
-/** Drop one checkpoint of a worktree DB. */
-export async function dropCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
+/** Drop one checkpoint of a worktree DB, disconnecting its clients; with `force: false` Postgres refuses while it has any. */
+export async function dropCheckpoint(
+  ctx: WorktreeOpsContext,
+  dbName: string,
+  checkpoint: string,
+  opts: { force?: boolean } = {}
+): Promise<void> {
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
-  await dropDatabase(ctx.connector, checkpointDb);
+  await dropDatabase(ctx.connector, checkpointDb, opts.force);
   log(ctx, `dropped checkpoint ${checkpointDb}`);
 }
 
