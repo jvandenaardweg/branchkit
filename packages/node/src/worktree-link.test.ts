@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -424,6 +424,28 @@ describe("a branch with a database of its own in the primary checkout", () => {
     await recordBranchDb(repo, "feature/login", [], A);
     git(repo, "branch", "-q", "-D", "feature/login");
     expect(await recordedBranchDbs(repo)).toEqual(new Map());
+  });
+
+  it("goes by the capitals that git stored the branch with, where the disk ignores them", async () => {
+    git(repo, "branch", "feat/other");
+    git(repo, "switch", "-q", "-c", "Feat/a");
+    const stored = git(repo, "for-each-ref", "--ignore-case", "--format=%(refname:lstrip=2)", "refs/heads/feat/a");
+    await recordBranchDb(repo, "Feat/a", [], A);
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: stored });
+
+    await forgetBranchDb(repo, "Feat/a");
+    await recordBranchDb(repo, stored, [], A);
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: stored, branchDb: A });
+    git(repo, "switch", "-q", "main");
+    expect((await listLocalBranches(repo))?.get(stored)).toMatchObject({ dbName: A, ids: [expect.any(String)] });
+    expect((await listWorktreesWithTokens(repo)).map(({ branch }) => branch)).toEqual(["main"]);
+  });
+
+  it("does not take a branch without commits for another one, where capitals count", async () => {
+    git(repo, "branch", "feat");
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/Feat");
+    const isSame = existsSync(join(repo, ".git", "refs", "heads", "Feat"));
+    expect((await readWorktreeIdentity(repo)).branch).toBe(isSame ? "feat" : "Feat");
   });
 
   it("keeps its link during a rebase, and has none on a detached HEAD", async () => {
