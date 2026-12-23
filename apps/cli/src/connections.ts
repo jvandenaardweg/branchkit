@@ -4,7 +4,7 @@
  * language, framework or env loader it uses.
  */
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { sep } from "node:path";
 
 import type { PgConnector } from "@branchkit/core/pg-ports";
@@ -78,8 +78,70 @@ export function parseLsof(output: string): Array<{ command: string; name: string
   return files;
 }
 
+/** A loopback address as `/proc/net/tcp` writes it, each 32 bits little-endian: 127.x, ::1 or ::ffff:127.x. */
+const LOOPBACK_HEX = /^(?:(?:0{16}FFFF0000)?.{6}7F|0{24}01000000)$/;
+
+/** `/proc/net/tcp` and `tcp6`: the client's port of each established connection to the server, by its link in `/proc/<pid>/fd`. */
+export function parseProcNetTcp(table: string, serverPort: number, loopback: boolean): Map<string, number> {
+  const ports = new Map<string, number>();
+  for (const line of table.split("\n")) {
+    // Each line: slot, local address, remote address, state (01 is established), five more, inode.
+    const fields = line.trim().split(/\s+/);
+    const [, local, remote, state] = fields;
+    if (state !== "01") {
+      continue;
+    }
+    const [address, port] = remote.split(":");
+    // Another server can use the same port on another machine.
+    if (Number.parseInt(port, 16) === serverPort && (!loopback || LOOPBACK_HEX.test(address))) {
+      ports.set(`socket:[${fields[9]}]`, Number.parseInt(local.split(":")[1], 16));
+    }
+  }
+  return ports;
+}
+
+/** What `read` gives, or `fallback` when it can't: a path that is gone, or a process that ended or is another user's. */
+const orElse = <T>(fallback: T, read: () => T): T => {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+};
+
+/**
+ * Linux without lsof: 4.95, which Ubuntu 24.04 has, leaves out a process whose name has an
+ * unclosed bracket, and the kernel cuts Next.js's `next-server (v16.5.3)` to `next-server (v1`.
+ */
+function linuxClientSockets(serverPort: number, loopback: boolean): ClientSocket[] {
+  const tables = ["tcp", "tcp6"].map((name) => orElse("", () => readFileSync(`/proc/net/${name}`, "utf8")));
+  const ports = parseProcNetTcp(tables.join("\n"), serverPort, loopback);
+  if (ports.size === 0) {
+    return [];
+  }
+  const pids = readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+  return pids.flatMap((pid) =>
+    orElse<string[]>([], () => readdirSync(`/proc/${pid}/fd`)).flatMap((fd) => {
+      const port = ports.get(orElse("", () => readlinkSync(`/proc/${pid}/fd/${fd}`)));
+      if (port === undefined) {
+        return [];
+      }
+      // Without the half of a bracket that the cut leaves.
+      const command = orElse("", () =>
+        readFileSync(`/proc/${pid}/comm`, "utf8")
+          .trimEnd()
+          .replace(/ \([^)]*$/, "")
+      );
+      return [{ command, cwd: orElse(null, () => readlinkSync(`/proc/${pid}/cwd`)), pid: Number(pid), port }];
+    })
+  );
+}
+
 /** This machine's connections to the server, this process's own left out. `loopback`: the server is on this machine. */
 export async function listClientSockets(serverPort: number, loopback: boolean): Promise<ClientSocket[]> {
+  if (process.platform === "linux") {
+    return linuxClientSockets(serverPort, loopback);
+  }
   const sockets = parseLsof(await lsof([`-iTCP:${serverPort}`, "-sTCP:ESTABLISHED", "-Fpcn"])).flatMap(({ command, name, pid }) => {
     // `127.0.0.1:53042->127.0.0.1:5432`: the server's own end of it has the ports the other way round.
     const ends = name.match(/:(\d+)->(.*):(\d+)$/);
@@ -95,13 +157,7 @@ export async function listClientSockets(serverPort: number, loopback: boolean): 
   return sockets.map((socket) => ({ ...socket, cwd: dirs.get(socket.pid) ?? null }));
 }
 
-const real = (path: string): string => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
+const real = (path: string): string => orElse(path, () => realpathSync(path));
 
 /** The checkout a directory is in: the deepest one, as worktrees can live inside the primary checkout. */
 export function checkoutOf(cwd: string, checkouts: readonly string[]): string | null {
