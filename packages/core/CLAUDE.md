@@ -55,6 +55,9 @@ promote-safety verdict that differs from what the actual DB operations do.
   recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
   worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
   never map a worktree to a database by `devDbNameForBranch` alone.
+- `orphans.ts` — `judgeOrphans`, which databases may be dropped together without a look at each (the CLI's
+  `cleanup`): stricter than `findOrphanDbNames`, which only says that no live worktree claims a database.
+  In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
 - `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,

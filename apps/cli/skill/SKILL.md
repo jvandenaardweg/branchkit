@@ -110,6 +110,16 @@ changes into the branch's database.
    `backup` it returns: the old base. They go back to it by selecting it in `branchkit` and
    pressing `r`.
 
+## Cleaning up after removed worktrees
+
+`branchkit cleanup` drops the databases of **all** removed worktrees of the repo, with their checkpoints and
+without a backup, also those of other sessions. So ask the user first, every time:
+
+1. `branchkit cleanup --dry-run --json` lists them and changes nothing.
+2. Show the user `orphans` (name, branch, checkpoints), and ask which ones may go.
+3. `branchkit cleanup <name>... --yes --json` with exactly the names they agreed to: without names it also drops what
+   became an orphan since. Then report `dropped` and `failed`. `skipped` says why the others were left alone.
+
 ## Other commands
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
@@ -128,6 +138,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
   heldBack, warnings}`, also on the exit 2 of an open conflict; `promote` → `{promoted, base, backup, diff}` (`diff.data.totals.baseRowsLost`: base rows that
   are now only in the backup; `diff` is null when the comparison failed); `env` → `{database, env}`; `ls` → `{databases: [{name, branch,
   from, checkpoints, current, pinned, clonedAt}], worktrees}`; `checkpoint ls` → `{of, checkpoints}`;
+  `cleanup` → `{orphans, dropped, skipped, failed}`;
   `tree` → `{databases, worktrees}`; `databases` is a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped).
   `worktrees` (in `ls` and `tree`) → `[{path, branch, database, usesBase}]` for every linked worktree:
@@ -140,7 +151,7 @@ in the new worktree. To see what exists: `branchkit ls --json`, or
 
 ## What the help text leaves out
 
-- **Destructive commands** (`reset`, `rm`, `merge`, `promote`, `checkpoint restore`, `checkpoint rm`) ask for
+- **Destructive commands** (`reset`, `rm`, `cleanup`, `merge`, `promote`, `checkpoint restore`, `checkpoint rm`) ask for
   confirmation on a terminal and refuse with exit 2 off one. Pass `--yes` once the user
   has asked for that outcome.
 - **`checkpoint save` and `new --from` disconnect the source database's clients** for the

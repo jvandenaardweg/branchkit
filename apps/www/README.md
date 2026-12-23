@@ -9,10 +9,14 @@ Workers static assets. The Worker server entry stays as the fallback for anythin
 prerendered, so we can add dynamic routes later without changing the deploy model.
 
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
-draws the pictures and handles the buttons once the page has loaded. The picture under the title
-is `hero-picture.ts` alone, so it can be replaced without touching the rest.
+plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
+drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
+who asked for less motion, they are simply finished.
 
-The image in link previews, `public/og.png`, is a picture of the header. After changing the header,
+`/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
+`blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
+
+The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
@@ -21,7 +25,7 @@ in `scripts/og-image.mjs`.
 Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
 [`public/index.md`](./public/index.md). The same file is at `/index.md`, linked in the footer, and at
 `/llms.txt`. It is written by hand: change it along with the page or the CLI's commands. The build
-fails when its install command, requirements or measured time differ from the page.
+fails when its install command or requirements differ from the page.
 
 ```bash
 curl -H "Accept: text/markdown" https://branchkit.dev
