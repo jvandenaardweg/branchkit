@@ -738,6 +738,22 @@ suite("a merge on a real Postgres", () => {
       expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
     });
 
+    it("stops at a foreign key of a single partition, which it would not check", async () => {
+      const schema = `CREATE TABLE events (id int, at int, customer_id int, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+        CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (10); CREATE TABLE marks (event_id int, at int);`;
+      const db = await shop(`${schema} ALTER TABLE events_1 ADD FOREIGN KEY (customer_id) REFERENCES customers;`);
+      await db.run("branch", "INSERT INTO events VALUES (1, 1, 10)");
+      await db.run("base", "DELETE FROM customers WHERE id = 10");
+      const says = (table: string): string =>
+        `${table} has changes, but it has a foreign key from or to a single partition, so they can't be merged`;
+      await expect(db.plan("branch")).rejects.toThrow(says("events"));
+      await expect(db.plan("base")).rejects.toThrow(says("customers"));
+
+      const other = await shop(`${schema} ALTER TABLE marks ADD FOREIGN KEY (event_id, at) REFERENCES events_1;`);
+      await other.run("branch", "INSERT INTO events VALUES (1, 1, 10); INSERT INTO marks VALUES (1, 1)");
+      await expect(other.plan("branch", { skip: ["events"] })).rejects.toThrow(says("marks"));
+    });
+
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
       const db = await shop(`
         CREATE TYPE size AS ENUM ('small', 'big'); CREATE DOMAIN fit AS size;

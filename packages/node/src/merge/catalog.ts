@@ -86,7 +86,11 @@ const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = '
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.contype = 'x' AND x.condeferrable)
       THEN 'has an exclusion constraint that is deferrable'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND c.oid IN (x.conrelid, x.confrelid) AND to_jsonb(x) ->> 'conperiod' = 'true')
-      THEN 'has a foreign key over a period' END AS obstacle
+      THEN 'has a foreign key over a period'
+    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND x.conparentid = 0
+        AND EXISTS (SELECT FROM pg_class r WHERE r.oid IN (x.conrelid, x.confrelid) AND r.relispartition)
+        AND c.oid IN (coalesce(pg_partition_root(x.conrelid), x.conrelid), coalesce(pg_partition_root(x.confrelid), x.confrelid)))
+      THEN 'has a foreign key from or to a single partition' END AS obstacle
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE ${USER_TABLE} AND n.nspname NOT IN ('${STATE_SCHEMA}', '${UNDO_SCHEMA}') ORDER BY c.oid`;
 
