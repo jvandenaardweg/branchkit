@@ -119,7 +119,6 @@ export async function movesStart(target: Client, changes: Iterable<Change>): Pro
 
 /** Moves the start on to what the source is now, inside a transaction of it that the caller commits. */
 export async function moveStart(start: Client, target: Client, changes: Iterable<Change>): Promise<void> {
-  await start.query("SET LOCAL session_replication_role = replica");
   let number = 0;
   for (const { after, before, table } of changes) {
     const [old, now] = [`pg_temp.old_${number}`, `pg_temp.now_${number}`];
@@ -149,19 +148,17 @@ export async function copyTable(from: Client, rows: string, to: Client, copy: st
 }
 
 /** Refuses, before anything slow or any copy is made, to merge as a user who can't. */
-export function assertCanMerge(connectionString: string, database: string): Promise<void> {
-  return withClients(connectionString, [database], async (client) => {
-    await client.query("BEGIN");
-    await keepQuiet(client);
-  });
-}
+export const assertCanMerge = (connectionString: string, database: string): Promise<void> =>
+  withClients(connectionString, [database], keepQuiet);
 
-/** Prepares a transaction that writes with triggers and foreign keys kept quiet: the source has done their work already. */
-export async function keepQuiet(target: Client): Promise<void> {
+/** From here on, `clients` write with triggers and foreign keys kept quiet: the source has done their work already. */
+export async function keepQuiet(...clients: Client[]): Promise<void> {
   try {
-    await target.query("SET LOCAL session_replication_role = replica");
-    // After this long, Postgres has an autovacuum give way to who waits for it. Its default is longer than one try to lock.
-    await target.query(`SET LOCAL deadlock_timeout = ${LOCK_TRY_MS / 5}`);
+    for (const client of clients) {
+      await client.query("SET session_replication_role = replica");
+      // After this long, Postgres has an autovacuum give way to who waits for it. Its default is longer than one try to lock.
+      await client.query(`SET deadlock_timeout = ${LOCK_TRY_MS / 5}`);
+    }
   } catch (error) {
     throw new RefusalError("a merge writes with triggers and foreign keys switched off, which only a superuser may do", { cause: error });
   }

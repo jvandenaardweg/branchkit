@@ -92,6 +92,7 @@ export interface UndoRequest {
 export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
   const { branch, connectionString, mergedAt, start: startDb, target: targetDb, users } = request;
   return withClients(connectionString, [startDb, targetDb], async (start, target) => {
+    await keepQuiet(start, target);
     const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
     interface Merged {
       base_point: string | null;
@@ -137,7 +138,6 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     }
 
     await target.query("BEGIN");
-    await keepQuiet(target);
     await lockTables(target, catalog, changes);
     if ((await readNotes(target))?.mergedAt !== mergedAt) {
       throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`);
@@ -167,7 +167,6 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
 
     // The start first: should this stop before the target commits, undoing it again does the same to the start once more.
     await start.query("BEGIN");
-    await start.query("SET LOCAL session_replication_role = replica");
     for (const [{ table }, rows] of copies) {
       await replaceRows(start, table, [rows.after, rows.before], rows.before);
     }

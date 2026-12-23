@@ -161,6 +161,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
   const into: MergeSide = from === "branch" ? "base" : "branch";
 
   return withClients(connectionString, [mergeStart.dbName, sourceDb, targetDb], async (start, source, target) => {
+    await keepQuiet(start, target);
     await start.query(CREATE_STATE_SQL);
     const points = pointsOf(mergeStart);
     const own = await readOwnColumns(start);
@@ -234,7 +235,6 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       plan: async (take) => {
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
-          await keepQuiet(target);
           await createOwnIds(target, await readIds(start, into));
           return await work(new Map(loaded), take);
         } finally {
@@ -249,7 +249,6 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         const changes = new Map(loaded);
         await target.query("BEGIN");
         try {
-          await keepQuiet(target);
           await lockTables(target, catalog, changes);
           if (!isSameCatalog(catalog, await readCatalog(target, own))) {
             throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`);

@@ -862,6 +862,17 @@ suite("a merge on a real Postgres", () => {
     expect((await db.plan("base")).stayed).toHaveLength(130_000);
   });
 
+  it("does not wake up an event trigger with its own work", async () => {
+    const db = await shop(`CREATE TABLE changes (tag text); CREATE FUNCTION log_change() RETURNS event_trigger LANGUAGE plpgsql AS
+      $$ BEGIN INSERT INTO public.changes VALUES (tg_tag); END $$; CREATE EVENT TRIGGER log_change ON ddl_command_end EXECUTE FUNCTION log_change();`);
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "orders" }] });
+    await db.undo("base");
+    for (const which of ["base", "branch", "start"] as const) {
+      expect(await db.run(which, "SELECT * FROM changes"), which).toEqual([]);
+    }
+  });
+
   describe("what it can't do", () => {
     it("stops at a table with a trigger that always fires, unless that is skipped", async () => {
       const db = await shop(`

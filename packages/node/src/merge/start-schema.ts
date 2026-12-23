@@ -114,7 +114,8 @@ export async function migrateStart(
   const listMissing = async (): Promise<string[]> => missingFrom(await listApplied(start.dbName), applied);
 
   const migrated = await withApp(connectionString, start.dbName, async (client) => {
-    await client.query(CREATE_STATE_SQL);
+    // Not something for an event trigger of the project to see. The migrations are.
+    await client.query(`SET session_replication_role = replica; ${CREATE_STATE_SQL} RESET session_replication_role`);
     if (applied.length === 0) {
       return start;
     }
