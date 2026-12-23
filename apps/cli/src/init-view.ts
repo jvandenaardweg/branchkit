@@ -11,9 +11,13 @@ import { formatSize, plural } from "./tree";
 
 export { type Paint, painter };
 
+/** A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide. */
+export const keycap = (key: string, color: boolean, locked = false): string =>
+  color ? painter(color)(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`;
+
 /** The keys a screen takes, each as a keycap and what it does. */
-const keyLine = (color: boolean, ...pairs: Array<[key: string, label: string]>): string =>
-  pairs.map(([key, label]) => `${color ? painter(color)("inverse", ` ${key} `) : `[${key}]`} ${label}`).join("   ");
+export const keyLine = (color: boolean, ...pairs: Array<[key: string, label: string]>): string =>
+  pairs.map(([key, label]) => `${keycap(key, color)} ${label}`).join("   ");
 
 export const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
   dotenv: "from your env file",

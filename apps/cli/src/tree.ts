@@ -21,7 +21,7 @@ import {
 } from "@branchkit/core/worktree-naming";
 import type { CheckpointInfo, DbMeta } from "@branchkit/core/worktree-ops";
 
-import { type Paint, painter, takeEnd, takeStart, textWidth } from "./text-width";
+import { cut, type Paint, painter, takeEnd, takeStart, textWidth } from "./text-width";
 
 /** A linked worktree, and the database it works on. */
 export interface WorktreeUse {
@@ -350,7 +350,7 @@ export function shorten(text: string, width: number): string {
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
-export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
 
 /** Every database in display order, with the branch-drawing prefix that places it under its parent. */
 function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
@@ -434,9 +434,6 @@ export interface TableView {
 
 /** `14m ago` → `14m`: the AGE column's compact form. */
 const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
-
-/** Cut from the end, keeping the start of a name (which carries the project and branch). */
-const cut = (text: string, width: number): string => (textWidth(text) <= width ? text : `${takeStart(text, width - 1)}…`);
 
 export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
   const paint = painter(options.color);

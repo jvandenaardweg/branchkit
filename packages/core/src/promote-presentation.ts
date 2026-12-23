@@ -80,7 +80,7 @@ export function dataDiffTableName({ schema, table }: DataDiffTableRef): string {
 }
 
 /** Both databases have the table, but which of its rows differ is not known. */
-export function hasUncountedRows(table: TableDataDiff): boolean {
+function hasUncountedRows(table: TableDataDiff): boolean {
   return table.status === "differs" && table.counts === null;
 }
 

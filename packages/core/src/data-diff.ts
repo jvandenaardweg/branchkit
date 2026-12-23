@@ -15,6 +15,7 @@
  */
 import { DRIZZLE_MIGRATIONS_TABLE } from "./adapters/drizzle";
 import { PRISMA_MIGRATIONS_TABLE } from "./adapters/prisma";
+import { PRISMA_8_SCHEMA, PRISMA_8_TABLES } from "./adapters/prisma-8";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
@@ -30,6 +31,10 @@ export const PK_LIST_CAP = 5000;
  * pollute the "base rows will be lost" headline.
  */
 export const EXCLUDED_TABLE_NAMES = new Set([PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
+
+/** Whether a table is a migration tool's own: one of {@link EXCLUDED_TABLE_NAMES}, or Prisma 8's, which are told by their schema. */
+export const isBookkeepingTable = ({ schema, table }: DataDiffTableRef): boolean =>
+  EXCLUDED_TABLE_NAMES.has(table) || (schema === PRISMA_8_SCHEMA && PRISMA_8_TABLES.has(table));
 
 export const DATA_DIFF_CANCELLED = "data diff cancelled";
 
@@ -117,6 +122,8 @@ export interface DataDiffResult {
 export interface DataDiffOptions {
   /** Keyset page size override (tests exercise multi-batch pagination with a tiny value). */
   batchSize?: number;
+  /** Compare this table only; the others are left out of the result. */
+  only?: DataDiffTableRef;
   onProgress?: (progress: DataDiffProgress) => void;
   pkListCap?: number;
   rowDiffCap?: number;
@@ -203,11 +210,15 @@ export function keysetPageSql(ref: DataDiffTableRef, pkColumns: string[], shared
   return `SELECT ${select}, md5(${row}::text) AS h FROM ${qualifiedName(ref)}${cursor} ORDER BY ${pkList} LIMIT ${Math.floor(limit)}`;
 }
 
-/** Fetch the actual rows for a page of PK tuples — fully parameterized, no value interpolation. */
-export function rowPageSql(ref: DataDiffTableRef, pkColumns: string[], valueColumns: string[], tupleCount: number): string {
+/**
+ * Fetch the actual rows for a page of PK tuples — fully parameterized, no value interpolation.
+ * `hashed`: a hash per value in place of the value, to compare them by.
+ */
+export function rowPageSql(ref: DataDiffTableRef, pkColumns: string[], valueColumns: string[], tupleCount: number, hashed = false): string {
+  const valueSql = (column: string): string => (hashed ? `md5(${quoteIdent(column)}::text)` : `${quoteIdent(column)}::text`);
   const select = [
     ...pkColumns.map((column, i) => `${quoteIdent(column)}::text AS k${i}`),
-    ...valueColumns.map((column, i) => `${quoteIdent(column)}::text AS v${i}`),
+    ...valueColumns.map((column, i) => `${valueSql(column)} AS v${i}`),
   ].join(", ");
   const pkList = pkColumns.map(quoteIdent).join(", ");
   let param = 0;
@@ -280,12 +291,15 @@ const SESSION_GUCS = [
   "SET bytea_output = 'hex'",
 ];
 
-// `pg\_%` (escaped underscore) also covers pg_catalog, pg_toast, and pg_temp schemas.
+/** `pg\_%` (escaped underscore) also covers pg_catalog, pg_toast, and pg_temp schemas. */
+export const USER_SCHEMA = String.raw`n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'`;
+/** What counts as a table to compare; a partition is part of its table. */
+export const USER_TABLE = `c.relkind IN ('r', 'p') AND NOT c.relispartition AND ${USER_SCHEMA}`;
+
 const LIST_TABLES_SQL = [
   "SELECT n.nspname AS schema, c.relname AS name",
   "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace",
-  "WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition",
-  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+  `WHERE ${USER_TABLE}`,
   "ORDER BY n.nspname, c.relname",
 ].join("\n");
 
@@ -296,8 +310,7 @@ const LIST_ALL_COLUMNS_SQL = [
   "FROM pg_attribute a",
   "JOIN pg_class c ON c.oid = a.attrelid",
   "JOIN pg_namespace n ON n.oid = c.relnamespace",
-  "WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition",
-  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+  `WHERE ${USER_TABLE}`,
   "  AND a.attnum > 0 AND NOT a.attisdropped",
   "ORDER BY n.nspname, c.relname, a.attnum",
 ].join("\n");
@@ -311,8 +324,7 @@ const LIST_ALL_PKS_SQL = [
   "JOIN pg_class c ON c.oid = i.indrelid",
   "JOIN pg_namespace n ON n.oid = c.relnamespace",
   "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)",
-  "WHERE i.indisprimary AND c.relkind IN ('r', 'p') AND NOT c.relispartition",
-  "  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'",
+  `WHERE i.indisprimary AND ${USER_TABLE}`,
   "  AND array_position(i.indkey, a.attnum) < i.indnkeyatts",
   "ORDER BY n.nspname, c.relname, array_position(i.indkey, a.attnum)",
 ].join("\n");
@@ -323,7 +335,7 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
-async function pinSession(client: SqlClient): Promise<void> {
+export async function pinSession(client: SqlClient): Promise<void> {
   // One multi-statement round trip (no params, so the simple query protocol
   // accepts it; every result is discarded anyway).
   await client.query(SESSION_GUCS.join("; "));
@@ -331,7 +343,7 @@ async function pinSession(client: SqlClient): Promise<void> {
 
 async function listTables(client: SqlClient): Promise<DataDiffTableRef[]> {
   const { rows } = await client.query<{ name: string; schema: string }>(LIST_TABLES_SQL);
-  return rows.filter((row) => !EXCLUDED_TABLE_NAMES.has(row.name)).map((row) => ({ schema: row.schema, table: row.name }));
+  return rows.map((row) => ({ schema: row.schema, table: row.name })).filter((ref) => !isBookkeepingTable(ref));
 }
 
 /** One side's per-table name lists (columns or PK columns), keyed by {@link tableKey}. */
@@ -348,6 +360,17 @@ async function listAllNames(client: SqlClient, sql: string): Promise<Map<string,
     }
   }
   return byTable;
+}
+
+/** Whether rows can be matched by these primary keys of the two sides. */
+export const sameKey = (basePk: string[], worktreePk: string[]): boolean =>
+  basePk.length > 0 && basePk.length === worktreePk.length && basePk.every((column, i) => column === worktreePk[i]);
+
+/** Every table's columns and primary key columns, by {@link tableKey}. */
+export async function listShapes(client: SqlClient): Promise<{ columnsByTable: Map<string, string[]>; pkByTable: Map<string, string[]> }> {
+  const columnsByTable = await listAllNames(client, LIST_ALL_COLUMNS_SQL);
+  const pkByTable = await listAllNames(client, LIST_ALL_PKS_SQL);
+  return { columnsByTable, pkByTable };
 }
 
 async function fingerprint(client: SqlClient, ref: DataDiffTableRef, shared: string[]): Promise<{ count: number; fp: string }> {
@@ -418,10 +441,8 @@ export async function computeDataDiff(
       // 3 round trips per side, sequential within a side (concurrent query() on one
       // client leans on pg's implicit queue, deprecated for pg@9), sides in parallel.
       const enumerateSide = async (client: SqlClient) => {
-        const tables = await listTables(client);
-        const columnsByTable = await listAllNames(client, LIST_ALL_COLUMNS_SQL);
-        const pkByTable = await listAllNames(client, LIST_ALL_PKS_SQL);
-        return { columnsByTable, pkByTable, tables };
+        const tables = (await listTables(client)).filter((ref) => opts.only === undefined || tableKey(ref) === tableKey(opts.only));
+        return { ...(await listShapes(client)), tables };
       };
       const [
         { columnsByTable: baseColumnsByTable, pkByTable: basePkByTable, tables: baseTables },
@@ -483,7 +504,7 @@ export async function computeDataDiff(
         // equality proves nothing about content — never report "identical" from it.
         const identical = shared.length > 0 && baseFp.count === worktreeFp.count && baseFp.fp === worktreeFp.fp;
 
-        const pkUsable = basePk.length > 0 && basePk.length === worktreePk.length && basePk.every((column, i) => column === worktreePk[i]);
+        const pkUsable = sameKey(basePk, worktreePk);
         const common: TableDataDiff = {
           columnsOnlyInBase,
           columnsOnlyInWorktree,
@@ -533,6 +554,42 @@ export async function computeDataDiff(
   );
 }
 
+type RowsByKey = Map<string, Record<string, string | null>>;
+
+/** The values of `valueColumns`, as text or `hashed`, in the rows with one of `pks`, by {@link JSON.stringify} of the key. The session has to be pinned. */
+export async function rowsByKey(
+  client: SqlClient,
+  ref: DataDiffTableRef,
+  pkColumns: string[],
+  valueColumns: string[],
+  pks: string[][],
+  hashed = false
+): Promise<RowsByKey> {
+  const sql = rowPageSql(ref, pkColumns, valueColumns, pks.length, hashed);
+  const { rows } = await client.query<Record<string, string | null>>(sql, pks.flat());
+  const byPk: RowsByKey = new Map();
+  for (const row of rows) {
+    const pk = pkColumns.map((_, i) => String(row[`k${i}`]));
+    byPk.set(JSON.stringify(pk), Object.fromEntries(valueColumns.map((column, i) => [column, row[`v${i}`]])));
+  }
+  return byPk;
+}
+
+/** A primary key by the names of its columns. */
+export const namedKey = (pkColumns: string[], pk: string[]): Record<string, string> =>
+  Object.fromEntries(pkColumns.map((column, i) => [column, pk[i]]));
+
+/** The rows with one of `pks` as each side has them; a side that is null was not read. */
+export function pairRows(pkColumns: string[], pks: string[][], baseRows: RowsByKey | null, worktreeRows: RowsByKey | null): RowDiff[] {
+  return pks.flatMap((pk) => {
+    const key = JSON.stringify(pk);
+    const base = baseRows?.get(key) ?? null;
+    const worktree = worktreeRows?.get(key) ?? null;
+    // A row can vanish between compute and fetch (the DBs are live) — skip it. One of the two gone: no longer a changed row.
+    return (baseRows && !base) || (worktreeRows && !worktree) ? [] : [{ base, pk: namedKey(pkColumns, pk), worktree }];
+  });
+}
+
 /**
  * Fetch the actual rows behind one drill-down page. `added` reads the worktree,
  * `removed` reads base, `changed` reads both and matches by PK. Values arrive
@@ -552,17 +609,10 @@ export async function fetchRowDiffPage(
   }
   const valueColumns = request.sharedColumns.filter((column) => !pkColumns.includes(column));
 
-  const fetchSide = (database: string): Promise<Map<string, Record<string, string | null>>> =>
+  const fetchSide = (database: string): Promise<RowsByKey> =>
     connector.withClient(database, async (client) => {
       await pinSession(client);
-      const sql = rowPageSql(ref, pkColumns, valueColumns, pks.length);
-      const { rows } = await client.query<Record<string, string | null>>(sql, pks.flat());
-      const byPk = new Map<string, Record<string, string | null>>();
-      for (const row of rows) {
-        const pk = pkColumns.map((_, i) => String(row[`k${i}`]));
-        byPk.set(JSON.stringify(pk), Object.fromEntries(valueColumns.map((column, i) => [column, row[`v${i}`]])));
-      }
-      return byPk;
+      return rowsByKey(client, ref, pkColumns, valueColumns, pks);
     });
 
   const [baseRows, worktreeRows] = await Promise.all([
@@ -570,16 +620,5 @@ export async function fetchRowDiffPage(
     bucket === "removed" ? null : fetchSide(worktreeDb),
   ]);
 
-  const rows: RowDiff[] = [];
-  for (const pk of pks) {
-    const key = JSON.stringify(pk);
-    const baseRow = baseRows?.get(key) ?? null;
-    const worktreeRow = worktreeRows?.get(key) ?? null;
-    // A row can vanish between compute and fetch (the DBs are live) — skip it.
-    if (!baseRow && !worktreeRow) {
-      continue;
-    }
-    rows.push({ base: baseRow, pk: Object.fromEntries(pkColumns.map((column, i) => [column, pk[i]])), worktree: worktreeRow });
-  }
-  return { pksInPage: pks.length, rows };
+  return { pksInPage: pks.length, rows: pairRows(pkColumns, pks, baseRows, worktreeRows) };
 }
