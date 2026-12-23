@@ -166,8 +166,13 @@ async function countRows(
 /** Creates empty tables with the columns of `table`. Those that Postgres computes too: a foreign key can be about one. */
 export async function createRows(client: Client, { columns, generated, name }: Table, rows: string[]): Promise<void> {
   const like = generated.length === 0 ? `AS SELECT ${columnList(columns)} FROM ${name} LIMIT 0` : `(LIKE ${name} INCLUDING GENERATED)`;
+  // LIKE takes the NOT NULLs along, which the rows of the other database may not follow.
+  const nullable = [...columns, ...generated].map((column) => `ALTER ${column} DROP NOT NULL`).join(", ");
   for (const empty of rows) {
     await client.query(`CREATE TABLE ${empty} ${like}`);
+    if (generated.length > 0) {
+      await client.query(`ALTER TABLE ${empty} ${nullable}`);
+    }
   }
 }
 

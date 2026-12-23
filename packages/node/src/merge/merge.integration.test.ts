@@ -790,11 +790,14 @@ suite("a merge on a real Postgres", () => {
       expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
 
       // Rules that only one of the two has: no migration says so.
-      await db.run("branch", "UPDATE orders SET status = NULL WHERE id = 2");
-      await db.run("base", "ALTER TABLE orders ALTER status SET NOT NULL");
-      await expect(db.merge("branch")).rejects.toThrow(
-        /the merged rows of orders would break the rule that status is not empty in \w+, so nothing was changed. Change one/
-      );
+      for (const computed of ["", "ALTER TABLE orders ADD open boolean GENERATED ALWAYS AS (status = 'open') STORED;"]) {
+        const other = await shop(computed);
+        await other.run("branch", "UPDATE orders SET status = NULL WHERE id = 2");
+        await other.run("base", "ALTER TABLE orders ALTER status SET NOT NULL");
+        await expect(other.merge("branch")).rejects.toThrow(
+          /the merged rows of orders would break the rule that status is not empty in \w+, so nothing was changed. Change one/
+        );
+      }
     });
 
     it("stops at rows that fit none of the partitions", async () => {
