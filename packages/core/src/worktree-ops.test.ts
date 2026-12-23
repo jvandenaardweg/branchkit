@@ -558,6 +558,22 @@ describe("setWorktreeDbProtected", () => {
     expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
   });
 
+  it("keeps the provenance of a branch whose database only looks like a backup, and pins a real one", async () => {
+    const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
+    const pg = new FakePg();
+    const [branch, backup] = ["shop_dev_bak_foo", "shop_dev_bak_20260101000000"];
+    pg.dbs.add(branch).add(backup);
+    const provenance = { clonedFrom: "shop_snapshot", worktreePath: "/code/x", worktreeToken: "wt_1" };
+    pg.comments.set(branch, provenance);
+
+    await setWorktreeDbProtected(pg, naming, branch, true);
+    await setWorktreeDbProtected(pg, naming, branch, false);
+    expect(pg.comments.get(branch)).toEqual({ ...STAMP, ...provenance });
+
+    await setWorktreeDbProtected(pg, naming, backup, true);
+    expect(await readDbMeta(pg, backup)).toEqual({ kind: "backup", protectedAt: expect.any(String) });
+  });
+
   it("refuses to pin the base or snapshot database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");

@@ -218,7 +218,7 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(naming, dbName);
   const meta = await readDbMeta(connector, dbName);
-  const kind = dbName.startsWith(backupDbPrefix(naming)) ? "backup" : (kindOf(meta) ?? "branch");
+  const kind = isBackupDbName(dbName, naming) ? "backup" : (kindOf(meta) ?? "branch");
   await setDbComment(connector, dbName, kind, { ...meta, protectedAt: value ? nowIso() : undefined });
 }
 
