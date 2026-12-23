@@ -639,7 +639,7 @@ describe("runPromote", () => {
   });
 
   it("judges a [branch] override on a DETACHED target worktree against that worktree", async () => {
-    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_detached_work: ["m1"] });
+    const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_snap_next: ["m1"], app_wt_detached_work: ["m1"] });
     const { deps, pg } = fakeDeps({
       adapter,
       gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nHEAD abc\n\n" },
