@@ -257,7 +257,7 @@ export function RunPicture() {
   );
 }
 
-/* ---------- Check, diff, promote: a picture for each. On wide screens they play one after the other. ---------- */
+/* ---------- Check, diff, merge: a picture for each. On wide screens they play one after the other. ---------- */
 
 /** The running app turns out to be on the branch's database, not on the dev database. */
 export function CheckPicture() {
@@ -296,13 +296,21 @@ const PRODUCTS: { name: string; price: string; mark?: { sign: "-" | "+"; ink: "r
 ];
 const LAST = { name: "Tape", price: "2.00", y: 190 };
 
-function Product({ name, price, y, ink }: { name: string; price: string; y: number; ink?: "r" | "g" }) {
+interface ProductProps {
+  name: string;
+  price: string;
+  y: number;
+  ink?: "w" | "r" | "g";
+  left?: number;
+  right?: number;
+}
+function Product({ name, price, y, ink, left = 76, right = 360 }: ProductProps) {
   return (
     <>
-      <Label x={76} y={y + 21} ink={ink} anchor="start">
+      <Label x={left} y={y + 21} ink={ink} anchor="start">
         {name}
       </Label>
-      <Label x={360} y={y + 21} ink={ink} anchor="end">
+      <Label x={right} y={y + 21} ink={ink} anchor="end">
         {price}
       </Label>
     </>
@@ -354,34 +362,48 @@ export function DiffPicture() {
   );
 }
 
-/** The dev database is kept as a backup, and then the branch's copy becomes the dev database. White is the old data, green the branch's. */
-export function PromotePicture() {
+/** The two rows that diff shows in green go into the dev database. Its other rows, in white, stay. It gets longer for the new one, like in diff. */
+export function MergePicture() {
+  const place = { left: 188, right: 376 };
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M0 112H34M378 112H412M206 0V76M206 184V250" />
-      <Wire d="M242 112H306" ink="w" at={0.3} takes={0.3} />
-      <Wire d="M106 112H170" ink="g" at={1.2} takes={0.3} />
-      <DatabaseTile x={70} y={112} size={72} ink="g" />
-      <Gone at={1.95}>
-        <DatabaseTile x={206} y={112} size={72} ink="w" />
-        <Dot x={170} y={112} ink="w" />
-      </Gone>
-      <Appear at={1.5}>
-        <DatabaseTile x={206} y={112} size={72} ink="g" />
-        <Dot x={170} y={112} ink="g" />
-      </Appear>
-      <DatabaseTile x={342} y={112} size={72} ink="w" at={0.6} />
-      <Dot x={106} y={112} ink="g" />
-      <Dot x={242} y={112} ink="w" />
-      <Dot x={306} y={112} ink="w" at={0.6} />
-      <Label x={70} y={172}>
+      <Dash d="M0 126H30M66 0V90M66 162V250M392 126H412M282 0V28" />
+      <Wire d="M102 126C140 126 134 110 172 110" ink="g" at={0.3} takes={73 / PACE} />
+      <Wire d="M102 126C140 126 134 142 172 142" ink="g" at={1.1} takes={73 / PACE} />
+      <DatabaseTile x={66} y={126} size={72} ink="g" />
+      <Dot x={102} y={126} ink="g" />
+      <path className="w tile" d="M172 158V36A8 8 0 0 1 180 28H384A8 8 0 0 1 392 36V158" />
+      <path className="q" d="M172 62h220M172 94h220M172 126h220" />
+      <g className="bare">
+        <Label x={188} y={50} ink="w" anchor="start">
+          products
+        </Label>
+        <Product {...place} name="Pencil" price="3.00" y={62} ink="w" />
+        <Gone at={0.55}>
+          <Product {...place} name="Notebook" price="12.00" y={94} ink="w" />
+        </Gone>
+        <Appear at={0.55}>
+          <rect className="g band" x={173} y={94} width={218} height={32} />
+          <Product {...place} name="Notebook" price="15.00" y={94} ink="g" />
+        </Appear>
+        <Appear at={1.35}>
+          <rect className="g band" x={173} y={126} width={218} height={32} />
+          <Product {...place} name="Stapler" price="8.00" y={126} ink="g" />
+        </Appear>
+        <Move at={0.6} from={[0, -32]}>
+          <rect className="patch" x={170} y={158} width={224} height={34} />
+          <path className="w" d="M172 158V182A8 8 0 0 0 180 190H384A8 8 0 0 0 392 182V158" />
+          <path className="q" d="M172 158H392" />
+          <Product {...place} name="Tape" price="2.00" y={158} ink="w" />
+        </Move>
+      </g>
+      <Dot x={172} y={110} ink="g" at={0.55} />
+      <Dot x={172} y={142} ink="g" at={1.35} />
+      <Label x={66} y={186}>
         checkout
       </Label>
-      <Label x={206} y={172} ink="w">
+      <Label x={282} y={224} ink="w">
         dev database
-      </Label>
-      <Label x={342} y={172} at={0.7}>
-        backup
       </Label>
     </Picture>
   );

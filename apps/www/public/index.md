@@ -56,11 +56,12 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit tree` | Every database, where it came from, and its migration state |
 | `branchkit reset` | Replace this database with a fresh copy |
 | `branchkit diff` | See what differs between this database and the shared one |
+| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the shared database |
 | `branchkit promote` | Replace the shared database with this one. The old one is kept as a backup |
 | `branchkit rm` | Drop this worktree's database and its checkpoints |
 | `branchkit update` | Install the newest version |
 
-`checkpoint restore`, `reset`, `promote` and `rm` replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
+`checkpoint restore`, `reset`, `merge`, `promote` and `rm` change, replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
 
 ## More
 
