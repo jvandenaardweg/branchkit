@@ -188,9 +188,19 @@ export function buildProgram(io: Io): Command {
     .action(run<[{ wait?: number }]>((cmds, globals, opts) => cmds.runCheck(globals, io, opts)));
 
   program
-    .command("diff [table] [id...]")
-    .description("compare this worktree's database with the base: which tables differ, what differs in one table, or in one row")
-    .action(run<[string | undefined, string[]]>((cmds, globals, table, id) => cmds.runDiff(globals, io, table, id)));
+    .command("diff [branch] [table] [id...]")
+    .description(
+      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]"
+    )
+    .action(
+      run<[string | undefined, string | undefined, string[]]>((cmds, globals, first, second, rest) =>
+        cmds.runDiff(
+          globals,
+          io,
+          [first, second, ...rest].filter((name) => name !== undefined)
+        )
+      )
+    );
 
   program
     .command("config")

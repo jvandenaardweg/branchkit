@@ -66,6 +66,8 @@ what a migration or a seed did, or to answer "what is different here?". Start wi
 3. `branchkit diff <table> <id> --json`: every value of that row, in the base and here. This is the user's
    data: ask for it only when the task needs the values. A key of more columns is given as separate words.
 
+In the primary checkout, which works on the base itself, the branch comes first: `branchkit diff <branch> --json`,
+`branchkit diff <branch> <table> --json`.
 Exit 0 says nothing about whether something differs.
 
 ## Bringing the data back to the base

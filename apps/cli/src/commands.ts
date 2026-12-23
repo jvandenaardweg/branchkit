@@ -41,6 +41,7 @@ import {
   type WorktreeOpsContext,
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
+import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
@@ -56,7 +57,7 @@ import {
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
-import { diffCommand, lostDataLine, overviewLines, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
+import { diffCommand, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { envFor, envSpot, envSpotProblem, familyOf, findEnvRefs, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
@@ -161,15 +162,18 @@ export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch
   return match;
 }
 
+/** This invocation's worktree database as what a command acts on. */
+async function ownTarget(context: CliContext, io: Io): Promise<Target> {
+  const match = await resolveOwnDb(context);
+  if (match.kind === "linked" && match.renamedFrom !== null) {
+    io.err(`${match.dbName} is this worktree's database (its branch was renamed from ${match.renamedFrom})`);
+  }
+  return { ...context, dbName: match.dbName };
+}
+
 /** Run `fn` against this invocation's worktree database. */
 function withTarget(globals: Globals, io: Io, fn: (target: Target) => Promise<void>): Promise<void> {
-  return withContext(globals, progress(io), async (context) => {
-    const match = await resolveOwnDb(context);
-    if (match.kind === "linked" && match.renamedFrom !== null) {
-      io.err(`${match.dbName} is this worktree's database (its branch was renamed from ${match.renamedFrom})`);
-    }
-    await fn({ ...context, dbName: match.dbName });
-  });
+  return withContext(globals, progress(io), async (context) => fn(await ownTarget(context, io)));
 }
 
 /** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
@@ -395,6 +399,36 @@ export async function findBranchDb(context: CliContext, branch: string, own?: st
     isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain),
     path: assigned.get(dbName)?.path ?? null,
   };
+}
+
+/** Whether `name` means the base: its own name, or the main branch's. */
+export async function isBaseName({ mainWorktreeRoot, naming }: CliContext, name: string): Promise<boolean> {
+  const [mainBranch, defaultBranch] = await Promise.all([getBranchForPath(mainWorktreeRoot), defaultBranchRef(mainWorktreeRoot)]);
+  return [naming.baseDbName, mainBranch, defaultBranch?.replace(/^origin\//, "")].includes(name);
+}
+
+/**
+ * The database of the branch `name`, for a command that takes one in the primary checkout, which has none of its own.
+ * `words` for its refusals: what to do when no branch is named (`none`) or the base is (`base`), and what it does (`verb`).
+ */
+export async function namedBranchDb(
+  context: CliContext,
+  name: string | undefined,
+  words: { base: string; none: string; verb: string }
+): Promise<Pick<BranchDb, "dbName" | "path">> {
+  const { branches, dbName, exists, path } = await findBranchDb(context, name ?? context.naming.baseDbName);
+  const others = branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
+  if (name === undefined) {
+    throw new RefusalError(`${words.none}\n${others}`);
+  }
+  if (exists) {
+    return { dbName, path };
+  }
+  throw new RefusalError(
+    (await isBaseName(context, name))
+      ? `this checkout works on ${context.naming.baseDbName} itself. ${words.base}`
+      : `branch "${name}" has no database to ${words.verb} (${dbName} does not exist)\n${others}`
+  );
 }
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
@@ -700,31 +734,61 @@ const DIFF_COLUMNS = 160;
 const DIFF_ROWS = 10;
 const DIFF_ROWS_JSON = 1000;
 
+/** The database `diff` compares with the base: in the primary checkout that of the branch it is given, as with `merge`, elsewhere the worktree's own. */
+async function comparedDb(context: CliContext, io: Io, name: string | undefined): Promise<Pick<BranchDb, "dbName" | "path">> {
+  if (context.isPrimaryCheckout) {
+    const { baseDbName } = context.naming;
+    return namedBranchDb(context, name, {
+      base: "Name the branch to compare with it: `branchkit diff <branch>`",
+      none: `say which branch to compare with ${baseDbName}: \`branchkit diff <branch>\``,
+      verb: "compare",
+    });
+  }
+  const target = await ownTarget(context, io);
+  if (!(await hasOwnDb(target))) {
+    throw noOwnDb("compare");
+  }
+  return { dbName: target.dbName, path: context.worktreePath };
+}
+
 /**
- * `diff` — what this worktree's database has that the base has not, and the other way round, in three steps:
- * the tables that differ, one `table`, and one row of it by its primary key. Only reads.
+ * `diff` — what a branch's database has that the base has not, and the other way round, in three steps:
+ * the tables that differ, one table, and one row of it by its primary key. Only reads.
  * Row values are printed only for that one row: agents may run the bare command unasked.
+ * `typed`: the branch, the table and the key. The branch is only needed in the primary checkout.
  */
-export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] = []): Promise<void> {
-  return withTarget(globals, io, async (target) => {
-    assertBranchWorktree(target);
-    if (!(await hasOwnDb(target))) {
-      throw noOwnDb("compare");
-    }
-    const { ctx, dbName, naming, worktreePath } = target;
+export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void> {
+  return withContext(globals, progress(io), async (context) => {
+    const { ctx, mainWorktreeRoot, naming } = context;
+    const [first] = typed;
+    const { dbName, path } = await comparedDb(context, io, first);
     const columns = io.columns ?? DIFF_COLUMNS;
     const show = (json: object, lines: string[]): void => print(globals, io, { ...json }, lines.join("\n"));
-    if (typed === undefined) {
-      const { diff } = await compareWithBase(target, dbName, worktreePath);
-      const [first] = tableItems(diff);
-      const more = first === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand(first.name)}`)];
+    const { comparison, tables } = await compareSchemas(context, dbName, path);
+    const branchArg = context.isPrimaryCheckout ? [first] : [];
+    // In a worktree `diff main` is what `diff` does anyway, and so is its own branch or database. A table with that name comes first.
+    const hasBranch =
+      context.isPrimaryCheckout ||
+      (first !== undefined &&
+        findTable(tables, first) === undefined &&
+        ([comparison.branch, dbName].includes(first) || (await isBaseName(context, first))));
+    const [wanted, ...pk] = hasBranch ? typed.slice(1) : typed;
+    if (wanted === undefined) {
+      const { data } = await compareData(context, dbName);
+      const diff = { ...comparison, data };
+      const [item] = tableItems(diff);
+      const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
       show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
       return;
     }
-    const { comparison, tables } = await compareSchemas(target, dbName, worktreePath);
-    const ref = findTable(tables, typed);
+    const ref = findTable(tables, wanted);
     if (ref === undefined) {
-      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${typed}`);
+      const other = !context.isPrimaryCheckout && (await findBranchDb(context, wanted)).exists;
+      throw new RefusalError(
+        other
+          ? `here \`branchkit diff\` compares ${dbName} with ${naming.baseDbName}. For ${wanted}: \`${diffCommand([wanted])} --worktree ${quoted(mainWorktreeRoot)}\``
+          : `neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`
+      );
     }
     const name = tableName(ref);
     if (pk.length > 0) {
@@ -735,22 +799,22 @@ export function runDiff(globals: Globals, io: Io, typed?: string, pk: string[] =
       }
       if (pkColumns.length !== pk.length) {
         throw new RefusalError(
-          `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand(name)} ${pkColumns.map((column) => `<${column}>`).join(" ")}`
+          `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand([...branchArg, name])} ${pkColumns.map((column) => `<${column}>`).join(" ")}`
         );
       }
       if (row === null) {
         throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`);
       }
-      show({ base, branch, name: database, row, table: ref }, rowLines(name, row, io.color, columns));
+      show({ base, branch, name: database, row, table: ref }, rowLines(name, row, io.color, columns, branchArg));
       return;
     }
     const limit = globals.json ? DIFF_ROWS_JSON : DIFF_ROWS;
-    const { data, detail } = await compareData(target, dbName, { limit, only: ref });
+    const { data, detail } = await compareData(context, dbName, { limit, only: ref });
     const [entry] = data.tables;
     const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
     const [item = { name, ref }] = tableItems({ data, schema });
-    show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns));
+    show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
   });
 }
 

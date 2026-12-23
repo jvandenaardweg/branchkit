@@ -1176,6 +1176,13 @@ suite("standalone CLI against a real Postgres", () => {
       return out.join("\n");
     };
 
+    /** Why `diff` refuses. */
+    const refusal = async (...args: string[]): Promise<string> => {
+      const { code, err } = await diff(...args);
+      expect(code).toBe(2);
+      return err.join("\n");
+    };
+
     it("diff: says which tables differ, and prints no row values", async () => {
       expect((await diffText()).split("\n")).toEqual([
         "coupons compared with base",
@@ -1266,19 +1273,48 @@ suite("standalone CLI against a real Postgres", () => {
     }, 60_000);
 
     it("diff: refuses what it can't compare", async () => {
-      const refusal = async (...args: string[]): Promise<string> => {
-        const { code, err } = await cli("diff", "--url", uriFor("e2e_promote"), ...args);
-        expect(code).toBe(2);
-        return err.join("\n");
-      };
-      expect(await refusal("--worktree", worktree, "nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
-      expect(await refusal("--worktree", worktree, "item", "77")).toBe(`error: neither e2e_promote nor ${branchDb} has a row 77 in item`);
-      expect(await refusal("--worktree", worktree, "item", "1", "2")).toBe(
-        "error: a row of item is found by its id: branchkit diff item <id>"
-      );
-      expect(await refusal("--worktree", worktree, "_prisma_migrations", "1")).toContain("has a table _prisma_migrations");
-      expect(await refusal("--worktree", join(tmp, "repo"))).toContain("is the primary checkout");
+      expect(await refusal("nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
+      expect(await refusal("item", "77")).toBe(`error: neither e2e_promote nor ${branchDb} has a row 77 in item`);
+      expect(await refusal("item", "1", "2")).toBe("error: a row of item is found by its id: branchkit diff item <id>");
+      expect(await refusal("_prisma_migrations", "1")).toContain("has a table _prisma_migrations");
       expect(await refusal("--worktree", hotfix)).toContain("no database of its own to compare");
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "sibling", join(tmp, "sibling")]);
+      expect((await cli("new", "--worktree", join(tmp, "sibling"), "--url", uriFor("e2e_promote"))).code).toBe(0);
+      expect(await refusal("sibling")).toBe(
+        `error: here \`branchkit diff\` compares ${branchDb} with e2e_promote. For sibling: \`branchkit diff sibling --worktree ${join(tmp, "repo")}\``
+      );
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", join(tmp, "sibling")]);
+      // Its database is still there, and so it can still be compared.
+      expect((await diff("--worktree", join(tmp, "repo"), "sibling")).json).toMatchObject({
+        branch: null,
+        name: `${naming.devDbPrefix}sibling`,
+      });
+      await sql("postgres", `DROP DATABASE "${naming.devDbPrefix}sibling"`);
+    }, 60_000);
+
+    it("diff main: is plain `diff` in a worktree, and so is its own branch", async () => {
+      const [plain, row] = [await diffText(), await diffText("item", "2")];
+      for (const name of ["main", "e2e_promote", "coupons", branchDb]) {
+        expect(await diffText(name)).toBe(plain);
+        expect(await diffText(name, "item", "2")).toBe(row);
+      }
+    }, 60_000);
+
+    it("diff <branch>: compares that branch in the primary checkout, which works on the base", async () => {
+      const inRepo = ["--worktree", join(tmp, "repo")];
+      const lines = async (...args: string[]): Promise<string[]> => (await diffText(...inRepo, ...args)).split("\n");
+      expect(await lines("coupons")).toEqual([...(await diffText()).split("\n").slice(0, -1), "One table: branchkit diff coupons coupon"]);
+      expect((await lines("coupons", "item")).at(-1)).toBe("One row: branchkit diff coupons item 2");
+      expect(await lines("coupons", "item", "2")).toEqual((await diffText("item", "2")).split("\n"));
+
+      const others = "Branches that have a database: coupons";
+      expect(await refusal(...inRepo)).toBe(`error: say which branch to compare with e2e_promote: \`branchkit diff <branch>\`\n${others}`);
+      expect(await refusal(...inRepo, "item")).toBe(
+        `error: branch "item" has no database to compare (${naming.devDbPrefix}item does not exist)\n${others}`
+      );
+      expect(await refusal(...inRepo, "main")).toContain("this checkout works on e2e_promote itself. Name the branch");
+      expect(await refusal(...inRepo, "coupons", "nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
+      expect(await refusal(...inRepo, "coupons", "item", "1", "2")).toContain("found by its id: branchkit diff coupons item <id>");
     }, 60_000);
 
     it("interactive: enter goes from the tables to one table to one row, and esc goes back", async () => {
