@@ -42,6 +42,11 @@ export interface DbMeta {
   worktreeBranch?: string;
   /** On a worktree DB: its worktree's root directory when the link was last written. */
   worktreePath?: string;
+  /**
+   * On a worktree DB: the clone its worktree belongs to (its id and git directory), or `SEVERAL_REPOS`. Two clones of
+   * a repo can share a base.
+   */
+  worktreeRepo?: string;
   /** Set when the worktree was removed (hook/CLI) but the DB was kept for sweeping. */
   worktreeRemovedAt?: string;
   /**
@@ -71,6 +76,7 @@ const DB_META_KEYS = [
   "worktreeBranch",
   "worktreePath",
   "worktreeRemovedAt",
+  "worktreeRepo",
   "worktreeToken",
 ] as const satisfies readonly (keyof DbMeta)[];
 

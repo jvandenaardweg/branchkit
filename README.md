@@ -57,6 +57,7 @@ A few more commands you will use:
 | `branchkit checkpoint restore <name>` | Go back to that save point. |
 | `branchkit new --from <branch>` | Start from another branch's database. |
 | `branchkit check` | Ask Postgres which database your running app uses. |
+| `branchkit diff` | See how the branch's database differs from your base: which tables, then one table, then one row. |
 | `branchkit promote` | Make the branch's database your new base. The old one is kept as a backup. |
 | `branchkit rm` | Drop the branch's database when you are done. |
 
@@ -69,7 +70,14 @@ The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Buil
 and GitHub Copilot. With it, your agent asks you one question before it changes the database: a
 branched database, or the shared one?
 
-You can also leave the whole setup to your agent. Paste this:
+You can also install only the skill, for example to share it with your team in a repo. It runs the
+`branchkit` command, so everyone who uses it needs that installed too:
+
+```bash
+npx skills add jvandenaardweg/branchkit
+```
+
+Or leave the whole setup to your agent. Paste this:
 
 ```text
 Install the branchkit CLI with

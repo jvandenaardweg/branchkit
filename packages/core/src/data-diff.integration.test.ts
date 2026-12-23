@@ -6,13 +6,15 @@
  * is skipped without it (the FakeDataPg unit tests remain the coverage floor).
  */
 import { execFileSync } from "node:child_process";
+import type { Socket } from "node:net";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, tableKey } from "./data-diff";
+import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, pinSession, tableKey } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
+import { listDifferingRows, readRow } from "./table-rows";
 
 function hasDocker(): boolean {
   try {
@@ -68,6 +70,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       CREATE TABLE types (
         id int PRIMARY KEY, ts timestamptz, num numeric, f float8, by bytea, j jsonb, arr text[], maybe text
       );
+      CREATE TABLE documents (id int PRIMARY KEY, body jsonb, raw json);
       CREATE TABLE _prisma_migrations (id int PRIMARY KEY, migration_name text);
       CREATE TABLE paged (id int PRIMARY KEY, v text);
       CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
@@ -82,6 +85,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       await run(db, schema);
       await run(db, "INSERT INTO same VALUES (1, 'a'), (2, 'b')");
       await run(db, typesRows);
+      await run(db, `INSERT INTO documents VALUES (1, '{"a": "x"}', '{"b" : 1}'), (2, '{"a": "x"}', NULL), (3, NULL, NULL)`);
       await run(db, "INSERT INTO paged SELECT g, 'v' || g FROM generate_series(1, 5) g");
     }
 
@@ -96,6 +100,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     await run(WT, "INSERT INTO nopk VALUES ('x')");
     // paged: one changed row to force the keyset scan to actually find something.
     await run(WT, "UPDATE paged SET v = 'changed' WHERE id = 3");
+    // documents: a changed value, one that was NULL, and a JSON column that became text with the same content.
+    await run(WT, `UPDATE documents SET body = '{"a": "y"}' WHERE id = 2`);
+    await run(WT, "UPDATE documents SET body = 'null' WHERE id = 3");
+    await run(WT, "ALTER TABLE documents ALTER COLUMN raw TYPE text");
     // incl: the INCLUDE column differs but the KEY (id) matches — must read as
     // one CHANGED row, not added+removed (regression: indkey carries INCLUDE columns).
     await run(BASE, "INSERT INTO incl VALUES (1, '2026-01-01T00:00:00Z', 'a')");
@@ -143,6 +151,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     expect(table("types")).toMatchObject({ mode: "counts-only", status: "identical" });
   });
 
+  it("sees what changed in JSON, and nothing in JSON that became text", () => {
+    expect(result.detail[tableKey(table("documents").ref)]).toMatchObject({ added: [], changed: [["2"], ["3"]], removed: [] });
+  });
+
   it("keeps PRIMARY KEY ... INCLUDE covering columns out of the row identity", () => {
     expect(table("incl")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, pk: ["id"], status: "differs" });
   });
@@ -171,6 +183,24 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     expect(table("audit_log")).toMatchObject({ rowCount: { base: 3, worktree: null }, status: "dropped" });
     // users removed (1) + audit_log dropped (3).
     expect(result.summary.totals.baseRowsLost).toBe(4);
+  });
+
+  it("lists the rows that differ, those of a table only one side has, and reads one", async () => {
+    const list = (name: string) => listDifferingRows(connector, BASE, WT, table(name), { detail: result.detail, limit: 1 });
+    expect(await list("users")).toContainEqual({ change: "changed", columns: ["name"], pk: { id: "2" } });
+    expect(await list("avatars")).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
+    expect(await list("composite")).toEqual([{ change: "changed", columns: ["v"], pk: { a: "1", b: "2" } }]);
+
+    const read = (name: string, ...pk: string[]) => readRow(connector, BASE, WT, { schema: "public", table: name }, pk);
+    // The key as Postgres writes it, and the column that only one side has.
+    expect((await read("users", "02")).row).toEqual({
+      base: { email: "b@x.com", name: "Bob" },
+      pk: { id: "2" },
+      worktree: { avatar_id: null, email: "b@x.com", name: "Robert" },
+    });
+    expect((await read("composite", "1", "2")).row?.pk).toEqual({ a: "1", b: "2" });
+    expect(await read("users", "abc")).toEqual({ pkColumns: ["id"], row: null });
+    expect(await read("nopk", "1")).toEqual({ pkColumns: [], row: null });
   });
 
   it("excludes migration bookkeeping tables", () => {
@@ -217,6 +247,27 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       const controller = new AbortController();
       controller.abort();
       await expect(computeDataDiff(connector, BASE, WT, { signal: controller.signal })).rejects.toThrow("cancelled");
+    },
+    TIMEOUT
+  );
+
+  it(
+    "leaves no query behind in Postgres when its process is gone",
+    async () => {
+      const client = new Client({ application_name: "gone", connectionString: container.getConnectionUri() });
+      client.on("error", () => undefined);
+      await client.connect();
+      await pinSession({ query: (text) => client.query(text) as unknown as Promise<{ rows: never[] }> });
+      const minutes = "SELECT count(md5(a::text || b)) FROM generate_series(1, 100000) a, generate_series(1, 100000) b";
+      const query = client.query(minutes).catch((error: Error) => error);
+      const running = async (): Promise<number> =>
+        (await run("postgres", "SELECT 1 FROM pg_stat_activity WHERE application_name = 'gone' AND state = 'active'")).length;
+      await expect.poll(running).toBe(1);
+
+      // What a process that is stopped does to its connection.
+      (client as unknown as { connection: { stream: Socket } }).connection.stream.destroy();
+      expect(await query).toBeInstanceOf(Error);
+      await expect.poll(running, { timeout: 10_000 }).toBe(0);
     },
     TIMEOUT
   );

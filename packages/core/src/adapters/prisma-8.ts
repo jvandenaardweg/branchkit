@@ -37,6 +37,10 @@ interface LedgerRow {
   origin_core_hash: string | null;
 }
 
+/** Where Prisma 8 keeps its own records in a database. */
+export const PRISMA_8_SCHEMA = "prisma";
+export const PRISMA_8_TABLES: ReadonlySet<string> = new Set(["config", "contract", "ledger", "signatures"]);
+
 const SIGNATURE_QUERY = `SELECT core_hash FROM "prisma"."signatures" WHERE space = 'app';`;
 const LEDGER_QUERY = `SELECT migration_name, origin_core_hash, destination_core_hash FROM "prisma"."ledger" WHERE space = 'app' ORDER BY id;`;
 

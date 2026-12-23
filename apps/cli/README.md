@@ -18,6 +18,7 @@ branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
+branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
 branchkit reset                  # fresh clone of the snapshot
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
@@ -31,6 +32,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
+| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. | no |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -39,6 +41,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
+| `cleanup [database…]` | List the branch databases whose worktree is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
@@ -89,10 +92,14 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | base | `c` copy its connection string · `b` back up |
 | snapshot | `r` refresh from base |
 | backup | `r` restore over base · `d` drop |
-| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
+| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
 | worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
 | any other row | `n` create this worktree's database, while it has none |
+
+`enter` on a branch opens the comparison with the base: the tables that differ. `enter` on a table
+shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back
+a step.
 
 A panel under the tree shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
@@ -180,24 +187,69 @@ that one, with a warning.
 Copying only the changed rows needs a superuser, which the default role of a Homebrew or
 Docker Postgres is. With another role every `new` and `reset` makes a full copy.
 
-**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
-database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
-its versions of rows that differ. So it shows the comparison first, and asks:
+**`diff` shows what a branch changed.** It compares this worktree's database with the base as they
+both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
 
 ```text
-shop_dev_coupons compared with shop_development
+$ branchkit diff
+feature/coupons compared with base
 
-Schema
-  + migration 20261220000000_add_coupons
-  + table coupons
-  + column orders.coupon_id
+  TABLE        COLUMNS    ROWS
+  coupons      new table  3 new
+  customers    same       2 only in base
+  events       same       5,006 instead of 5,000
+  order_items  same       3 new · 2 only in base
+  orders       3 changed  2 new · 3 changed · 1 only in base
 
-Rows       ADDED  CHANGED  ONLY IN BASE
-  coupons  2      -        -
-  orders   2      3        1
+  Migration  20261220140000_add_coupons is new
+  Enum       order_status: refunded is new
 
-Data: 2 tables differ · 1 base row will be lost
-This REPLACES shop_development with a copy of shop_dev_coupons and disconnects its clients. …
+$ branchkit diff orders
+orders compared with base
+
+  COLUMN      BASE         THIS BRANCH
+  note        varchar(80)  text
+  coupon_id   –            integer, references coupons(id)
+  legacy_ref  text         –
+
+  ROW                 COLUMNS THAT DIFFER
+  1042  changed       status, total
+  1043  changed       total
+  1045  changed       status
+  1047  new
+  1048  new
+  1031  only in base
+
+$ branchkit diff orders 1042
+orders 1042 compared with base
+
+  COLUMN      BASE     THIS BRANCH
+  status      pending  paid
+  total       49.00    44.10
+  coupon_id   –        1
+  legacy_ref  L-1042   –
+
+  The other 3 columns are the same.
+```
+
+- It reads every table of both databases, which can take a minute when they are large. On a terminal it
+  shows which table it is at.
+- `diff <table>` lists 10 rows of each kind. For more, open the table in `branchkit`.
+- A row is found by its primary key, given as separate words when that has more columns. So a row that
+  both databases added under the same id counts as one changed row, and the rows of a table can't be
+  listed without a primary key, with another one in each database, or when there are over 500,000.
+- `only in base` can be a row the branch deleted, or one the base got after the branch was made.
+- Views, functions and triggers are not compared.
+- It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
+  of each kind for a table, and long values in full for a row. Only a row has values in it.
+
+**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
+database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
+its versions of rows that differ. So it shows the tables that differ first, what is lost, and asks:
+
+```text
+Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
+This REPLACES shop_development with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 
 - **Merge the code first.** It refuses, also with `--yes`, while this database's migrations are not
@@ -214,9 +266,40 @@ This REPLACES shop_development with a copy of shop_dev_coupons and disconnects i
   at once.
 - This worktree keeps its database, and the snapshot is replaced too, so the next `new` starts from the
   new base. Other branch databases stay as they are.
-- Rows are matched by primary key. A table without one, or with over 500,000 rows, is listed as
-  different but not counted, and columns are compared by name, not by type. The `Data` line names
-  those tables, and every column that only the base has, because its values go too.
+- The `Data` line names the tables whose rows were not counted, and every column that only the base
+  has, because its values go too.
+
+**`cleanup` drops what removed worktrees left behind.** Run it in any checkout of the repo. It shows each
+database with its size, age, branch, old folder and checkpoints, and asks once for all of them:
+
+```text
+1 database whose worktree is gone:
+
+  shop_dev_old_search
+    398 MB · created 21d ago · branch old-search still exists
+    worktree was ~/code/shop-old-search
+    with its 1 checkpoint: before_migration
+
+Left alone:
+  shop_dev_api  1 open connection (psql)
+
+This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
+```
+
+- It only drops a database that was made for a worktree of this clone, which git no longer has. It leaves alone,
+  and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
+  the main checkout is on now.
+- One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
+  After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
+- Name databases to drop only those: `branchkit cleanup shop_dev_old_search`.
+- After a worktree's folder is deleted by hand, git still has a record of it: run `git worktree prune` first.
+  If you moved the folder instead, `git worktree repair` in it brings the worktree back.
+- A fork of a dropped database is a full copy, so it stays.
+- It looks again right before each drop, and skips a database that changed since you saw the list. It never
+  disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
+  with the others, names the one that failed and exits 1.
+- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
+  (a pinned one first needs `p`).
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
@@ -250,11 +333,13 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
 
 A worktree finds its database by a **link**, not by its branch name alone: `new` writes
 a random token into the worktree's own git admin directory (`.git/worktrees/<id>/branchkit-id`)
-and the same token into the database's provenance. A branch rename or a `git worktree move`
+and the same token into the database's provenance, with the clone it is of (an id in
+`.git/branchkit-repo-id`, and its path). A branch rename or a `git worktree move`
 keeps the database (`new` says so: "its branch was renamed from …"), while switching the
 worktree to another branch that still exists gives that branch its own database; removing the worktree
 deletes the token, which is how `tree` knows the database is an orphan. Databases made before
-links existed are picked up by their branch-derived name and linked on the next `new`. A
+links existed, and what a removed worktree on the same branch left, are picked up by their
+branch-derived name and linked by the next command that uses them. A
 worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
 named after its directory. During a rebase a worktree keeps the database of the branch being
 rebased; on any other detached HEAD, one that has databases of several branches is refused.
@@ -341,15 +426,15 @@ with one line on stderr. That happens on a terminal only: scripts, agents, `--js
 
 ### Uninstall
 
-Drop what Branchkit made first: `branchkit rm` in each worktree, and leftovers from the
-interactive view. Then, with your own names, remove the snapshot and the files:
+Drop what Branchkit made first: `branchkit rm` in each worktree, then `branchkit cleanup`, and what
+that leaves alone from the interactive view. Then, with your own names, remove the snapshot and the files:
 
 ```bash
 psql -d postgres -c 'DROP DATABASE shop_snapshot'
-rm .git/branchkit.json                     # in the primary checkout of each repo
+rm -f .git/branchkit.json .git/branchkit-repo-id   # in the primary checkout of each repo
 rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
 rm -r ~/.claude/skills/branchkit
-rm -f ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+rm -rf ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
 ```
 
 What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
@@ -372,7 +457,7 @@ the desktop app, its UI package or the website release nothing.
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
-run `new`, `use-base`, `env`, `check`, `ls`, `tree` and `checkpoint ls` without asking,
+run `new`, `use-base`, `env`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without asking,
 bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. It then offers a
@@ -383,6 +468,9 @@ imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/`
 that directory into `~/.agents/skills/`, which Codex, OpenCode, Grok Build, Antigravity and
 GitHub Copilot read, and into Codex's and OpenCode's own skill directories when those tools
 are installed. The skill is baked into the bundle, so it always matches the installed CLI.
+`npx skills add jvandenaardweg/branchkit` installs the newest one from GitHub instead, which can
+name commands that your version does not have yet. Update that one with `npx skills update branchkit`:
+`branchkit update` may leave it as it is.
 
 Or hand the whole setup to your agent:
 
@@ -426,8 +514,8 @@ flowchart LR
 ```
 
 - **Cloning is a template copy**: `CREATE DATABASE … TEMPLATE snapshot`, not a
-  `pg_dump`/`pg_restore` per branch. It is near-instant, most of all on copy-on-write
-  filesystems like APFS, ZFS and Btrfs.
+  `pg_dump`/`pg_restore` per branch. It copies the whole database, so a small one takes a
+  moment and a large one takes longer.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
   dev server is always attached to base, so the snapshot is kept idle for exactly this, and
   every clone brings it up to date first.
@@ -436,7 +524,8 @@ flowchart LR
 
 ## Migrations
 
-Branchkit never diffs schemas or writes DDL, and it never runs your ORM's migrations for you.
+Branchkit never writes DDL, and it never runs your ORM's migrations for you. `diff` shows how two
+schemas differ, but the migration that brings them together is your ORM's.
 Prisma (7 and 8, also a project that is moving between them) and Drizzle are detected
 automatically: `branchkit tree` then shows for each branch database whether its migrations are in
 sync with your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
@@ -452,14 +541,21 @@ in them.
 
 ## Compared with other tools
 
-| Capability | Cloud branching (Neon, Supabase, PlanetScale) | Local schema-snapshot tools | **Branchkit** |
-|---|---|---|---|
-| Instant branch **with real data** | ✓ copy-on-write | ⚠️ schema-only or empty | ✓ template clone of real data |
-| Parallel live DBs, one per worktree | ✓ per-branch endpoint | ⚠️ one working DB reset in place | ✓ a live DB per worktree, at once |
-| ORM-owned migrations, no invented DDL | ⚠️ often diff-and-generate | ✗ schema-diff / DDL-gen | ✓ your ORM's migrations stay in charge |
-| Plain local Postgres, no special infra | ✗ account + managed service | ⚠️ storage/container layer | ✓ native `CREATE DATABASE`, no Docker |
+Many tools can give a branch its own database. Branchkit also shows whether that branch's migrations
+match main, and checks which database your running app really uses.
 
-Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
+| Capability | Cloud branching | Other local tools | **Branchkit** |
+|---|---|---|---|
+| Shows whether a branch's migrations match main | ⚠️ often a schema diff instead | ⚠️ rarely | ✓ for Prisma and Drizzle |
+| Checks which database a running app uses | ⚠️ rarely | ⚠️ some check the env file, not the app | ✓ `branchkit check`, within its [limits](#known-limits) |
+| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
+| A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
+| Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
+| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ a full copy per branch, so time and disk use grow with it |
+| Runs on the local Postgres you already have | ✗ a hosted service with an account | ⚠️ many do, others need a container, a proxy or a certain file system | ✓ |
+| Branches your team can reach | ✓ | ⚠️ usually not | ✗ local development only |
+
+Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccuracy? Please
 [open an issue](https://github.com/jvandenaardweg/branchkit/issues).
 
 ## How it resolves everything
@@ -494,8 +590,6 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
   intact, only the database's provenance (`clonedFrom`) is lost.
 - **A repo used without worktrees gets nothing.** The primary checkout always works on
   the base, even when it has a feature branch checked out.
-- **Orphans can only be dropped from the interactive view.** `rm` acts on a worktree's
-  database, and an orphan has no worktree: select it in bare `branchkit` and press `d`.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
@@ -511,5 +605,5 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that
   names another database. In a package whose own env file sets the variable to another
   database, `run` leaves it alone and says so.
-- **Not here yet**: `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
+- **Not here yet**: `status`, backups as a verb (the interactive view has them), agent hooks, custom
   naming, shadow DB, expiry (`--delete-after`). The desktop app's own CLI, `branchkit-desktop`, has most of these.

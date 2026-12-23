@@ -4,16 +4,29 @@ import type { ReactNode } from "react";
 import { AGENTS } from "./agents";
 import { REPO, SITE } from "./commands";
 import type { CopyKind } from "./copy";
+import { Demo } from "./demo";
+import drizzle from "./logos/drizzle.svg?inline";
+import prisma from "./logos/prisma.svg?inline";
+import {
+  AskPicture,
+  CheckPicture,
+  CodePerBranch,
+  DatabasePerBranch,
+  DiffPicture,
+  InitPicture,
+  NewPicture,
+  OneFailsPicture,
+  Overview,
+  PromotePicture,
+  RunPicture,
+  SharedDatabase,
+  SideBySidePicture,
+  SkillPicture,
+} from "./pictures";
 import { startHome } from "./start";
 
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
-/** Phones leave out the part before the slash. */
-const BRANCHES = [
-  { prefix: "feature/", name: "checkout", action: "applies a migration" },
-  { prefix: "fix/", name: "search", action: "runs its seed" },
-  { prefix: "feature/", name: "invoices", action: "resets the database" },
-];
 
 function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
   return (
@@ -33,59 +46,48 @@ function External({ href, className, children }: { href: string; className?: str
   );
 }
 
-function PauseButton() {
+function Section({ id, title, sub, children }: { id: string; title: ReactNode; sub?: string; children: ReactNode }) {
   return (
-    <button className="motion" type="button" data-motion aria-label="Pause motion">
-      <svg className="pause" viewBox="0 0 18 18" aria-hidden="true">
-        <path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z" />
-      </svg>
-      <svg className="play" viewBox="0 0 18 18" aria-hidden="true">
-        <path d="M5 2.5v13L15.5 9z" />
-      </svg>
-    </button>
+    <section id={id} aria-labelledby={`h-${id}`}>
+      <div className="sec-head">
+        <h2 id={`h-${id}`}>{title}</h2>
+        {sub && <p>{sub}</p>}
+      </div>
+      {children}
+    </section>
   );
 }
 
-function BranchName({ prefix, name }: { prefix: string; name: string }) {
+/** A picture with a command under it. */
+function Card({ picture, command, children }: { picture: ReactNode; command: string; children: ReactNode }) {
   return (
-    <span className="name">
-      <span className="pre">{prefix}</span>
-      {name}
-    </span>
-  );
-}
-
-function BranchCards() {
-  return (
-    <ul className="ac-cards">
-      {BRANCHES.map(({ prefix, name }) => (
-        <li key={name} className="ac-card">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 3v12M18 9a9 9 0 0 1-9 9" />
-            <circle cx="18" cy="6" r="3" />
-            <circle cx="6" cy="18" r="3" />
-          </svg>
-          <BranchName prefix={prefix} name={name} />
-          <b className="ac-out">No change.</b>
-        </li>
-      ))}
-    </ul>
+    <li className="cell card">
+      {picture}
+      <div>
+        <h3>
+          <code>{command}</code>
+        </h3>
+        <p>{children}</p>
+      </div>
+    </li>
   );
 }
 
 function Hero() {
   return (
     <section className="hero" id="top" aria-labelledby="h-hero">
-      <canvas id="hero-art" aria-hidden="true" />
       <div className="hero-in">
         <h1 id="h-hero">
           <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
         </h1>
         <p className="lede">
-          A command-line tool for your local Postgres. Any git worktree can have its own copy of the database, data included.
+          <span>
+            A free, open source <span className="whole">command-line</span> tool for your local Postgres.
+          </span>{" "}
+          <span>Any git worktree can have its own copy of the database, data included.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt">Copy the prompt</CopyButton>
+          <CopyButton kind="prompt">Copy install prompt</CopyButton>
           <CopyButton kind="install" className="line">
             Copy install command
           </CopyButton>
@@ -101,175 +103,206 @@ function Hero() {
           <p>Works with any AI coding agent.</p>
         </div>
       </div>
-      <PauseButton />
     </section>
+  );
+}
+
+function Step({ picture, title, own, children }: { picture: ReactNode; title: ReactNode; own?: boolean; children: ReactNode }) {
+  return (
+    <li className={own ? "cell card own" : "cell card"}>
+      {picture}
+      <div>
+        <h3>{title}</h3>
+        <p>{children}</p>
+      </div>
+    </li>
   );
 }
 
 function Problem() {
   return (
     <section id="problem" aria-labelledby="h-problem">
-      <div className="sec-head">
+      <div className="sec-head lead">
+        <p className="over">Why Branchkit</p>
         <h2 id="h-problem">
-          Git keeps your files apart. <span>The database is still shared.</span>
+          Your branches aren’t <br />
+          as separate as you think.
         </h2>
+        <p>With git worktrees you can work on three things at once. They still share one dev database.</p>
       </div>
-      <div className="ac" id="story">
-        <div className="cell ac-bar" role="group" aria-label="What one branch does">
-          {BRANCHES.map(({ prefix, name, action }, i) => (
-            <button key={name} type="button" aria-pressed={i === 0}>
-              <span className="say">
-                <BranchName prefix={prefix} name={name} />
-                <b>{action}</b>
-              </span>
-              {/* The same words in reverse, uncovered from left to right while the action plays. */}
-              <span className="over" aria-hidden="true">
-                <BranchName prefix={prefix} name={name} />
-                <b>{action}</b>
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="ac-split">
-          <div className="cell ac-side ac-bad">
-            <canvas className="dots" aria-hidden="true" />
-            <canvas className="wires" aria-hidden="true" />
-            <p className="side-tag">Without Branchkit</p>
-            <h3>One shared database</h3>
-            <BranchCards />
-            <div className="ac-dbs">
-              <i className="db" />
-            </div>
-            <p className="ac-end">What one branch does to it happens to all of them.</p>
-          </div>
-          <div className="cell ac-side own">
-            <canvas className="dots" aria-hidden="true" />
-            <canvas className="wires" aria-hidden="true" />
-            <p className="side-tag">With Branchkit</p>
-            <h3>A database per branch</h3>
-            <BranchCards />
-            <div className="ac-dbs">
-              <i className="db" />
-              <i className="db" />
-              <i className="db" />
-            </div>
-            <p className="ac-end">Each one works on its own copy. The others carry on.</p>
-          </div>
-        </div>
-        <PauseButton />
-      </div>
+      <ul className="cards steps">
+        <Step picture={<CodePerBranch />} title="Git splits your code.">
+          Every branch has its own files. What you change on one stays on that one.
+        </Step>
+        <Step picture={<SharedDatabase />} title="Not your database.">
+          They all run on the same one. Change a table on checkout, and search and emails can stop working.
+        </Step>
+        <Step own picture={<DatabasePerBranch />} title="Branchkit does.">
+          Every branch gets its own copy, with your data in it. Change what you like, the others keep running.
+        </Step>
+      </ul>
     </section>
   );
 }
 
 function Start() {
   return (
-    <section id="start" aria-labelledby="h-start">
-      <div className="sec-head">
-        <h2 id="h-start">Create the database and run your app on it.</h2>
-      </div>
-      <ul className="steps">
-        <li className="cell">
-          <code>branchkit init</code>
-          <p>Once per repo. It finds your dev database and makes an idle copy to clone from.</p>
-        </li>
-        <li className="cell">
-          <code>branchkit new</code>
-          <p>Run it in a git worktree to give it its own database. 1.4&nbsp;s&nbsp;for&nbsp;412&nbsp;MB.</p>
-        </li>
-        <li className="cell">
-          <code>branchkit run -- npm run dev</code>
-          <p>Starts your app on it.</p>
-        </li>
+    <Section
+      id="start"
+      title="Give a branch its database. Run your app on it."
+      sub="On the Postgres you already run. No account, and your data stays on your machine."
+    >
+      <ul className="cards">
+        <Card picture={<InitPicture />} command="branchkit init">
+          Once per repo. It finds your dev database and makes the copy that every branch starts from.
+        </Card>
+        <Card picture={<NewPicture />} command="branchkit new">
+          Run it in a git worktree to give it its own database, data included.
+        </Card>
+        <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
+          Starts your app on the branch’s database.
+        </Card>
       </ul>
-      <div className="cell row after">
+    </Section>
+  );
+}
+
+/** In the words `branchkit` uses. `migration` is the one that a branch's database doesn't have. */
+const BRANCHES = [
+  { name: "checkout", status: "in sync", ink: "g" },
+  { name: "search", migration: "0004_add_discount", status: "1 missing", ink: "r" },
+  { name: "emails", migration: "0005_add_inbox", status: "1 pending", ink: "a" },
+  { name: "invoices", status: "in sync", ink: "g" },
+];
+
+function Migrations() {
+  return (
+    <section id="migrations" aria-labelledby="h-migrations">
+      <div className="beside">
+        <div className="cell">
+          <h2 id="h-migrations">See which branch is missing a migration.</h2>
+          <p>One command compares the migrations in each database with main.</p>
+          <p className="orms">
+            <img src={prisma} alt="" width={22} height={22} />
+            <img src={drizzle} alt="" width={37} height={20} />
+            Works with Prisma and Drizzle.
+          </p>
+        </div>
+        <div className="cell panel term">
+          <p>
+            <span>$ </span>branchkit
+          </p>
+          <ul>
+            {BRANCHES.map(({ name, migration, status, ink }) => (
+              <li key={name}>
+                <b>{name}</b> {migration && <span>{migration}</span>} <i className={ink}>{status}</i>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div className="cell row">
         <p>
-          Checkpoints, forks and a tree of every database are in <External href={DOCS}>the docs</External>.
+          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
         </p>
-        <p className="note">1.4 s measured on an Apple M5 Max with PostgreSQL 18.</p>
       </div>
     </section>
   );
 }
 
+function Keep() {
+  return (
+    <Section
+      id="keep"
+      title={<>Check&nbsp;it. Diff&nbsp;it. Promote&nbsp;it.</>}
+      sub="Be sure which database you’re on, see what changed, then keep it."
+    >
+      <ul className="cards">
+        <Card picture={<CheckPicture />} command="branchkit check">
+          Asks Postgres which database your running app uses.
+        </Card>
+        <Card picture={<DiffPicture />} command="branchkit diff">
+          Shows what the branch changed, down to a single row.
+        </Card>
+        <Card picture={<PromotePicture />} command="branchkit promote">
+          Makes the branch’s copy your dev database. The old one is kept as a backup.
+        </Card>
+      </ul>
+    </Section>
+  );
+}
+
+function Cli() {
+  return (
+    <Section id="cli" title="Everything from your terminal." sub="One tool for every branch database, from create to clean up.">
+      <Demo />
+    </Section>
+  );
+}
+
+/** Two texts in one place: the answer to the agent's question decides which one shows. The place fits both, so nothing moves. */
+const Either = ({ own, shared }: { own: string; shared: string }) => (
+  <span className="either">
+    <span className="if-own">{own}</span>
+    <span className="if-shared">{shared}</span>
+  </span>
+);
+
 function Agents() {
   return (
     <section id="agents" aria-labelledby="h-agents">
-      <div className="sec-head">
+      <div className="sec-head lead">
+        <p className="over">AI agents</p>
         <h2 id="h-agents">
-          Run several agents in one repo. <span>They learn to ask before they touch your database.</span>
+          <span>Three agents at work.</span> <span>None of them waits.</span>
         </h2>
+        <p>Give every task its own copy of your database, and start the next one before the first is done.</p>
       </div>
-      <div className="ag cell is-branched" id="ag" role="radiogroup" aria-labelledby="ag-title">
-        <div className="ag-ask">
-          <div id="ag-title">
-            <span className="ag-when">Your agent, before the first migration</span>{" "}
-            <span className="ag-q">A branched database, or the shared one?</span>
-          </div>
-          <label className="ag-opt">
-            <input type="radio" name="ag" value="branched" defaultChecked />
-            <span className="ag-text">
-              <b>Branched</b> <span>A copy for this worktree only.</span>
-            </span>
-            <code>branchkit new</code>
-          </label>
-          <label className="ag-opt">
-            <input type="radio" name="ag" value="shared" />
-            <span className="ag-text">
-              <b>Shared</b> <span>Stay on shop_development.</span>
-            </span>
-            <code>branchkit use-base</code>
-          </label>
-          <p className="ag-note">
-            If your agent forgets to ask, <code>branchkit run</code> stops until you choose.
+      <ul className="cards steps">
+        <Step picture={<AskPicture />} title="It asks first.">
+          <Either
+            own="Before it changes your database, it asks which one to use. Pick a copy, and this task gets its own."
+            shared="Before it changes your database, it asks which one to use. Pick the shared one, and every task changes the same data."
+          />
+        </Step>
+        <Step picture={<SideBySidePicture />} title={<Either own="They work side by side." shared="They share one." />}>
+          <Either
+            own="Three branches, three databases. Nobody waits and nobody gets in the way."
+            shared="Three branches on one database. What one agent changes, the other two have to live with."
+          />
+        </Step>
+        <Step picture={<OneFailsPicture />} title={<Either own="One can fail." shared="One fails, all stop." />}>
+          <Either
+            own="It goes back to its checkpoint and tries again. The others never notice."
+            shared="Going back would also undo the work of the other two."
+          />
+        </Step>
+      </ul>
+    </section>
+  );
+}
+
+function Skill() {
+  return (
+    <section id="skill" aria-labelledby="h-skill">
+      <div className="beside">
+        <div className="cell">
+          <h2 id="h-skill">Teach your agent once.</h2>
+          <p>One skill tells it when to ask you, how to work on its own database, and when to save a checkpoint.</p>
+          <p className="more">
+            <External href={SKILL}>Read the skill</External>
           </p>
         </div>
-        <div className="ag-pic" aria-hidden="true">
-          <canvas className="ag-base" />
-          <canvas className="ag-copy" />
-          <canvas className="ag-wires" />
-          <div className="ag-db">
-            <i className="db" />
-            <span className="name">
-              shop_
-              <wbr />
-              development
-            </span>
-          </div>
-          <div className="ag-db ag-own">
-            <i className="db" />
-            <span className="name">
-              shop_dev_
-              <wbr />
-              <span className="pre">feature_</span>
-              checkout
-            </span>
-          </div>
-          <div className="ag-node">
-            <i className="ag-box">
-              <i className="ag-one on">
-                <svg viewBox="0 0 24 24">
-                  <path d="m5 7 5 5-5 5M12.5 17H19" />
-                </svg>
-              </i>
-              {AGENTS.map(({ name, logo, width, height }) => (
-                <i key={name} className="ag-one">
-                  <img src={logo} alt="" width={width} height={height} />
-                </i>
-              ))}
-            </i>
-            <span className="ag-who">your agent</span>
-          </div>
+        <div className="cell panel">
+          <SkillPicture />
+          <p className="sr">It works in {AGENTS.map(({ name }) => name).join(", ")}.</p>
         </div>
       </div>
       <div className="cell row">
         <p>
-          <b>Teach your agent once.</b> <code>branchkit skill install</code> adds a skill for Claude Code, Codex and OpenCode.{" "}
-          <External className="see" href={SKILL}>
-            Read the skill
-          </External>
+          <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="skill">Copy the command</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </div>
     </section>
   );
@@ -278,8 +311,7 @@ function Agents() {
 function Install() {
   return (
     <section className="close" id="install" aria-labelledby="h-close">
-      <canvas id="close-art" aria-hidden="true" />
-      <h2 id="h-close">Give your next branch its own database.</h2>
+      <h2 id="h-close">Try it on your next branch.</h2>
       <div className="install">
         <code>
           <span className="sigil">$ </span>
@@ -289,14 +321,14 @@ function Install() {
         <CopyButton kind="install">Copy install command</CopyButton>
       </div>
       <p className="needs">
-        macOS and Linux. Node 22 or newer. Postgres 13 or newer, with pg_dump and pg_restore. Free and open source, AGPL-3.0. No account, no
-        telemetry.
+        macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
+        source, AGPL-3.0. No account, no telemetry.
       </p>
     </section>
   );
 }
 
-/** The markup is static: `startHome` draws the pictures and handles the buttons, and React never renders it again. */
+/** The markup is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
 export function HomePage() {
   useEffect(startHome, []);
   return (
@@ -316,18 +348,25 @@ export function HomePage() {
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt">Copy the prompt</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </header>
       <main id="main">
         <Hero />
         <div className="body">
+          <div className="cell panel">
+            <Overview />
+          </div>
           <Problem />
           <Start />
+          <Cli />
+          <Keep />
+          <Migrations />
           <Agents />
+          <Skill />
           <Install />
         </div>
       </main>
-      <footer className="foot">
+      <footer className="cell foot">
         <span>Branchkit</span>
         <External href={REPO}>GitHub</External>
         <External href={DOCS}>Docs</External>
