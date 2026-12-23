@@ -53,6 +53,8 @@ export interface DbMeta {
   syncPoint?: string;
   /** On a worktree DB: the branch its worktree had when the link was last written. */
   worktreeBranch?: string;
+  /** On a worktree DB: the id that branch carries, by which it is found after a rename (see branch-id.ts). */
+  worktreeBranchId?: string;
   /** On a worktree DB: its worktree's root directory when the link was last written. */
   worktreePath?: string;
   /**
@@ -92,6 +94,7 @@ const DB_META_KEYS = [
   "startPoint",
   "syncPoint",
   "worktreeBranch",
+  "worktreeBranchId",
   "worktreePath",
   "worktreeRemovedAt",
   "worktreeRepo",

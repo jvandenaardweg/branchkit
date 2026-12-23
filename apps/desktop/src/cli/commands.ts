@@ -6,6 +6,7 @@
  */
 import { resolve } from "node:path";
 
+import { branchById, branchNow } from "@branchkit/core/branch-id";
 import { computeDataDiff, type DataDiff } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
@@ -433,6 +434,12 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);
     return { action: "kept", dbName, reason: "claimed by a live worktree" };
   }
+  const { context } = await deps.linkState(startDir);
+  const owner = branchById(await readDbMeta(cli.ctx.connector, dbName), context.localBranches);
+  if (owner !== undefined && owner !== branch) {
+    note(`${dbName} is the database of the branch ${owner} — leaving it untouched`);
+    return { action: "kept", dbName, reason: "belongs to another branch" };
+  }
 
   return dropOrMarkRemoved(cli, dbName);
 }
@@ -455,7 +462,7 @@ async function linkedRemovedDb(
   if (worktreeExists) {
     const { branch, token } = state.identity;
     const mine = token === null ? [] : dbs.filter((db) => db.meta.worktreeToken === token);
-    return (mine.find((db) => db.meta.worktreeBranch === branch) ?? mine[0])?.name ?? null;
+    return (mine.find((db) => branchNow(db.meta, state.context.localBranches) === branch) ?? mine[0])?.name ?? null;
   }
   const canonical = safeRealpath(worktree);
   const atPath = dbs.filter(

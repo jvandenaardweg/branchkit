@@ -11,13 +11,21 @@ import { constants, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { branchById } from "@branchkit/core/branch-id";
 import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
-import { assignWorktreeDbs, type LinkContext, linkContextOf, matchWorktreeDb, type WorktreeDbMatch } from "@branchkit/core/worktree-link";
+import {
+  assignWorktreeDbs,
+  dbOfBranch,
+  type LinkContext,
+  linkContextOf,
+  matchWorktreeDb,
+  type WorktreeDbMatch,
+} from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
@@ -148,16 +156,20 @@ export function progress(io: Io): OnEvent {
 /**
  * This invocation's worktree database. What makes it this worktree's is recorded on it at once. After a branch
  * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
- * goes on with what a removed one on its branch left: `prune` would still take that for a leftover.
+ * goes on with what a removed one on its branch left: `prune` would still take that for a leftover. When it does not
+ * have its branch's id yet: a rename could not be told from a deleted branch once the worktree is gone.
  */
 export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
-  const { link, match } = await resolveWorktreeDb({
+  const { lacksBranchId, link, match } = await resolveWorktreeDb({
     connector: context.ctx.connector,
     naming: context.naming,
     worktreePath: context.worktreePath,
   });
   if (link !== null && (match.kind === "adopted" || (match.kind === "linked" && match.renamedFrom !== null))) {
     await linkWorktreeDb(context.ctx, match.dbName, link);
+  } else if (link !== null && lacksBranchId) {
+    // Only the owner of a database can record something on it, and no command depends on this.
+    await linkWorktreeDb(context.ctx, match.dbName, link).catch(() => undefined);
   }
   return match;
 }
@@ -165,7 +177,7 @@ export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch
 /** This invocation's worktree database as what a command acts on. */
 async function ownTarget(context: CliContext, io: Io): Promise<Target> {
   const match = await resolveOwnDb(context);
-  if (match.kind === "linked" && match.renamedFrom !== null) {
+  if (match.kind !== "new" && match.renamedFrom) {
     io.err(`${match.dbName} is this worktree's database (its branch was renamed from ${match.renamedFrom})`);
   }
   return { ...context, dbName: match.dbName };
@@ -376,7 +388,8 @@ export interface BranchDb {
 
 /**
  * The database of `branch`: that of the live worktree that has it checked out — found by its link, so
- * it survives that worktree's earlier renames — else the one with that name, or the one `branch` derives.
+ * it survives that worktree's earlier renames — else the one with that name, the one that is `branch`'s by its id,
+ * or the one `branch` derives.
  * `own`: this worktree's.
  */
 export async function findBranchDb(context: CliContext, branch: string, own?: string): Promise<BranchDb> {
@@ -389,9 +402,13 @@ export async function findBranchDb(context: CliContext, branch: string, own?: st
   const has = (name: string): boolean => dbs.some((db) => db.name === name);
   const dbName =
     [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
-    (has(branch) ? branch : devDbNameForBranch(branch, context.naming));
-  // The names of two branches can make the same one.
-  const isOthers = dbName !== branch && ![null, undefined, branch].includes(assigned.get(dbName)?.branch);
+    (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, context.naming)));
+  // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
+  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, localBranches);
+  const isOthers =
+    dbName !== branch &&
+    (![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
+      (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
   return {
     branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
     dbName,

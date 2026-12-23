@@ -140,6 +140,20 @@ describe("judgeOrphans", () => {
     });
   });
 
+  it("leaves the database of a renamed branch to the worktree or the primary checkout that is on it", () => {
+    const old = db("old", "a", { worktreeBranchId: "br_aaaaaaaaaaaa" });
+    const localBranches = new Map([
+      ["login", ["br_aaaaaaaaaaaa"]],
+      ["main", []],
+    ]);
+
+    expect(judge([old], { localBranches, worktrees: [main, worktree("login")] })).toEqual({ orphans: [], skipped: [] });
+    expect(judge([old], { localBranches, worktrees: [{ ...main, branch: "login" }] }).skipped).toEqual(["shop_dev_old primary /code/shop"]);
+    expect(judge([old], { localBranches }).orphans).toEqual(["shop_dev_old"]);
+    // A new branch with the old name still keeps it from being dropped.
+    expect(judge([old], { localBranches, worktrees: [main, worktree("old")] })).toEqual({ orphans: [], skipped: [] });
+  });
+
   it("skips a pinned one and one that is in use", () => {
     expect(judge([db("a", "a", { protectedAt: "x" }), db("b", "b")], { connected: new Set(["shop_dev_b"]) })).toEqual({
       orphans: [],

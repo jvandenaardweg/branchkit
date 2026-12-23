@@ -1,0 +1,277 @@
+/**
+ * What happens to a branch's database when its branch is renamed, or its worktree switched to another branch: the
+ * real `runCli()` against a real Postgres of its own (testcontainers) and real git worktrees. Needs Docker and
+ * pg_dump/pg_restore on PATH; skips (never fails) without them.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { clearGitCaches } from "@branchkit/node/git";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Io } from "./commands";
+import { runCli } from "./program";
+import { systemPgMajor } from "./testing/system-pg";
+
+const major = systemPgMajor();
+const suite = major === null ? describe.skip : describe;
+
+const A_DB = "shop_dev_feature_a";
+const B_DB = "shop_dev_feature_b";
+
+suite("a branch that is renamed or switched, against a real Postgres", () => {
+  let container: StartedPostgreSqlContainer;
+  let tmp: string;
+  let repo: string;
+
+  function uriFor(db: string): string {
+    const url = new URL(container.getConnectionUri());
+    url.pathname = `/${db}`;
+    return url.toString();
+  }
+
+  async function sql(text: string, db = "postgres"): Promise<Record<string, unknown>[]> {
+    const client = new Client({ connectionString: uriFor(db) });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows as Record<string, unknown>[];
+    } finally {
+      await client.end();
+    }
+  }
+
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+  async function cli(argv: string[], terminal: Partial<Io> = {}): Promise<{ code: number; err: string; out: string }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    clearGitCaches();
+    const code = await runCli(argv, {
+      color: false,
+      confirm: () => Promise.reject(new RefusalError("pass --yes")),
+      err: (line) => err.push(line),
+      out: (line) => out.push(line),
+      ...terminal,
+    });
+    return { code, err: err.join("\n"), out: out.join("\n") };
+  }
+
+  async function json(...argv: string[]): Promise<Record<string, unknown>> {
+    const { code, err, out } = await cli([...argv, "--json"]);
+    expect(code, err).toBe(0);
+    return JSON.parse(out) as Record<string, unknown>;
+  }
+
+  const branchDbs = async (): Promise<string[]> =>
+    (await sql(String.raw`SELECT datname FROM pg_database WHERE datname LIKE 'shop\_dev\_%' ORDER BY datname`)).map((row) =>
+      String(row.datname)
+    );
+  const metaOf = async (name: string): Promise<Record<string, string>> => {
+    const [{ comment }] = await sql(`SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`);
+    return JSON.parse(String(comment)) as Record<string, string>;
+  };
+  /** Take the branch's id away from the clone and from the database, as an older version leaves them. */
+  async function forgetId(name: string, branch: string): Promise<void> {
+    const { worktreeBranchId: _, ...meta } = await metaOf(name);
+    await sql(`COMMENT ON DATABASE "${name}" IS '${JSON.stringify(meta)}'`);
+    git(repo, "config", "--local", "--unset-all", `branch.${branch}.branchkitid`);
+  }
+  /** What only the database of feature/a has. */
+  const isMarked = async (name: string): Promise<boolean> =>
+    (await sql("SELECT 1 FROM pg_tables WHERE tablename = 'made_on_a'", name)).length === 1;
+
+  /** A worktree on `branch`, which is made when it is not there. */
+  function checkout(folder: string, branch: string): string {
+    const path = join(tmp, folder);
+    const isThere = git(repo, "branch", "--list", branch) !== "";
+    git(repo, "worktree", "add", "-q", ...(isThere ? [path, branch] : ["-b", branch, path]));
+    return path;
+  }
+  const removeWorktree = (path: string): string => git(repo, "worktree", "remove", "--force", path);
+
+  /** A worktree on feature/a with a database of its own. */
+  async function featureA(): Promise<string> {
+    const path = checkout("a", "feature/a");
+    await json("new", "--worktree", path);
+    await sql("CREATE TABLE made_on_a (id int)", A_DB);
+    return path;
+  }
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer(`postgres:${major}`).start();
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("BRANCHKIT_PG_DIR", "");
+  }, 180_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await container?.stop();
+  });
+
+  beforeEach(async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-change-")));
+    vi.stubEnv("HOME", join(tmp, "home"));
+    vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
+    repo = join(tmp, "repo");
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    writeFileSync(join(repo, ".gitignore"), ".env*\n");
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+    git(repo, "add", "-A");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    await sql('CREATE DATABASE "shop_development"');
+  });
+
+  afterEach(async () => {
+    rmSync(tmp, { force: true, recursive: true });
+    for (const { datname } of await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop%' OR datname LIKE 'ckpt%'")) {
+      await sql(`DROP DATABASE "${String(datname)}" WITH (FORCE)`);
+    }
+  });
+
+  describe("a rename", () => {
+    it("that no command saw, of a worktree that is removed: the database is still the branch's", async () => {
+      const path = await featureA();
+      git(path, "branch", "-m", "feature/login");
+      removeWorktree(path);
+
+      const listed = await cli(["prune", "--dry-run", "--worktree", repo]);
+      expect(listed.out).toContain("branch feature/login still exists (it was called feature/a)");
+      expect(await json("prune", "--dry-run", "--worktree", repo)).toMatchObject({
+        orphans: [{ branch: "feature/login", branchExists: true, name: A_DB, renamedFrom: "feature/a" }],
+      });
+      // The branch is found by its new name, from anywhere.
+      expect((await cli(["diff", "feature/login", "--worktree", repo])).code).toBe(0);
+      const fork = checkout("fork", "fork");
+      await json("new", "--from", "feature/login", "--worktree", fork);
+      expect(await isMarked("shop_dev_fork")).toBe(true);
+
+      // On it again, in the primary checkout or in a worktree where nothing has run yet, it is no leftover.
+      git(repo, "switch", "-q", "feature/login");
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], skipped: [{ name: A_DB, reason: "primary" }] });
+      expect((await cli(["rm", "--yes", "--worktree", repo])).out).toContain("nothing to drop");
+      git(repo, "switch", "-q", "main");
+      const again = checkout("again", "feature/login");
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], skipped: [] });
+      expect((await json("ls", "--worktree", repo)).databases).toContainEqual(
+        expect.objectContaining({ branch: "feature/login", name: A_DB })
+      );
+
+      const made = await cli(["new", "--worktree", again]);
+      expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`${A_DB} is already there`) });
+      expect(made.err).toContain(`${A_DB} is this worktree's database (its branch was renamed from feature/a)`);
+      expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login", worktreePath: again });
+      expect(readFileSync(join(again, ".env.local"), "utf8")).toContain(A_DB);
+      expect(await branchDbs()).toEqual([A_DB, "shop_dev_fork"]);
+    }, 90_000);
+
+    it("with a new branch under the old name: the renamed one keeps the database, and the new one never gets it", async () => {
+      const path = await featureA();
+      git(path, "branch", "-m", "feature/login");
+      const fresh = checkout("fresh", "feature/a");
+
+      const refusal = `refusing to use "${A_DB}": it is the database of the branch feature/login, which was called feature/a before — rename this branch`;
+      for (const verb of [["new"], ["reset", "--yes"], ["rm", "--yes"], ["check"]]) {
+        expect(await cli([...verb, "--worktree", fresh])).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      }
+      const fork = checkout("fork", "fork");
+      expect(await cli(["new", "--from", "feature/a", "--worktree", fork])).toMatchObject({
+        code: 2,
+        err: expect.stringContaining('branch "feature/a" has no database to fork'),
+      });
+      expect(await cli(["diff", "feature/a", "--worktree", repo])).toMatchObject({ code: 2 });
+
+      expect(await json("env", "--worktree", path)).toMatchObject({ database: A_DB });
+      expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login" });
+      // Neither when the renamed branch has no worktree anymore.
+      removeWorktree(path);
+      expect(await cli(["new", "--worktree", fresh])).toMatchObject({
+        code: 2,
+        err: expect.stringContaining(`"${A_DB}": it is the database of the branch feature/login — rename this branch`),
+      });
+      git(fresh, "branch", "-m", "feature/b");
+      expect(await json("new", "--worktree", fresh)).toMatchObject({ name: B_DB });
+      expect([await isMarked(A_DB), await isMarked(B_DB)]).toEqual([true, false]);
+    }, 90_000);
+
+    it("and a new branch with the old name in the same worktree: that one doesn't get the database either", async () => {
+      const path = await featureA();
+      git(path, "branch", "-m", "feature/login");
+      git(path, "switch", "-q", "-c", "feature/a");
+      expect(await cli(["new", "--worktree", path])).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("which was called feature/a before"),
+      });
+      git(path, "switch", "-q", "feature/login");
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+    }, 60_000);
+
+    it("keeps the id through a reset, a checkpoint and a fork", async () => {
+      const path = await featureA();
+      const { worktreeBranchId } = await metaOf(A_DB);
+      expect(worktreeBranchId).toMatch(/^br_/);
+      expect(git(repo, "config", "--get", "branch.feature/a.branchkitid").trim()).toBe(worktreeBranchId);
+
+      await json("checkpoint", "save", "one", "--worktree", path);
+      await json("checkpoint", "restore", "one", "--yes", "--worktree", path);
+      expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId });
+      await json("reset", "--yes", "--worktree", path);
+      expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId });
+      expect(await metaOf("ckpt_shop_dev_feature_a_one")).not.toHaveProperty("worktreeBranchId");
+      const fork = checkout("fork", "fork");
+      await json("new", "--from", "feature/a", "--worktree", fork);
+      expect((await metaOf("shop_dev_fork")).worktreeBranchId).not.toBe(worktreeBranchId);
+    }, 90_000);
+  });
+
+  it("a branch that is deleted: prune says so, and one that is made again goes on with its database", async () => {
+    const path = await featureA();
+    removeWorktree(path);
+    git(repo, "branch", "-q", "-D", "feature/a");
+    expect((await cli(["prune", "--dry-run", "--worktree", repo])).out).toContain("branch feature/a is gone too");
+
+    const again = checkout("again", "feature/a");
+    expect(await json("new", "--worktree", again)).toMatchObject({ created: false, name: A_DB });
+    const id = git(repo, "config", "--get", "branch.feature/a.branchkitid").trim();
+    expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId: id });
+  }, 60_000);
+
+  it("a database without an id gets it from the next command, and until then prune does not say what it can't know", async () => {
+    const path = await featureA();
+    await forgetId(A_DB, "feature/a");
+    git(path, "branch", "-m", "feature/login");
+    removeWorktree(path);
+    expect((await cli(["prune", "--dry-run", "--worktree", repo])).out).toContain("branch feature/a was deleted or renamed");
+    expect(await json("prune", "--dry-run", "--worktree", repo)).toMatchObject({
+      orphans: [{ branch: "feature/a", branchExists: null, renamedFrom: null }],
+    });
+
+    git(repo, "branch", "-m", "feature/login", "feature/a");
+    const again = checkout("again", "feature/a");
+    await json("env", "--worktree", again);
+    await forgetId(A_DB, "feature/a");
+    await json("env", "--worktree", again);
+    const { worktreeBranchId } = await metaOf(A_DB);
+    expect(worktreeBranchId).toMatch(/^br_/);
+    git(again, "branch", "-m", "feature/login");
+    removeWorktree(again);
+    expect((await cli(["prune", "--dry-run", "--worktree", repo])).out).toContain("branch feature/login still exists");
+  }, 60_000);
+
+  it("a git config that can't be written fails no command: the database is found by its link and name", async () => {
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    const path = await featureA();
+    expect(await metaOf(A_DB)).not.toHaveProperty("worktreeBranchId");
+    expect(await json("env", "--worktree", path)).toMatchObject({ database: A_DB });
+    rmSync(join(repo, ".git", "config.lock"));
+
+    git(path, "branch", "-m", "feature/login");
+    expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+    expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login", worktreeBranchId: expect.stringMatching(/^br_/) });
+  }, 60_000);
+});

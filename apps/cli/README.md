@@ -390,6 +390,9 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   the main checkout is on now.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
   After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
+- When the branch was renamed, it says so: "branch feature/login still exists (it was called feature/a)". A branch
+  that is not there "is gone too", or "was deleted or renamed" when the database is from before Branchkit
+  could tell these apart.
 - Name databases to drop only those: `branchkit prune shop_dev_old_search`.
 - After a worktree's folder is deleted by hand, git still has a record of it: run `git worktree prune` first.
   If you moved the folder instead, `git worktree repair` in it brings the worktree back.
@@ -438,8 +441,16 @@ keeps the database (`new` says so: "its branch was renamed from …"), while swi
 worktree to another branch that still exists gives that branch its own database; removing the worktree
 deletes the token, which is how `tree` knows the database is an orphan. Databases made before
 links existed, and what a removed worktree on the same branch left, are picked up by their
-branch-derived name and linked by the next command that uses them. A
-worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
+branch-derived name and linked by the next command that uses them.
+
+The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
+same id in the database's provenance. Git moves it along when you rename the branch and removes it when you delete
+the branch. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
+branch with the old name never gets it: Branchkit then refuses, and asks you to rename that branch. A database from
+before these ids gets one from the next command that uses it. Where the git config can't be written, the
+database is found by its link and its name only.
+
+A worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
 named after its directory. During a rebase a worktree keeps the database of the branch being
 rebased; on any other detached HEAD, one that has databases of several branches is refused.
 

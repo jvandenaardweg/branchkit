@@ -21,7 +21,7 @@ import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
-import { hasWorktreeLink, linkedRepo, type WorktreeLink } from "./worktree-link";
+import { hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
 import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
 import {
   assertNamingSafe,
@@ -1185,11 +1185,11 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
 }
 
 /** The worktree link fields of `meta`, or undefined when it carries none. */
-function existingLink({ worktreeBranch, worktreePath, worktreeRepo, worktreeToken }: DbMeta): WorktreeLink | undefined {
+function existingLink({ worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken }: DbMeta): WorktreeLink | undefined {
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
-  return { worktreeBranch, worktreePath, worktreeRepo, worktreeToken };
+  return { worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken };
 }
 
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */
@@ -1203,7 +1203,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   // A re-clone (reset) replaces the database and its comment: keep its worktree link
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
   const meta = await readDbMeta(ctx.connector, dbName);
-  const newLink = link === undefined ? existingLink(meta) : { ...link, worktreeRepo: linkedRepo(meta, link) };
+  const newLink = link === undefined ? existingLink(meta) : recordedLink(meta, link);
   await syncSnapshotBeforeClone(ctx);
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
     const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
@@ -1270,7 +1270,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
     return;
   }
   const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
-  await setDbComment(ctx.connector, dbName, { ...rest, ...link, worktreeRepo: linkedRepo(meta, link) });
+  await setDbComment(ctx.connector, dbName, { ...rest, ...recordedLink(meta, link) });
 }
 
 /** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */

@@ -181,6 +181,8 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 - **`check` exits 1 for anything but `ok`**, and 2 while no database was chosen. `none`: no app of this worktree is connected (start
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
+- **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
+  whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
 - **The first `new` in a project is slow**: it builds the clone template with
   `pg_dump | pg_restore`, which must be the same major version as the server. Later ones
   copy only what changed.
