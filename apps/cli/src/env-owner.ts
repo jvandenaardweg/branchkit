@@ -2,12 +2,14 @@
  * Whose database this worktree's env files lead to. After `git switch` they still name the one of the branch that
  * was checked out before, and an app that is started without `branchkit run` writes to that without a word.
  */
+import { dirname } from "node:path";
+
 import { branchNow } from "@branchkit/core/branch-id";
 import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
-import { type EnvRef, familyOf, findEnvRefs } from "./env-refs";
+import { type EnvRef, familyOf, isOtherMode, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
@@ -15,12 +17,30 @@ export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> 
   branch: string | null;
 }
 
-/** The settings in this worktree's env files that don't lead to `expected`. `here`: the branch it is on, read only when one can be another branch's. */
-export async function otherSettings(context: CliContext, expected: string): Promise<{ here: string | null; settings: OtherSetting[] }> {
+export interface OtherSettings {
+  /** The branch this worktree is on, read only when a setting can be another branch's. */
+  here: string | null;
+  /** Those of `settings` that lead an app to the base: no file beside them sets the same variable to something else. */
+  onBase: OtherSetting[];
+  settings: OtherSetting[];
+}
+
+/** The settings in this worktree's env files that don't lead to `expected`. */
+export async function otherSettings(context: CliContext, expected: string): Promise<OtherSettings> {
   const { ctx, naming, worktreePath } = context;
-  const refs = findEnvRefs(worktreePath, familyOf(context.connectionStringForDb(naming.baseDbName), naming)).filter(
-    (ref) => ref.database !== expected
-  );
+  const scans = scanEnvFiles(worktreePath, familyOf(context.connectionStringForDb(naming.baseDbName), naming));
+  const all = [...scans.values()].flatMap((scan) => scan.refs);
+  const refs = all.filter((ref) => ref.database !== expected);
+  // A file that git tracks keeps the base, with the branch's database in an env file beside it.
+  const isOverridden = ({ file, key }: EnvRef): boolean =>
+    [...scans].some(
+      ([other, { keys, refs: found }]) =>
+        !isOtherMode(other) &&
+        dirname(other) === dirname(file) &&
+        keys.has(key) &&
+        found.findLast((ref) => ref.key === key)?.database !== naming.baseDbName
+    );
+  const onBase = refs.filter((ref) => ref.database === naming.baseDbName && !isOtherMode(ref.file) && !isOverridden(ref));
   const owners = new Map<string, string>();
   let here: string | null = null;
   if (refs.some((ref) => ref.database !== naming.baseDbName)) {
@@ -37,7 +57,22 @@ export async function otherSettings(context: CliContext, expected: string): Prom
       }
     }
   }
-  return { here, settings: refs.map(({ database, file, key }) => ({ branch: owners.get(database) ?? null, database, file, key })) };
+  const settingOf = ({ database, file, key }: EnvRef): OtherSetting => ({ branch: owners.get(database) ?? null, database, file, key });
+  return { here, onBase: onBase.map(settingOf), settings: refs.map(settingOf) };
+}
+
+/** `DATABASE_URL and DIRECT_URL in .env lead`. */
+function placesOf(refs: OtherSetting[]): string {
+  const places = [...new Set(refs.map(({ file }) => file))].map((file) => {
+    const keys = refs.filter((ref) => ref.file === file).map(({ key }) => key);
+    return `${keys.join(" and ")} in ${file}`;
+  });
+  return `${places.join(" and ")} ${refs.length === 1 ? "leads" : "lead"}`;
+}
+
+/** What to say of the settings that lead to the base (`onBase`) in a worktree that has a database of its own: one line, or none. */
+export function onBaseLines(onBase: OtherSetting[]): string[] {
+  return onBase.length === 0 ? [] : [`${placesOf(onBase)} to the shared ${onBase[0].database}`];
 }
 
 /** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. */
@@ -45,11 +80,7 @@ export function otherBranchLines(here: string | null, settings: OtherSetting[]):
   const others = settings.filter(({ branch }) => branch !== null);
   return [...new Set(others.map(({ database }) => database))].map((database) => {
     const refs = others.filter((ref) => ref.database === database);
-    const places = [...new Set(refs.map(({ file }) => file))].map((file) => {
-      const keys = refs.filter((ref) => ref.file === file).map(({ key }) => key);
-      return `${keys.join(" and ")} in ${file}`;
-    });
     const on = here === null ? "on a detached HEAD" : `on ${here}`;
-    return `you're ${on}, but ${places.join(" and ")} ${refs.length === 1 ? "leads" : "lead"} to ${database}, the database of ${refs[0].branch}`;
+    return `you're ${on}, but ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
   });
 }

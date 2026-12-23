@@ -20,7 +20,7 @@ import {
 } from "./commands";
 import type { Verdict } from "./connections";
 import { withContext } from "./context";
-import { otherBranchLines, type OtherSetting, otherSettings } from "./env-owner";
+import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "./env-owner";
 import { checkpointsOf } from "./interactive-model";
 import { painter, table } from "./text-width";
 import { formatAge, plural, rowLabel, TONE_STYLE } from "./tree";
@@ -59,9 +59,11 @@ export interface StatusOptions {
   isMainBranch: boolean;
   naming: NamingConfig;
   now: number;
+  /** The settings that lead an app to the base, although the worktree has a database of its own. */
+  onBase: OtherSetting[];
 }
 
-export function statusLines(status: Status, { branchDbs, color, inPrimary, isMainBranch, naming, now }: StatusOptions): string[] {
+export function statusLines(status: Status, { branchDbs, color, inPrimary, isMainBranch, naming, now, onBase }: StatusOptions): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
@@ -112,7 +114,9 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const rows = facts.flatMap(([name, value]) => (value ? [[`  ${paint("dim", name)}`, value]] : []));
   // While that is undecided, the last line says what to do.
   const fix = status.database === null ? "" : ` — ${pointBack(uses, base)}`;
-  const warnings = otherBranchLines(status.branch, status.settings).map((line) => `${paint("yellow", "!")} ${line}${fix}`);
+  const warnings = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map(
+    (line) => `${paint("yellow", "!")} ${line}${fix}`
+  );
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -132,6 +136,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
     }
     const state = worksOnBase ? "primary" : own ? "own" : here?.usesBase ? "base" : "undecided";
     const uses = own?.name ?? naming.baseDbName;
+    const { onBase, settings } = await otherSettings(context, uses);
     const status: Status = {
       // The rest is worth showing without it.
       apps: await lookAtApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)]).catch(() => null),
@@ -142,13 +147,13 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       database: state === "undecided" ? null : uses,
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
-      settings: (await otherSettings(context, uses)).settings,
+      settings,
       state,
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
     const isMainBranch = worksOnBase && branch !== null && branch === (await mainBranch(context));
-    const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now() };
+    const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now(), onBase };
     print(globals, io, { ...status }, statusLines(status, options).join("\n"));
   });
 }

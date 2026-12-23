@@ -319,14 +319,19 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +\(no worktree\) /m);
     }, 60_000);
 
-    it("says nothing for the base or after a rename, and in the primary checkout what it left there", async () => {
+    it("says nothing after a rename, and warns when they lead to the base, and in the primary checkout what it left there", async () => {
       const path = await featureA();
       git(path, "branch", "-m", "feature/login");
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toBe(`${NODE[0]} runs on ${A_DB} (DATABASE_URL)`);
 
       writeFileSync(join(path, ".env.local"), `DATABASE_URL=${uriFor("shop_development")}\n`);
-      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("warning");
+      const toBase = "DATABASE_URL in .env.local leads to the shared shop_development";
+      const back = `\`branchkit new\` points this worktree to ${A_DB}`;
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toContain(
+        `warning: ${toBase}. Apps started without \`branchkit run\` use that one: ${back}`
+      );
+      expect((await cli(["status", "--worktree", path])).out).toContain(`\n! ${toBase} — ${back}\n`);
       expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env.local leads to shop_development");
 
       writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\nDIRECT_URL=${uriFor(A_DB)}\n`);
@@ -396,6 +401,29 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await json("env", "--worktree", repo)).toEqual({ database: null, env: {} });
       git(repo, "switch", "-q", "feature/a");
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+    }, 60_000);
+
+    it("on a branch with its own database, warns of the base only when nothing overrides that", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      const outputs = async (): Promise<string[]> => [(await cli(["status", "--worktree", repo])).out, (await databaseOfRun()).err];
+      const isWarned = async (): Promise<boolean[]> =>
+        (await outputs()).map((text) => text.includes("leads to the shared shop_development"));
+      expect(await isWarned()).toEqual([false, false]);
+
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+      expect(await isWarned()).toEqual([true, true]);
+      writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${uriFor(A_DB)}\n`);
+      expect(await isWarned()).toEqual([false, false]);
+    }, 60_000);
+
+    it("prune keeps the database of a branch that git stored with other capitals", async () => {
+      git(repo, "branch", "feat/other");
+      git(repo, "switch", "-q", "-c", "Feat/case");
+      await json("new", "--worktree", repo);
+      git(repo, "switch", "-q", "main");
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], orphans: [] });
+      expect(await branchDbs()).toEqual(["shop_dev_feat_case"]);
     }, 60_000);
 
     it("refuses new where the base is what a branch should use, and leaves nothing behind when it fails", async () => {

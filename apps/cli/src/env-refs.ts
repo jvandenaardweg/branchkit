@@ -216,7 +216,7 @@ export function findVariables(environment: Record<string, string | undefined>, f
 }
 
 /** True for a file that only applies to a test or production run. */
-const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
+export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
 
 /** Where a setting that can't be changed in place is overridden: the configured file at the root, `.env.local` in a package. */
 function overrideFile(root: string, dir: string, injection: InjectionSettings): { format: "dotenv" | "shell"; targetFile: string } {
