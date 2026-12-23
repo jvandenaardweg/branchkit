@@ -140,7 +140,8 @@ export async function migrateStart(
     if (missing.length === 0) {
       return start;
     }
-    onEvent({ data: `run ${missing.join(", ")} on the data the branch began with`, step: "migrate-start", type: "step:start" });
+    const step = { data: `run ${missing.join(", ")} on the data the branch began with`, step: "migrate-start" };
+    onEvent({ ...step, type: "step:start" });
     const scripts = await readScripts(migrations, missing);
     // Its rows are of before this migration.
     await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
@@ -152,6 +153,7 @@ export async function migrateStart(
           // Each on its own connection: what one sets there is not for the next.
           await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
         }
+        onEvent({ ...step, type: "step:done" });
         return { dbName: start.dbName };
       }
       const before = await queryRows<ColumnId>(client, COLUMNS_SQL);
@@ -174,6 +176,7 @@ export async function migrateStart(
         `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`
       );
     }
+    onEvent({ ...step, type: "step:done" });
     return { dbName: start.dbName };
   });
   await findOwnColumns(connectionString, start, databases);

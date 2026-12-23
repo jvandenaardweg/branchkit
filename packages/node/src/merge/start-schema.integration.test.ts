@@ -71,7 +71,7 @@ suite("the start of a branch, and migrations", () => {
         connectionString: server.url,
         connector: createConnector(server.url),
         dirs: [dir],
-        onEvent: ({ data }) => log.push(String(data)),
+        onEvent: ({ data, type }) => type.startsWith("step") && log.push(`${type} ${data}`),
       },
       await db.start(),
       db.names
@@ -98,7 +98,8 @@ suite("the start of a branch, and migrations", () => {
     // A migration can give old rows other values in every database, so nothing may say from when on they can differ.
     expect(await bringAlong(db)).toEqual({ dbName: db.names.start });
     expect(await db.start()).toEqual({ dbName: db.names.start });
-    expect(log.at(-1)).toBe("run 20260201000000_priority on the data the branch began with");
+    const step = "run 20260201000000_priority on the data the branch began with";
+    expect(log.slice(-2)).toEqual([`step:start ${step}`, `step:done ${step}`]);
     expect((await db.merge("branch")).tables).toEqual([
       { deleted: 0, inserted: 0, table: "customers", updated: 1 },
       { deleted: 0, inserted: 0, table: "orders", updated: 1 },
