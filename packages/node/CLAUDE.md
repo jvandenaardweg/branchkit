@@ -55,8 +55,8 @@ runtime dependency; this package is where pg-composing infra lives.
   `undecided`, or `primary` (the primary checkout, whose branch has none of its own). `settleCheckout` for a command that
   acts on it (it records what ties the database to the checkout), `readCheckout` for one that only looks, `judgeCheckout`
   with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
-  the app's. Don't work this out from a branch, a token or a file anywhere else.
-- `worktree-link.ts` — the only module that reads and writes what Branchkit keeps in git: the token file, the choice for
+  the app's. Don't work this out from a branch, a token or a file anywhere else (the CLI's git hook does, without a server).
+- `worktree-link.ts` — reads and writes what Branchkit keeps in git: the token file, the choice for
   the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `liveWorktreeTokens`
   (from `<common>/worktrees/*`, no git per worktree), `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches,
   local branches). A token write that fails (read-only admin dir) degrades to unlinked.
@@ -64,7 +64,7 @@ runtime dependency; this package is where pg-composing infra lives.
   Best effort: git doesn't wait for its config lock, so a write is tried again, and no command fails over it.
   `branch.<name>.branchkitdb` is the exception: a branch in the primary checkout has no other link to its database.
 - `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
-  folder is gone, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
+  folder is gone and with its token, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
 - `left-over.ts` — `leftOverDbs`, which databases no worktree uses and why one may still be in use: what the CLI, the app
   and `branchkit-desktop` all go by before they call a database an orphan or sweep it.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`

@@ -420,9 +420,9 @@ Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `-
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
 codes: 0 ok, 1 failed, 2 usage error or guard refusal.
 
-With `--json`, stdout is one JSON object. `database` is always the name of the database the command is about, and a
-command that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed (exit 1). The keys of
-each command are in [the agent skill](skill/SKILL.md#reading-the-result).
+With `--json`, stdout is one JSON object, except of `run`, `skill`, `--help` and `--version`. `database` is the name of the database the
+command is about, and a command that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed
+(exit 1). The keys of each command, and where `database` can be null, are in [the agent skill](skill/SKILL.md#reading-the-result).
 
 ```text
 shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB

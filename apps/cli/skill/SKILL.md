@@ -144,9 +144,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 
 ## Reading the result
 
-- **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON object. `database` is always
-  the name of the database the command is about, and a command that got nowhere gives `{error, refused}`: why, and whether
-  that was a refusal (exit 2).
+- **stdout is the result, stderr is progress.** With `--json`, stdout is exactly one JSON object. `database` is the name
+  of the database the command is about, or null where it says so below, and a command that got nowhere gives
+  `{error, refused}`: why, and whether that was a refusal (exit 2). Only `run`, `skill`, `--help` and `--version` print text.
   - `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
     already there; `left` has the settings in files that could not be changed, and the file that overrides each.
   - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
@@ -155,7 +155,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
   - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
     worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
-  - `env` → `{database, env}`.
+  - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
   - `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}}`: `added` is
     only in this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted).
     `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
@@ -167,7 +167,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     the backup; `diff` is null when the comparison failed.
   - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
     `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
-  - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none.
+  - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
   - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`.
   - `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
     every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.

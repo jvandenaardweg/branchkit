@@ -5,8 +5,9 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 ## Where things are
 
 - `program.ts`: the verbs and their options, and the one place that ends the program with an exit code. It imports a command only when it runs, so `--help` stays fast.
-- `commands/<verb>.ts`: one file per verb. It reads its options, asks, calls an action and prints. `commands/target.ts` has what most
-  of them start with: the database this checkout uses. `commands/init/` is the guided setup, one file per part.
+- `commands/<verb>.ts`: mostly a file per verb (`env` is in `run.ts`; `program.ts` has `skill`, `hook` and `update` itself). It
+  reads its options, asks, calls an action and prints. `commands/target.ts` has what most of them start with: the database this
+  checkout uses. `commands/init/` is the guided setup, one file per part.
 - `actions/`: what changes something (create, reset, drop, promote, stay on the base, write the env file). The commands and the view
   both call these. An action never prints or asks: it returns what it did and reports steps and `warning:`/`note:` lines as events.
 - `view/`: bare `branchkit`. `actions.ts` has what a row offers, `execute.ts` does it, `frame.ts` and `details.ts` lay it out, and
@@ -20,7 +21,9 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 
 ## Rules
 
-- Which database a checkout uses is decided in `@branchkit/node/checkout` and nowhere else.
-- With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked. "Reading the
-  result" in `skill/SKILL.md` has the keys of each command, and the integration tests fail when a result has others.
+- Which database a checkout uses is decided in `@branchkit/node/checkout`. Only `commands/follow.ts`, which the git hook runs
+  on every switch, goes by the branch's record alone: the server may not be running then.
+- With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to
+  that. "Reading the result" in `skill/SKILL.md` has the keys of each command that an agent reads, and the integration tests
+  fail when a result has others.
 - What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.
