@@ -543,8 +543,10 @@ flowchart LR
 ```
 
 - **Cloning is a template copy**: `CREATE DATABASE … TEMPLATE snapshot`, not a
-  `pg_dump`/`pg_restore` per branch. It copies the whole database, so a small one takes a
-  moment and a large one takes longer.
+  `pg_dump`/`pg_restore` per branch. On Postgres 18 and later, on a disk that can share files
+  between copies (APFS, XFS, Btrfs), the copy shares its files with the original: it takes no
+  extra space at first, and grows with what you change. Elsewhere it copies the whole database,
+  so a small one takes a moment and a large one takes longer.
 - **Why the snapshot, not base?** `TEMPLATE` needs a template with **zero connections**. Your
   dev server is always attached to base, so the snapshot is kept idle for exactly this, and
   every clone brings it up to date first.
@@ -580,7 +582,7 @@ match main, and checks which database your running app really uses.
 | A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
 | A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
 | Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
-| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ a full copy per branch, so time and disk use grow with it |
+| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ on Postgres 18 and later with APFS, XFS or Btrfs; elsewhere a full copy per branch, so time and disk use grow with it |
 | Runs on the local Postgres you already have | ✗ a hosted service with an account | ⚠️ many do, others need a container, a proxy or a certain file system | ✓ |
 | Branches your team can reach | ✓ | ⚠️ usually not | ✗ local development only |
 
