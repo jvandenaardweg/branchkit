@@ -871,6 +871,16 @@ suite("a merge on a real Postgres", () => {
       await app.end();
     });
 
+    it("does not take a table that is being filled again for an empty one", async () => {
+      const db = await shop();
+      const app = await db.connect("branch");
+      await app.query("BEGIN; TRUNCATE products; INSERT INTO products (name) VALUES ('Mug')");
+      const planning = db.plan("branch");
+      setTimeout(() => app.query("COMMIT"), 1200);
+      expect((await planning).tables).toEqual([{ deleted: 5, inserted: 1, table: "products", updated: 0 }]);
+      await app.end();
+    });
+
     it("leaves a comment that somebody else put on the database alone, and can't undo then", async () => {
       const db = await shop();
       await db.admin(`COMMENT ON DATABASE ${db.names.base} IS 'The good one'`);
