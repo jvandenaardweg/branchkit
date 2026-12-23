@@ -6,7 +6,7 @@ agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop 
 so both derive the same database names.
 
 [Setup](#setup) • [Interactive view](#interactive-view) • [Env files and `run`](#fitting-your-setup) •
-[Install, update, uninstall](#install) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
+[Without worktrees](#branches-without-worktrees) • [Install, update, uninstall](#install) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
 [Migrations](#migrations) • [Compared with other tools](#compared-with-other-tools) •
 [Known limits](#known-limits)
 
@@ -14,6 +14,7 @@ so both derive the same database names.
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
 branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
@@ -31,9 +32,9 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
-| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. | no |
+| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
 | `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
@@ -47,9 +48,10 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `prune [database…]` | List the branch databases whose worktree is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
+| `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
+| `hook install`, `hook remove` | Add a git hook that points the env file of the primary checkout to the right database when you switch branches, or take it out again. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
@@ -60,7 +62,7 @@ A command has git's name where it does to your data what git does to your code, 
 
 | git | Branchkit | |
 |---|---|---|
-| `git worktree add`, `git checkout -b` | `new` | Run it in the new worktree. Git makes the branch, Branchkit its database. |
+| `git worktree add`, `git checkout -b` | `new` | Run it in the new worktree, or on the new branch. Git makes the branch, Branchkit its database. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | In the primary checkout: `diff <branch>`. |
 | `git merge <branch>` | `merge <branch>` | It goes into the database of the checkout you run it in. `merge --undo` takes it back. |
@@ -68,8 +70,8 @@ A command has git's name where it does to your data what git does to your code, 
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get the base's data as it is now, not as it was when the branch began. |
 | `git branch`, `git log --graph` | `ls`, `tree` | |
-| `git branch -D` | `rm` | It drops the database of the worktree you are in. The branch itself stays. |
-| `git worktree prune` | `prune` | It drops the databases of worktrees that are gone. |
+| `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
+| `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
 | `git config` | `config` | It only shows the setup. `init` changes it. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
@@ -185,8 +187,8 @@ infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goe
 eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
 ```
 
-`run` passes the exit code on and, in the primary checkout, starts the command unchanged,
-so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
+`run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
+command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
 
 **`check` proves it.** It reads the server's own list of connections and finds the process
 behind each one, so it does not matter which language or loader the app uses. It exits 0
@@ -379,11 +381,11 @@ This REPLACES shop_development with a copy of shop_dev_feature_coupons and disco
 - The `Data` line names the tables whose rows were not counted, and every column that only the base
   has, because its values go too.
 
-**`prune` drops what removed worktrees left behind.** Run it in any checkout of the repo. It shows each
+**`prune` drops what removed worktrees and deleted branches left behind.** Run it in any checkout of the repo. It shows each
 database with its size, age, branch, old folder and checkpoints, and asks once for all of them:
 
 ```text
-1 database whose worktree is gone:
+1 database whose worktree or branch is gone:
 
   shop_dev_old_search
     398 MB · created 21d ago · branch old-search still exists
@@ -398,7 +400,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 
 - It only drops a database that was made for a worktree of this clone, which git no longer has. It leaves alone,
   and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
-  the main checkout is on now.
+  the main checkout is on now. One that was [made in the primary checkout](#branches-without-worktrees) goes only once its branch is deleted.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
   After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
 - When the branch was renamed, it says so: "branch feature/login still exists (it was called feature/a)". A branch
@@ -436,8 +438,8 @@ only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `par
 
 Two guards keep a zero-config tool from surprising you (both exit 2):
 
-- **The primary checkout has no branch database.** It works on the base, so `new` and
-  `reset` refuse there — branch databases belong to worktrees.
+- **The main branch has no branch database.** In the primary checkout it works on the base, and so does a
+  detached HEAD: `new` and `reset` refuse there.
 - **Local Postgres only.** A connection string whose host is not this machine is
   refused; `--allow-remote`, or a yes in `init`'s change menu, accepts one (a container's service name, a dev VM). The
   host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
@@ -456,7 +458,8 @@ branch-derived name and linked by the next command that uses them.
 
 The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
 same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete
-the branch. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
+the branch. In the primary checkout, which has no link, the branch finds its database by that id, and
+`branch.<name>.branchkitdb` beside it has the names of the database and of the branch it was recorded for, for the git hook. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
 branch with the old name never gets it: Branchkit then refuses, and asks you to rename that branch. A database from
 before these ids gets one from the next command that uses it. Where the git config can't be written, the
 database is found by its link and its name only.
@@ -464,6 +467,36 @@ database is found by its link and its name only.
 A worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
 named after its directory. During a rebase a worktree keeps the database of the branch being
 rebased; on any other detached HEAD, one that has databases of several branches is refused.
+
+## Branches without worktrees
+
+In the primary checkout, the folder you cloned, a branch works on the base until you give it a database of its own:
+
+```bash
+git switch -c feature/coupons    # or: git checkout -b feature/coupons
+branchkit new                    # a database for this branch, and the env file leads to it
+branchkit hook install           # once per clone: the env file follows when you switch branches
+branchkit run -- npm run dev     # after a switch it starts again, on the database of that branch
+```
+
+- **A switch never makes a database.** Only `new` does, for the branches where you want one. The others use the base.
+- **The hook** runs after `git switch` and `git checkout`. It points the env file to the database of the branch you are on
+  now, or to the base for a branch without one. It only changes the name of the database in the settings you
+  have, works while Postgres is down, and never makes a switch fail.
+- With git 2.54 or newer it goes into the git config of your clone and runs beside other hooks, such as Husky's.
+  An older git has one file for it: `hook install` adds that when there is none, and otherwise prints the line to add to yours.
+- **A running app has to start again** after a switch. Many apps read the env file again and still keep their connections
+  to the old database. `run` stops the app and starts it again; without `run`, do that yourself.
+- Without the hook, `run` still starts a command on the right database, and `check` and `status` name the
+  settings that lead to another one. `new` or `use-base` then sets them right.
+- The main branch always uses the base, and so does a detached HEAD, where the hook leaves the env file as it is and `run`
+  leads to the base. `rm` puts a branch back on it.
+- The first `new` saves the [setup](#setup) when `init` never did, because the env file no longer always names the base.
+- The database goes with the branch: when you rename it, and when you check it out in a worktree. A copy made with
+  `git branch -c` does not get it. Once the branch is deleted, `prune` drops the database.
+- `promote` compares with the migrations that are committed on the main branch, as the folder has those of your branch.
+- One folder uses one database at a time. To work on two branches at once, or to let an agent work beside you, use
+  worktrees.
 
 ## Install
 
@@ -711,8 +744,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **A failed restore can leave the database missing.** Restore drops the database, then
   copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
   intact, only the database's provenance (`clonedFrom`) is lost.
-- **A repo used without worktrees gets nothing.** The primary checkout always works on
-  the base, even when it has a feature branch checked out.
+- **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app
+  started in another way keeps its connections to the database of the branch you left.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.

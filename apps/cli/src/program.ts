@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
-import { isRefusalError, RefusalError } from "@branchkit/core/errors";
+import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { Globals, Io } from "./commands";
@@ -361,6 +361,28 @@ export function buildProgram(io: Io): Command {
     .command("rm <name>")
     .description("drop a checkpoint (destructive)")
     .action(run<[string]>((cmds, globals, name) => cmds.runCheckpointRm(globals, io, name)));
+
+  const hook = program
+    .command("hook")
+    .description("have git point the env file to the right database when you switch branches in the primary checkout")
+    .helpGroup("Setup:");
+  const changeHook = (change: "installHook" | "removeHook") =>
+    run(async (cmds, globals) => {
+      const said = await (await import("./git-hook"))[change](resolve(globals.worktree ?? process.cwd()));
+      cmds.print(globals, io, { message: said }, said);
+    });
+  hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
+  hook.command("remove").description("take it out again").action(changeHook("removeHook"));
+  hook
+    .command("post-checkout <previous> <next> <is-branch-switch>", { hidden: true })
+    .description("what the git hook runs")
+    .action(async (_previous: string, _next: string, isBranchSwitch: string, _opts: unknown, command: Command) => {
+      const dir = resolve(command.optsWithGlobals<Globals>().worktree ?? process.cwd());
+      // The switch itself is done: that the env file can't follow is no reason for git to fail.
+      await (await import("./follow")).followSwitch(io, dir, isBranchSwitch === "1").catch((error: unknown) => {
+        io.err(`branchkit: could not point the env file to this branch's database: ${messageOf(error)}`);
+      });
+    });
 
   const skill = program
     .command("skill")
