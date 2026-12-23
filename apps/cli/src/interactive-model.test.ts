@@ -84,8 +84,8 @@ describe("actionsFor", () => {
   });
 
   it("offers the env file and reset only for a branch database with a worktree", () => {
-    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("c:copy e:env s:checkpoint r:reset b:promote p:pin d:drop");
-    expect(keys(byName("shop_dev_old"), provisioned)).toBe("c:copy s:checkpoint p:pin d:drop");
+    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("enter:diff c:copy e:env s:checkpoint r:reset b:promote p:pin d:drop");
+    expect(keys(byName("shop_dev_old"), provisioned)).toBe("enter:diff c:copy s:checkpoint p:pin d:drop");
   });
 
   it("labels the pin key by the database's state", () => {
@@ -94,7 +94,9 @@ describe("actionsFor", () => {
 
   it("offers new and fork only to a linked worktree that has no database yet", () => {
     expect(canProvisionHere(dbs, fresh)).toBe(true);
-    expect(keys(byName("shop_dev_feature"), fresh)).toBe("c:copy e:env s:checkpoint f:fork r:reset b:promote p:pin d:drop n:new");
+    expect(keys(byName("shop_dev_feature"), fresh)).toBe(
+      "enter:diff c:copy e:env s:checkpoint f:fork r:reset b:promote p:pin d:drop n:new"
+    );
     expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
@@ -505,6 +507,7 @@ describe("touchedBy", () => {
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
     expect(touched("promote", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development", "shop_snapshot"]);
+    expect(touched("diff", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development"]);
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
   });
 

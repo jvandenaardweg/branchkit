@@ -1067,7 +1067,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.err.join("\n")).toMatch(/reset --fresh/);
   });
 
-  describe("promote", () => {
+  describe("diff and promote", () => {
     const naming = defaultNamingForBase("e2e_promote");
     const branchDb = `${naming.devDbPrefix}coupons`;
     const migration = join("prisma", "migrations", "20260101000000_coupons");
@@ -1078,7 +1078,7 @@ suite("standalone CLI against a real Postgres", () => {
       (await sql(db, "SELECT id || name AS row FROM item ORDER BY id")).map((row) => String(row.row)).join(" ");
     const backups = async (): Promise<string[]> => (await dbNames()).filter((db) => db.startsWith("e2e_promote_bak_")).sort();
 
-    /** Presses `pressed` in the view, each once nothing is compared or run anymore, and returns every frame drawn. */
+    /** Presses `pressed` in the view, each once nothing is compared, read or run anymore, and returns every frame drawn. */
     const pressIn = async (pressed: string[], change: (context: CliContext) => CliContext = (context) => context): Promise<string[]> => {
       const keys = key(...pressed);
       const frames: string[] = [];
@@ -1096,7 +1096,7 @@ suite("standalone CLI against a real Postgres", () => {
             if (next.name === "early y") {
               return { name: "y" };
             }
-            while (/running:|Comparing/.test(frames.at(-1) ?? "")) {
+            while (/running:|Comparing|reading the row/.test(frames.at(-1) ?? "")) {
               await new Promise((resolve) => setTimeout(resolve, 20));
             }
             return next;
@@ -1141,6 +1141,154 @@ suite("standalone CLI against a real Postgres", () => {
       }
     });
 
+    const diff = (...args: string[]): ReturnType<typeof cli> =>
+      cli("diff", "--worktree", worktree, "--url", uriFor("e2e_promote"), ...args);
+
+    /** What `diff` prints without --json. */
+    const diffText = async (...args: string[]): Promise<string> => {
+      const out: string[] = [];
+      const io: Io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: (line) => out.push(line) };
+      expect(await runCli(["diff", "--worktree", worktree, "--url", uriFor("e2e_promote"), ...args], io)).toBe(0);
+      return out.join("\n");
+    };
+
+    it("diff: says which tables differ, and prints no row values", async () => {
+      expect((await diffText()).split("\n")).toEqual([
+        "coupons compared with base",
+        "",
+        "  TABLE   COLUMNS    ROWS",
+        "  coupon  new table  none",
+        "  item    same       1 new · 1 changed · 1 only in base",
+        "",
+        "  Migration  20260101000000_coupons is new",
+        "",
+        "One table: branchkit diff coupon",
+      ]);
+
+      const { code, json } = await diff();
+      expect(code).toBe(0);
+      expect(json).toMatchObject({
+        base: "e2e_promote",
+        branch: "coupons",
+        data: {
+          tables: [{ counts: { added: 1, changed: 1, removed: 1 }, ref: { table: "item" } }, { ref: { table: "coupon" } }].toReversed(),
+        },
+        migrations: { onlyInBase: [], onlyInBranch: ["20260101000000_coupons"] },
+        name: branchDb,
+        schema: { enums: [], tables: [{ change: "added", ref: { schema: "public", table: "coupon" } }] },
+      });
+      expect(json).not.toHaveProperty("rows");
+    }, 60_000);
+
+    it("diff <table>: says what differs in its columns and in which rows, without their values", async () => {
+      await sql(branchDb, "INSERT INTO coupon SELECT generate_series(1, 12)");
+      await sql(branchDb, "ALTER TABLE item ADD note text; UPDATE item SET note = 'mine' WHERE id < 3");
+      try {
+        expect((await diffText("ITEM")).split("\n")).toEqual([
+          "item compared with base",
+          "",
+          "  COLUMN  BASE  THIS BRANCH",
+          "  note    –     text",
+          "",
+          "  ROW                COLUMNS THAT DIFFER",
+          "  2    changed       name",
+          "  3    new",
+          "  9    only in base",
+          "",
+          "One row: branchkit diff item 2",
+        ]);
+        expect((await diffText("coupon")).split("\n").slice(0, 7)).toEqual([
+          "coupon is new",
+          "",
+          "  COLUMN  THIS BRANCH",
+          "  id      integer, primary key",
+          "",
+          "  ROW",
+          "  1    new",
+        ]);
+        expect(await diffText("coupon")).toContain("  … 2 more. To list them");
+
+        const { json } = await diff("item");
+        expect(json).toMatchObject({
+          data: { tables: [{ counts: { added: 1, changed: 1, removed: 1 } }] },
+          schema: { tables: [{ change: "changed", columns: [{ name: "note" }] }] },
+        });
+        expect(json.rows).toEqual([
+          { change: "changed", columns: ["name"], pk: { id: "2" } },
+          { change: "added", columns: [], pk: { id: "3" } },
+          { change: "removed", columns: [], pk: { id: "9" } },
+        ]);
+        expect((await diff("coupon")).json.rows).toHaveLength(12);
+      } finally {
+        await sql(branchDb, "ALTER TABLE item DROP note; TRUNCATE coupon");
+      }
+    }, 60_000);
+
+    it("diff <table> <id>: shows that row in both", async () => {
+      expect((await diffText("item", "2")).split("\n")).toEqual([
+        "item 2 compared with base",
+        "",
+        "  COLUMN  BASE  THIS BRANCH",
+        "  name    b     B",
+      ]);
+      expect((await diffText("item", "9")).split("\n")[0]).toBe("item 9 is only in base");
+      expect((await diff("item", "2")).json).toEqual({
+        base: "e2e_promote",
+        branch: "coupons",
+        name: branchDb,
+        row: { base: { name: "b" }, pk: { id: "2" }, worktree: { name: "B" } },
+        table: { schema: "public", table: "item" },
+      });
+    }, 60_000);
+
+    it("diff: refuses what it can't compare", async () => {
+      const refusal = async (...args: string[]): Promise<string> => {
+        const { code, err } = await cli("diff", "--url", uriFor("e2e_promote"), ...args);
+        expect(code).toBe(2);
+        return err.join("\n");
+      };
+      expect(await refusal("--worktree", worktree, "nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
+      expect(await refusal("--worktree", worktree, "item", "77")).toBe(`error: neither e2e_promote nor ${branchDb} has a row 77 in item`);
+      expect(await refusal("--worktree", worktree, "item", "1", "2")).toBe(
+        "error: a row of item is found by its id: branchkit diff item <id>"
+      );
+      expect(await refusal("--worktree", worktree, "_prisma_migrations", "1")).toContain("has a table _prisma_migrations");
+      expect(await refusal("--worktree", join(tmp, "repo"))).toContain("is the primary checkout");
+      expect(await refusal("--worktree", hotfix)).toContain("no database of its own to compare");
+    }, 60_000);
+
+    it("interactive: enter goes from the tables to one table to one row, and esc goes back", async () => {
+      const frames = await pressIn(["enter", "down", "enter", "resize", "enter", "escape", "escape", "escape"]);
+      const at = (pattern: RegExp): number => frames.findIndex((frame) => pattern.test(frame));
+
+      const steps = [
+        at(/Comparing/),
+        at(/❯ coupon +new table/),
+        at(/❯ item +same +1 new · 1 changed · 1 only in base/),
+        at(/coupons {2}› {2}item\b[^]*❯ 2 +changed +name/),
+        at(/item {2}› {2}2\b[^]*name +b +B/),
+      ];
+      expect(steps).not.toContain(-1);
+      expect(steps).toEqual([...steps].sort((a, b) => a - b));
+      // Back through the same steps: each from where it was left.
+      const later = frames.slice(steps[4] + 1);
+      expect(later.findIndex((frame) => /❯ 2 +changed/.test(frame))).toBeLessThan(later.findIndex((frame) => /❯ item/.test(frame)));
+      expect(frames.at(-1)).toContain("ACTIONS");
+    }, 60_000);
+
+    it("interactive: says why a branch could not be compared", async () => {
+      const failing = (context: CliContext): CliContext => {
+        const { connector } = context.ctx;
+        const withClient: typeof connector.withClient = (db, fn) =>
+          db === branchDb ? Promise.reject(new Error("no such luck")) : connector.withClient(db, fn);
+        return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
+      };
+      const frames = await pressIn(["enter", "x"], failing);
+
+      expect(frames.some((frame) => new RegExp(`${branchDb} was not compared[^]*no such luck`).test(frame))).toBe(true);
+      expect(frames.at(-1)).toContain("ACTIONS");
+    }, 60_000);
+
     it("refuses a migration the main checkout does not have, even with --yes, and changes nothing", async () => {
       const result = await promote("--yes");
 
@@ -1156,8 +1304,8 @@ suite("standalone CLI against a real Postgres", () => {
 
       expect(result.code).toBe(2);
       const err = result.err.join("\n");
-      expect(err).toContain("+ migration 20260101000000_coupons");
-      expect(err).toMatch(/item +1 +1 +1\n/);
+      expect(err).toContain("Migration  20260101000000_coupons is new");
+      expect(err).toContain("1 new · 1 changed · 1 only in base");
       expect(err).toMatch(/1 base row will be lost\nerror: refusing to proceed without confirmation/);
       expect(await names("e2e_promote")).toBe("1a 2b 9z");
       expect(await backups()).toEqual([]);
