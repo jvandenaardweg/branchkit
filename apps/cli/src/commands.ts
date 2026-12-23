@@ -149,7 +149,7 @@ export function progress(io: Io): OnEvent {
  * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
  * goes on with what a removed one on its branch left: `cleanup` would still take that for a leftover.
  */
-async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
+export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
   const { link, match } = await resolveWorktreeDb({
     connector: context.ctx.connector,
     naming: context.naming,
@@ -215,12 +215,12 @@ async function worktreesOnBase(mainWorktreeRoot: string): Promise<Set<string>> {
 }
 
 /** Whether this worktree's own database exists. */
-async function hasOwnDb(target: Target): Promise<boolean> {
+export async function hasOwnDb(target: Pick<Target, "ctx" | "dbName">): Promise<boolean> {
   return (await readDbMetas(target.ctx.connector, [target.dbName])).has(target.dbName);
 }
 
 /** What a command that needs this worktree's own database says when there is none. */
-const noOwnDb = (what: string): RefusalError =>
+export const noOwnDb = (what: string): RefusalError =>
   new RefusalError(`this worktree has no database of its own to ${what} — \`branchkit new\` creates one`);
 
 /**
@@ -359,31 +359,57 @@ async function clonedSnapshot(target: Target, startedAt: number): Promise<Snapsh
   return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
 }
 
+export interface BranchDb {
+  /** The other branches that have one, and a worktree. A worktree without a branch is there by its database's name. */
+  branches: string[];
+  dbName: string;
+  exists: boolean;
+  /** The primary checkout has the branch checked out: it works on the base. */
+  isPrimary: boolean;
+  /** Its worktree; null when that is gone. */
+  path: string | null;
+}
+
 /**
- * The database `--from <branch>` forks: that of the live worktree that has `branch` checked out — found by
- * its link, so it survives that worktree's earlier renames — else the one `branch` derives. Refuses a branch
- * without a database, saying which branches have one.
+ * The database of `branch`: that of the live worktree that has it checked out — found by its link, so
+ * it survives that worktree's earlier renames — else the one with that name, or the one `branch` derives.
+ * `own`: this worktree's.
  */
-async function branchDbName(context: CliContext, branch: string, own: string): Promise<string> {
+export async function findBranchDb(context: CliContext, branch: string, own?: string): Promise<BranchDb> {
   const [dbs, worktrees, localBranches] = await Promise.all([
     listWorktreeDbsWithMeta(context.ctx.connector, context.naming),
     listWorktreesWithTokens(context.mainWorktreeRoot),
     listLocalBranches(context.mainWorktreeRoot),
   ]);
-  const assigned = [...assignWorktreeDbs(worktrees, dbs, context.naming, localBranches)];
-  const derived = devDbNameForBranch(branch, context.naming);
-  const dbName = assigned.find(([, worktree]) => worktree.branch === branch)?.[0] ?? derived;
-  if (dbs.some((db) => db.name === dbName)) {
+  const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
+  const has = (name: string): boolean => dbs.some((db) => db.name === name);
+  const dbName =
+    [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
+    (has(branch) ? branch : devDbNameForBranch(branch, context.naming));
+  // The names of two branches can make the same one.
+  const isOthers = dbName !== branch && ![null, undefined, branch].includes(assigned.get(dbName)?.branch);
+  return {
+    branches: [...assigned].flatMap(([name, worktree]) => (name === own ? [] : [worktree.branch ?? name])),
+    dbName,
+    exists: has(dbName) && !isOthers,
+    isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain),
+    path: assigned.get(dbName)?.path ?? null,
+  };
+}
+
+/** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
+async function branchDbName(context: CliContext, branch: string, own: string): Promise<string> {
+  const { branches, dbName, exists, isPrimary } = await findBranchDb(context, branch, own);
+  if (exists) {
     return dbName;
   }
   const { baseDbName } = context.naming;
-  if (worktrees.some((worktree) => worktree.branch === branch && worktree.isMain)) {
+  if (isPrimary) {
     throw new RefusalError(
       `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`
     );
   }
   // Not the worktree's own: a database is not forked into itself.
-  const branches = assigned.flatMap(([name, worktree]) => (worktree.branch === null || name === own ? [] : [worktree.branch]));
   throw new RefusalError(
     `branch "${branch}" has no database to fork (${dbName} does not exist)\n${
       branches.length > 0 ? `Branches that have one: ${branches.join(", ")}` : "No branch has one yet"

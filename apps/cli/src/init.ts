@@ -556,6 +556,7 @@ class Setup {
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
       injection: injectionFor(envFile, envKey),
+      merge: this.saved?.merge,
       pgBinDir,
       url: base.url,
     });

@@ -36,7 +36,15 @@ export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** `value` as a shell takes it. */
-const quoted = (value: string): string => (/^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`);
+export function quoted(value: string): string {
+  if (/^[\w.:@%+=/-]+$/.test(value)) {
+    return value;
+  }
+  // bash and zsh read what `escaped` writes only in $'…'.
+  return /\p{Cc}/u.test(value)
+    ? `$'${escaped(value.replaceAll(/[\\']/g, String.raw`\$&`))}'`
+    : `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
 
 /** How far a comparison is, e.g. `table 12 of 64: orders`; empty while it lists the tables, and for the one table it was asked for. */
 export const comparedSoFar = ({ table: name, tablesDone, tablesTotal }: DataDiffProgress): string =>
@@ -61,12 +69,12 @@ export interface Block {
 }
 
 /** `rows` in columns under `titles`; an item each. */
-function columnsBlock(titles: string[], rows: string[][], paint: Paint): Block {
+export function columnsBlock(titles: string[], rows: string[][], paint: Paint): Block {
   const [head, ...lines] = table([titles.map((title) => paint("dim", title)), ...rows]).split("\n");
   return { items: lines.map((line) => [`  ${line}`]), titles: `  ${head}` };
 }
 
-const flat = ({ items, titles }: Block): string[] => [titles, ...items.flat()];
+export const flat = ({ items, titles }: Block): string[] => [titles, ...items.flat()];
 
 // ---------------------------------------------------------------------------
 // Which tables differ

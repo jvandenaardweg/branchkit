@@ -27,6 +27,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   `installSnapshot` renames it instead of dropping it, to `start_<base>_<id>`, but only while a
   branch or checkpoint refers to it (`start` = its `startId`). `dropUnusedStarts` runs after
   whatever removes a reference. Never change the snapshot's data without a new `startId`.
+  A merge moves its branch's start on, so it gets it from `privateStart`, which first copies one that
+  anything else began with too.
   Also owns **checkpoints** (`saveCheckpoint`/`restoreCheckpoint`/`dropCheckpoint`/
   `dropCheckpointsOf`) and **forks** (`forkWorktreeDb`) — TEMPLATE copies of a LIVE
   worktree DB, used by the standalone CLI only. Checkpoint databases are named
