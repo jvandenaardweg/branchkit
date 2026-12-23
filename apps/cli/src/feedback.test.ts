@@ -43,6 +43,10 @@ describe("redact", () => {
     ["prisma+postgres://localhost/?api_key=abc", "[removed]"],
     ["redis://:s3cret@cache", "[removed]"],
     ["host=localhost password=s3cret", "host=localhost password=[removed]"],
+    ["mysql://me:a/b@localhost/shop", "[removed]"],
+    [String.raw`password="a\"b c" next`, "password=[removed] next"],
+    ["password='never closed\nnext line", "password=[removed]\nnext line"],
+    ["tool --password s3cret now", "tool --password [removed] now"],
     ["PGPASSWORD='my s3cret' psql", "PGPASSWORD=[removed] psql"],
     ['{"password": "s3cret"}', '{"password": [removed]}'],
   ])("%s", (typed, expected) => {
@@ -185,7 +189,7 @@ describe("runFeedback without a terminal", () => {
 describe("opening the browser", () => {
   it("picks the system's own opener, and none without a display", () => {
     expect(browserOpener("darwin", {})).toEqual(["open"]);
-    expect(browserOpener("win32", {})).toEqual(["rundll32", "url.dll,FileProtocolHandler"]);
+    expect(browserOpener("win32", { SystemRoot: "D:\\Win" })).toEqual(["D:\\Win\\System32\\rundll32.exe", "url.dll,FileProtocolHandler"]);
     expect(browserOpener("linux", { DISPLAY: ":0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", { WAYLAND_DISPLAY: "wayland-0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", {})).toBeNull();

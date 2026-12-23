@@ -30,11 +30,11 @@ export interface Issue {
   urlHasText: boolean;
 }
 
-/** `text` without connection strings and passwords. */
+/** `text` without what looks like a connection string or password. A net, not a guarantee: the user reads the result first. */
 export function redact(text: string): string {
   return text
-    .replace(/\S+/g, (word) => (/postgres[\w+]*:\/\/|:\/\/[^/]*@/i.test(word) ? REMOVED : word))
-    .replace(/((?:password|passwd|pwd)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, `$1${REMOVED}`);
+    .replace(/\S+/g, (word) => (/postgres[\w+]*:\/\/|:\/\/\S*@/i.test(word) ? REMOVED : word))
+    .replace(/(--password\s+|(?:password|passwd|pwd)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\S+)/gi, `$1${REMOVED}`);
 }
 
 export function buildIssue(message: string, postgres: number | null): Issue {
@@ -60,7 +60,8 @@ export function browserOpener(platform: NodeJS.Platform, env: Record<string, str
     return ["open"];
   }
   if (platform === "win32") {
-    return ["rundll32", "url.dll,FileProtocolHandler"];
+    // By its full path: Windows looks for a bare name in the current folder first, which is the user's project.
+    return [`${env.SystemRoot ?? "C:\\Windows"}\\System32\\rundll32.exe`, "url.dll,FileProtocolHandler"];
   }
   // Without a display xdg-open can start a browser in the terminal.
   return env.DISPLAY || env.WAYLAND_DISPLAY ? ["xdg-open"] : null;
@@ -116,7 +117,7 @@ export async function runFeedback(
   const { body, title, url, urlHasText } = buildIssue(message, await major);
 
   if (message !== typed) {
-    io.err("Left out what looks like a connection string or password: the issue is public.");
+    io.err("Left out what looks like a connection string or password. The issue is public, so check the rest of the text too.");
   }
   if (!urlHasText) {
     io.err("The text is too long for a link: paste it into the issue yourself.");
