@@ -112,7 +112,7 @@ function linkOf(catalog: Catalog, typed: string, parentName: string): Link {
   return {
     child: child.name,
     childColumns: [column],
-    equals: ["OPERATOR(pg_catalog.=)"],
+    equals: [child.types.get(column) === parent.types.get(parent.counted.column) ? "OPERATOR(pg_catalog.=)" : null],
     parent: parent.name,
     parentColumns: [parent.counted.column],
   };

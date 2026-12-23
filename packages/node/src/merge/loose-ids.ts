@@ -13,6 +13,8 @@ import type { Link } from "./stays";
 
 export interface LooseId {
   column: string;
+  /** The column itself says so, and holds nothing else: as a link, it can be followed. */
+  direct: boolean;
   example: string;
   /** The table that the number seems to be of. */
   of: string;
@@ -35,18 +37,24 @@ function namesOf(table: Table): string[] {
 }
 
 /** The numbers in `value`, of the column `column` of `row`, that are written like the id of a row of `names`. */
-function idsIn(value: string, column: string, row: Record<string, string | null>, [many, one]: string[]): string[] {
+function idsIn(
+  value: string,
+  column: string,
+  row: Record<string, string | null>,
+  [many, one]: string[]
+): { direct: boolean; ids: string[] } {
   if (/^-?\d+$/.test(value)) {
     // `order_id`, or `subject_id` next to a `subject_type` that says Order.
+    const direct = flat(column).endsWith(`${one}id`);
     const typeColumn = Object.keys(row).find((name) => flat(name) === flat(column).replace(/id$/, "type"));
     const type = flat((/id$/i.test(column) && typeColumn !== undefined && row[typeColumn]) || "");
-    return flat(column).endsWith(`${one}id`) || type === one || type === many ? [value] : [];
+    return { direct, ids: direct || type === one || type === many ? [value] : [] };
   }
   const written = new RegExp(
     `(?:${escapeRegExp(one)}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${escapeRegExp(many)}|${escapeRegExp(one)})/)(\\d+)`,
     "gi"
   );
-  return [...value.matchAll(written)].map((match) => match[1]);
+  return { direct: false, ids: [...value.matchAll(written)].map((match) => match[1]) };
 }
 
 export async function findLooseIds(
@@ -84,10 +92,11 @@ export async function findLooseIds(
         const value = row[column];
         for (const [name, ids] of value === null ? [] : idsPerTable) {
           const of = tables.get(name) as Table;
-          const hits = idsIn(value as string, column, row, namesOf(of)).filter((id) => ids.has(id));
-          if (hits.length > 0) {
+          const { direct, ids: hits } = idsIn(value as string, column, row, namesOf(of));
+          if (hits.some((id) => ids.has(id))) {
             const key = JSON.stringify([table.name, column, name]);
-            const found = loose.get(key) ?? { column, example: (value as string).slice(0, 80), of: of.label, rows: 0, table: table.label };
+            const example = (value as string).slice(0, 80);
+            const found = loose.get(key) ?? { column, direct, example, of: of.label, rows: 0, table: table.label };
             loose.set(key, { ...found, rows: found.rows + 1 });
           }
         }

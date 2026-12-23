@@ -35,14 +35,20 @@ export interface HeldReference {
 export interface Link {
   child: string;
   childColumns: string[];
-  equals: string[];
+  /** One operator per column, for `parent <equals> child`; null when the two are of other types, and compared as text. */
+  equals: (string | null)[];
   parent: string;
   parentColumns: string[];
 }
 
 /** Whether the row `parent` is the one that `child` points at. */
 export const pointsAt = (parent: string, child: string, { childColumns, equals, parentColumns }: Link): string =>
-  parentColumns.map((column, i) => `${parent}.${column} ${equals[i]} ${child}.${childColumns[i]}`).join(" AND ");
+  parentColumns
+    .map((column, i) => {
+      const [one, other] = [`${parent}.${column}`, `${child}.${childColumns[i]}`];
+      return equals[i] === null ? `${one}::text = ${other}::text` : `${one} ${equals[i]} ${other}`;
+    })
+    .join(" AND ");
 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
 export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {

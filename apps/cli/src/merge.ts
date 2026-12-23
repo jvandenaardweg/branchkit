@@ -164,10 +164,9 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
   }
 }
 
-function looseText({ column, example, of, rows, table }: LooseId, into: string): string {
-  const isNumber = /^-?\d+$/.test(example);
+function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
   const said = `${table}.${column} seems to hold the id of a row of ${of} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
-  return isNumber ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${of}`)}` : said;
+  return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${of}`)}` : said;
 }
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */

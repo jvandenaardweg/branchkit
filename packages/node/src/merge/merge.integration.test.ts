@@ -193,11 +193,12 @@ suite("a merge on a real Postgres", () => {
     const { loose } = await db.plan("branch");
     expect(loose).toEqual(
       [
-        ["order_id", "41"],
-        ["subject_id", "42"],
-        ["data", '{"n": 42, "orderId": 41}'],
-        ["link", "/orders/42?x=1"],
-      ].map(([column, example]) => ({ column, example, of: "orders", rows: 1, table: "activity" }))
+        ["order_id", "41", true],
+        // The other rows of this one can point at other tables.
+        ["subject_id", "42", false],
+        ["data", '{"n": 42, "orderId": 41}', false],
+        ["link", "/orders/42?x=1", false],
+      ].map(([column, example, direct]) => ({ column, direct, example, of: "orders", rows: 1, table: "activity" }))
     );
     // Told what the column is, the row that points at one that stays, stays too.
     const { loose: left, stayed } = await db.merge("branch", { refs: { "activity.order_id": "orders" } });
@@ -209,6 +210,17 @@ suite("a merge on a real Postgres", () => {
     await expect(db.plan("branch", { skip: ["order"] })).rejects.toThrow("there is no table order to merge");
   });
 
+  it("follows a column that holds the number as text", async () => {
+    const db = await shop("CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id text);");
+    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO notes (order_id) VALUES ('41'), ('5')");
+    await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
+    const { stayed, tables } = await db.merge("branch", { refs: { "notes.order_id": "orders" } });
+    expect({ stayed: stayed.map(({ table }) => table), tables }).toEqual({
+      stayed: ["orders", "notes"],
+      tables: [{ deleted: 0, inserted: 1, table: "notes", updated: 0 }],
+    });
+  });
+
   it("looks for such numbers of a table with any name", async () => {
     const db = await shop('CREATE TABLE "stats (old" (id serial PRIMARY KEY, n int); CREATE TABLE notes (id uuid PRIMARY KEY, body text);');
     await db.run(
@@ -217,7 +229,7 @@ suite("a merge on a real Postgres", () => {
     );
     await db.run("base", 'INSERT INTO "stats (old" (n) VALUES (2)');
     expect((await db.plan("branch")).loose).toEqual([
-      { column: "body", example: "see /stats (old/1", of: "stats (old", rows: 1, table: "notes" },
+      { column: "body", direct: false, example: "see /stats (old/1", of: "stats (old", rows: 1, table: "notes" },
     ]);
   });
 
