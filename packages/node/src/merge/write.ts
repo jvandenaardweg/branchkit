@@ -128,14 +128,15 @@ export async function moveStart(start: Client, target: Client, changes: Iterable
     try {
       await replaceRows(start, table, [old], now);
     } catch (error) {
-      if ((error as { code?: unknown }).code !== "23505") {
+      const { code, constraint, detail } = error as { code?: string; constraint?: string; detail?: string };
+      const reason = {
+        "23505": `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: what that one points at now stays behind. ${detail}`,
+        "23514": `a row of ${table.label} breaks ${constraint} without what it points at, which stays behind.`,
+      }[String(code)];
+      if (reason === undefined) {
         throw error;
       }
-      const { detail } = error as { detail?: string };
-      throw new RefusalError(
-        `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: what that one points at now stays behind. ${detail} --skip ${table.label} leaves the table alone`,
-        { cause: error }
-      );
+      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error });
     }
     number += 1;
   }

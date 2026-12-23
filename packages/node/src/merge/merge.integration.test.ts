@@ -934,6 +934,32 @@ suite("a merge on a real Postgres", () => {
       expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(true);
     });
 
+    it("says so when it wrote the changes, but not what the next merge needs to know", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      const other = await connect(server.url, "postgres");
+      const meanwhile = async (): Promise<void> => {
+        await other.query(`BEGIN; COMMENT ON DATABASE ${db.names.branch} IS '{"start": "s"}'`);
+      };
+      await expect(db.merge("branch", { meanwhile })).rejects.toThrow(/_base has the changes, but .* Merge once more/);
+      await other.end();
+      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
+      expect(await db.run("start", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
+    });
+
+    it("names the rows when the data the branch began with can't take a change over", async () => {
+      const db =
+        await shop(`CREATE TABLE carts (id int PRIMARY KEY, order_id int REFERENCES orders, name text, ordered boolean DEFAULT false,
+        CONSTRAINT both_set CHECK (ordered = (order_id IS NOT NULL))); INSERT INTO carts VALUES (1), (2);`);
+      await db.run(
+        "branch",
+        "INSERT INTO orders (customer_id) VALUES (1); UPDATE carts SET order_id = 41, ordered = true WHERE id = 1; UPDATE carts SET name = 'x' WHERE id = 2"
+      );
+      await db.run("base", "INSERT INTO orders (customer_id) VALUES (2)");
+      await expect(db.merge("branch", { take: take("target") })).rejects.toThrow(/carts .*both_set.* --skip carts leaves the table alone/);
+    });
+
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
       const db = await shop(`
         CREATE TYPE size AS ENUM ('small', 'big'); CREATE DOMAIN fit AS size;

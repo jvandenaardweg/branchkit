@@ -247,6 +247,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           return { ...shown, merged: true };
         }
         const changes = new Map(loaded);
+        let isWritten = false;
         await target.query("BEGIN");
         try {
           await lockTables(target, catalog, changes);
@@ -300,12 +301,19 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await moveStart(start, target, changes.values());
           // Should this stop between the two, the next merge finds the target's rows as they should be, and moves the start.
           await target.query("COMMIT");
+          isWritten = true;
           // Now the target's comment can be written. A column with other values in every database makes no old row the same.
           await writePoints(start, { branch, start: mergeStart.dbName }, own.size > 0 ? { base: null, branch: null } : now);
           await start.query("COMMIT");
           return { ...plan, merged: true };
         } catch (error) {
           await Promise.all([start, target].map((client) => client.query("ROLLBACK").catch(() => {})));
+          if (isWritten) {
+            throw new Error(
+              `${targetDb} has the changes, but that could not be noted (${(error as Error).message}). Merge once more, which changes nothing there`,
+              { cause: error }
+            );
+          }
           throw explain(error, targetDb);
         }
       },
