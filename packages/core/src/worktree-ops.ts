@@ -317,6 +317,21 @@ function snapshotStagingTarget(naming: NamingConfig): string {
   return staging;
 }
 
+/**
+ * The name for a backup taken now. Names count in seconds and a copy drops what has its
+ * target's name, so while an earlier backup has this one, wait for the next second.
+ */
+async function freeBackupDbName(ctx: WorktreeOpsContext): Promise<string> {
+  const name = backupDbName(timestamp(), ctx.naming);
+  if (!(await databaseExists(ctx.connector, name))) {
+    return name;
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, 1000 - (Date.now() % 1000));
+  });
+  return freeBackupDbName(ctx);
+}
+
 /** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
 export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   assertNamingSafe(ctx.naming);
@@ -324,7 +339,7 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
-  const name = backupDbName(timestamp(), ctx.naming);
+  const name = await freeBackupDbName(ctx);
   await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, () => cloneViaDump(ctx, baseDbName, name));
   log(ctx, `backup ready: ${name}`);
   return name;
@@ -468,12 +483,7 @@ async function replaceBaseAndSnapshot(
     // Instant TEMPLATE clone: base is overwritten moments later anyway, so kicking
     // its connections here is fine (unlike the standalone backup action, which stays
     // dump/restore to leave the dev server's base connections alone).
-    const preserved = backupDbName(timestamp(), ctx.naming);
-    // Same-second collision (restoring a backup taken this second): the preservation
-    // backup would DROP the very database being restored before cloning from it.
-    if (preserved === source) {
-      throw new Error(`"${source}" shares the current timestamp with the preservation backup — retry in a second`);
-    }
+    const preserved = await freeBackupDbName(ctx);
     await step(ctx, "preserve-base", `preserve ${baseDbName} -> ${preserved} (TEMPLATE)`, () =>
       cloneViaTemplate(ctx, baseDbName, preserved)
     );

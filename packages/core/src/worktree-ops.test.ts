@@ -1032,7 +1032,7 @@ describe("restoreBackupDb", () => {
     await expect(restoreBackupDb(ctx, overlapNaming.snapshotDbName, "/main")).rejects.toThrow(/refusing to restore protected database/);
   });
 
-  it("refuses when the preservation backup would share the current timestamp with the source being restored", async () => {
+  it("never drops an earlier backup of the same second, such as the one being restored", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
@@ -1041,9 +1041,12 @@ describe("restoreBackupDb", () => {
       pg.dbs.add(BACKUP); // BACKUP === "app_dev_bak_20260101000000", matching the frozen timestamp
       const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
-      await expect(restoreBackupDb(ctx, BACKUP, "/main")).rejects.toThrow(/shares the current timestamp with the preservation backup/);
-      // Base must survive the refusal untouched.
-      expect(pg.dbs.has("app_dev")).toBe(true);
+      const restored = restoreBackupDb(ctx, BACKUP, "/main");
+      await vi.advanceTimersByTimeAsync(1000);
+      await restored;
+
+      expect(pg.sqlLog.join("\n")).not.toContain(`DROP DATABASE IF EXISTS "${BACKUP}"`);
+      expect([...pg.dbs]).toEqual(expect.arrayContaining(["app_dev", BACKUP, "app_dev_bak_20260101000001"]));
     } finally {
       vi.useRealTimers();
     }

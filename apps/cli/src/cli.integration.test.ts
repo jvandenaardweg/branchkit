@@ -1200,8 +1200,6 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await backups()).toHaveLength(2);
 
       const undo = (await backups()).at(-1) ?? "";
-      // A restore backs the base up too, under the current second: that must not be the name being restored.
-      await new Promise((resolve) => setTimeout(resolve, 1000));
       const lines = (promoted.at(-1) ?? "").split("\r\n");
       const down = lines.findIndex((line) => line.includes(undo)) - lines.findIndex((line) => line.includes("● e2e_promote "));
       await pressIn(["home", ...Array.from({ length: down }, () => "down"), "r", "y"]);
