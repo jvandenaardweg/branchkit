@@ -154,6 +154,8 @@ function toRead({ row, rows, table, values }: DiffView): string | null {
 function sectionsOf(view: DiffView, reading: string | null, color: boolean, columns: number): Section[] {
   const paint = painter(color);
   const { diff, row, table, values } = view;
+  // The view opens any branch, so the commands it names say which.
+  const branchArg = [diff.branch ?? diff.name];
   const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
     entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
   });
@@ -175,7 +177,7 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
       return [...above, rows === undefined ? loading : text(rows, "red")];
     }
     if (rows.length === 0) {
-      return [...above, text(noRowsNote(table))];
+      return [...above, text(noRowsNote(table, branchArg))];
     }
     const more = unlisted(table, rows);
     return [
@@ -187,7 +189,7 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
   if (values === null || typeof values === "string") {
     return [values === null ? loading : text(values, "red")];
   }
-  const { block, notes } = rowBlock(table.name, values, color, columns);
+  const { block, notes } = rowBlock([...branchArg, table.name], values, color, columns);
   return [
     ...(block === null ? [] : [listed(block)]),
     ...(notes.length > 0 ? [{ entries: notes.flatMap((note) => text(note, "dim").entries) }] : []),
