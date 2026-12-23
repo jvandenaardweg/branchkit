@@ -10,8 +10,14 @@
     },
     "lint": {},
     "format": {},
-    "test": {},
+    "dependencies": {
+      "dependsOn": ["^dependencies"]
+    },
+    "test": {
+      "dependsOn": ["dependencies"]
+    },
     "test:coverage": {
+      "dependsOn": ["dependencies"],
       "outputs": ["coverage/**"]
     },
     "dev": {
