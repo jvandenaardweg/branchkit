@@ -99,7 +99,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .row a, .more a { padding-block: 11px; color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; text-decoration-thickness: 1px; }   /* a 44px target; padding on inline text moves nothing */
 @media (hover: hover) { :is(.row, .more) a:hover { text-decoration-color: currentColor; } }
 .row > p code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
-.row > p .prompt { font-size: 15px; line-height: 1.65; white-space: normal; overflow-wrap: anywhere; } .prompt::before { content: "❯ "; color: var(--leaf); }
 .orms { display: flex; align-items: center; gap: 12px; }
 
 /* ---------- Text next to what the command shows ---------- */
@@ -245,7 +244,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .said-head svg path { stroke-dasharray: 1; animation: tick .35s .12s ease-out both; }
 @keyframes tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.said-body { padding: 16px 20px 18px; } .row .said:not(.failed) .said-body { display: none; }   /* the row above it already shows the text */
+.said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-text::selection, .said-text *::selection { background: var(--green); color: #fff; }
 .said-x { position: absolute; top: 2px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: #fff; }

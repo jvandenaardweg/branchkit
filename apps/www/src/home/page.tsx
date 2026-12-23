@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { PROMPT, REPO, SITE } from "./commands";
+import { REPO, SITE } from "./commands";
 import type { CopyKind } from "./copy";
 import { Demo } from "./demo";
 import drizzle from "./logos/drizzle.svg?inline";
@@ -280,10 +280,7 @@ function Skill() {
       <div className="beside">
         <div className="cell">
           <h2 id="h-skill">Teach your agent once.</h2>
-          <p>
-            One prompt installs Branchkit and a skill that says when to ask you, how to work on its own database, and when to save a
-            checkpoint.
-          </p>
+          <p>One skill tells it when to ask you, how to work on its own database, and when to save a checkpoint.</p>
           <p className="more">
             <External href={SKILL}>Read the skill</External>
           </p>
@@ -295,7 +292,7 @@ function Skill() {
       </div>
       <div className="cell row">
         <p>
-          <code className="prompt">{PROMPT}</code>
+          <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
         <CopyButton kind="prompt">Copy the prompt</CopyButton>
       </div>
