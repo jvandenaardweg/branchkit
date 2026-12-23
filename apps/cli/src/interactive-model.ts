@@ -22,6 +22,7 @@ export type ActionId =
   | "install-tools"
   | "new"
   | "pin"
+  | "promote"
   | "refresh"
   | "reset"
   | "restore"
@@ -166,6 +167,8 @@ export function actionsFor(db: TreeDb | undefined, dbs: TreeDb[], scope: Scope):
         { id: "checkpoint", key: "s", label: "save checkpoint" },
         here && db.name !== scope.currentDb && { id: "fork", key: "f", label: "fork into this worktree" },
         live && { id: "reset", key: "r", label: "reset" },
+        // Only with a worktree: its migrations are judged against the main checkout's.
+        live && { id: "promote", key: "b", label: "promote to base" },
         { id: "pin", key: "p", label: db.pinned ? "unpin" : "pin" },
         { id: "drop", key: "d", label: "drop" }
       );
@@ -212,6 +215,8 @@ export function touchedBy(
       return [naming.baseDbName, naming.snapshotDbName];
     case "restore":
       return db.role === "backup" ? [db.name, naming.baseDbName, naming.snapshotDbName] : [db.name, db.from ?? ""];
+    case "promote":
+      return [db.name, naming.baseDbName, naming.snapshotDbName];
     case "reset":
       return [db.name, naming.snapshotDbName];
     case "new":
@@ -231,7 +236,7 @@ export function touchedBy(
   }
 }
 
-/** The question a destructive action asks before it runs; null for the ones that need none. */
+/** The question a destructive action asks before it runs; null for the ones that need none, and for a promote, which has a page of its own. */
 export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], baseDbName: string): string | null {
   switch (action) {
     case "drop": {
@@ -354,14 +359,14 @@ export function defaultCheckpointName(date: Date): string {
 
 /** Actions that always copy with pg_dump/pg_restore (others only when they must rebuild the snapshot). */
 export function needsPgTools(action: ActionId): boolean {
-  return action === "refresh" || action === "backup";
+  return action === "refresh" || action === "backup" || action === "promote";
 }
 
 /** The status line for installed pg tools that can't serve the server, with the install key when there is a fix. */
 export function toolsIssueText(issue: ToolsIssue): string {
   const found = issue.installed.length > 0 ? `only ${issue.installed.join(", ")} installed` : "none installed";
   const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
-  return `Postgres ${issue.serverMajor} client tools missing (${found}) — refresh and backup can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
+  return `Postgres ${issue.serverMajor} client tools missing (${found}) — refresh, backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
 }
 
 /** A failed action's status line: the error, plus the pg tool's own reason when it gave one. */
@@ -427,6 +432,30 @@ export function emptyHint(dbs: TreeDb[]): string[] {
       ];
 }
 
+/** A page in place of the tree: `body`, cut to the height, over a `footer` that always stays in view. */
+function pageLines(body: string[], footer: string[], width: number, height: number): string[] {
+  const fits = Math.max(1, height - footer.length - 1);
+  const shown = body.length > fits ? [...body.slice(0, fits - 1), "…"] : body;
+  return [...shown, "", ...footer].map((line) => clip(` ${line}`, lineWidth(width)));
+}
+
+/** What the page `b` opens shows: `question` is null while the databases are compared, and when a promote is refused. */
+export interface PromoteView {
+  body: string[];
+  /** Above the question, or in its place. */
+  footer: string[];
+  question: string | null;
+}
+
+/** The page `b` opens: what a promote changes and loses, and whether to do it. */
+export function promoteLines(view: PromoteView, color: boolean, width: number, height: number): string[] {
+  const paint = painter(color);
+  const room = Math.max(20, lineWidth(width) - 2);
+  const question = view.question === null ? [] : promptLines({ kind: "confirm", question: view.question }, paint, room);
+  // The lines of the comparison are columns: cut, not folded.
+  return pageLines(view.body, [...view.footer.flatMap((line) => wrap(line, room)), ...question], width, height);
+}
+
 /** The page `v` opens: what the new version brings, and whether to install it now. */
 export function updateLines(
   release: { notes: string[]; version: string },
@@ -437,17 +466,9 @@ export function updateLines(
 ): string[] {
   const paint = painter(color);
   const room = Math.max(20, lineWidth(width) - 2);
-  const notes = release.notes.flatMap((line) => wrap(line, room));
-  // Title, blank, notes, blank, question.
-  const fits = Math.max(0, height - 4);
-  const shown = notes.length > fits ? [...notes.slice(0, Math.max(0, fits - 1)), "…"] : notes;
-  return [
-    paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`),
-    "",
-    ...shown,
-    "",
-    `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`,
-  ].map((line) => clip(` ${line}`, lineWidth(width)));
+  const title = paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`);
+  const question = `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`;
+  return pageLines([title, "", ...release.notes.flatMap((line) => wrap(line, room))], [question], width, height);
 }
 
 export interface Frame {

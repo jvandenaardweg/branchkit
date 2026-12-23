@@ -46,3 +46,16 @@ export function takeEnd(text: string, width: number): string {
 
 /** `text` with spaces after it up to `width` columns. */
 export const padEnd = (text: string, width: number): string => text + " ".repeat(Math.max(0, width - textWidth(text)));
+
+/** `rows` in aligned columns, the first row being the header. */
+export function table(rows: string[][]): string {
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => textWidth(row[column]))));
+  return rows
+    .map((row) =>
+      row
+        .map((cell, column) => padEnd(cell, widths[column]))
+        .join("  ")
+        .trimEnd()
+    )
+    .join("\n");
+}

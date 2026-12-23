@@ -25,6 +25,7 @@ import {
   type Scope,
   startActivity,
   touchedBy,
+  promoteLines,
   updateLines,
 } from "./interactive-model";
 import { buildTree, type TreeDb } from "./tree";
@@ -83,7 +84,7 @@ describe("actionsFor", () => {
   });
 
   it("offers the env file and reset only for a branch database with a worktree", () => {
-    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("c:copy e:env s:checkpoint r:reset p:pin d:drop");
+    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("c:copy e:env s:checkpoint r:reset b:promote p:pin d:drop");
     expect(keys(byName("shop_dev_old"), provisioned)).toBe("c:copy s:checkpoint p:pin d:drop");
   });
 
@@ -93,7 +94,7 @@ describe("actionsFor", () => {
 
   it("offers new and fork only to a linked worktree that has no database yet", () => {
     expect(canProvisionHere(dbs, fresh)).toBe(true);
-    expect(keys(byName("shop_dev_feature"), fresh)).toBe("c:copy e:env s:checkpoint f:fork r:reset p:pin d:drop n:new");
+    expect(keys(byName("shop_dev_feature"), fresh)).toBe("c:copy e:env s:checkpoint f:fork r:reset b:promote p:pin d:drop n:new");
     expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
@@ -503,6 +504,7 @@ describe("touchedBy", () => {
     expect(touched("restore", "ckpt_shop_dev_feature_before")).toEqual(["ckpt_shop_dev_feature_before", "shop_dev_feature"]);
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
+    expect(touched("promote", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development", "shop_snapshot"]);
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
   });
 
@@ -585,10 +587,10 @@ describe("toolsIssueText", () => {
     const issue = { install: "brew install postgresql@16", installed: [18, 19], message: "", serverMajor: 16 };
 
     expect(toolsIssueText(issue)).toBe(
-      "Postgres 16 client tools missing (only 18, 19 installed) — refresh and backup can't run. Press i to install them with Homebrew."
+      "Postgres 16 client tools missing (only 18, 19 installed) — refresh, backup and promote can't run. Press i to install them with Homebrew."
     );
     expect(toolsIssueText({ ...issue, install: null, installed: [] })).toBe(
-      "Postgres 16 client tools missing (none installed) — refresh and backup can't run. Install them, or set BRANCHKIT_PG_DIR."
+      "Postgres 16 client tools missing (none installed) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
   });
 });
@@ -603,5 +605,32 @@ describe("updateLines", () => {
     expect(lines.at(-3)).toBe(" …");
     expect(lines.at(-1)).toBe(" Install it now? [y/N]");
     expect(updateLines({ notes: [], version: "0.4.0" }, "0.3.1", false, 80, 10).at(-1)).toBe(" Install it now? [y/N]");
+  });
+});
+
+describe("promoteLines", () => {
+  const view = {
+    body: Array.from({ length: 30 }, (_, index) => `  table_${index}  1  -  -`),
+    footer: ["Data: 30 tables differ · 4 base rows will be lost"],
+    question: "This REPLACES shop_development with a copy of shop_dev_feature.",
+  };
+
+  it("keeps what is lost and the question on screen, however many tables differ", () => {
+    const lines = promoteLines(view, false, 100, 10);
+    expect(lines).toHaveLength(10);
+    expect(lines.slice(-4)).toEqual([
+      " …",
+      " ",
+      " Data: 30 tables differ · 4 base rows will be lost",
+      " This REPLACES shop_development with a copy of shop_dev_feature. [y/N]",
+    ]);
+  });
+
+  it("asks nothing without a question", () => {
+    expect(promoteLines({ body: ["Comparing…"], footer: ["Press Esc to cancel."], question: null }, false, 100, 10)).toEqual([
+      " Comparing…",
+      " ",
+      " Press Esc to cancel.",
+    ]);
   });
 });

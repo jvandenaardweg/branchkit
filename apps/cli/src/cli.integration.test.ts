@@ -1067,6 +1067,154 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.err.join("\n")).toMatch(/reset --fresh/);
   });
 
+  describe("promote", () => {
+    const naming = defaultNamingForBase("e2e_promote");
+    const branchDb = `${naming.devDbPrefix}coupons`;
+    const migration = join("prisma", "migrations", "20260101000000_coupons");
+    let worktree: string;
+    const promote = (...args: string[]): ReturnType<typeof cli> =>
+      cli("promote", "--worktree", worktree, "--url", uriFor("e2e_promote"), ...args);
+    const names = async (db: string): Promise<string> =>
+      (await sql(db, "SELECT id || name AS row FROM item ORDER BY id")).map((row) => String(row.row)).join(" ");
+    const backups = async (): Promise<string[]> => (await dbNames()).filter((db) => db.startsWith("e2e_promote_bak_")).sort();
+
+    beforeAll(async () => {
+      worktree = join(tmp, "coupons");
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "coupons", worktree]);
+      for (const dir of [join(tmp, "repo"), worktree]) {
+        mkdirSync(join(dir, "prisma", "migrations", "20250101000000_init"), { recursive: true });
+      }
+      await sql("postgres", 'CREATE DATABASE "e2e_promote"');
+      await sql("e2e_promote", "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
+      await sql("e2e_promote", "INSERT INTO _prisma_migrations VALUES ('20250101000000_init', now())");
+      await sql("e2e_promote", "CREATE TABLE item (id int PRIMARY KEY, name text); INSERT INTO item VALUES (1, 'a'), (2, 'b')");
+      expect((await cli("new", "--worktree", worktree, "--url", uriFor("e2e_promote"))).code).toBe(0);
+      // The branch: a migration, a changed row and a new one. The base meanwhile got a row of its own.
+      mkdirSync(join(worktree, migration));
+      await sql(
+        branchDb,
+        "CREATE TABLE coupon (id int PRIMARY KEY); INSERT INTO _prisma_migrations VALUES ('20260101000000_coupons', now())"
+      );
+      await sql(branchDb, "UPDATE item SET name = 'B' WHERE id = 2; INSERT INTO item VALUES (3, 'c')");
+      await sql("e2e_promote", "INSERT INTO item VALUES (9, 'z')");
+    }, 60_000);
+
+    afterAll(async () => {
+      for (const dir of [join(tmp, "repo"), worktree]) {
+        rmSync(join(dir, "prisma"), { recursive: true });
+      }
+      execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", worktree]);
+      for (const name of (await dbNames()).filter((db) => db.startsWith("e2e_promote"))) {
+        await sql("postgres", `DROP DATABASE "${name}" WITH (FORCE)`);
+      }
+    });
+
+    it("refuses a migration the main checkout does not have, even with --yes, and changes nothing", async () => {
+      const result = await promote("--yes");
+
+      expect(result.code).toBe(2);
+      expect(result.err.join("\n")).toMatch(/not on main checkout .* Merge first:\n20260101000000_coupons/);
+      expect(await names("e2e_promote")).toBe("1a 2b 9z");
+      expect(await backups()).toEqual([]);
+    }, 60_000);
+
+    it("refuses without --yes off a terminal, after showing what the base would lose", async () => {
+      mkdirSync(join(tmp, "repo", migration));
+      const result = await promote();
+
+      expect(result.code).toBe(2);
+      const err = result.err.join("\n");
+      expect(err).toContain("+ migration 20260101000000_coupons");
+      expect(err).toMatch(/item +1 +1 +1\n/);
+      expect(err).toMatch(/1 base row will be lost\nerror: refusing to proceed without confirmation/);
+      expect(await names("e2e_promote")).toBe("1a 2b 9z");
+      expect(await backups()).toEqual([]);
+    }, 60_000);
+
+    it("replaces the base and the snapshot, keeps the old base as a backup, and leaves the branch in use", async () => {
+      const app = new Client({ connectionString: uriFor(branchDb) });
+      await app.connect();
+      const result = await promote("--yes");
+      const stillThere = await app.query("SELECT count(*)::int AS c FROM item");
+      await app.end();
+
+      expect(result.code, result.err.join("\n")).toBe(0);
+      expect(stillThere.rows[0].c).toBe(3);
+      expect(await names("e2e_promote")).toBe("1a 2B 3c");
+      expect(await names(naming.snapshotDbName)).toBe("1a 2B 3c");
+      const [backup] = await backups();
+      expect(await names(backup)).toBe("1a 2b 9z");
+      expect(result.json).toMatchObject({
+        backup,
+        base: "e2e_promote",
+        diff: { data: { totals: { baseRowsLost: 1 } }, migrations: { onlyInBase: [], onlyInBranch: ["20260101000000_coupons"] } },
+        promoted: branchDb,
+      });
+      expect(await comment("e2e_promote")).toMatchObject({ promotedFrom: branchDb });
+    }, 60_000);
+
+    it("interactive: b shows the comparison, replaces the base on y only, and r on the backup undoes it", async () => {
+      await sql(branchDb, "INSERT INTO item VALUES (4, 'd')");
+      const pressIn = async (...pressed: string[]): Promise<string[]> => {
+        const keys = key(...pressed);
+        const frames: string[] = [];
+        clearGitCaches();
+        await runInteractive(
+          { json: false, url: uriFor("e2e_promote"), worktree, yes: false },
+          { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
+          {
+            color: false,
+            columns: () => 140,
+            copy: () => Promise.resolve("tool"),
+            enter: () => undefined,
+            leave: () => undefined,
+            readKey: async () => {
+              const next = keys.shift() ?? { name: "q" };
+              if (next.name === "early y") {
+                return { name: "y" };
+              }
+              while (/running:|Comparing/.test(frames.at(-1) ?? "")) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              return next;
+            },
+            rows: () => 40,
+            write: (text) => frames.push(text),
+          }
+        );
+        return frames;
+      };
+
+      // A y typed while it still compares is no answer.
+      const declined = await pressIn("b", "early y", "n");
+      expect(declined.some((frame) => frame.includes("Comparing"))).toBe(true);
+      expect(declined.some((frame) => /1 table differs[^]*This REPLACES e2e_promote .*\[y\/N\]/.test(frame))).toBe(true);
+      expect(declined.at(-1)).toContain("cancelled");
+      expect(await names("e2e_promote")).toBe("1a 2B 3c");
+
+      const promoted = await pressIn("b", "y");
+      expect(promoted.at(-1)).toContain(`promoted ${branchDb} into e2e_promote`);
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+      expect(await backups()).toHaveLength(2);
+
+      const undo = (await backups()).at(-1) ?? "";
+      // A restore backs the base up too, under the current second: that must not be the name being restored.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const lines = (promoted.at(-1) ?? "").split("\r\n");
+      const down = lines.findIndex((line) => line.includes(undo)) - lines.findIndex((line) => line.includes("● e2e_promote "));
+      await pressIn("home", ...Array.from({ length: down }, () => "down"), "r", "y");
+      expect(await comment("e2e_promote")).toMatchObject({ restoredFrom: undo });
+      expect(await names("e2e_promote")).toBe("1a 2B 3c");
+    }, 90_000);
+
+    it("needs a database of its own to promote", async () => {
+      const primary = await cli("promote", "--yes", "--worktree", join(tmp, "repo"), "--url", uriFor("e2e_promote"));
+      expect([primary.code, primary.err.join("\n")]).toEqual([2, expect.stringContaining("is the primary checkout")]);
+      const without = await cli("promote", "--yes", "--worktree", hotfix, "--url", uriFor("e2e_promote"));
+      expect([without.code, without.err.join("\n")]).toEqual([2, expect.stringContaining("no database of its own to promote")]);
+    }, 60_000);
+  });
+
   it("rm: drops the database together with its checkpoints", async () => {
     const result = await cli("rm", "--yes", "--worktree", feature);
 

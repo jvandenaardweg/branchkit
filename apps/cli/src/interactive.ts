@@ -1,7 +1,7 @@
 /**
  * Bare `branchkit` on a terminal: the `tree` overview as a full-screen view you move
  * through and act on — copy a database's connection string, write it into its
- * worktree's env file, fork, checkpoint, reset, restore, pin and drop. Every action is
+ * worktree's env file, fork, checkpoint, reset, restore, promote, pin and drop. Every action is
  * the same @branchkit/core operation the plain verbs run; this module only routes
  * keys to them and redraws. Layout and the action table are pure, in ./interactive-model.
  */
@@ -19,6 +19,7 @@ import {
   dropBackupDb,
   dropCheckpoint,
   forkWorktreeDb,
+  promoteWorktreeDb,
   refreshSnapshot,
   restoreBackupDb,
   restoreCheckpoint,
@@ -35,11 +36,14 @@ import {
   type Io,
   type LoadedTree,
   loadTree,
+  planPromote,
+  promoteRequest,
   provisionAt,
   pointWorktreeAt,
   shareBaseAt,
 } from "./commands";
 import { buildContext, type CliContext } from "./context";
+import { diffLines, lostRowsLine } from "./diff";
 import { envSpot, familyOf, readEnvValue, type RedirectResult, spotDatabase } from "./env-refs";
 import {
   type Action,
@@ -59,7 +63,9 @@ import {
   helpLines,
   layoutFrame,
   needsPgTools,
+  type PromoteView,
   type Prompt,
+  promoteLines,
   busyLines,
   startActivity,
   toolsIssueText,
@@ -67,6 +73,7 @@ import {
   updateLines,
 } from "./interactive-model";
 import type { ToolsIssue } from "./pg-tools";
+import { painter } from "./text-width";
 import { rowLabel, tableView, tilde, type TreeDb } from "./tree";
 import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "./update";
 import { VERSION } from "./version";
@@ -232,6 +239,11 @@ async function execute(
       const result = await provisionAt(context, db.name, db.path ?? "", true);
       return `${result.name} reset${envNote(result.envFile)}${leftNote(result)}`;
     }
+    case "promote": {
+      await assertStillOn(db.path ?? "", db.name);
+      const backup = await promoteWorktreeDb(ctx, await promoteRequest(context, db.name, db.path ?? ""));
+      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}`}`;
+    }
     case "restore":
       if (db.role === "backup") {
         await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
@@ -293,7 +305,7 @@ interface Job {
   /** Settles once the action and what follows it are over; never rejects. */
   done: Promise<void>;
   touched: Set<string>;
-  /** Works through pg_dump/pg_restore or Homebrew: long, and leaves nothing half made in the tree when it is cut short. */
+  /** Works through pg_dump/pg_restore or Homebrew: long, and leaves nothing half made in the tree when it is cut short. Not a promote: base and snapshot would no longer match. */
   usesTools: boolean;
 }
 
@@ -513,7 +525,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const start = (action: Action, db: TreeDb, input: string): void =>
     background(
       `${action.label}: ${rowLabel(db)}`,
-      { touched: touchedBy(action.id, db, tree.databases, scope, context.naming), usesTools: needsPgTools(action.id) },
+      {
+        touched: touchedBy(action.id, db, tree.databases, scope, context.naming),
+        usesTools: needsPgTools(action.id) && action.id !== "promote",
+      },
       (own) => execute(action, db, own, tree, terminal, input),
       async () => {
         if (action.id !== "copy" && action.id !== "env") {
@@ -556,7 +571,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         if (toolsIssue) {
           throw new Error(`${command} finished, but ${toolsIssueText(toolsIssue)}`);
         }
-        return "installed the Postgres client tools — refresh and backup can run now";
+        return "installed the Postgres client tools — refresh, backup and promote can run now";
       },
       () => Promise.resolve()
     );
@@ -613,6 +628,42 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
   };
 
+  /** b: show what a promote changes and loses, and ask. Whether the answer was yes. */
+  const confirmPromote = async (db: TreeDb): Promise<boolean> => {
+    const { baseDbName } = context.naming;
+    const cancel = new AbortController();
+    const dim = (text: string): string => painter(terminal.color)("dim", text);
+    let done = false;
+    let view: PromoteView = { body: [`Comparing ${db.name} with ${baseDbName}…`], footer: [dim("Press Esc to cancel.")], question: null };
+    void planPromote(context, db.name, db.path ?? "", { signal: cancel.signal })
+      .then(
+        ({ diff, notes, question }) => {
+          const lost = diff === null ? [] : [lostRowsLine(diff, terminal.color)];
+          view = { body: diff === null ? [] : diffLines(diff, terminal.color), footer: [...lost, ...notes], question };
+        },
+        (error: unknown) => {
+          const why = failureText(error, startActivity("", 0)).split("\n");
+          view = { body: [`${db.name} was not promoted`], footer: [...why, "", dim("Press any key to go back.")], question: null };
+        }
+      )
+      .then(() => {
+        done = true;
+        draw();
+      });
+    // What is on screen when a key is pressed: a `y` typed while it still compares is no answer.
+    let drawn = { asks: false, done };
+    const lines = (): string[] => {
+      drawn = { asks: view.question !== null, done };
+      return promoteLines(view, terminal.color, terminal.columns(), terminal.rows());
+    };
+    let key: Key;
+    do {
+      key = await showPage(lines);
+    } while (!(drawn.done || isCancel(key) || isQuit(key)));
+    cancel.abort();
+    return drawn.asks && key.name === "y";
+  };
+
   const run = async (action: Action, db: TreeDb): Promise<void> => {
     if (action.locked) {
       prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
@@ -623,7 +674,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
-    if (question !== null && !(await ask(question))) {
+    if (action.id === "promote" ? !(await confirmPromote(db)) : question !== null && !(await ask(question))) {
       prompt = { kind: "status", text: "cancelled", tone: "info" };
       return;
     }

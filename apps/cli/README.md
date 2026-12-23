@@ -19,6 +19,7 @@ branchkit checkpoint restore before-migration
 branchkit new --from feature/checkout   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit reset                  # fresh clone of the snapshot
+branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
 
@@ -36,6 +37,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Refresh the snapshot from base first, so the clone has base's latest data. | — |
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
+| `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
@@ -87,7 +89,7 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | base | `c` copy its connection string · `b` back up |
 | snapshot | `r` refresh from base |
 | backup | `r` restore over base · `d` drop |
-| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `p` pin/unpin · `d` drop (with its checkpoints) |
+| branch database | `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
 | worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
 | any other row | `n` create this worktree's database, while it has none |
@@ -169,6 +171,40 @@ a full `pg_dump | pg_restore`; instead `new`, `reset` and `tree` say when base h
 written since the snapshot was taken (read from Postgres' own write statistics, without
 touching base), and `--fresh` refreshes it before the clone. A refresh builds the new
 copy beside the snapshot and swaps it in, so a failed one leaves the old snapshot intact.
+
+**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
+database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
+its versions of rows that differ. So it shows the comparison first, and asks:
+
+```text
+shop_dev_coupons compared with shop_development
+
+Schema
+  + migration 20261220000000_add_coupons
+  + table coupons
+  + column orders.coupon_id
+
+Rows       ADDED  CHANGED  ONLY IN BASE
+  coupons  2      -        -
+  orders   2      3        1
+
+Data: 2 tables differ · 1 base row will be lost
+This REPLACES shop_development with a copy of shop_dev_coupons and disconnects its clients. …
+```
+
+- **Merge the code first.** It refuses, also with `--yes`, while this database's migrations are not
+  the main checkout's: one that is not merged yet, one of main's that is missing here, one that is
+  not applied, or one that is on origin but not pulled. Without Prisma or Drizzle there is nothing
+  to check, and it says so.
+- **The old base is kept**, as `shop_development_bak_<timestamp>`. To go back to it, select it in
+  `branchkit` and press `r`; `d` drops it when you no longer need it.
+- The copy is made beside the base, which stays in use until it is ready. A copy that fails
+  changes nothing. Then the base's clients are disconnected while it is backed up and replaced, so
+  what they write while the copy is made is in the backup only.
+- This worktree keeps its database, and the snapshot is rebuilt, so the next `new` starts from the
+  new base. Other branch databases stay as they are.
+- Rows are matched by primary key. A table without one, or with over 500,000 rows, is listed as
+  different but not counted, and columns are compared by name, not by type.
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit
@@ -257,7 +293,7 @@ it at its end.
 
 ### pg_dump and pg_restore
 
-Building the snapshot, a refresh and a backup copy a database with `pg_dump` and `pg_restore`
+Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`
 on your machine, also when Postgres itself runs in Docker. The server's own major version always
 works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
 versions can be installed side by side; Branchkit picks the right one.
@@ -347,10 +383,10 @@ All databases live on one local Postgres server, and their names derive from you
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| **base** | `shop_development` | Your live dev database. Only restoring a backup, or a promote in the desktop app, replaces it. |
+| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it. |
 | **snapshot** | `shop_snapshot` | Idle copy of base; exists only to be cloned. |
 | **branch database** | `shop_dev_<branch-slug>` | A worktree's own live database. |
-| **backup** | `shop_development_bak_<timestamp>` | Safety copy of base. |
+| **backup** | `shop_development_bak_<timestamp>` | Safety copy of base, also made before every promote. |
 | **checkpoint** | `ckpt_<database>_<name>` | A save point of a branch database. |
 
 Branch names are slugified and truncated to Postgres's 63-character limit; slug collisions are
@@ -420,7 +456,7 @@ Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
 - **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
-  matching the server's major. Snapshot builds, refreshes and backups need them.
+  matching the server's major. Snapshot builds, refreshes, backups and promotes need them.
 
 ## Run it
 
@@ -459,5 +495,5 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that
   names another database. In a package whose own env file sets the variable to another
   database, `run` leaves it alone and says so.
-- **Not here yet**: `promote`, `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
+- **Not here yet**: `status`, backups as a verb (the interactive view has them), orphan sweep, agent hooks, custom
   naming, shadow DB, expiry (`--delete-after`). The desktop app's own CLI, `branchkit-desktop`, has most of these.
