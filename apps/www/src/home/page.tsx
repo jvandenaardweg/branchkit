@@ -153,12 +153,12 @@ function Start() {
           Run it in a git worktree to give it its own database, data included.
         </Card>
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
-          Starts your app on it.
+          Starts your app on the branch’s database.
         </Card>
       </ul>
       <div className="cell row">
         <p>
-          Checkpoints, forks and a tree of every database are in <External href={DOCS}>the docs</External>.
+          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
         </p>
       </div>
     </Section>
@@ -245,8 +245,7 @@ function Agents() {
       <div className="sec-head lead">
         <p className="over">AI agents</p>
         <h2 id="h-agents">
-          Three agents at work. <br />
-          None of them waits.
+          <span>Three agents at work.</span> <span>None of them waits.</span>
         </h2>
         <p>Your agent gives every task its own copy of your database. So you can start the next one before the first is done.</p>
       </div>

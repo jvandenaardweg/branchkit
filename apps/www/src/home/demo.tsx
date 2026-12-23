@@ -24,7 +24,7 @@ const Output = ({ at, done, children }: { at: number; done?: boolean; children: 
 const MOMENTS = [
   {
     title: "Start with a copy",
-    text: "Every branch can get its own database, data included.",
+    text: "Creates the branch’s database and points your app at it.",
     plays: 3.6,
     terminal: (
       <>
