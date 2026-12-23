@@ -13,7 +13,7 @@ import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { freshSql, POINT_SQL, queryRow, XIDS } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, findTable, plain, qualified, readCatalog, UNDO_SCHEMA } from "./catalog";
+import { type Catalog, catalogDifferences, findTable, isSameCatalog, plain, qualified, readCatalog, UNDO_SCHEMA } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
 import { brokenReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
@@ -251,6 +251,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         try {
           await keepQuiet(target);
           await lockTables(target, catalog, changes);
+          if (!isSameCatalog(catalog, await readCatalog(target, own))) {
+            throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`);
+          }
           await createOwnIds(target, await readIds(start, into));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
           await addIds(start, into, await reserveIds(target, changes.values(), given));

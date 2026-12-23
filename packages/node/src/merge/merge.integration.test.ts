@@ -826,6 +826,19 @@ suite("a merge on a real Postgres", () => {
       await expect(db.plan("branch")).rejects.toThrow("notes has changes, but it has a rule that always fires");
     });
 
+    it("stops when the tables change while somebody thinks about the plan", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      const alter = "ALTER TABLE orders ADD COLUMN phone text; UPDATE orders SET phone = '06'";
+      await expect(db.merge("branch", { meanwhile: () => db.run("base", alter) })).rejects.toThrow(
+        /the tables of .*_base changed just now/
+      );
+      expect(await db.run("base", "SELECT total::int, phone FROM orders WHERE id = 1")).toEqual([{ phone: "06", total: 10 }]);
+      await db.run("base", "ALTER TABLE orders DROP COLUMN phone");
+      const refer = "ALTER TABLE products ADD COLUMN order_id int REFERENCES orders; ALTER TABLE products DROP COLUMN order_id";
+      expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(true);
+    });
+
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
       const db = await shop(`
         CREATE TYPE size AS ENUM ('small', 'big'); CREATE DOMAIN fit AS size;

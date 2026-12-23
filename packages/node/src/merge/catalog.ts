@@ -259,6 +259,13 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
   return { foreignKeys, tables };
 }
 
+/** Whether nothing that a merge knows of the tables differs. */
+export function isSameCatalog(one: Catalog, other: Catalog): boolean {
+  const all = ({ foreignKeys, tables }: Catalog): string =>
+    JSON.stringify([foreignKeys, [...tables.values()].map((table) => ({ ...table, types: [...table.types] }))]);
+  return all(one) === all(other);
+}
+
 /** Where `one` and `other` differ in tables, in columns or in the keys of their tables, as sentences. Empty when a merge can match them. */
 export function catalogDifferences(one: { catalog: Catalog; name: string }, other: { catalog: Catalog; name: string }): string[] {
   const differences: string[] = [];
