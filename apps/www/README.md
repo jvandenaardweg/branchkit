@@ -13,7 +13,7 @@ plays the pictures and handles the buttons once the page has loaded. The picture
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
 who asked for less motion, they are simply finished.
 
-`/library` shows ten more pictures to pick from, with the code to use each of them. They are in
+`/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
 The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,

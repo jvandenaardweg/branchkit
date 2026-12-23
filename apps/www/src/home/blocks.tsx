@@ -1,11 +1,364 @@
-import { Appear, Bar, Dash, Dot, Fade, Halo, Icon, IconTile, Label, Layer, Picture, Wire, Window } from "./drawing";
+import { Appear, Bar, Dash, Database, DatabaseTile, Dot, Fade, Halo, Icon, IconTile, Label, Layer, Picture, Wire, Window } from "./drawing";
 import type { IconName } from "./drawing";
 
 /**
  * Pictures for a card, to pick from and to extend. `pnpm dev` shows them all on /library.
- * In every picture one thing is green and what is around it is quiet.
+ * In every picture one thing is green (red for a problem) and what is around it is quiet.
  */
 const SIZE: [number, number] = [412, 250];
+
+/* ---------- About Branchkit: git, databases, terminals, agents ---------- */
+
+/** The code and the data branch at the same moment. */
+export function TwinBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M150 0V56M150 56V160M150 160V250" />
+      {[56, 160].map((y) => (
+        <g key={y}>
+          <path className="q" d={`M0 ${y}H412`} />
+          <Wire d={`M150 ${y}C196 ${y} 186 ${y + 46} 232 ${y + 46}H412`} ink="g" at={0.3} takes={0.9} light={0.6} />
+        </g>
+      ))}
+      {[70, 240, 330].map((x) => (
+        <Dot key={x} x={x} y={56} ink="q" r={5.5} solid />
+      ))}
+      <Dot x={150} y={56} ink="w" r={5.5} solid />
+      {[262, 312, 362].map((x, i) => (
+        <Dot key={x} x={x} y={102} ink="g" at={0.7 + i * 0.12} r={5.5} solid />
+      ))}
+      <g className="w">
+        <rect className="patch" x={130} y={142} width={40} height={36} />
+        <Database x={150} y={160} width={32} ink="w" />
+      </g>
+      <Appear at={1}>
+        <rect className="patch" x={292} y={188} width={40} height={36} />
+      </Appear>
+      <Database x={312} y={206} width={32} ink="g" at={1} />
+      <Label x={14} y={42} anchor="start">
+        code
+      </Label>
+      <Label x={14} y={146} anchor="start">
+        data
+      </Label>
+    </Picture>
+  );
+}
+
+const FOLDERS = [
+  { name: "shop", y: 58, ink: "q" },
+  { name: "shop-search", y: 125, ink: "g" },
+  { name: "shop-emails", y: 192, ink: "q" },
+] as const;
+
+/** Every worktree is a folder, and every folder has its own database. */
+export function FoldersBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M56 0V40M56 78V104M56 146V171M56 212V250M377 58H412M377 125H412M377 192H412" />
+      {FOLDERS.map(({ name, y, ink }) => (
+        <g key={name}>
+          <Icon name="folder" x={56} y={y} size={42} ink={ink} />
+          <Label x={88} y={y + 5} ink={ink === "g" ? "w" : undefined} anchor="start">
+            {name}
+          </Label>
+          {ink === "g" ? (
+            <>
+              <Wire d={`M218 ${y}H325`} ink="g" at={0.3} takes={0.5} light={0.3} />
+              <DatabaseTile x={351} y={y} size={52} ink="g" at={0.8} />
+              <Dot x={325} y={y} ink="g" at={0.8} />
+            </>
+          ) : (
+            <>
+              <path className="q" d={`M${name === "shop" ? 150 : 218} ${y}H325`} />
+              <DatabaseTile x={351} y={y} size={52} ink="q" />
+              <Dot x={325} y={y} ink="q" />
+            </>
+          )}
+        </g>
+      ))}
+    </Picture>
+  );
+}
+
+/** The one line that sends your app to another database, as git shows it. */
+export function EnvBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M0 142H36M160 0V38" />
+      <path className="q tile" d="M412 38H46A10 10 0 0 0 36 48V250H412Z" />
+      <path className="q" d="M36 72H412" />
+      <Label x={54} y={60} anchor="start">
+        .env.local
+      </Label>
+      <Appear at={0.4}>
+        <rect className="r band" x={37} y={118} width={375} height={34} />
+      </Appear>
+      <Appear at={0.8}>
+        <rect className="g band" x={37} y={152} width={375} height={34} />
+      </Appear>
+      <g className="bare">
+        <Label x={74} y={106} anchor="start">
+          PORT=3001
+        </Label>
+        <Label x={52} y={140} ink="r" at={0.4} anchor="start">
+          -
+        </Label>
+        <Label x={74} y={140} ink="r" anchor="start">
+          DATABASE_URL=…/shop
+        </Label>
+        <Label x={52} y={174} ink="g" at={0.8} anchor="start">
+          +
+        </Label>
+        <Label x={74} y={174} ink="g" at={0.8} anchor="start">
+          DATABASE_URL=…/shop_dev_search
+        </Label>
+        <Label x={74} y={210} anchor="start">
+          LOG_LEVEL=info
+        </Label>
+      </g>
+    </Picture>
+  );
+}
+
+/** Two versions of your app next to each other, each on its own data. */
+export function PortsBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M108 230V250M304 230V250M0 200H80M136 200H276M332 200H412" />
+      {(
+        [
+          { port: 3000, x: 108, ink: "q", bars: [60, 96] },
+          { port: 3001, x: 304, ink: "g", bars: [82, 50] },
+        ] as const
+      ).map(({ port, x, ink, bars }) => (
+        <g key={port}>
+          <g className={`${ink} app`}>
+            <rect className="tile" x={x - 88} y={24} width={176} height={112} rx={8} />
+            <path d={`M${x - 88} 56H${x + 88}`} />
+            {bars.map((width, i) => (
+              <Bar key={width} x={x - 72} y={74 + i * 16} width={width} />
+            ))}
+          </g>
+          <Label x={x} y={45} ink={ink === "g" ? "w" : undefined}>
+            {`localhost:${port}`}
+          </Label>
+          {ink === "g" ? (
+            <>
+              <Appear at={1}>
+                <rect className="g solid" x={x - 72} y={108} width={62} height={14} rx={4} />
+              </Appear>
+              <Wire d={`M${x} 172V136`} ink="g" at={0.6} takes={0.4} light={0.2} />
+              <DatabaseTile x={x} y={200} size={56} ink="g" at={0.2} />
+              <Dot x={x} y={172} ink="g" at={0.4} />
+              <Dot x={x} y={136} ink="g" at={0.9} />
+            </>
+          ) : (
+            <>
+              <path className="q" d={`M${x} 172V136`} />
+              <DatabaseTile x={x} y={200} size={56} ink="q" />
+              <Dot x={x} y={172} ink="q" />
+              <Dot x={x} y={136} ink="q" />
+            </>
+          )}
+        </g>
+      ))}
+    </Picture>
+  );
+}
+
+/** Several agents at work in one terminal. Everyone has their own database. */
+export function PanesBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M0 125H30M382 125H412M206 0V24M206 226V250" />
+      <Window x={206} y={125} width={352} height={202}>
+        <path d="M206 48V226M206 137H382" />
+        <Bar x={222} y={92} width={84} />
+        <Bar x={222} y={108} width={52} />
+        <Bar x={222} y={181} width={60} />
+        <Bar x={222} y={197} width={96} />
+        {[96, 118, 70, 104, 84].map((width, i) => (
+          <Appear key={width} at={0.3 + i * 0.25}>
+            <Bar x={46} y={92 + i * 18} width={width} />
+          </Appear>
+        ))}
+      </Window>
+      <Label x={46} y={76} ink="w" anchor="start">
+        search
+      </Label>
+      <Label x={222} y={76} anchor="start">
+        checkout
+      </Label>
+      <Label x={222} y={165} anchor="start">
+        emails
+      </Label>
+      <Database x={182} y={71} width={22} ink="g" />
+      <Database x={360} y={71} width={22} ink="q" />
+      <Database x={360} y={160} width={22} ink="q" />
+      <path className="g" d="M206 48V226H40A10 10 0 0 1 30 216V48Z" />
+      <Appear at={1.6}>
+        <rect className="g solid" x={46} y={184} width={9} height={18} />
+      </Appear>
+    </Picture>
+  );
+}
+
+/** The agent asks in your terminal, you decide. */
+export function AskBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M0 78H34M56 0V56M56 100V250M382 125H412" />
+      <IconTile icon="spark" x={56} y={78} size={44} ink="w" />
+      <path
+        className="q tile"
+        d="M108 36H372A10 10 0 0 1 382 46V204A10 10 0 0 1 372 214H108A10 10 0 0 1 98 204V86L88 78L98 70V46A10 10 0 0 1 108 36Z"
+      />
+      <Appear at={1}>
+        <rect className="g band" x={108} y={108} width={264} height={40} rx={6} />
+      </Appear>
+      <g className="bare">
+        <Label x={122} y={83} ink="w" at={0.2} anchor="start">
+          Which database?
+        </Label>
+        <Label x={122} y={133} ink="g" at={1} anchor="start">
+          ❯
+        </Label>
+        <Label x={146} y={133} ink="w" at={0.5} anchor="start">
+          a branched one
+        </Label>
+        <Label x={146} y={173} at={0.7} anchor="start">
+          the shared one
+        </Label>
+      </g>
+      <Wire d="M340 128L346 134L356 122" ink="g" at={1.4} takes={0.3} />
+    </Picture>
+  );
+}
+
+/** Your tables, and the column that the branch added. */
+export function SchemaBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M96 0V58M96 154V250M306 0V26M306 220V250M0 106H30M382 106H412" />
+      {[
+        { x: 30, y: 58, width: 132, table: "users", columns: ["id", "email"] },
+        { x: 230, y: 26, width: 152, table: "orders", columns: ["id", "user_id", "total", "status"] },
+      ].map(({ x, y, width, table, columns }) => (
+        <g key={table}>
+          <rect className="q tile" x={x} y={y} width={width} height={32 * (columns.length + 1)} rx={8} />
+          <Label x={x + 14} y={y + 21} ink="w" anchor="start">
+            {table}
+          </Label>
+          {columns.map((column, i) => (
+            <g key={column}>
+              <path className="q" d={`M${x} ${y + 32 * (i + 1)}h${width}`} />
+              <Label x={x + 14} y={y + 32 * (i + 1) + 21} anchor="start">
+                {column}
+              </Label>
+            </g>
+          ))}
+        </g>
+      ))}
+      <Wire d="M162 106H230" ink="w" takes={0.5} light={0.2} />
+      <Dot x={162} y={106} ink="w" />
+      <Dot x={230} y={106} ink="w" at={0.4} />
+      <Appear at={0.8}>
+        <rect className="g tile" x={222} y={186} width={168} height={34} rx={6} />
+      </Appear>
+      <Label x={244} y={208} ink="g" at={0.9} anchor="start">
+        discount
+      </Label>
+    </Picture>
+  );
+}
+
+/** The problem: two branches number their migration the same, on one database. */
+export function ClashBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M0 66H20M0 184H20M346 0V83M346 167V250M388 125H412" />
+      <Wire d="M190 66C232 66 214 125 256 125" ink="r" at={0.2} takes={0.6} light={0.2} />
+      <Wire d="M190 184C232 184 214 125 256 125" ink="r" at={0.2} takes={0.6} light={0.2} />
+      <Dash d="M270 125H304" />
+      <DatabaseTile x={346} y={125} size={84} ink="q" />
+      {[
+        { name: "0004_discount", branch: "checkout", y: 66 },
+        { name: "0004_inbox", branch: "emails", y: 184 },
+      ].map(({ name, branch, y }) => (
+        <g key={name}>
+          <rect className="q tile" x={20} y={y - 20} width={170} height={40} rx={8} />
+          <Label x={34} y={y + 5} ink="w" anchor="start">
+            {name}
+          </Label>
+          <Label x={20} y={y - 30} anchor="start">
+            {branch}
+          </Label>
+          <Dot x={190} y={y} ink="r" at={0.2} />
+        </g>
+      ))}
+      <Halo x={256} y={125} ink="r" at={0.8} r={20} />
+      <Wire d="M249 118L263 132M263 118L249 132" ink="r" at={0.8} takes={0.3} />
+    </Picture>
+  );
+}
+
+/** Ask both databases the same, and get two answers. */
+export function QueryBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M206 0V22M0 144H78M150 144H262M334 144H412" />
+      <Wire d="M206 62C206 90 114 80 114 108" ink="q" takes={0.6} />
+      <Wire d="M206 62C206 90 298 80 298 108" ink="g" takes={0.6} light={0.2} />
+      <rect className="q tile" x={46} y={22} width={320} height={40} rx={8} />
+      <Label x={206} y={47} ink="w">
+        select count(*) from orders
+      </Label>
+      <Dot x={206} y={62} ink="w" />
+      <DatabaseTile x={114} y={144} size={72} ink="q" />
+      <DatabaseTile x={298} y={144} size={72} ink="g" at={0.5} />
+      <Dot x={114} y={108} ink="q" />
+      <Dot x={298} y={108} ink="g" at={0.5} />
+      <Label x={114} y={204}>
+        main
+      </Label>
+      <Label x={298} y={204}>
+        search
+      </Label>
+      <Label x={114} y={230} ink="w" big at={0.8}>
+        5,000
+      </Label>
+      <Label x={298} y={230} ink="g" big at={1}>
+        5,003
+      </Label>
+    </Picture>
+  );
+}
+
+/** It all stays on your machine: the line to the cloud goes nowhere. */
+export function LaptopBlock() {
+  return (
+    <Picture size={SIZE}>
+      <Dash d="M0 208H18M290 208H412M264 116H350A12 12 0 0 0 362 104V84" />
+      <Icon name="cloud" x={362} y={60} size={70} ink="q" />
+      <path
+        className="q tile"
+        d="M44 192V52A10 10 0 0 1 54 42H254A10 10 0 0 1 264 52V192M18 192H290V200A12 12 0 0 1 278 212H30A12 12 0 0 1 18 200Z"
+      />
+      <Wire d="M125 116H183" ink="g" at={0.3} takes={0.4} light={0.2} />
+      <DatabaseTile x={97} y={116} size={56} ink="w" />
+      <DatabaseTile x={211} y={116} size={56} ink="g" at={0.6} />
+      <Dot x={125} y={116} ink="w" />
+      <Dot x={183} y={116} ink="g" at={0.6} />
+      <Appear at={1}>
+        <rect className="patch" x={300} y={104} width={26} height={24} />
+      </Appear>
+      <Wire d="M306 109L320 123M320 109L306 123" ink="w" at={1} takes={0.3} />
+    </Picture>
+  );
+}
+
+/* ---------- For anything ---------- */
 
 /** Your app, or anything else with a screen. */
 export function WindowBlock({ icon = "lock" }: { icon?: IconName }) {

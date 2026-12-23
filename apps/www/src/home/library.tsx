@@ -3,14 +3,24 @@ import type { ReactNode } from "react";
 
 import {
   ApartBlock,
+  AskBlock,
   BackBlock,
+  ClashBlock,
+  EnvBlock,
+  FoldersBlock,
   FunnelBlock,
   HubBlock,
+  LaptopBlock,
+  PanesBlock,
+  PortsBlock,
+  QueryBlock,
   RowBlock,
+  SchemaBlock,
   StackBlock,
   TableBlock,
   TerminalBlock,
   TreeBlock,
+  TwinBlock,
   WindowBlock,
 } from "./blocks";
 import { Icon, ICON_NAMES } from "./drawing";
@@ -20,6 +30,16 @@ import "./library.css";
 
 /** Add a new block here to see it on the page. `code` is what you paste to use it. */
 const BLOCKS: { name: string; use: string; code: string; picture: ReactNode }[] = [
+  { name: "Twin", use: "Code and data branch at the same moment.", code: "<TwinBlock />", picture: <TwinBlock /> },
+  { name: "Folders", use: "A worktree is a folder with its own database.", code: "<FoldersBlock />", picture: <FoldersBlock /> },
+  { name: "Env", use: "The one line that changes.", code: "<EnvBlock />", picture: <EnvBlock /> },
+  { name: "Ports", use: "Two versions of your app, side by side.", code: "<PortsBlock />", picture: <PortsBlock /> },
+  { name: "Panes", use: "Several agents at once, nobody in the way.", code: "<PanesBlock />", picture: <PanesBlock /> },
+  { name: "Ask", use: "The agent asks, you decide.", code: "<AskBlock />", picture: <AskBlock /> },
+  { name: "Schema", use: "Your tables, and what the branch added.", code: "<SchemaBlock />", picture: <SchemaBlock /> },
+  { name: "Clash", use: "The problem: two migrations, one database.", code: "<ClashBlock />", picture: <ClashBlock /> },
+  { name: "Query", use: "The same question, two answers.", code: "<QueryBlock />", picture: <QueryBlock /> },
+  { name: "Laptop", use: "It all stays on your machine.", code: "<LaptopBlock />", picture: <LaptopBlock /> },
   { name: "Window", use: "Your app, or anything with a screen.", code: '<WindowBlock icon="lock" />', picture: <WindowBlock /> },
   { name: "Row", use: "More of the same: a database per branch.", code: '<RowBlock icon="database" />', picture: <RowBlock /> },
   {

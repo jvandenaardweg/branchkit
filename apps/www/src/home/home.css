@@ -146,11 +146,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .tile, .dot { fill: var(--back, var(--panel)); }
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
+.band { fill: currentColor; fill-opacity: .1; stroke: none; }
 .pair { fill: rgb(241 240 234 / .07); stroke: #77766f; }
 .ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
 .pic text { font: var(--text, 14px) var(--mono); letter-spacing: -.03em; fill: currentColor; stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
+.pic .bare text { stroke: none; } .patch { fill: var(--back, var(--panel)); stroke: none; }
 .pic .big { font: 500 var(--big, 19px) var(--sans); letter-spacing: -.01em; }
 .split { --text: 15px; }
 /* A small picture needs larger letters. */
