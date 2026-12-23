@@ -2,8 +2,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { connect, hasServer, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
-import { withMerge } from "./merge";
 import type { MergeSide } from "./state";
+import { assertCanMerge } from "./write";
 
 const SHOP = `
   CREATE TABLE customers (id serial PRIMARY KEY, email text UNIQUE NOT NULL, name text, plan text DEFAULT 'free', updated_at timestamptz DEFAULT now());
@@ -773,9 +773,10 @@ suite("a merge on a real Postgres", () => {
         const url = new URL(server.url);
         url.username = role;
         url.password = "plain";
-        await expect(
-          withMerge({ ...(await db.request("branch")), connectionString: url.toString() }, (merge) => merge.plan(() => null))
-        ).rejects.toThrow("a merge writes with triggers and foreign keys switched off, which only a superuser may do");
+        await expect(assertCanMerge(url.toString(), db.names.base)).rejects.toThrow(
+          "a merge writes with triggers and foreign keys switched off, which only a superuser may do"
+        );
+        await assertCanMerge(server.url, db.names.base);
       } finally {
         await db.admin(`DROP ROLE ${role}`);
       }

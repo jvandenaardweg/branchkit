@@ -161,11 +161,6 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
   const into: MergeSide = from === "branch" ? "base" : "branch";
 
   return withClients(connectionString, [mergeStart.dbName, sourceDb, targetDb], async (start, source, target) => {
-    // Refused before anything slow.
-    await target.query("BEGIN");
-    await keepQuiet(target);
-    await target.query("ROLLBACK");
-
     await start.query(CREATE_STATE_SQL);
     const points = pointsOf(mergeStart);
     const own = await readOwnColumns(start);

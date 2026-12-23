@@ -14,6 +14,7 @@ import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { undoMerge } from "@branchkit/node/merge/undo";
+import { assertCanMerge } from "@branchkit/node/merge/write";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { confirmed, findBranchDb, type Globals, hasOwnDb, type Io, noOwnDb, print, progress, resolveOwnDb } from "./commands";
@@ -276,6 +277,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
     const show = (title: string, result: MergeResult): void =>
       print(globals, io, { ...result }, mergeLines(title, result, from === "branch", io.color).join("\n"));
 
+    await assertCanMerge(connectionString, base);
     return withBranchLock(ctx, branch, async () => {
       const { connector, migrations: adapter, onEvent } = ctx;
       const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, await privateStart(ctx, branch), {

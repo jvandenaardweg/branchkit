@@ -6,7 +6,7 @@ import type { Client } from "pg";
 import { copyRows, queryRow } from "../snapshot-sync";
 import type { Catalog, Table } from "./catalog";
 import { type Change, createRows } from "./changes";
-import { columnList, queryRows, rowText, sameKey, sameRow } from "./session";
+import { columnList, queryRows, rowText, sameKey, sameRow, withClients } from "./session";
 import type { RowId } from "./state";
 
 /** How long one try to lock the tables may take. An app that waits for us a second longer can be seen as a deadlock, and lose. */
@@ -148,7 +148,15 @@ export async function copyTable(from: Client, rows: string, to: Client, copy: st
   await to.query(`ANALYZE ${copy}`);
 }
 
-/** A merge writes with triggers and foreign keys kept quiet: the source has done their work already. */
+/** Refuses, before anything slow or any copy is made, to merge as a user who can't. */
+export function assertCanMerge(connectionString: string, database: string): Promise<void> {
+  return withClients(connectionString, [database], async (client) => {
+    await client.query("BEGIN");
+    await keepQuiet(client);
+  });
+}
+
+/** Prepares a transaction that writes with triggers and foreign keys kept quiet: the source has done their work already. */
 export async function keepQuiet(target: Client): Promise<void> {
   try {
     await target.query("SET LOCAL session_replication_role = replica");
