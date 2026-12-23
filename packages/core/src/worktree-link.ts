@@ -63,7 +63,7 @@ export interface WorktreeLink {
 }
 
 /** `branchId`: the id its branch carries, when it has one. */
-export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }, branchId?: string | null): WorktreeLink {
+export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }, branchId?: string): WorktreeLink {
   const link: WorktreeLink = { worktreePath: identity.path, worktreeToken: identity.token };
   if (identity.branch !== null) {
     link.worktreeBranch = identity.branch;
@@ -182,7 +182,7 @@ export interface LinkContext {
  */
 function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
   const own = branchNow(db.meta, context.localBranches);
-  return branch === null || own === undefined || own === branch || context.localBranches === undefined || !context.localBranches.has(own);
+  return branch === null || own === undefined || own === branch || !context.localBranches?.has(own);
 }
 
 /** The database that belongs to `branch` by the id it carries: the one linked under its current name, else one from before a rename. */

@@ -38,6 +38,7 @@ function judge(dbs: DbWithMeta[], input: Partial<OrphanInput> = {}): { orphans: 
     dbs,
     naming,
     folders: new Map(),
+    localBranches: new Map(),
     repo: REPO,
     worktrees: [main],
     ...input,

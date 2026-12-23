@@ -5,7 +5,7 @@
  */
 import { homedir } from "node:os";
 
-import { branchById, type LocalBranches } from "@branchkit/core/branch-id";
+import { branchNow, carriersOf, type LocalBranches } from "@branchkit/core/branch-id";
 import { judgeOrphans, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
@@ -173,16 +173,14 @@ function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null
 /** The branch of a database with `meta`: its name now, and whether it is there. */
 function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orphan, "branch" | "branchExists" | "renamedFrom"> {
   const { worktreeBranch: recorded = null, worktreeBranchId: id } = meta;
-  const byId = branchById(meta, branches);
-  if (recorded === null) {
-    return { branch: null, branchExists: null, renamedFrom: null };
-  }
-  if (byId !== undefined || branches.has(recorded)) {
-    return { branch: byId ?? recorded, branchExists: true, renamedFrom: byId === undefined || byId === recorded ? null : recorded };
+  const branch = branchNow(meta, branches) ?? null;
+  const renamedFrom = branch === recorded ? null : recorded;
+  if (branch === null || branches.has(branch)) {
+    return { branch, branchExists: branch === null ? null : true, renamedFrom };
   }
   // Git takes the id away with a branch that is deleted. Without one, or with copies that have it too, there is no telling.
-  const isGone = id !== undefined && ![...branches.values()].some((ids) => ids.includes(id));
-  return { branch: recorded, branchExists: isGone ? false : null, renamedFrom: null };
+  const isGone = id !== undefined && carriersOf(id, branches).length === 0;
+  return { branch, branchExists: isGone ? false : null, renamedFrom };
 }
 
 function branchFact({ branch, branchExists, renamedFrom }: Orphan): string | null {

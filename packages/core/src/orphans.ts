@@ -52,7 +52,7 @@ export interface OrphanInput {
   /** What is still in the folder a database's worktree had, by database; nothing for one whose folder is empty or reused. */
   folders: ReadonlyMap<string, "clone" | "unreadable">;
   /** The clone's branches: a worktree on a renamed one claims the database it had before. */
-  localBranches?: LocalBranches;
+  localBranches: LocalBranches;
   naming: NamingConfig;
   /** The clone, as a database's `worktreeRepo` has it; null when it has no id yet. */
   repo: string | null;

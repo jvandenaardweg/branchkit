@@ -126,7 +126,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       database: state === "undecided" ? null : uses,
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
-      settings: await otherSettings(context, uses),
+      settings: (await otherSettings(context, uses)).settings,
       state,
       worktree: worktreePath,
     };

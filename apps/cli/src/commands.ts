@@ -287,10 +287,8 @@ async function chooseBase(target: Target, io: Io): Promise<RedirectResult> {
 
 /** Says that this worktree's env files lead to another branch's database, not to `expected`: a line for each such database. */
 async function envWarnings(context: CliContext, expected: string): Promise<string[]> {
-  const settings = await otherSettings(context, expected);
-  return settings.some(({ branch }) => branch !== null)
-    ? otherBranchLines((await readWorktreeIdentity(context.worktreePath)).branch, settings)
-    : [];
+  const { here, settings } = await otherSettings(context, expected);
+  return otherBranchLines(here, settings);
 }
 
 /** The command that points this worktree's env files to `expected`, the database it uses. */
@@ -719,8 +717,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const settings = await otherSettings(context, expected);
-    const { branch } = await readWorktreeIdentity(worktree);
+    const { here, settings } = await otherSettings(context, expected);
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
       ok: `${expected} is what this worktree really uses`,
@@ -733,7 +730,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
         (client) =>
           `  ${client.command} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
-      ...otherBranchLines(branch, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
+      ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
       ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
     ];
     print(globals, io, { clients: verdict.clients, expected, settings, state: verdict.state, wrong: verdict.wrong }, lines.join("\n"));

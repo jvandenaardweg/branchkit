@@ -12,7 +12,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, dataDiffTableName, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import type { WorktreeLink } from "@branchkit/core/worktree-link";
+import type { DbWithMeta, WorktreeLink } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, mainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
@@ -27,6 +27,7 @@ import {
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { fetchOutcomeLabel } from "@branchkit/node/git";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+import type { WorktreeLinkState } from "@branchkit/node/worktree-link";
 
 import {
   assertPgToolsAvailable,
@@ -416,7 +417,8 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   const canonical = safeRealpath(worktree);
   const isTarget = (r: WorktreeRecord): boolean => safeRealpath(r.path) === canonical;
   // A database linked to this worktree is its database whatever the branch is now called.
-  const linked = await linkedRemovedDb(deps, cli, worktree, worktreeExists ? worktree : startDir, worktreeExists);
+  const [dbs, state] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
+  const linked = linkedRemovedDb(dbs, state, worktree, worktreeExists);
   if (linked) {
     return dropOrMarkRemoved(cli, linked);
   }
@@ -434,8 +436,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);
     return { action: "kept", dbName, reason: "claimed by a live worktree" };
   }
-  const { context } = await deps.linkState(startDir);
-  const owner = branchById(await readDbMeta(cli.ctx.connector, dbName), context.localBranches);
+  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, state.context.localBranches);
   if (owner !== undefined && owner !== branch) {
     note(`${dbName} is the database of the branch ${owner} — leaving it untouched`);
     return { action: "kept", dbName, reason: "belongs to another branch" };
@@ -451,14 +452,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
  * database's token belongs to no live worktree — paths go stale after `git worktree move`
  * and agent tools reuse them.
  */
-async function linkedRemovedDb(
-  deps: CommandDeps,
-  cli: CliContext,
-  worktree: string,
-  stateDir: string,
-  worktreeExists: boolean
-): Promise<string | null> {
-  const [dbs, state] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(stateDir)]);
+function linkedRemovedDb(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: string, worktreeExists: boolean): string | null {
   if (worktreeExists) {
     const { branch, token } = state.identity;
     const mine = token === null ? [] : dbs.filter((db) => db.meta.worktreeToken === token);

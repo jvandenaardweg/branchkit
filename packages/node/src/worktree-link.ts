@@ -250,25 +250,21 @@ export async function liveWorktreeAdminDirs(repoDir: string): Promise<Map<string
 /** The ids in the clone's git config, by branch: also of branches that are gone. None when it can't be read. */
 async function readBranchIds(repoDir: string): Promise<Map<string, string[]>> {
   const ids = new Map<string, string[]>();
-  let clone: string;
-  let stdout: string;
   try {
-    const [commonDir, config] = await Promise.all([
+    const [commonDir, { stdout }] = await Promise.all([
       gitCommonDir(repoDir),
       execFileAsync("git", ["-C", repoDir, "config", "--local", "--null", "--get-regexp", String.raw`^branch\..*\.${BRANCH_ID_KEY}$`]),
     ]);
-    clone = await realpath(commonDir ?? "");
-    ({ stdout } = config);
+    const clone = await realpath(commonDir ?? "");
+    for (const entry of stdout.split("\0")) {
+      const [key = "", id = ""] = entry.split("\n");
+      if (isBranchId(id)) {
+        const branch = key.slice("branch.".length, -`.${BRANCH_ID_KEY}`.length);
+        ids.set(branch, [...(ids.get(branch) ?? []), `${id}@${clone}`]);
+      }
+    }
   } catch {
     // Also how git says that there are none.
-    return ids;
-  }
-  for (const entry of stdout.split("\0")) {
-    const [key = "", id = ""] = entry.split("\n");
-    if (isBranchId(id)) {
-      const branch = key.slice("branch.".length, -`.${BRANCH_ID_KEY}`.length);
-      ids.set(branch, [...(ids.get(branch) ?? []), `${id}@${clone}`]);
-    }
   }
   return ids;
 }
@@ -291,11 +287,11 @@ export async function listLocalBranches(repoDir: string): Promise<LocalBranches 
 const BRANCH_ID_WAIT_MS = 1000;
 
 /**
- * The id of `branch` for its database `dbName` (see `ownBranchId`), giving it one when it has none. Null when the
+ * The id of `branch` for its database `dbName` (see `ownBranchId`), giving it one when it has none. Undefined when the
  * config can't be written (a sandboxed agent), or when nothing tells whether the id it has is a copy: then its
  * database is found by the branch's name alone.
  */
-async function ensureBranchId(repoDir: string, branch: string, dbs: readonly DbWithMeta[], dbName: string): Promise<string | null> {
+async function ensureBranchId(repoDir: string, branch: string, dbs: readonly DbWithMeta[], dbName: string): Promise<string | undefined> {
   const deadline = Date.now() + BRANCH_ID_WAIT_MS;
   while (Date.now() < deadline) {
     const branches = await readBranchIds(repoDir);
@@ -306,7 +302,7 @@ async function ensureBranchId(repoDir: string, branch: string, dbs: readonly DbW
     const copied = branches.get(branch) ?? [];
     if (dbs.some(({ meta }) => copied.includes(meta.worktreeBranchId ?? "") && branchById(meta, branches) === undefined)) {
       // The branch of that database was renamed, and this can be the one: without the id nobody could tell any more.
-      return null;
+      return undefined;
     }
     // Only the copied ids are replaced: of two processes at once both new ones stay, so what each recorded is right.
     const old = copied.length === 0 ? "^$" : `^(${copied.map((id) => id.split("@")[0]).join("|")})$`;
@@ -316,16 +312,16 @@ async function ensureBranchId(repoDir: string, branch: string, dbs: readonly DbW
         ["-C", repoDir, "config", "--local", "--replace-all", `branch.${branch}.${BRANCH_ID_KEY}`, `br_${randomId()}`, old],
         { env: { ...process.env, LC_ALL: "C" } }
       );
-      return ownBranchId(branch, await readBranchIds(repoDir), dbs, dbName) ?? null;
+      return ownBranchId(branch, await readBranchIds(repoDir), dbs, dbName);
     } catch (error) {
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {
-        return null;
+        return undefined;
       }
       // Each `new` that runs now needs the lock for a moment. Older versions of git don't wait for it, newer ones do for a second.
       await sleep(10 + Math.random() * 40);
     }
   }
-  return null;
+  return undefined;
 }
 
 /** The {@link LinkContext} of the repo at `repoDir`: its live worktrees' tokens and branches, and its local branches. */
@@ -372,10 +368,12 @@ export async function resolveWorktreeDb(opts: ResolveWorktreeDbOptions): Promise
   // One that was linked without a branch is not tied to this one here: it goes with the worktree to the next.
   const isBranchs = match.kind === "adopted" || (match.kind === "linked" && recorded?.worktreeBranch !== undefined);
   const branchId =
-    isBranchs && branch !== null && context.localBranches?.has(branch) ? await ensureBranchId(path, branch, dbs, match.dbName) : null;
+    isBranchs && branch !== null && context.localBranches?.has(branch)
+      ? (ownBranchId(branch, context.localBranches, dbs, match.dbName) ?? (await ensureBranchId(path, branch, dbs, match.dbName)))
+      : undefined;
   return {
     identity,
-    lacksBranchId: isBranchs && Boolean(branchId) && branchId !== recorded?.worktreeBranchId,
+    lacksBranchId: branchId !== undefined && branchId !== recorded?.worktreeBranchId,
     link: worktreeLinkFor({ ...identity, token }, branchId),
     match,
   };
@@ -402,7 +400,7 @@ export async function worktreeLinkAt(worktreePath: string, dbs: readonly DbWithM
   if (token === null) {
     return null;
   }
-  return worktreeLinkFor({ ...identity, token }, branch === null ? null : await ensureBranchId(path, branch, dbs, dbName));
+  return worktreeLinkFor({ ...identity, token }, branch === null ? undefined : await ensureBranchId(path, branch, dbs, dbName));
 }
 
 /** A worktree's link identity plus its repo's {@link LinkContext}. */

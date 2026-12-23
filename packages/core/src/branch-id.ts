@@ -19,6 +19,10 @@ export const isBranchId = (value: string): boolean => /^br_[a-z0-9]{12}$/.test(v
  */
 export type LocalBranches = ReadonlyMap<string, readonly string[]>;
 
+/** The branches that carry `id`: none once its branch is deleted, and several after `git branch -c`. */
+export const carriersOf = (id: string, branches: LocalBranches): string[] =>
+  [...branches].flatMap(([name, ids]) => (ids.includes(id) ? [name] : []));
+
 /**
  * The existing branch that carries the id recorded in `meta`. `git branch -c` copies the id, so the recorded name
  * goes first; undefined when several others have it, as then nothing tells which one was renamed.
@@ -30,7 +34,7 @@ export function branchById({ worktreeBranch, worktreeBranchId: id }: DbMeta, bra
   if (branches.get(worktreeBranch)?.includes(id)) {
     return worktreeBranch;
   }
-  const carriers = [...branches].flatMap(([name, ids]) => (ids.includes(id) ? [name] : []));
+  const carriers = carriersOf(id, branches);
   return carriers.length === 1 ? carriers[0] : undefined;
 }
 
@@ -46,8 +50,7 @@ export function ownBranchId(
 ): string | undefined {
   const ids = branches.get(branch) ?? [];
   const recorded = dbs.find((db) => db.name === dbName)?.meta.worktreeBranchId;
-  const isShared = (id: string): boolean => [...branches].some(([name, others]) => name !== branch && others.includes(id));
-  return ids.find((id) => id === recorded) ?? ids.find((id) => !isShared(id));
+  return ids.find((id) => id === recorded) ?? ids.find((id) => carriersOf(id, branches).length === 1);
 }
 
 /** What the branch recorded in `meta` is called now: the recorded name, unless its id says that it was renamed. */
