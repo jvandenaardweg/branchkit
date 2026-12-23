@@ -2,8 +2,9 @@ import { useId } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * One set of line drawings for the whole page. Every shape takes `at`: how many seconds after its
- * picture comes into view it appears. Without `at` it is there from the start.
+ * One set of line drawings for the whole page. A picture is complete before it plays: a shape with `at`
+ * waits in gray, and gets its color that many seconds after the picture comes into view. Without `at` it
+ * has its color from the start. Only what really happens later, like an error, isn't there yet: `Appear`.
  */
 
 /** Quiet, white, green for what belongs to a branch, red for what breaks or was removed, amber for what still has to run. */
@@ -12,6 +13,7 @@ type Ink = "q" | "w" | "g" | "r" | "a";
 const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
 const time = (at?: number, takes?: number) =>
   at === undefined ? undefined : ({ "--t": `${at}s`, "--l": takes && `${takes}s` } as CSSProperties);
+const lit = (at?: number) => at !== undefined && "lit";
 const round = (value: number) => Math.round(value * 10) / 10;
 
 /** `playsNow` is for the first screen: it doesn't wait for a script to see that it is in view. */
@@ -41,7 +43,16 @@ export function Appear({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-/** The opposite: it is there first and leaves at `at`. */
+/** For a shape of your own: it waits in gray until `at`. */
+export function Lit({ at, ink, children }: { at: number; ink: Ink; children: ReactNode }) {
+  return (
+    <g className={`${ink} lit`} style={time(at)}>
+      {children}
+    </g>
+  );
+}
+
+/** The opposite of `Appear`: it is there first and leaves at `at`. */
 export function Gone({ at, children }: { at: number; children: ReactNode }) {
   return (
     <g className="gone" style={time(at)}>
@@ -50,18 +61,67 @@ export function Gone({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-/** A line that draws itself. With `light`, a bright piece runs along it once, that many seconds later. */
-export function Wire({ d, ink, at = 0, takes, light }: { d: string; ink: Ink; at?: number; takes?: number; light?: number }) {
+/** It starts somewhere else: `from` there, and in another size around its middle at x, y. */
+export function Move({
+  at,
+  from: [dx, dy],
+  scale = 1,
+  x = 0,
+  y = 0,
+  children,
+}: {
+  at: number;
+  from: [number, number];
+  scale?: number;
+  x?: number;
+  y?: number;
+  children: ReactNode;
+}) {
+  const start = { "--from": `translate(${dx}px, ${dy}px) scale(${scale})`, "--stroke": 1.5 / scale, transformOrigin: `${x}px ${y}px` };
   return (
-    <>
-      <path className={`${ink} d`} pathLength={1} d={d} style={time(at, takes)} />
-      {light !== undefined && <path className="light" pathLength={1} d={d} style={time(at + light)} />}
-    </>
+    <g className="move" style={{ ...time(at), ...start } as CSSProperties}>
+      {children}
+    </g>
   );
 }
 
 /** The dashed lines of the grid behind everything. */
 export const Dash = ({ d }: { d: string }) => <path className="q dash" d={d} />;
+
+/** Lines that follow each other, or go side by side, keep one pace: `takes={length / PACE}`, in units per second. */
+export const PACE = 320;
+/** The bright tip of a line, in seconds. home.css has it too. */
+const TIP = 0.1;
+
+interface Run {
+  d: string;
+  at?: number;
+  takes?: number;
+}
+/** Something bright that runs along a line. */
+export function Tip({ d, at = 0, takes = 0.7 }: Run) {
+  return <path className="tip" pathLength={1} d={d} style={{ ...time(at, takes), "--tip": TIP / takes } as CSSProperties} />;
+}
+
+/** A line that draws itself, with a bright tip in front. */
+export function Line({ ink, ...run }: Run & { ink: Ink }) {
+  return (
+    <>
+      <path className={`${ink} d`} pathLength={1} d={run.d} style={time(run.at ?? 0, run.takes)} />
+      <Tip {...run} />
+    </>
+  );
+}
+
+/** The same line, and until it is there you see where it will go. */
+export const Wire = ({ at = 0, takes = 0.7, ...line }: Run & { ink: Ink }) => (
+  <>
+    <Gone at={at + takes}>
+      <Dash d={line.d} />
+    </Gone>
+    <Line {...line} at={at} takes={takes} />
+  </>
+);
 
 /** A database of three layers, `width` wide, with its middle at x, y. */
 export function Database({
@@ -86,21 +146,14 @@ export function Database({
   const rim = (layer: number) => `M${left} ${round(top + third * layer)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * layer)}`;
   const lid = `M${left} ${round(top)}A${rx} ${ry} 0 0 1 ${right} ${round(top)}A${rx} ${ry} 0 0 1 ${left} ${round(top)}`;
   const wall = `V${round(top + third * 3)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * 3)}V${round(top)}`;
-  return (
-    <path
-      className={names(ink, dashed && "dash", at !== undefined && "d")}
-      pathLength={dashed ? undefined : 1}
-      d={`${lid}${wall}${rim(1)}${rim(2)}`}
-      style={time(at, 0.9)}
-    />
-  );
+  return <path className={names(ink, dashed && "dash", lit(at))} d={`${lid}${wall}${rim(1)}${rim(2)}`} style={time(at)} />;
 }
 
 /** A rounded box around a drawing. */
 export function Tile({ x, y, size, ink, at, dashed }: { x: number; y: number; size: number; ink: Ink; at?: number; dashed?: boolean }) {
   return (
     <rect
-      className={names(ink, "tile", dashed && "dash", at !== undefined && "f")}
+      className={names(ink, "tile", dashed && "dash", lit(at))}
       x={x - size / 2}
       y={y - size / 2}
       width={size}
@@ -146,7 +199,7 @@ export function Icon({ name, x, y, size, ink, at }: { name: IconName; x: number;
   }
   const scale = size / 24;
   return (
-    <g className={names(ink, at !== undefined && "f")} style={time(at)}>
+    <g className={names(ink, lit(at))} style={time(at)}>
       <path transform={`translate(${x - size / 2} ${y - size / 2}) scale(${scale})`} strokeWidth={1.5 / scale} d={ICONS[name]} />
     </g>
   );
@@ -191,6 +244,9 @@ export function Fade({
   const id = useId();
   return (
     <>
+      <Gone at={at + 0.7}>
+        <Dash d={d} />
+      </Gone>
       <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
         <stop className="g" stopColor="currentColor" />
         <stop className="q" offset={1} stopColor="currentColor" />
@@ -221,18 +277,17 @@ export function Layer({
   const [rx, ry] = [width / 2, round(width * 0.12)];
   const [left, right] = [x - rx, x + rx];
   return (
-    <g className={names(at !== undefined && "f")} style={time(at)}>
-      <path
-        className={names(ink, dashed ? "dash" : "tile")}
-        d={`M${left} ${y}A${rx} ${ry} 0 0 1 ${right} ${y}V${y + height}A${rx} ${ry} 0 0 1 ${left} ${y + height}ZM${right} ${y}A${rx} ${ry} 0 0 1 ${left} ${y}`}
-      />
-    </g>
+    <path
+      className={names(ink, dashed ? "dash" : "tile", lit(at))}
+      d={`M${left} ${y}A${rx} ${ry} 0 0 1 ${right} ${y}V${y + height}A${rx} ${ry} 0 0 1 ${left} ${y + height}ZM${right} ${y}A${rx} ${ry} 0 0 1 ${left} ${y}`}
+      style={time(at)}
+    />
   );
 }
 
 /** Where a line enters a box. `solid` makes it a commit, a migration or a changed value. */
 export function Dot({ x, y, ink, at, r = 4.5, solid }: { x: number; y: number; ink: Ink; at?: number; r?: number; solid?: boolean }) {
-  return <circle className={names(ink, solid ? "solid" : "dot", at !== undefined && "f")} cx={x} cy={y} r={r} style={time(at)} />;
+  return <circle className={names(ink, solid ? "solid" : "dot", lit(at))} cx={x} cy={y} r={r} style={time(at)} />;
 }
 
 export function Halo({ x, y, ink, at, r = 17 }: { x: number; y: number; ink: "g" | "r"; at: number; r?: number }) {
@@ -251,7 +306,7 @@ interface LabelProps {
 }
 export function Label({ x, y, children, ink, big, at, anchor = "middle" }: LabelProps) {
   return (
-    <text className={names(ink, big && "big", at !== undefined && "f")} x={x} y={y} textAnchor={anchor} style={time(at)}>
+    <text className={names(ink, big && "big", lit(at))} x={x} y={y} textAnchor={anchor} style={time(at)}>
       {children}
     </text>
   );
@@ -336,12 +391,14 @@ export function Window({ x, y, width, height, ink = "q", children }: Place & { i
   );
 }
 
-/** The app of a branch. The window is empty until `at`, when it has a database. */
-export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APPS; at: number }) {
+/** The app of a branch. What is in the window stays dim until `at`, when it has a database. */
+export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APPS; at?: number }) {
   const { x, y, width, height } = place;
   return (
     <Window {...place}>
-      <Appear at={at}>{APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}</Appear>
+      <g className={names(at !== undefined && "wake")} style={time(at)}>
+        {APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}
+      </g>
     </Window>
   );
 }

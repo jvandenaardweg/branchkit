@@ -1,4 +1,21 @@
-import { Appear, Bar, Dash, Database, DatabaseTile, Dot, Fade, Halo, Icon, IconTile, Label, Layer, Picture, Wire, Window } from "./drawing";
+import {
+  Appear,
+  Bar,
+  Dash,
+  Database,
+  DatabaseTile,
+  Dot,
+  Fade,
+  Halo,
+  Icon,
+  IconTile,
+  Label,
+  Layer,
+  Lit,
+  Picture,
+  Wire,
+  Window,
+} from "./drawing";
 import type { IconName } from "./drawing";
 
 /**
@@ -17,7 +34,7 @@ export function TwinBlock() {
       {[56, 160].map((y) => (
         <g key={y}>
           <path className="q" d={`M0 ${y}H412`} />
-          <Wire d={`M150 ${y}C196 ${y} 186 ${y + 46} 232 ${y + 46}H412`} ink="g" at={0.3} takes={0.9} light={0.6} />
+          <Wire d={`M150 ${y}C196 ${y} 186 ${y + 46} 232 ${y + 46}H412`} ink="g" at={0.3} takes={0.9} />
         </g>
       ))}
       {[70, 240, 330].map((x) => (
@@ -31,9 +48,7 @@ export function TwinBlock() {
         <rect className="patch" x={130} y={142} width={40} height={36} />
         <Database x={150} y={160} width={32} ink="w" />
       </g>
-      <Appear at={1}>
-        <rect className="patch" x={292} y={188} width={40} height={36} />
-      </Appear>
+      <rect className="patch" x={292} y={188} width={40} height={36} />
       <Database x={312} y={206} width={32} ink="g" at={1} />
       <Label x={14} y={42} anchor="start">
         code
@@ -64,7 +79,7 @@ export function FoldersBlock() {
           </Label>
           {ink === "g" ? (
             <>
-              <Wire d={`M218 ${y}H325`} ink="g" at={0.3} takes={0.5} light={0.3} />
+              <Wire d={`M218 ${y}H325`} ink="g" at={0.3} takes={0.5} />
               <DatabaseTile x={351} y={y} size={52} ink="g" at={0.8} />
               <Dot x={325} y={y} ink="g" at={0.8} />
             </>
@@ -148,7 +163,7 @@ export function PortsBlock() {
               <Appear at={1}>
                 <rect className="g solid" x={x - 72} y={108} width={62} height={14} rx={4} />
               </Appear>
-              <Wire d={`M${x} 172V136`} ink="g" at={0.6} takes={0.4} light={0.2} />
+              <Wire d={`M${x} 172V136`} ink="g" at={0.6} takes={0.4} />
               <DatabaseTile x={x} y={200} size={56} ink="g" at={0.2} />
               <Dot x={x} y={172} ink="g" at={0.4} />
               <Dot x={x} y={136} ink="g" at={0.9} />
@@ -231,7 +246,9 @@ export function AskBlock() {
           the shared one
         </Label>
       </g>
-      <Wire d="M340 128L346 134L356 122" ink="g" at={1.4} takes={0.3} />
+      <Appear at={1.4}>
+        <Icon name="check" x={348} y={128} size={27} ink="g" />
+      </Appear>
     </Picture>
   );
 }
@@ -260,12 +277,12 @@ export function SchemaBlock() {
           ))}
         </g>
       ))}
-      <Wire d="M162 106H230" ink="w" takes={0.5} light={0.2} />
+      <Wire d="M162 106H230" ink="w" takes={0.5} />
       <Dot x={162} y={106} ink="w" />
       <Dot x={230} y={106} ink="w" at={0.4} />
-      <Appear at={0.8}>
-        <rect className="g tile" x={222} y={186} width={168} height={34} rx={6} />
-      </Appear>
+      <Lit at={0.8} ink="g">
+        <rect className="tile" x={222} y={186} width={168} height={34} rx={6} />
+      </Lit>
       <Label x={244} y={208} ink="g" at={0.9} anchor="start">
         discount
       </Label>
@@ -278,8 +295,8 @@ export function ClashBlock() {
   return (
     <Picture size={SIZE}>
       <Dash d="M0 66H20M0 184H20M346 0V83M346 167V250M388 125H412" />
-      <Wire d="M190 66C232 66 214 125 256 125" ink="r" at={0.2} takes={0.6} light={0.2} />
-      <Wire d="M190 184C232 184 214 125 256 125" ink="r" at={0.2} takes={0.6} light={0.2} />
+      <Wire d="M190 66C232 66 214 125 256 125" ink="r" at={0.2} takes={0.6} />
+      <Wire d="M190 184C232 184 214 125 256 125" ink="r" at={0.2} takes={0.6} />
       <Dash d="M270 125H304" />
       <DatabaseTile x={346} y={125} size={84} ink="q" />
       {[
@@ -298,7 +315,9 @@ export function ClashBlock() {
         </g>
       ))}
       <Halo x={256} y={125} ink="r" at={0.8} r={20} />
-      <Wire d="M249 118L263 132M263 118L249 132" ink="r" at={0.8} takes={0.3} />
+      <Appear at={0.8}>
+        <path className="r" d="M249 118L263 132M263 118L249 132" />
+      </Appear>
     </Picture>
   );
 }
@@ -309,7 +328,7 @@ export function QueryBlock() {
     <Picture size={SIZE}>
       <Dash d="M206 0V22M0 144H78M150 144H262M334 144H412" />
       <Wire d="M206 62C206 90 114 80 114 108" ink="q" takes={0.6} />
-      <Wire d="M206 62C206 90 298 80 298 108" ink="g" takes={0.6} light={0.2} />
+      <Wire d="M206 62C206 90 298 80 298 108" ink="g" takes={0.6} />
       <rect className="q tile" x={46} y={22} width={320} height={40} rx={8} />
       <Label x={206} y={47} ink="w">
         select count(*) from orders
@@ -345,15 +364,15 @@ export function LaptopBlock() {
         className="q tile"
         d="M44 192V52A10 10 0 0 1 54 42H254A10 10 0 0 1 264 52V192M18 192H290V200A12 12 0 0 1 278 212H30A12 12 0 0 1 18 200Z"
       />
-      <Wire d="M125 116H183" ink="g" at={0.3} takes={0.4} light={0.2} />
+      <Wire d="M125 116H183" ink="g" at={0.3} takes={0.4} />
       <DatabaseTile x={97} y={116} size={56} ink="w" />
       <DatabaseTile x={211} y={116} size={56} ink="g" at={0.6} />
       <Dot x={125} y={116} ink="w" />
       <Dot x={183} y={116} ink="g" at={0.6} />
       <Appear at={1}>
         <rect className="patch" x={300} y={104} width={26} height={24} />
+        <path className="w" d="M306 109L320 123M320 109L306 123" />
       </Appear>
-      <Wire d="M306 109L320 123M320 109L306 123" ink="w" at={1} takes={0.3} />
     </Picture>
   );
 }
@@ -489,7 +508,6 @@ export function ApartBlock() {
         d="M0 154L22 142L42 160L66 130L88 146L110 122L130 134L172 96L196 110L222 78L246 92L282 52L306 66L330 38L352 48L384 14L400 -6"
         ink="g"
         takes={1.6}
-        light={1.4}
       />
       <Dot x={130} y={134} ink="w" at={0.6} />
       <Halo x={282} y={52} ink="g" at={1.2} />
@@ -547,6 +565,7 @@ export function TableBlock() {
       </g>
       <Appear at={0.4}>
         <path className="g tile" d="M412 118H40V160H412M154 118V160M282 118V160" />
+        <Dot x={40} y={139} ink="g" />
       </Appear>
       {[
         [68, 48],
@@ -555,7 +574,6 @@ export function TableBlock() {
       ].map(([x, width], i) => (
         <Wire key={x} d={`M${x} 139H${x + width}`} ink="g" at={0.6 + i * 0.15} takes={0.4} />
       ))}
-      <Dot x={40} y={139} ink="g" at={0.5} />
     </Picture>
   );
 }
@@ -571,8 +589,10 @@ export function BackBlock() {
       ))}
       <Dot x={62} y={158} ink="g" at={0.1} r={5.5} solid />
       <Dot x={350} y={158} ink="w" />
-      <Wire d="M350 146C340 60 154 56 136 138" ink="g" at={0.6} takes={1} light={0.6} />
-      <Wire d="M126 124L135 139L148 128" ink="g" at={1.4} takes={0.3} />
+      <Wire d="M350 146C340 60 154 56 136 138" ink="g" at={0.6} takes={1} />
+      <Appear at={1.5}>
+        <path className="g" d="M126 124L135 139L148 128" />
+      </Appear>
       <Halo x={134} y={158} ink="g" at={1.5} />
       <Dot x={134} y={158} ink="g" at={0.3} r={6.5} solid />
     </Picture>
@@ -593,8 +613,11 @@ export function TerminalBlock({ command = "branchkit new" }: { command?: string 
       <Label x={90} y={101} ink="w" at={0.2} anchor="start">
         {`$ ${command}`}
       </Label>
-      <Wire d="M90 138L95 143L104 132" ink="g" at={1} takes={0.3} />
-      <Wire d="M90 166L95 171L104 160" ink="g" at={1.2} takes={0.3} />
+      {[138, 166].map((y, i) => (
+        <Appear key={y} at={1 + i * 0.2}>
+          <Icon name="check" x={97} y={y} size={24} ink="g" />
+        </Appear>
+      ))}
     </Picture>
   );
 }

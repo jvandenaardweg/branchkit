@@ -90,7 +90,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .steps .card { background: var(--panel); } .steps .card .pic { border: 0; }
 .steps .card > div { padding: 14px 44px 48px; }
 .steps .card h3 { font-size: 27px; line-height: 1.25; letter-spacing: -.024em; } .steps .card p { margin-top: 12px; font-size: 17.5px; line-height: 1.55; }
-.own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; }
+.own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; }
 
 /* ---------- One-line rows ---------- */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px 40px; min-height: 88px; margin-top: -1px; padding: 18px 30px; color: var(--quiet); }
@@ -119,7 +119,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .window { position: relative; display: grid; width: 100%; max-width: 620px; padding: 64px 24px 24px; border: 1px solid #4b4b47; border-radius: 9px; outline: 1px dashed #45453f; outline-offset: 6px; background: var(--ground); font: 16.5px/1.6 var(--mono); letter-spacing: -.03em; }
 .window::before { content: ""; position: absolute; top: 17px; left: 14px; width: 7px; height: 7px; border-radius: 50%; background: #4b4b47; box-shadow: 13px 0 #4b4b47, 26px 0 #4b4b47; } .window::after { content: ""; position: absolute; inset: 40px 0 auto; border-top: 1px solid var(--line); }
 .shot { grid-area: 1 / 1; min-width: 0; } .shot:not(.on) { visibility: hidden; }
-.cmd { display: flex; } .cmd .sigil { color: #7d7c76; white-space: pre; user-select: none; } .typed { color: var(--leaf); } .out { color: var(--quiet); } .cmd + .out, .out + .cmd { margin-top: 6px; }
+.cmd { display: flex; } .cmd .sigil { color: #7d7c76; white-space: pre; user-select: none; } .typed { position: relative; color: var(--leaf); } .typed::after { content: ""; position: absolute; inset: 12% auto 12% 0; width: calc(100% / var(--n)); background: var(--quiet); opacity: 0; } .out { color: var(--quiet); } .cmd + .out, .out + .cmd { margin-top: 6px; }
 .moment { margin: 0 -1px; padding: 30px 30px 34px; border-radius: 0; background: none; text-align: left; } .moment + .moment { margin-top: -1px; }
 .moment b { display: block; font-size: 19px; font-weight: 480; line-height: 1.3; letter-spacing: -.015em; color: var(--quiet); transition: color .2s; } .moment span { display: block; margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
 .moment[aria-pressed=true] { background: var(--panel); } .moment[aria-pressed=true] b { color: var(--ink); } .moment:focus-visible { outline-offset: -5px; }
@@ -176,40 +176,50 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .either .if-shared, #agents:has([value=shared]:checked) .either .if-own { visibility: hidden; } #agents:has([value=shared]:checked) .either .if-shared { visibility: visible; }
 
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
-.light, .tip { stroke: #eafff4; stroke-width: 3; opacity: 0; } .tip { stroke-dasharray: 30 9999; } .gone { opacity: 0; }
+.tip { stroke: #eafff4; stroke-width: 3; stroke-dasharray: var(--tip) 2; opacity: 0; } .gone { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .plays .pic:not(.in) :is(.d, .f), .plays .term:not(.in) li { opacity: 0; }
-  .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) cubic-bezier(.5, 0, .3, 1) calc(var(--t) + var(--o, 0s)) both; }
-  .pic.in .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
-  .plays .pic:not(.in) .gone { opacity: 1; } .pic.in .gone { animation: gone .35s calc(var(--t) + var(--o, 0s)) both; }
-  .term.in li { animation: fade .4s calc(.3s + var(--i, 0) * .18s) both; }
+  /* Before it plays, a picture is complete, in gray. */
+  .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
+  .plays .pic:not(.in) .lit { color: var(--wire); } .plays .pic:not(.in) .wake, .plays .term:not(.in) li { opacity: .35; }
+  .plays .pic:not(.in) .move { transform: var(--from); stroke-width: var(--stroke); } .plays .pic:not(.in) .gone { opacity: 1; }
+  .pic.in :is(.d, .f, .lit, .wake, .move, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
+  .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
+  .pic.in .lit { animation-name: lit; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
+  .pic.in .move { animation-name: move; animation-duration: .7s; animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
+  .term.in li { animation: wake .4s calc(.3s + var(--i, 0) * .25s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
-  .plays .demo:not(.in) .shot :is(.typed, .out, .cmd ~ .cmd) { visibility: hidden; }
-  .demo.in .on .typed { animation: type calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .25s) both; }
+  /* The terminal waits with only its cursor. The cursor lies on the letter that comes next. */
+  .plays .demo:not(.in) .shot :is(.out, .cmd ~ .cmd) { visibility: hidden; }
+  .plays .demo:not(.in) .typed { clip-path: inset(0 calc(100% - 100% / var(--n)) 0 0); } .plays .demo:not(.in) .typed::after { opacity: 1; }
+  .demo.in .on .typed { animation: type calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .35s) both; }
+  .demo.in .on .typed::after { animation: cursor calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .35s) both; }
   .demo.in .on :is(.out, .cmd ~ .cmd) { animation: fade .25s var(--at) both; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
-  .pic.in .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
-  /* The line through the agents' pictures has one pace, with a bright tip in front. */
-  #agents .d { animation-timing-function: linear; } .pic.in .tip { animation: tip var(--l) linear calc(var(--t) + var(--o, 0s)) both; }
+  /* Nobody has answered yet when it comes into view. A moment later, "Its own copy" is picked. */
+  .plays #agents:not(.answered) .pic:not(.in) + fieldset label { border-color: transparent; background: none; color: var(--quiet); } .plays #agents:not(.answered) .pic:not(.in) + fieldset label::before { opacity: 0; }
   #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: unanswered .9s steps(1) both; } #agents:not(.answered) .pic.in + fieldset label:has([value=own])::before { animation: fade .9s steps(1) both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
-@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes type { from { clip-path: inset(0 calc(100% - 100% / var(--n)) 0 0); } to { clip-path: inset(0 calc(-100% / var(--n)) 0 0); } }
+@keyframes cursor { from { left: 0; opacity: 1; } 99% { opacity: 1; } to { left: 100%; opacity: 0; } }
 @keyframes edge { from { scale: 1 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes gone { from { opacity: 1; } }
-@keyframes tip { from { stroke-dashoffset: 30; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: var(--across); opacity: 0; } }
+@keyframes wake { from { opacity: .35; } }
+@keyframes lit { from { color: var(--wire); } }
+@keyframes move { from { transform: var(--from); stroke-width: var(--stroke); } }
+@keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
-@keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 .answered .card:first-child { --o: -1.2s; }
 /* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {
   .steps .card:nth-child(2) { --o: 1s; } .steps .card:nth-child(3) { --o: 3s; }
-  #start .card:nth-child(2) { --o: 1.2s; } #start .card:nth-child(3) { --o: 2.5s; }
+  #start .card:nth-child(2) { --o: 1.12s; } #start .card:nth-child(3) { --o: 2.4s; }
   /* 1.2 seconds for the question, then every picture starts when the line leaves the one before it: 132 and 412 units at 320 a second. */
   #agents .card:nth-child(2) { --o: 1.61s; } #agents .card:nth-child(3) { --o: 2.9s; }
   #agents.answered .card:nth-child(2) { --o: .41s; } #agents.answered .card:nth-child(3) { --o: 1.7s; }
-  #keep .card:nth-child(2) { --o: 1.3s; } #keep .card:nth-child(3) { --o: 2.9s; }
+  #keep .card:nth-child(2) { --o: 1.4s; } #keep .card:nth-child(3) { --o: 3s; }
 }
 
 /* ---------- What was copied, under the button that copied it ---------- */
@@ -279,7 +289,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 480px) { .sec-head br { display: none; } }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
 @media (max-width: 384px) { .window { font-size: 13px; } }
-@media (max-width: 370px) { .demo.in .on .typed { animation: fade .25s calc(var(--at) + .25s) both; } }
+@media (max-width: 370px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s calc(var(--at) + .35s) both; } }
 @media (max-width: 379px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } .card h3 { font-size: 15px; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {

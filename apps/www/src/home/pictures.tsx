@@ -1,14 +1,32 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { Appear, AppWindow, Dash, Database, DatabaseTile, Dot, Gone, Halo, Icon, Label, Picture, Tile, Wire } from "./drawing";
+import {
+  Appear,
+  AppWindow,
+  Dash,
+  Database,
+  DatabaseTile,
+  Dot,
+  Gone,
+  Icon,
+  Label,
+  Line,
+  Lit,
+  Move,
+  PACE,
+  Picture,
+  Tile,
+  Tip,
+  Wire,
+} from "./drawing";
 
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
 
 const SPOTS = [
-  { app: "checkout", x: 330, y: 122, side: -1, at: 0.2 },
-  { app: "emails", x: 910, y: 122, side: 1, at: 0.55 },
-  { app: "search", x: 330, y: 348, side: -1, at: 0.9 },
-  { app: "invoices", x: 910, y: 348, side: 1, at: 1.25 },
+  { app: "checkout", x: 330, y: 122, side: -1, at: 0.4 },
+  { app: "emails", x: 910, y: 122, side: 1, at: 0.7 },
+  { app: "search", x: 330, y: 348, side: -1, at: 1 },
+  { app: "invoices", x: 910, y: 348, side: 1, at: 1.3 },
 ] as const;
 
 function OverviewWide() {
@@ -20,19 +38,17 @@ function OverviewWide() {
         return (
           <g key={app}>
             <Wire
-              d={`M${start} 235C${start + side * 92} 235 ${near - side * 92} ${y} ${near} ${y}`}
+              d={`M${start} 235C${start + side * 92} 235 ${near - side * 92} ${y} ${near} ${y}H${page}`}
               ink="g"
               at={at}
-              takes={0.9}
-              light={0.7}
+              takes={405 / PACE}
             />
-            <Wire d={`M${far} ${y}H${page}`} ink="g" at={at + 1.3} takes={0.4} />
-            <AppWindow app={app} x={page + side * 118} y={y} width={236} height={154} at={at + 1.7} />
-            <DatabaseTile x={x} y={y} size={104} ink="g" at={at + 0.8} />
-            <Dot x={near} y={y} ink="g" at={at + 0.8} />
-            <Dot x={far} y={y} ink="g" at={at + 1.2} />
-            <Dot x={page} y={y} ink="g" at={at + 1.6} />
-            <Label x={x} y={y + 78} ink="w" at={at + 0.9}>
+            <AppWindow app={app} x={page + side * 118} y={y} width={236} height={154} at={at + 1.25} />
+            <DatabaseTile x={x} y={y} size={104} ink="g" at={at + 0.6} />
+            <Dot x={near} y={y} ink="g" at={at + 0.6} />
+            <Dot x={far} y={y} ink="g" at={at + 0.9} />
+            <Dot x={page} y={y} ink="g" at={at + 1.25} />
+            <Label x={x} y={y + 78} ink="w" at={at + 0.7}>
               {app}
             </Label>
           </g>
@@ -54,19 +70,18 @@ function OverviewNarrow() {
       <Dash d="M179 0V30M0 92H117M328 92H358" />
       {(
         [
-          { app: "checkout", x: 90, at: 0.2, labelX: 77, anchor: "end" },
-          { app: "emails", x: 268, at: 0.65, labelX: 281, anchor: "start" },
+          { app: "checkout", x: 90, at: 0.4, labelX: 77, anchor: "end" },
+          { app: "emails", x: 268, at: 0.8, labelX: 281, anchor: "start" },
         ] as const
       ).map(({ app, x, at, labelX, anchor }) => (
         <g key={app}>
-          <Wire d={`M179 154C179 204 ${x} 170 ${x} 220`} ink="g" at={at} takes={0.8} light={0.6} />
-          <Wire d={`M${x} 312V372`} ink="g" at={at + 1.1} takes={0.3} />
-          <AppWindow app={app} x={x} y={440} width={150} height={136} at={at + 1.4} />
-          <DatabaseTile x={x} y={266} size={92} ink="g" at={at + 0.7} />
-          <Dot x={x} y={220} ink="g" at={at + 0.7} />
-          <Dot x={x} y={312} ink="g" at={at + 1.1} />
-          <Dot x={x} y={372} ink="g" at={at + 1.4} />
-          <Label x={labelX} y={346} ink="w" at={at + 0.8} anchor={anchor}>
+          <Wire d={`M179 154C179 204 ${x} 170 ${x} 220V372`} ink="g" at={at} takes={277 / PACE} />
+          <AppWindow app={app} x={x} y={440} width={150} height={136} at={at + 0.85} />
+          <DatabaseTile x={x} y={266} size={92} ink="g" at={at + 0.4} />
+          <Dot x={x} y={220} ink="g" at={at + 0.4} />
+          <Dot x={x} y={312} ink="g" at={at + 0.7} />
+          <Dot x={x} y={372} ink="g" at={at + 0.85} />
+          <Label x={labelX} y={346} ink="w" at={at + 0.5} anchor={anchor}>
             {app}
           </Label>
         </g>
@@ -129,41 +144,44 @@ export function CodePerBranch() {
         <g key={name}>
           <Branch name={name} x={x} />
           <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
-          <Icon name="file" x={x} y={204} size={53} ink="w" at={0.5 + i * 0.15} />
+          <Icon name="file" x={x} y={204} size={53} ink="w" at={0.55 + i * 0.15} />
         </g>
       ))}
     </Picture>
   );
 }
 
+/** Checkout changes something in the database, and that breaks the other two. */
 export function SharedDatabase() {
   return (
     <Picture size={[412, 280]}>
       {BRANCHES.map(({ name, x }, i) => {
         const end = 206 + (i - 1) * 12;
-        const down = i === 1 ? "M206 120V185" : `M${x} 120C${x} 162 ${end} 140 ${end} 186`;
-        const up = i === 1 ? "M206 185V120" : `M${end} 186C${end} 140 ${x} 162 ${x} 120`;
+        const down = `M${x} 120C${x} 162 ${end} 140 ${end} 186`;
+        const breaks = 1.6 + i * 0.15;
         const before = (
           <>
             <Branch name={name} x={x} />
-            <Wire d={down} ink="w" at={0.2 + i * 0.15} takes={0.4} light={i === 0 ? 0.4 : undefined} />
+            <Wire d={down} ink="w" at={0.2 + i * 0.15} takes={0.4} />
           </>
         );
-        const breaks = 1.4 + i * 0.2;
         return i === 0 ? (
-          <g key={name}>{before}</g>
+          <g key={name}>
+            {before}
+            <Tip d={down} at={1.25} takes={0.4} />
+          </g>
         ) : (
           <g key={name}>
-            <Gone at={breaks + 0.2}>{before}</Gone>
-            <Wire d={up} ink="r" at={breaks} takes={0.4} />
-            <BrokenBranch name={name} x={x} at={breaks + 0.2} />
+            <Gone at={breaks + 0.8}>{before}</Gone>
+            <Line d={`M${end} 186C${end} 140 ${x} 162 ${x} 120`} ink="r" at={breaks} takes={0.4} />
+            <BrokenBranch name={name} x={x} at={breaks + 0.35} />
           </g>
         );
       })}
-      <Gone at={1.4}>
-        <Database x={206} y={204} width={42} ink="w" at={0.5} />
+      <Gone at={2}>
+        <Database x={206} y={204} width={42} ink="w" at={0.6} />
       </Gone>
-      <Appear at={1.4}>
+      <Appear at={1.55}>
         <Database x={206} y={204} width={42} ink="r" />
       </Appear>
     </Picture>
@@ -176,8 +194,8 @@ export function DatabasePerBranch() {
       {BRANCHES.map(({ name, x }, i) => (
         <g key={name}>
           <Branch name={name} x={x} />
-          <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} light={i === 0 ? 0.9 : undefined} />
-          <Database x={x} y={204} width={42} ink="w" at={0.5 + i * 0.15} />
+          <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
+          <Database x={x} y={204} width={42} ink="w" at={0.6 + i * 0.15} />
         </g>
       ))}
     </Picture>
@@ -190,20 +208,17 @@ export function InitPicture() {
   return (
     <Picture size={[412, 206]}>
       <Dash d="M0 92H62M104 0V50M104 162V206M300 0V50M300 162V206" />
-      <Wire d="M146 92H258" ink="w" at={0.1} takes={0.5} light={0.3} />
-      <Wire d="M342 92H412" ink="g" at={1} takes={0.3} />
+      <Wire d="M146 92H258" ink="w" at={0.3} takes={112 / PACE} />
+      <Wire d="M342 92H412" ink="g" at={0.9} takes={70 / PACE} />
       <DatabaseTile x={104} y={92} size={84} ink="w" />
-      <Tile x={300} y={92} size={84} ink="q" />
-      <Appear at={0.6}>
-        <DatabaseTile x={300} y={92} size={84} ink="w" />
-      </Appear>
+      <DatabaseTile x={300} y={92} size={84} ink="w" at={0.6} />
       <Dot x={146} y={92} ink="w" />
-      <Dot x={258} y={92} ink="w" at={0.5} />
-      <Dot x={342} y={92} ink="g" at={1} />
+      <Dot x={258} y={92} ink="w" at={0.6} />
+      <Dot x={342} y={92} ink="g" at={0.85} />
       <Label x={104} y={158}>
         dev database
       </Label>
-      <Label x={300} y={158} at={0.6}>
+      <Label x={300} y={158} at={0.7}>
         idle copy
       </Label>
     </Picture>
@@ -214,11 +229,10 @@ export function NewPicture() {
   return (
     <Picture size={[412, 206]}>
       <Dash d="M206 0V50M206 162V206" />
-      <Wire d="M0 92H164" ink="g" takes={0.5} light={0.2} />
-      <Wire d="M248 92H412" ink="g" at={1} takes={0.4} />
-      <DatabaseTile x={206} y={92} size={84} ink="g" at={0.4} />
-      <Dot x={164} y={92} ink="g" at={0.4} />
-      <Dot x={248} y={92} ink="g" at={0.9} />
+      <Wire d="M0 92H412" ink="g" takes={412 / PACE} />
+      <DatabaseTile x={206} y={92} size={84} ink="g" at={0.5} />
+      <Dot x={164} y={92} ink="g" at={0.5} />
+      <Dot x={248} y={92} ink="g" at={0.75} />
       <Label x={206} y={158} ink="w" at={0.6}>
         checkout
       </Label>
@@ -230,10 +244,10 @@ export function RunPicture() {
   return (
     <Picture size={[412, 206]}>
       <Dash d="M314 92H412" />
-      <Wire d="M0 92H106" ink="g" takes={0.4} light={0.1} />
-      <AppWindow app="checkout" x={210} y={92} width={208} height={136} at={0.4} />
-      <Dot x={106} y={92} ink="g" at={0.4} />
-      <Label x={210} y={184} ink="w">
+      <Wire d="M0 92H106" ink="g" takes={106 / PACE} />
+      <AppWindow app="checkout" x={210} y={92} width={208} height={136} at={0.3} />
+      <Dot x={106} y={92} ink="g" at={0.3} />
+      <Label x={210} y={184} ink="w" at={0.4}>
         your app
       </Label>
     </Picture>
@@ -247,24 +261,21 @@ export function CheckPicture() {
   return (
     <Picture size={[412, 250]}>
       <Dash d="M0 118H26M98 0V60M98 176V250M330 0V24M366 60H412M366 176H412" />
-      <Wire d="M170 118C234 118 230 60 294 60" ink="g" at={0.3} takes={0.7} light={0.4} />
-      <AppWindow app="checkout" x={98} y={118} width={144} height={116} at={0} />
-      <DatabaseTile x={330} y={60} size={72} ink="q" />
-      <Appear at={0.9}>
-        <DatabaseTile x={330} y={60} size={72} ink="g" />
-      </Appear>
+      <Wire d="M170 118C234 118 230 60 294 60" ink="g" at={0.3} takes={140 / PACE} />
+      <AppWindow app="checkout" x={98} y={118} width={144} height={116} />
+      <DatabaseTile x={330} y={60} size={72} ink="g" at={0.7} />
       <DatabaseTile x={330} y={176} size={72} ink="q" />
       <Dot x={170} y={118} ink="g" />
-      <Dot x={294} y={60} ink="g" at={0.9} />
+      <Dot x={294} y={60} ink="g" at={0.7} />
       <Appear at={1.1}>
         <circle className="patch" cx={232} cy={89} r={17} />
+        <circle className="g halo" cx={232} cy={89} r={17} />
+        <Icon name="check" x={232} y={89} size={26} ink="g" />
       </Appear>
-      <Halo x={232} y={89} ink="g" at={1.1} />
-      <Wire d="M225 89L230 94L240 83" ink="g" at={1.2} takes={0.3} />
       <Label x={98} y={204} ink="w">
         your app
       </Label>
-      <Label x={330} y={118} ink="w">
+      <Label x={330} y={118} ink="w" at={0.8}>
         checkout
       </Label>
       <Label x={330} y={234}>
@@ -277,10 +288,10 @@ export function CheckPicture() {
 const PRODUCTS: { name: string; price: string; mark?: { sign: "-" | "+"; ink: "r" | "g"; at: number } }[] = [
   { name: "Pencil", price: "3.00" },
   { name: "Notebook", price: "12.00", mark: { sign: "-", ink: "r", at: 0.4 } },
-  { name: "Notebook", price: "15.00", mark: { sign: "+", ink: "g", at: 0.8 } },
-  { name: "Stapler", price: "8.00", mark: { sign: "+", ink: "g", at: 1.1 } },
-  { name: "Tape", price: "2.00" },
+  { name: "Notebook", price: "15.00", mark: { sign: "+", ink: "g", at: 1.1 } },
+  { name: "Stapler", price: "8.00", mark: { sign: "+", ink: "g", at: 1.3 } },
 ];
+const LAST = { name: "Tape", price: "2.00", y: 190 };
 
 function Product({ name, price, y, ink }: { name: string; price: string; y: number; ink?: "r" | "g" }) {
   return (
@@ -295,7 +306,7 @@ function Product({ name, price, y, ink }: { name: string; price: string; y: numb
   );
 }
 
-/** A table, with the rows that the branch changed marked the way git does it. */
+/** A table, with the rows that the branch changed marked the way git does it. The last row makes room for the new ones. */
 export function DiffPicture() {
   return (
     <Picture size={[412, 250]}>
@@ -329,40 +340,46 @@ export function DiffPicture() {
             </g>
           );
         })}
+        <Move at={0.8} from={[0, -64]}>
+          <rect className="patch" x={37} y={191} width={338} height={30} />
+          <Product {...LAST} />
+        </Move>
       </g>
     </Picture>
   );
 }
 
-/** The branch's database moves into the place of the dev database, and the old one moves on to a backup. */
+/** The dev database moves on to a backup, and the branch's database takes its place. */
 export function PromotePicture() {
   return (
     <Picture size={[412, 250]}>
       <Dash d="M0 112H38M374 112H412M206 0V60M256 112H310" />
-      <Tile x={70} y={112} size={64} ink="q" dashed />
-      <Database x={70} y={112} width={32} ink="q" dashed />
-      <Gone at={0.5}>
-        <DatabaseTile x={70} y={112} size={64} ink="g" />
-      </Gone>
-      <Wire d="M102 112H156" ink="g" at={0.6} takes={0.4} light={0.1} />
-      <Tile x={206} y={112} size={100} ink="q" />
-      <Gone at={0.6}>
-        <Database x={206} y={112} width={50} ink="q" />
-      </Gone>
-      <Appear at={0.8}>
-        <Tile x={342} y={112} size={64} ink="q" dashed />
-        <Database x={342} y={112} width={32} ink="q" dashed />
+      <Wire d="M102 112H156" ink="g" at={1} takes={0.4} />
+      {[70, 342].map((x) => (
+        <g key={x}>
+          <Tile x={x} y={112} size={64} ink="q" dashed />
+          <Database x={x} y={112} width={32} ink="q" dashed />
+        </g>
+      ))}
+      <rect className="q tile dash" x={156} y={62} width={100} height={100} rx={16} />
+      <Move at={0.3} from={[-136, 0]} scale={100 / 64} x={342} y={112}>
+        <DatabaseTile x={342} y={112} size={64} ink="q" />
+      </Move>
+      <Dot x={156} y={112} ink="q" />
+      <Move at={0.9} from={[-136, 0]} scale={64 / 100} x={206} y={112}>
+        <DatabaseTile x={206} y={112} size={100} ink="g" />
+      </Move>
+      <Appear at={1.4}>
+        <Dot x={102} y={112} ink="g" />
+        <Dot x={156} y={112} ink="g" />
       </Appear>
-      <DatabaseTile x={206} y={112} size={100} ink="g" at={1} />
-      <Dot x={102} y={112} ink="g" />
-      <Dot x={156} y={112} ink="g" at={0.9} />
       <Label x={70} y={186}>
         checkout
       </Label>
       <Label x={206} y={186} ink="w">
         dev database
       </Label>
-      <Label x={342} y={186} at={0.9}>
+      <Label x={342} y={186} at={0.8}>
         backup
       </Label>
     </Picture>
@@ -376,26 +393,6 @@ const TASKS = [
   { name: "search", y: 140 },
   { name: "emails", y: 220 },
 ];
-/** The line keeps the same pace through all three pictures, in units per second. home.css has when each picture starts. */
-const PACE = 320;
-/** How long the bright tip of the line is. home.css has it too. */
-const TIP = 30;
-
-/** A piece of the line that covers `across` units from left to right, so that lines with a bend arrive together with straight ones. */
-function Run({ d, ink, at = 0, across }: { d: string; ink: "g" | "w" | "r"; at?: number; across: number }) {
-  return (
-    <>
-      <Wire d={d} ink={ink} at={at} takes={across / PACE} />
-      <path
-        className="tip"
-        pathLength={across}
-        d={d}
-        style={{ "--t": `${at}s`, "--l": `${(across + TIP) / PACE}s`, "--across": -across } as CSSProperties}
-      />
-    </>
-  );
-}
-
 const Answer = ({ own, shared }: { own: ReactNode; shared: ReactNode }) => (
   <>
     <g className="if-own">{own}</g>
@@ -406,7 +403,9 @@ const Answer = ({ own, shared }: { own: ReactNode; shared: ReactNode }) => (
 /** The options are real: a radio button in every row, on top of the picture. */
 export function AskPicture() {
   const lines = (from: number, ink: "g" | "w") =>
-    TASKS.map(({ name, y }) => <Run key={name} d={`M280 ${from}C348 ${from} 336 ${y} 404 ${y}H412`} ink={ink} at={1.2} across={132} />);
+    TASKS.map(({ name, y }) => (
+      <Wire key={name} d={`M280 ${from}C348 ${from} 336 ${y} 404 ${y}H412`} ink={ink} at={1.2} takes={132 / PACE} />
+    ));
   return (
     <figure className="ask">
       <Picture size={[412, 280]}>
@@ -435,9 +434,7 @@ export function AskPicture() {
 /** An agent waits until the line reaches it. */
 const Agent = ({ y }: { y: number }) => (
   <>
-    <Tile x={96} y={y} size={52} ink="q" />
-    <Icon name="bot" x={96} y={y} size={34} ink="q" />
-    <Tile x={96} y={y} size={52} ink="w" at={0.1} />
+    <Tile x={96} y={y} size={52} ink="w" at={0.2} />
     <Icon name="bot" x={96} y={y} size={34} ink="w" at={0.2} />
   </>
 );
@@ -447,11 +444,10 @@ export const SideBySidePicture = () => (
     <Answer
       own={TASKS.map(({ name, y }) => (
         <g key={name}>
-          <Run d={`M0 ${y}H412`} ink="g" across={412} />
+          <Wire d={`M0 ${y}H412`} ink="g" takes={412 / PACE} />
           <Agent y={y} />
-          <DatabaseTile x={226} y={y} size={52} ink="q" />
-          <DatabaseTile x={226} y={y} size={52} ink="g" at={0.5} />
-          <Label x={268} y={y - 13} ink="w" anchor="start">
+          <DatabaseTile x={226} y={y} size={52} ink="g" at={0.6} />
+          <Label x={268} y={y - 13} ink="w" at={0.7} anchor="start">
             {name}
           </Label>
         </g>
@@ -460,14 +456,13 @@ export const SideBySidePicture = () => (
         <>
           {TASKS.map(({ name, y }) => (
             <g key={name}>
-              <Run d={`M0 ${y}H122C176 ${y} 160 140 214 140`} ink="w" across={214} />
+              <Wire d={`M0 ${y}H122C176 ${y} 160 140 214 140`} ink="w" takes={214 / PACE} />
               <Agent y={y} />
             </g>
           ))}
-          <Run d="M278 140H412" ink="w" at={278 / PACE} across={134} />
-          <DatabaseTile x={246} y={140} size={64} ink="q" />
-          <DatabaseTile x={246} y={140} size={64} ink="w" at={0.6} />
-          <Label x={246} y={196} ink="w">
+          <Wire d="M278 140H412" ink="w" at={278 / PACE} takes={134 / PACE} />
+          <DatabaseTile x={246} y={140} size={64} ink="w" at={0.65} />
+          <Label x={246} y={196} ink="w" at={0.75}>
             shared
           </Label>
         </>
@@ -489,15 +484,19 @@ const End = ({ y, ink, at }: { y: number; ink: "g" | "r"; at: number }) => (
   </>
 );
 const Broken = ({ x, size, at }: { x: number; size: number; at: number }) => (
-  <Appear at={at}>
-    <g className="r">
+  <>
+    <Lit at={at} ink="r">
       <rect className="tile" x={x} y={140 - size / 2} width={size} height={size} rx={4} />
-      <path d={`M${x + size * 0.3} ${140 - size * 0.2}l${size * 0.4} ${size * 0.4}m0 ${-size * 0.4}l${-size * 0.4} ${size * 0.4}`} />
-      <Label x={x + size / 2} y={140 - size / 2 - 13}>
-        broke it
-      </Label>
-    </g>
-  </Appear>
+    </Lit>
+    <Appear at={at}>
+      <g className="r">
+        <path d={`M${x + size * 0.3} ${140 - size * 0.2}l${size * 0.4} ${size * 0.4}m0 ${-size * 0.4}l${-size * 0.4} ${size * 0.4}`} />
+        <Label x={x + size / 2} y={140 - size / 2 - 13}>
+          broke it
+        </Label>
+      </g>
+    </Appear>
+  </>
 );
 
 export const OneFailsPicture = () => (
@@ -508,20 +507,20 @@ export const OneFailsPicture = () => (
           {TASKS.map(({ name, y }) =>
             name === "search" ? (
               <g key={name}>
-                <Run d="M0 140H96" ink="g" across={96} />
-                <Run d="M96 140H206" ink="r" at={96 / PACE} across={110} />
+                <Wire d="M0 140H96" ink="g" takes={96 / PACE} />
+                <Wire d="M96 140H206" ink="r" at={96 / PACE} takes={110 / PACE} />
                 <Broken x={206} size={30} at={0.6} />
-                <Run d="M96 140C130 140 126 182 160 182H244C284 182 284 140 330 140" ink="g" at={1.4} across={234} />
+                <Line d="M96 140C130 140 126 182 160 182H244C284 182 284 140 330 140" ink="g" at={1.4} takes={234 / PACE} />
               </g>
             ) : (
-              <Run key={name} d={`M0 ${y}H330`} ink="g" across={330} />
+              <Wire key={name} d={`M0 ${y}H330`} ink="g" takes={330 / PACE} />
             )
           )}
-          <path className="q solid" d="M96 131l9 9-9 9-9-9z" />
-          <Appear at={0.2}>
-            <path className="g solid" d="M96 131l9 9-9 9-9-9z" />
-          </Appear>
-          <Label x={96} y={112} ink="w" at={0.1}>
+          <Dash d="M236 140H330" />
+          <Lit at={0.25} ink="g">
+            <path className="solid" d="M96 131l9 9-9 9-9-9z" />
+          </Lit>
+          <Label x={96} y={112} ink="w" at={0.25}>
             checkpoint
           </Label>
           {TASKS.map(({ name, y }) => (
@@ -531,11 +530,11 @@ export const OneFailsPicture = () => (
       }
       shared={
         <>
-          <Run d="M0 140H110" ink="w" across={110} />
+          <Wire d="M0 140H110" ink="w" takes={110 / PACE} />
           <Broken x={110} size={38} at={0.3} />
           {TASKS.map(({ name, y }) => (
             <g key={name}>
-              <Run d={`M148 140C236 140 220 ${y} 296 ${y}H330`} ink="r" at={0.8} across={182} />
+              <Wire d={`M148 140C236 140 220 ${y} 296 ${y}H330`} ink="r" at={0.8} takes={182 / PACE} />
               <End y={y} ink="r" at={1.3} />
             </g>
           ))}

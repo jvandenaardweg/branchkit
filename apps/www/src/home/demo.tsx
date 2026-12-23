@@ -25,14 +25,14 @@ const MOMENTS = [
   {
     title: "Start with a copy",
     text: "Every branch can get its own database, data included.",
-    plays: 3.4,
+    plays: 3.6,
     terminal: (
       <>
         <Command>branchkit new</Command>
-        <Output at={0.9} done>
+        <Output at={1} done>
           shop_dev_search
         </Output>
-        <Output at={1.2} done>
+        <Output at={1.3} done>
           DATABASE_URL in .env.local
         </Output>
       </>
@@ -41,15 +41,15 @@ const MOMENTS = [
   {
     title: "Go back when it breaks",
     text: "Save a checkpoint before a migration, and return to it.",
-    plays: 5.6,
+    plays: 6.2,
     terminal: (
       <>
         <Command>branchkit checkpoint save before</Command>
-        <Output at={1.5} done>
+        <Output at={1.8} done>
           saved
         </Output>
-        <Command at={2.1}>branchkit checkpoint restore before</Command>
-        <Output at={3.7} done>
+        <Command at={2.4}>branchkit checkpoint restore before</Command>
+        <Output at={4.3} done>
           back to before
         </Output>
       </>
@@ -58,12 +58,12 @@ const MOMENTS = [
   {
     title: "Clean up when it’s done",
     text: "Drops the branch’s database. Your dev database stays as it is.",
-    plays: 3.4,
+    plays: 3.6,
     terminal: (
       <>
         <Command>branchkit rm</Command>
-        <Output at={0.8}>Drop shop_dev_search? [y/N] y</Output>
-        <Output at={1.6} done>
+        <Output at={1}>Drop shop_dev_search? [y/N] y</Output>
+        <Output at={1.8} done>
           dropped
         </Output>
       </>
