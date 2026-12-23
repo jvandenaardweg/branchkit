@@ -328,7 +328,7 @@ function Install() {
       </div>
       <p className="needs">
         macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
-        source, AGPL-3.0. No account, no telemetry.
+        source, Apache-2.0. No account, no telemetry.
       </p>
     </section>
   );

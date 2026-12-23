@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.1",
   "description": "Branchkit — per-worktree Postgres database manager (monorepo).",
-  "license": "AGPL-3.0-or-later",
+  "license": "Apache-2.0",
   "author": "Jordy van den Aardweg",
   "workspaces": [
     "apps/*",

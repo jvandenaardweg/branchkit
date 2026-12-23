@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Marketing landing page for Branchkit (TanStack Start, statically prerendered, deployed to Cloudflare Workers).",
   "author": "Jordy van den Aardweg",
-  "license": "AGPL-3.0-or-later",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "vite dev",
     "build": "cf build && node scripts/check-markdown.mjs",

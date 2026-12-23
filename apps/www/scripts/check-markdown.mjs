@@ -9,7 +9,7 @@ const page = readFileSync(new URL(".cloudflare/output/v1/workers/default/assets/
   .replaceAll(/\s/g, " ");
 const markdown = readFileSync(new URL("public/index.md", root), "utf-8").replaceAll("PostgreSQL", "Postgres").replaceAll("`", "");
 
-const facts = [/Node \d+ or newer/, /Postgres \d+ or newer/, /AGPL-[\d.]+/].map((fact) => {
+const facts = [/Node \d+ or newer/, /Postgres \d+ or newer/, /Apache-[\d.]+/].map((fact) => {
   const [found] = page.replaceAll("PostgreSQL", "Postgres").match(fact) ?? [];
   if (!found) {
     throw new Error(`The homepage no longer has ${fact}. Update scripts/check-markdown.mjs.`);
