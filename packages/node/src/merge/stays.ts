@@ -8,6 +8,7 @@
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
+import { queryRow } from "../snapshot-sync";
 import { type Catalog, type Counted, plain, type Table } from "./catalog";
 import { type Change, dropUnchanged, type Loader } from "./changes";
 import { queryRows, rowKey, rowOrder, rowText, sameKey, sameRow, sameValue } from "./session";
@@ -56,7 +57,7 @@ export const pointsAt = (parent: string, child: string, { childColumns, equals, 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
 export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {
   const { counted, key } = table;
-  await target.query(`ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean, ADD COLUMN ${WHY} text`);
+  await target.query(`ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean DEFAULT false, ADD COLUMN ${WHY} text`);
   let isNew = key.length === 0 ? "true" : `NOT EXISTS (SELECT FROM ${before} b WHERE ${sameKey("b", "a", key)})`;
   if (counted !== null && !(key.length === 1 && key[0].name === counted.column)) {
     // The start can have this number in a row with another key, which is then the same row.
@@ -71,7 +72,7 @@ export async function markNew({ start, target }: Omit<Loader, "source">, { after
     );
     isNew += ` AND NOT coalesce(a.${column} = ANY ('{${known.map(({ id }) => id).join(",")}}'::bigint[]), false)`;
   }
-  await target.query(`UPDATE ${after} a SET ${IS_NEW} = ${isNew}`);
+  await target.query(`UPDATE ${after} a SET ${IS_NEW} = true WHERE ${isNew}`);
 }
 
 /** The numbers in `pg_temp.own_ids` say the same row on both sides, although the target's counter is past them. */
@@ -91,15 +92,37 @@ const isOwn = (table: Table, { column }: Counted, target: Client): string =>
   `EXISTS (SELECT FROM pg_temp.own_ids o WHERE o."table" = ${target.escapeLiteral(table.name)} AND o.id = a.${column})`;
 
 /** SQL for whether the target has the row `a` too, exactly. */
-const isIdentical = (table: Table): string =>
+const isThere = (table: Table): string =>
   `EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)} AND ${rowText("t", table)} = ${rowText("a", table)})`;
 
-/** SQL for whether the number of the new row `a` is another row in the target. */
-function isTaken(table: Table, counted: Counted, target: Client): string {
+/** Marks the new rows whose number is another row in the target. */
+async function markTaken(target: Client, { after, table }: Change, changes: Map<string, Change>, links: Link[]): Promise<void> {
+  const { counted } = table;
+  if (counted === null) {
+    return;
+  }
   const { column, down, sequence } = counted;
-  return `(NOT ${isOwn(table, counted, target)} AND NOT ${isIdentical(table)}
-    AND (coalesce(a.${column} ${down ? ">=" : "<="} (SELECT last_value FROM ${sequence} WHERE is_called), false)
-      OR EXISTS (SELECT FROM ${table.from} t WHERE t.${column} = a.${column})))`;
+  // Two chats can look the same. With a message in one that the other lacks, they are not.
+  const more = links.flatMap((link) => {
+    const child = link.parent === table.name ? changes.get(link.child) : undefined;
+    return child
+      ? [
+          `EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND ${pointsAt("a", "c", link)}
+            AND NOT EXISTS (SELECT FROM ${child.table.from} o WHERE ${sameRow("o", "c", child.table)}))`,
+        ]
+      : [];
+  });
+  // One at a time, so that Postgres can match all rows at once.
+  for (const isGiven of [
+    `a.${column} ${down ? ">=" : "<="} (SELECT last_value FROM ${sequence} WHERE is_called)`,
+    `EXISTS (SELECT FROM ${table.from} t WHERE t.${column} = a.${column})`,
+  ]) {
+    for (const isOther of [`NOT ${isThere(table)}`, ...more]) {
+      await target.query(
+        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND NOT ${isOwn(table, counted, target)} AND ${isGiven} AND ${isOther}`
+      );
+    }
+  }
 }
 
 /** Whether a counter that is at `last` gave out the number `id`. It is null before its first number. */
@@ -129,27 +152,33 @@ export async function readCounters(client: Client, { tables }: Catalog, changes:
  *
  * `given`: where the source's counters are. A number past it was written by hand, and does not pull the target's along.
  */
-export async function reserveIds(target: Client, changes: Iterable<Change>, given: Map<string, string | null>): Promise<RowId[]> {
+export async function reserveIds(
+  target: Client,
+  changes: Map<string, Change>,
+  links: Link[],
+  given: Map<string, string | null>
+): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
   const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }>();
-  for (const { after, table } of changes) {
+  for (const change of changes.values()) {
+    const { after, table } = change;
     const { counted } = table;
     if (counted === null) {
       continue;
     }
+    await markTaken(target, change, changes, links);
     const { column, down, sequence } = counted;
     const free = await queryRows<{ id: string; identical: boolean }>(
       target,
-      `SELECT a.${column}::text AS id, bool_or(${isIdentical(table)}) AS identical FROM ${after} a
-        WHERE a.${IS_NEW} AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} AND NOT ${isTaken(table, counted, target)}
-        GROUP BY a.${column}`
+      `SELECT a.${column}::text AS id, bool_or(${isThere(table)}) AS identical FROM ${after} a
+        WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`
     );
     const last = given.get(table.name) ?? null;
     const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), table: table.name }));
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
-  const reserved: RowId[] = [];
+  const reserved: RowId[][] = [];
   for (const [sequence, { down, rows }] of found) {
     const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
     // One statement asks where the counter is and moves it: between two, an app could take a number unseen.
@@ -162,13 +191,13 @@ export async function reserveIds(target: Client, changes: Iterable<Change>, give
       [numbers]
     );
     reserved.push(
-      ...rows
+      rows
         .filter(({ byHand, id, identical }) => identical || !(byHand || isGiven(id, counter.last, down)))
         .map(({ id, table }) => ({ id, table }))
     );
   }
-  await addOwnIds(target, reserved);
-  return reserved;
+  await addOwnIds(target, reserved.flat());
+  return reserved.flat();
 }
 
 /**
@@ -183,17 +212,15 @@ export async function leaveBehind(
   links: Link[]
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
-  for (const { after, table } of [...changes.values(), ...skipped.values()]) {
-    const reasons = [
-      ...(table.counted ? [`a.${table.counted.column} IS NOT NULL AND ${isTaken(table, table.counted, target)}`] : []),
-      ...(skipped.has(table.name) ? [`NOT EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)})`] : []),
-    ];
-    if (reasons.length > 0) {
-      const { rowCount } = await target.query(
-        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND (${reasons.map((reason) => `(${reason})`).join(" OR ")})`
+  for (const change of [...changes.values(), ...skipped.values()]) {
+    const { after, table } = change;
+    await markTaken(target, change, changes, links);
+    if (skipped.has(table.name)) {
+      await target.query(
+        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)})`
       );
-      some ||= Number(rowCount) > 0;
     }
+    some ||= (await queryRow<{ some: boolean }>(target, `SELECT EXISTS (SELECT FROM ${after} WHERE ${WHY} IS NOT NULL) AS some`)).some;
   }
   if (!some) {
     return { held: [], numbers: [], stayed: [] };

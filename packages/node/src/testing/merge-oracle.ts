@@ -256,18 +256,34 @@ export function keepBehind(
     const { counted } = table;
     const name = nameOf(table);
     const known = new Set(counted ? [...rowsOf(start, name).values()].map(({ values }) => values[counted.column]) : []);
-    const used = new Set(counted ? [...rowsOf(target, name).values()].map(({ values }) => values[counted.column]) : []);
     const added = [...rowsOf(source, name)].filter(
       ([key, { values }]) => !rowsOf(start, name).has(key) && !(counted && known.has(values[counted.column]))
     );
     isNew.set(name, new Set(added.map(([key]) => key)));
+  }
+  /** Whether something new points at the row, which the target does not have: then one that looks the same there is another one. */
+  const hasMore = (table: OracleTable, row: Values): boolean =>
+    schema.foreignKeys.some(
+      ({ child, columns, parent, parentColumns }) =>
+        parent === nameOf(table) &&
+        !skip.has(child) &&
+        [...(isNew.get(child) as Set<string>)].some((key) => {
+          const reference = valueOf(tableOf(schema, child), rowsOf(source, child).get(key)?.values as Values, columns);
+          return reference !== null && reference === valueOf(table, row, parentColumns) && !rowsOf(target, child).has(key);
+        })
+    );
+  for (const table of schema.tables) {
+    const { counted } = table;
+    const name = nameOf(table);
+    const used = new Set(counted ? [...rowsOf(target, name).values()].map(({ values }) => values[counted.column]) : []);
+    const added = [...rowsOf(source, name)].filter(([key]) => isNew.get(name)?.has(key));
     stays.set(name, new Set());
     for (const [key, { values }] of counted ? added : []) {
       const id = String(values[(counted as NonNullable<typeof counted>).column]);
       const here = rowsOf(target, name).get(key);
       const counter = last.get(name) ?? null;
       const gave = (at: bigint | null | undefined): boolean => at != null && (counted?.down ? BigInt(id) >= at : BigInt(id) <= at);
-      const isIdentical = here !== undefined && isSame(table, here.values, values);
+      const isIdentical = here !== undefined && isSame(table, here.values, values) && !hasMore(table, values);
       if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(counter))) {
         if (!skip.has(name) && (isIdentical || gave(given.get(name)))) {
           free.push(`${name} ${id}`);

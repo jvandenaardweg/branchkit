@@ -256,7 +256,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           }
           await createOwnIds(target, await readIds(start, into));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
-          await addIds(start, into, await reserveIds(target, changes.values(), given));
+          await addIds(start, into, await reserveIds(target, changes, links, given));
           const plan = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {

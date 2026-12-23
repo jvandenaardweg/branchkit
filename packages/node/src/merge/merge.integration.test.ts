@@ -778,6 +778,25 @@ suite("a merge on a real Postgres", () => {
     expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
   });
 
+  it("does not take two new rows that look the same for one, when something else belongs to them", async () => {
+    const db = await shop(`CREATE TABLE chats (id serial PRIMARY KEY, customer_id int);
+      CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id int REFERENCES chats, body text);`);
+    await db.run(
+      "branch",
+      "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of the branch')"
+    );
+    await db.run("base", "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of base')");
+    for (let time = 0; time < 2; time++) {
+      const { conflicts, stayed } = await db.merge("branch");
+      expect(conflicts).toEqual([]);
+      expect(stayed.map(({ key, reason, table }) => [table, key[0].slice(0, 36).length === 36 ? "a uuid" : key[0], reason])).toEqual([
+        ["chats", "1", "its number is taken"],
+        ["messages", "a uuid", "it points at chats"],
+      ]);
+      expect(await db.run("base", "SELECT chat_id, body FROM messages")).toEqual([{ body: "of base", chat_id: 1 }]);
+    }
+  });
+
   describe("what it can't do", () => {
     it("stops at a table with a trigger that always fires, unless that is skipped", async () => {
       const db = await shop(`
