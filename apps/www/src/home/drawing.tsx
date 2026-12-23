@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
@@ -94,10 +95,10 @@ export function Database({
 }
 
 /** A rounded box around a drawing. */
-export function Tile({ x, y, size, ink, at }: { x: number; y: number; size: number; ink: Ink; at?: number }) {
+export function Tile({ x, y, size, ink, at, dashed }: { x: number; y: number; size: number; ink: Ink; at?: number; dashed?: boolean }) {
   return (
     <rect
-      className={names(ink, "tile", at !== undefined && "f")}
+      className={names(ink, "tile", dashed && "dash", at !== undefined && "f")}
       x={x - size / 2}
       y={y - size / 2}
       width={size}
@@ -114,6 +115,113 @@ export function DatabaseTile({ at, ...place }: { x: number; y: number; size: num
       <Tile {...place} at={at} />
       <Database x={place.x} y={place.y} width={place.size / 2} ink={place.ink} at={at === undefined ? undefined : at + 0.1} />
     </>
+  );
+}
+
+/** On a grid of 24 by 24. To add one, draw it in lines and leave some room around it. */
+const ICONS = {
+  branch:
+    "M7 8.500v7M17 8.500c0 6-10 2.500-10 7M9.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M19.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M9.500 18a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0",
+  check: "M5 12.500l4.500 4.500L19 7.500",
+  clock: "M12 7.500V12l3 2M20 12a8 8 0 1 1-16 0a8 8 0 0 1 16 0",
+  copy: "M9 9h11v11H9zM15 9V4H4v11h5",
+  file: "M6 3.500h8l4 4v13H6zM14 3.500v4h4",
+  lock: "M8 11V8a4 4 0 0 1 8 0v3M5.500 11h13v9h-13zM12 14.500v2",
+  prompt: "M5 7l5 5-5 5M13 17h6",
+  spark:
+    "M12 3.500c.8 5.300 3.200 7.700 8.500 8.500c-5.300 .8-7.700 3.200-8.500 8.500c-.8-5.300-3.200-7.700-8.500-8.500c5.300-.8 7.700-3.200 8.500-8.500z",
+  table: "M4 5h16v14H4zM4 10h16M10 10v9",
+};
+export type IconName = keyof typeof ICONS | "database";
+export const ICON_NAMES = ["database", ...Object.keys(ICONS)] as IconName[];
+
+export function Icon({ name, x, y, size, ink, at }: { name: IconName; x: number; y: number; size: number; ink: Ink; at?: number }) {
+  if (name === "database") {
+    return <Database x={x} y={y} width={size} ink={ink} at={at} />;
+  }
+  const scale = size / 24;
+  return (
+    <g className={names(ink, at !== undefined && "f")} style={time(at)}>
+      <path transform={`translate(${x - size / 2} ${y - size / 2}) scale(${scale})`} strokeWidth={1.5 / scale} d={ICONS[name]} />
+    </g>
+  );
+}
+
+export function IconTile({
+  icon,
+  at,
+  dashed,
+  ...place
+}: {
+  icon: IconName;
+  x: number;
+  y: number;
+  size: number;
+  ink: Ink;
+  at?: number;
+  dashed?: boolean;
+}) {
+  return (
+    <>
+      <Tile {...place} at={at} dashed={dashed} />
+      <Icon {...place} name={icon} size={place.size / 2} at={at === undefined ? undefined : at + 0.1} />
+    </>
+  );
+}
+
+/** A line that leaves a green box and turns quiet on the way. A dashed one fades in, the other draws itself. */
+export function Fade({
+  from: [x1, y1],
+  to: [x2, y2],
+  d = `M${x1} ${y1}L${x2} ${y2}`,
+  dashed,
+  at = 0,
+}: {
+  from: [number, number];
+  to: [number, number];
+  d?: string;
+  dashed?: boolean;
+  at?: number;
+}) {
+  const id = useId();
+  return (
+    <>
+      <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
+        <stop className="g" stopColor="currentColor" />
+        <stop className="q" offset={1} stopColor="currentColor" />
+      </linearGradient>
+      <path className={dashed ? "dash f" : "d"} pathLength={dashed ? undefined : 1} stroke={`url(#${id})`} d={d} style={time(at)} />
+    </>
+  );
+}
+
+/** One layer of a stack, a flat disc with the middle of its top at x, y. Draw a stack from the bottom up. */
+export function Layer({
+  x,
+  y,
+  width,
+  height,
+  ink,
+  at,
+  dashed,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  ink: Ink;
+  at?: number;
+  dashed?: boolean;
+}) {
+  const [rx, ry] = [width / 2, round(width * 0.12)];
+  const [left, right] = [x - rx, x + rx];
+  return (
+    <g className={names(at !== undefined && "f")} style={time(at)}>
+      <path
+        className={names(ink, dashed ? "dash" : "tile")}
+        d={`M${left} ${y}A${rx} ${ry} 0 0 1 ${right} ${y}V${y + height}A${rx} ${ry} 0 0 1 ${left} ${y + height}ZM${right} ${y}A${rx} ${ry} 0 0 1 ${left} ${y}`}
+      />
+    </g>
   );
 }
 
@@ -159,7 +267,7 @@ export function Label({ x, y, children, ink, big, at, anchor = "middle" }: Label
   );
 }
 
-const Bar = ({ x, y, width }: { x: number; y: number; width: number }) => (
+export const Bar = ({ x, y, width }: { x: number; y: number; width: number }) => (
   <rect className="bar" x={round(x)} y={round(y)} width={round(width)} height={6} rx={3} />
 );
 const Box = ({ x, y, width, height, r = 4 }: { x: number; y: number; width: number; height: number; r?: number }) => (
@@ -216,31 +324,34 @@ const APPS = {
   ),
 };
 
-/** The app of a branch. The window is empty until `at`, when it has a database. */
-export function AppWindow({
-  app,
-  x,
-  y,
-  width,
-  height,
-  at,
-}: {
-  app: keyof typeof APPS;
+interface Place {
   x: number;
   y: number;
   width: number;
   height: number;
-  at: number;
-}) {
+}
+
+/** A window with nothing in it, with its middle at x, y. */
+export function Window({ x, y, width, height, ink = "q", children }: Place & { ink?: Ink; children?: ReactNode }) {
   const [left, top] = [x - width / 2, y - height / 2];
   return (
-    <g className="q app">
+    <g className={`${ink} app`}>
       <rect className="tile" x={left} y={top} width={width} height={height} rx={8} />
       <path d={`M${left} ${top + 24}h${width}`} />
       {[13, 23, 33].map((dx) => (
         <circle key={dx} className="speck" cx={left + dx} cy={top + 12} r={2.4} />
       ))}
-      <Appear at={at}>{APPS[app]({ x: left + 16, y: top + 40, w: width - 32, h: height - 56 })}</Appear>
+      {children}
     </g>
+  );
+}
+
+/** The app of a branch. The window is empty until `at`, when it has a database. */
+export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APPS; at: number }) {
+  const { x, y, width, height } = place;
+  return (
+    <Window {...place}>
+      <Appear at={at}>{APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}</Appear>
+    </Window>
   );
 }

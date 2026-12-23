@@ -15,8 +15,8 @@ export default defineConfig({
       prerender: {
         enabled: true,
         crawlLinks: true,
-        // A file in public/, linked in the footer.
-        filter: ({ path }) => path !== "/index.md",
+        // The first is a file in public/, linked in the footer. The second is only for the dev server.
+        filter: ({ path }) => path !== "/index.md" && path !== "/library",
       },
     }),
     react(),

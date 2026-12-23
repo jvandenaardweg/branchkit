@@ -23,7 +23,7 @@ function startHeader({ signal }: Stage) {
 }
 
 /** A picture plays once, when it reaches the middle of the screen, however tall it is. home.css has the motion. */
-function startPictures({ reduced, signal }: Stage) {
+export function startPictures({ reduced, signal }: Stage) {
   if (reduced) {
     return;
   }
