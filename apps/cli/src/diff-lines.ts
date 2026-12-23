@@ -32,7 +32,7 @@ const widest = (texts: string[]): number => texts.reduce((width, text) => Math.m
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
 
 /** Text from a database on one line: a value, a name or a default must not move the cursor or colour the terminal. */
-const escaped = (text: string): string =>
+export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** `value` as a shell takes it. */
