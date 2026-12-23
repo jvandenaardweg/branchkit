@@ -16,20 +16,20 @@ const time = (at?: number, takes?: number) =>
 const lit = (at?: number) => at !== undefined && "lit";
 const round = (value: number) => Math.round(value * 10) / 10;
 
-/** `playsNow` is for the first screen: it doesn't wait for a script to see that it is in view. */
+/** `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs. */
 export function Picture({
   size,
   className,
-  playsNow,
+  first,
   children,
 }: {
   size: [number, number];
   className?: string;
-  playsNow?: boolean;
+  first?: boolean;
   children: ReactNode;
 }) {
   return (
-    <svg className={names("pic", playsNow && "in", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
+    <svg className={names("pic", first && "in waits", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
       {children}
     </svg>
   );

@@ -31,7 +31,7 @@ const SPOTS = [
 
 function OverviewWide() {
   return (
-    <Picture size={[1240, 470]} className="wide" playsNow>
+    <Picture size={[1240, 470]} className="wide" first>
       <Dash d="M620 0V141M620 382V470M0 235H526M714 235H1240M330 0V70M330 210V296M330 436V470M910 0V70M910 210V296M910 436V470" />
       {SPOTS.map(({ app, x, y, side, at }) => {
         const [start, near, far, page] = [620 + side * 94, x - side * 52, x + side * 52, x + side * 158];
@@ -66,7 +66,7 @@ function OverviewWide() {
 
 function OverviewNarrow() {
   return (
-    <Picture size={[358, 470]} className="narrow" playsNow>
+    <Picture size={[358, 470]} className="narrow" first>
       <Dash d="M179 0V30M0 92H117M328 92H358" />
       {(
         [
@@ -306,13 +306,13 @@ function Product({ name, price, y, ink }: { name: string; price: string; y: numb
   );
 }
 
-/** A table, with the rows that the branch changed marked the way git does it. The last row makes room for the new ones. */
+/** A table, with the rows that the branch changed marked the way git does it. It gets longer for the new ones: the last row moves down. */
 export function DiffPicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M0 125H36M376 125H412M206 0V28M206 222V250" />
-      <rect className="q tile" x={36} y={28} width={340} height={194} rx={8} />
-      <path className="q" d="M36 62h340M36 94h340M36 126h340M36 158h340M36 190h340" />
+      <Dash d="M0 125H36M376 125H412M206 0V28" />
+      <path className="q tile" d="M36 190V36A8 8 0 0 1 44 28H368A8 8 0 0 1 376 36V190" />
+      <path className="q" d="M36 62h340M36 94h340M36 126h340M36 158h340" />
       <g className="bare">
         <Label x={52} y={50} ink="w" anchor="start">
           products
@@ -341,7 +341,9 @@ export function DiffPicture() {
           );
         })}
         <Move at={0.8} from={[0, -64]}>
-          <rect className="patch" x={37} y={191} width={338} height={30} />
+          <rect className="patch" x={34} y={190} width={344} height={100} />
+          <Dash d="M206 222V314" />
+          <path className="q" d="M36 190H376V214A8 8 0 0 1 368 222H44A8 8 0 0 1 36 214Z" />
           <Product {...LAST} />
         </Move>
       </g>
@@ -516,7 +518,9 @@ export const OneFailsPicture = () => (
               <Wire key={name} d={`M0 ${y}H330`} ink="g" takes={330 / PACE} />
             )
           )}
-          <Dash d="M236 140H330" />
+          <Gone at={1.4}>
+            <Dash d="M236 140H330" />
+          </Gone>
           <Lit at={0.25} ink="g">
             <path className="solid" d="M96 131l9 9-9 9-9-9z" />
           </Lit>

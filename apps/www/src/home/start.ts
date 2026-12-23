@@ -22,8 +22,9 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-/** Something starts once its top is a little way up the screen, so nobody stops at a picture that is in view but empty. */
-const IN_VIEW = { rootMargin: "-20% 0px -12%" };
+/** Something starts once a part of it is a little way up the screen, so nobody misses the start. */
+const IN_VIEW = { rootMargin: "-20% 0px -12%", threshold: 0.2 };
+const isInView = (entry: IntersectionObserverEntry) => entry.intersectionRatio >= IN_VIEW.threshold;
 
 /** Every picture plays once. home.css has the motion. */
 export function startPictures({ reduced, signal }: Stage) {
@@ -31,15 +32,16 @@ export function startPictures({ reduced, signal }: Stage) {
     return;
   }
   const watcher = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) {
-        target.classList.add("in");
-        watcher.unobserve(target);
+    for (const entry of entries) {
+      if (isInView(entry)) {
+        entry.target.classList.add("in");
+        entry.target.classList.remove("waits");
+        watcher.unobserve(entry.target);
       }
     }
   }, IN_VIEW);
   document.documentElement.classList.add("plays");
-  for (const picture of $$(".pic:not(.in), .term")) {
+  for (const picture of $$(".pic, .term")) {
     watcher.observe(picture);
   }
   // Another answer to the agent's question: its pictures play again, and the lines don't wait for the question. The library has no question.
@@ -98,7 +100,7 @@ function startDemo({ reduced, signal }: Stage) {
     { signal }
   );
   const watcher = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) {
+    if (isInView(entry)) {
       demo.classList.add("in", "auto");
       watcher.disconnect();
     }

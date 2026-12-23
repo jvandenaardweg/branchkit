@@ -180,14 +180,15 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (prefers-reduced-motion: no-preference) {
   /* Before it plays, a picture is complete, in gray. */
   .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
-  .plays .pic:not(.in) .lit { color: var(--wire); } .plays .pic:not(.in) .wake, .plays .term:not(.in) li { opacity: .35; }
+  .plays .pic:not(.in) .lit { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .35; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
   .plays .pic:not(.in) .move { transform: var(--from); stroke-width: var(--stroke); } .plays .pic:not(.in) .gone { opacity: 1; }
   .pic.in :is(.d, .f, .lit, .wake, .move, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
   .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
   .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
   .pic.in .lit { animation-name: lit; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
   .pic.in .move { animation-name: move; animation-duration: .7s; animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
-  .term.in li { animation: wake .4s calc(.3s + var(--i, 0) * .25s) both; }
+  @media (scripting: enabled) { .pic.in.waits * { animation-play-state: paused !important; } }
+  .term.in li { animation: row .4s calc(.3s + var(--i, 0) * .25s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
   /* The terminal waits with only its cursor. The cursor lies on the letter that comes next. */
   .plays .demo:not(.in) .shot :is(.out, .cmd ~ .cmd) { visibility: hidden; }
@@ -207,6 +208,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes fade { from { opacity: 0; } }
 @keyframes gone { from { opacity: 1; } }
 @keyframes wake { from { opacity: .35; } }
+@keyframes row { from { opacity: .35; filter: grayscale(1); } }
 @keyframes lit { from { color: var(--wire); } }
 @keyframes move { from { transform: var(--from); stroke-width: var(--stroke); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
