@@ -270,7 +270,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
   .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
   .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .panel { margin: -1px 0 0; } .beside .term { padding-inline: 30px; }
-  .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
+  .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { height: 100%; border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
 @media (min-width: 761px) { .install wbr { display: none; } }
@@ -289,7 +289,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 }
 @media (min-width: 641px) and (max-width: 760px) { .card h3 { font-size: 16px; } }
 @media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
-@media (max-width: 640px) { .card { display: block; } .card .pic { border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card h3 { font-size: 24px; } .steps .card p { margin-top: 8px; font-size: 17px; } }
+@media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card h3 { font-size: 24px; } .steps .card p { margin-top: 8px; font-size: 17px; } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
