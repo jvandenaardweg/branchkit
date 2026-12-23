@@ -14,9 +14,14 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
-import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
-import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/checkout";
-import { fetchOrigin, type FetchOriginResult, getBranchForPath } from "@branchkit/node/git";
+import { worktreeDbAt, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/checkout";
+import {
+  fetchOrigin,
+  type FetchOriginResult,
+  getBranchForPath,
+  parsePorcelainWorktrees,
+  type PorcelainWorktree,
+} from "@branchkit/node/git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
@@ -128,25 +133,12 @@ export async function confirmOrAbort(deps: CommandDeps, prompt: string, yes: boo
   return false;
 }
 
-/** One `git worktree list --porcelain` entry; `branch` is null for a detached HEAD. */
-export interface WorktreeRecord {
-  branch: string | null;
-  path: string;
-}
+/** `branch` is null for a detached HEAD. */
+export type WorktreeRecord = Pick<PorcelainWorktree, "branch" | "path">;
 
 /** Parsed `git worktree list --porcelain` entries (incl. prunable ones — a gone dir still has a record). */
 export async function worktreeRecords(deps: CommandDeps, repo: string): Promise<WorktreeRecord[]> {
-  const stdout = await deps.git(["-C", repo, "worktree", "list", "--porcelain"]);
-  const records: WorktreeRecord[] = [];
-  for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.trim();
-    if (line.startsWith("worktree ")) {
-      records.push({ branch: null, path: resolve(line.slice("worktree ".length)) });
-    } else if (line.startsWith("branch ") && records.length > 0) {
-      records[records.length - 1].branch = line.slice("branch ".length).replace("refs/heads/", "");
-    }
-  }
-  return records;
+  return parsePorcelainWorktrees(await deps.git(["-C", repo, "worktree", "list", "--porcelain"]));
 }
 
 /**
@@ -224,16 +216,14 @@ export async function worktreeTarget(
 /**
  * The worktree's database — the one linked to it (so a renamed branch keeps its
  * database), else the name its branch derives — and the link to record on it, exactly
- * as the standalone CLI resolves it (core's matchWorktreeDb). `override` is `--branch`.
+ * as the app resolves it. `override` is `--branch`.
  */
-export async function resolveTargetDb(
+export function resolveTargetDb(
   deps: CommandDeps,
   cli: CliContext,
   worktree: string,
   branch: string,
   override?: string
 ): Promise<{ dbName: string; link: WorktreeLink | null }> {
-  const [state, dbs] = await Promise.all([deps.linkState(worktree), listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming)]);
-  const { dbName, link } = linkedDbFor(state, dbs, branch, cli.entry.naming, override);
-  return { dbName, link };
+  return worktreeDbAt(cli.ctx, worktree, branch, { override, readState: deps.linkState });
 }

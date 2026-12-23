@@ -1,11 +1,12 @@
 /**
  * `branchkit tree` as text: the databases as a tree, each with its state.
  */
+import { formatSize } from "@branchkit/core/format-size";
 import { migrationPillLabel, snapshotDriftStatus, type StatusTone } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
-import { formatAge, formatSize, plural, shorten, tilde } from "./text";
+import { formatAge, plural, shorten, tilde } from "./text";
 import { type Paint, painter, textWidth } from "./text-width";
 
 type Style = Parameters<Paint>[0];

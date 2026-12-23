@@ -1,10 +1,11 @@
 /**
  * The panel of the interactive view with everything about the selected row.
  */
+import { formatSize } from "@branchkit/core/format-size";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
 import type { EnvState } from "../env-state";
-import { formatAge, formatSize, tilde } from "../output/text";
+import { formatAge, tilde } from "../output/text";
 import { snapshotSync } from "../output/tree-lines";
 import { checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
 

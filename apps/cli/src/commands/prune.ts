@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 
 import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import { messageOf } from "@branchkit/core/errors";
+import { formatSize } from "@branchkit/core/format-size";
 import { skipMessage, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
@@ -23,7 +24,7 @@ import { databaseSizeBytes } from "@branchkit/node/pg-client";
 import { listBackends } from "../connections";
 import { type CliContext, withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
-import { escaped, formatAge, formatSize, plural, tilde } from "../output/text";
+import { escaped, formatAge, plural, tilde } from "../output/text";
 import { table } from "../output/text-width";
 
 /** A database to drop, as it is shown and as `--json` has it. */

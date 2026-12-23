@@ -7,14 +7,6 @@ import { painter, takeEnd, takeStart, textWidth } from "./text-width";
 export const tilde = (path: string, home: string): string =>
   path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
-const UNITS = ["B", "KB", "MB", "GB", "TB"];
-
-export function formatSize(bytes: number): string {
-  const exponent = bytes > 0 ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1) : 0;
-  const value = bytes / 1024 ** exponent;
-  return `${value.toFixed(value >= 100 || exponent === 0 ? 0 : 1)} ${UNITS[exponent]}`;
-}
-
 export function formatAge(iso: string, now: number): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
   if (Number.isNaN(minutes)) {

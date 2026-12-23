@@ -14,11 +14,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type Checkout,
   findBranchDb,
-  linkedDbFor,
   listedWorktreeDb,
   readCheckout,
   settleCheckout,
   usedDb,
+  worktreeDbAt,
   worktreeLinkState,
 } from "./checkout";
 import {
@@ -352,12 +352,12 @@ describe("the desktop app's lookups", () => {
     expect(await listLocalBranches(join(dir, "nope"))).toBeUndefined();
   });
 
-  it("linkedDbFor records the link, but not for an explicit branch override", async () => {
+  it("worktreeDbAt gives the link to record, but not for an explicit branch override", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    const state = await worktreeLinkState(wt);
-    expect(linkedDbFor(state, [], "feat", NAMING).link).toMatchObject({ worktreeBranch: "feat" });
-    expect(linkedDbFor(state, [], "feat", NAMING, "other")).toMatchObject({ dbName: "app_dev_other", link: null });
+    const project = { connector: catalog([]), naming: NAMING };
+    expect(await worktreeDbAt(project, wt, "feat")).toMatchObject({ dbName: "app_dev_feat", link: { worktreeBranch: "feat" } });
+    expect(await worktreeDbAt(project, wt, "feat", { override: "other" })).toEqual({ dbName: "app_dev_other", link: null });
   });
 
   it("listedWorktreeDb returns null for a detached worktree while nothing is linked", async () => {

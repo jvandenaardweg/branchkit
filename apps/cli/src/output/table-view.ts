@@ -1,8 +1,10 @@
 /**
  * The same databases as the table of the interactive view.
  */
+import { formatSize } from "@branchkit/core/format-size";
+
 import { rowLabel, type TreeDb } from "../project-tree";
-import { formatAge, formatSize, shorten, tilde } from "./text";
+import { formatAge, shorten, tilde } from "./text";
 import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 

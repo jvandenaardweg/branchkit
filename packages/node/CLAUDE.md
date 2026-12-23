@@ -19,7 +19,7 @@ runtime dependency; this package is where pg-composing infra lives.
   by the CLI and the app's promote path so the origin-aware promote guard sees
   identical state everywhere. It never fetches itself; freshness comes from the
   per-project opt-in background fetch, the app's Fetch now action, or the CLI's
-  explicit `--fetch` — all via `fetchOrigin`.
+  explicit `--fetch` — all via `fetchOrigin`. `promoteRequest` puts it into what the guard gets, for all three.
 - `pg-client.ts` — node-postgres `PgConnector` implementations (`createConnector`, `createPooledConnector`,
   catalog queries, connection testing); owns `TestConnectionResult`.
 - `pg-tool-runner.ts` — `pg_dump | pg_restore` runner over bundled binaries
@@ -54,7 +54,7 @@ runtime dependency; this package is where pg-composing infra lives.
 - `checkout.ts` — which database a checkout uses, decided here for both CLIs and the app: `own`, the `base` it chose,
   `undecided`, or `primary` (the primary checkout, whose branch has none of its own). `settleCheckout` for a command that
   acts on it (it records what ties the database to the checkout), `readCheckout` for one that only looks, `judgeCheckout`
-  with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `linkedDbFor` and `listedWorktreeDb` are
+  with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
   the app's. Don't work this out from a branch, a token or a file anywhere else.
 - `worktree-link.ts` — the only module that reads and writes what Branchkit keeps in git: the token file, the choice for
   the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `liveWorktreeTokens`

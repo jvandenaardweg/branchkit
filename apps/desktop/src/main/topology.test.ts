@@ -759,3 +759,35 @@ describe("buildTopology edge branches", () => {
     expect(byBranch.get("feature-foo")).toEqual(["feature/foo"]);
   });
 });
+
+describe("while the primary checkout is on a branch with a database of its own", () => {
+  const row = (name: string, comment: Record<string, string> | null = null): CatalogDb => ({
+    actualCollversion: null,
+    comment: comment && JSON.stringify(comment),
+    connections: 0,
+    name,
+    recordedCollversion: null,
+    sizeBytes: 1,
+  });
+  const databases = [row("app_dev"), row("app_snap"), row("app_dev_wt_feature")];
+  // Its files are that branch's: they have m2, which is not on the main branch.
+  const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
+  const statesOf = async (token: string | null, asked: string[] = []): Promise<string[]> => {
+    const worktrees = WORKTREES.map((wt) => ({ ...wt, token: wt.isMain ? token : null }));
+    const getMainBranch = (path: string) => {
+      asked.push(path);
+      return Promise.resolve({ migrations: ["m1"], name: "main" });
+    };
+    return (await buildTopology(deps({ adapter, databases, getMainBranch, worktrees }))).worktrees.map((wt) => wt.migrations.state);
+  };
+
+  it("goes by the main branch, as the promote guard does", async () => {
+    expect(await statesOf("br_a")).toEqual(["ahead"]);
+  });
+
+  it("goes by the checkout's files otherwise, without asking git", async () => {
+    const asked: string[] = [];
+    expect(await statesOf(null, asked)).toEqual(["in_sync"]);
+    expect(asked).toEqual([]);
+  });
+});

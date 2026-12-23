@@ -3,26 +3,12 @@
  * the command and the interactive view alike, which show the plan in their own way and ask.
  */
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { assertBaseCanBeBackup, assertPromoteSafe, type PromoteRequest, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
-import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
+import { assertBaseCanBeBackup, assertPromoteSafe, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
+import { promoteRequest } from "@branchkit/node/origin-migrations";
 
 import type { CliContext } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { assertStillOn } from "./branch-db";
-
-/** The promote of `source`, the database of the worktree at `worktreePath`, with what its guard needs to judge it. */
-async function promoteRequest(context: CliContext, source: string, worktreePath: string): Promise<PromoteRequest> {
-  const { mainWorktreeRoot } = context;
-  const origin = await resolveOriginMigrations(context.ctx.migrations, mainWorktreeRoot);
-  return {
-    defaultBranch: origin.defaultBranch,
-    mainBranch: origin.mainBranch,
-    mainWorktreePath: mainWorktreeRoot,
-    originMigrations: origin.migrations,
-    source,
-    worktreePath,
-  };
-}
 
 /** A promote the guard allows, and what to show before asking for it. */
 export interface PromotePlan {
@@ -44,8 +30,8 @@ export async function planPromote(
   worktreePath: string,
   opts: { signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
-  const { ctx, naming } = context;
-  await assertPromoteSafe(ctx, await promoteRequest(context, source, worktreePath));
+  const { ctx, mainWorktreeRoot, naming } = context;
+  await assertPromoteSafe(ctx, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }));
   await assertBaseCanBeBackup(ctx, "promote");
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
@@ -67,7 +53,7 @@ export async function planPromote(
  * snapshot would keep the old data, unnoticed. A second one does.
  */
 export async function promoteBranchDb(context: CliContext, source: string, worktreePath: string): Promise<string | null> {
-  const { ctx } = context;
+  const { ctx, mainWorktreeRoot } = context;
   await assertStillOn(context, worktreePath, source);
   const hold = (): void =>
     ctx.onEvent({
@@ -81,7 +67,8 @@ export async function promoteBranchDb(context: CliContext, source: string, workt
     ctx.onEvent(event);
   };
   try {
-    return await promoteWorktreeDb({ ...ctx, onEvent }, await promoteRequest(context, source, worktreePath));
+    const request = await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath });
+    return await promoteWorktreeDb({ ...ctx, onEvent }, request);
   } finally {
     process.off("SIGINT", hold).off("SIGTERM", hold);
   }

@@ -201,27 +201,26 @@ export async function worktreeLinkState(worktreePath: string): Promise<WorktreeL
 }
 
 /**
- * The database `matchWorktreeDb` picks for a worktree on `branch` (`override`: an explicit
- * `--branch`, which names the database directly and records no link), and the link to
- * record on it.
+ * The database `matchWorktreeDb` picks for the worktree at `worktreePath` on `branch`, by what the server and git say now
+ * (`override`: an explicit `--branch`, which names the database directly and records no link), and the link to record on
+ * it. `readState` is injectable for tests.
  */
-export function linkedDbFor(
-  state: WorktreeLinkState,
-  dbs: readonly DbWithMeta[],
+export async function worktreeDbAt(
+  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  worktreePath: string,
   branch: string,
-  naming: NamingConfig,
-  override?: string
-): { dbName: string; link: WorktreeLink | null; match: WorktreeDbMatch } {
-  const { context, identity } = state;
-  const match = matchWorktreeDb({ ...identity, branch }, dbs, context, naming, override);
+  { override, readState = worktreeLinkState }: { override?: string; readState?: (path: string) => Promise<WorktreeLinkState> } = {}
+): Promise<{ dbName: string; link: WorktreeLink | null }> {
+  const [{ context, identity }, dbs] = await Promise.all([readState(worktreePath), listWorktreeDbsWithMeta(connector, naming)]);
+  const { dbName } = matchWorktreeDb({ ...identity, branch }, dbs, context, naming, override);
   const link =
     identity.token === null || override !== undefined
       ? null
       : worktreeLinkFor(
           { ...identity, branch, token: identity.token },
-          context.localBranches && ownBranchId(branch, context.localBranches, dbs, match.dbName)
+          context.localBranches && ownBranchId(branch, context.localBranches, dbs, dbName)
         );
-  return { dbName: match.dbName, link, match };
+  return { dbName, link };
 }
 
 /**

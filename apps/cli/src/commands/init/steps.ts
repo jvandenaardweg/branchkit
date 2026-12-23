@@ -5,11 +5,12 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
+import { formatSize } from "@branchkit/core/format-size";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl } from "../../context";
-import { formatSize, plural, tilde } from "../../output/text";
+import { plural, tilde } from "../../output/text";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
 import { injectionProblem } from "../../settings";
 import { isEnter, type Terminal } from "../../terminal";

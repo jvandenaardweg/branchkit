@@ -1,3 +1,6 @@
+import type { MigrationAdapter } from "./adapters/adapter";
+import type { PgConnector } from "./pg-ports";
+
 export type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
 
 export interface MigrationAssessment {
@@ -154,4 +157,49 @@ export function assessMigrationStatus({
     promotable: blocker === null,
     state: blocker?.reason ?? "in_sync",
   };
+}
+
+/** What the migrations of a worktree's database are judged by. Best effort: what isn't known is left out. */
+export interface MigrationReference {
+  /**
+   * What is committed on the main branch, when the primary checkout has a branch with a database of its own checked
+   * out: its files are that branch's then. Null or absent when they are what the base goes by.
+   */
+  mainBranch?: { migrations: string[]; name: string } | null;
+  /** What is on the primary checkout's disk, for a caller that has read it: the same for every worktree. */
+  mainOnDisk?: string[];
+  mainWorktreePath: string | null;
+  /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
+  originMigrations?: string[] | null;
+}
+
+/**
+ * Read what is applied in `database` (null: there is none) and what is on disk in its worktree, and judge that: for the
+ * promote guard and for everything that shows whether a promote is safe, so that these can't differ. `unknown` when the
+ * applied migrations can't be read.
+ */
+export async function readMigrationStatus(
+  { connector, migrations }: { connector: PgConnector; migrations: MigrationAdapter },
+  database: string | null,
+  worktreePath: string,
+  { mainBranch, mainOnDisk, mainWorktreePath, originMigrations }: MigrationReference
+): Promise<MigrationAssessment> {
+  const journalDirs = mainWorktreePath === null ? [worktreePath] : [worktreePath, mainWorktreePath];
+  const [applied, main, worktreeOnDisk] = await Promise.all([
+    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs),
+    mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
+    migrations.listOnDiskMigrations(worktreePath),
+  ]);
+  return assessMigrationStatus({
+    applied,
+    dbExists: applied !== null,
+    mainOnDisk: main,
+    originMigrations: originMigrations ?? undefined,
+    worktreeOnDisk,
+  });
+}
+
+/** How many migrations the snapshot has that base lacks (`ahead`), and the other way around (`behind`). */
+export function snapshotDrift(baseApplied: string[], snapshotApplied: string[]): { ahead: number; behind: number } {
+  return { ahead: missingFrom(baseApplied, snapshotApplied).length, behind: missingFrom(snapshotApplied, baseApplied).length };
 }

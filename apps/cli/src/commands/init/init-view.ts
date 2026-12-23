@@ -4,9 +4,11 @@
  */
 import { stripVTControlCharacters } from "node:util";
 
+import { formatSize } from "@branchkit/core/format-size";
+
 import type { ConnectionCandidate } from "../../context";
 import { fieldText } from "../../field";
-import { formatSize, keyLine, plural, wrap } from "../../output/text";
+import { keyLine, plural, wrap } from "../../output/text";
 import { padEnd, painter, textWidth } from "../../output/text-width";
 import type { ToolsIssue } from "../../pg-tools";
 

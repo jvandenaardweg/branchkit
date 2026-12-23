@@ -37,6 +37,20 @@ export async function resolveOriginMigrations(adapter: MigrationAdapter, mainWor
   return { ...origin, mainBranch };
 }
 
+/**
+ * The promote of `source`, the database of the worktree at `worktreePath`, with all that its guard needs to judge it: for
+ * both CLIs and the app, so that none of them can leave something out. `resolve` is injectable for tests.
+ */
+export async function promoteRequest(
+  adapter: MigrationAdapter,
+  mainWorktreePath: string,
+  { source, worktreePath }: Pick<PromoteRequest, "source" | "worktreePath">,
+  resolve: typeof resolveOriginMigrations = resolveOriginMigrations
+): Promise<PromoteRequest> {
+  const { defaultBranch, mainBranch, migrations } = await resolve(adapter, mainWorktreePath);
+  return { defaultBranch, mainBranch, mainWorktreePath, originMigrations: migrations, source, worktreePath };
+}
+
 async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations> {
   const [defaultBranch, lastFetchedAt] = await Promise.all([defaultBranchRef(mainWorktreePath), lastFetchAt(mainWorktreePath)]);
   if (!defaultBranch) {
@@ -50,7 +64,7 @@ async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string
  * The migrations committed on the main branch, once the primary checkout is on another one that has a database of its
  * own; undefined while its files are what the base goes by. One that can't be read has none, so nothing counts as merged.
  */
-async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations["mainBranch"]> {
+export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations["mainBranch"]> {
   const identity = await readWorktreeIdentity(mainWorktreePath).catch(() => null);
   if (identity === null || identity.token === null) {
     return undefined;

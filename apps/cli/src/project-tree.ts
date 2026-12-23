@@ -10,7 +10,7 @@ import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { assignWorktreeDbs, linkContextOf } from "@branchkit/core/worktree-link";
-import { assessMigrationStatus, missingFrom } from "@branchkit/core/worktree-migrations";
+import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import { type CheckpointInfo, type DbMeta, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { type Checkout, type CheckoutCatalog, judgeCheckout } from "@branchkit/node/checkout";
@@ -261,33 +261,26 @@ export const listedDb = (checkout: Checkout | null, { baseDbName }: NamingConfig
 export const onSharedBase = (worktrees: LinkedWorktreeInfo[]): Set<string> =>
   new Set(worktrees.filter(({ choseBase }) => choseBase).map(({ path }) => path));
 
-/** Fill in each worktree database's migration state, judged exactly as the desktop app judges it. */
+/** Fill in each worktree database's migration state, judged exactly as a promote judges it. */
 export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
-  const { connector, migrations } = context.ctx;
-  if (!migrations.guardsPromote) {
+  const { ctx, mainWorktreeRoot } = context;
+  if (!ctx.migrations.guardsPromote) {
     return;
   }
-  const [inMainFolder, origin] = await Promise.all([
-    migrations.listOnDiskMigrations(context.mainWorktreeRoot),
-    resolveOriginMigrations(migrations, context.mainWorktreeRoot),
+  const [mainOnDisk, { mainBranch: main, migrations: originMigrations }] = await Promise.all([
+    ctx.migrations.listOnDiskMigrations(mainWorktreeRoot),
+    resolveOriginMigrations(ctx.migrations, mainWorktreeRoot),
   ]);
-  const mainOnDisk = origin.mainBranch?.migrations ?? inMainFolder;
+  const reference: MigrationReference = { mainBranch: main, mainOnDisk, mainWorktreePath: mainWorktreeRoot, originMigrations };
   await Promise.all(
     dbs.map(async (db) => {
       if (db.role !== "branch" || db.path === null) {
         return;
       }
-      const [applied, worktreeOnDisk] = await Promise.all([
-        migrations.listAppliedMigrations(connector, db.name, [db.path, context.mainWorktreeRoot]),
-        migrations.listOnDiskMigrations(db.path),
-      ]);
+      const assessment = await readMigrationStatus(ctx, db.name, db.path, reference);
       // Unreadable history: say nothing rather than guess.
-      if (applied !== null) {
-        const originMigrations = origin.migrations ?? undefined;
-        db.migrations = {
-          ...assessMigrationStatus({ applied, dbExists: true, mainOnDisk, originMigrations, worktreeOnDisk }),
-          guarded: true,
-        };
+      if (assessment.state !== "unknown") {
+        db.migrations = { ...assessment, guarded: true };
       }
     })
   );
@@ -306,7 +299,7 @@ async function assessSnapshot(context: CliContext, dbs: TreeDb[]): Promise<void>
     migrations.listAppliedMigrations(connector, snapshot.name, journal),
   ]);
   if (base !== null && applied !== null) {
-    snapshot.snapshotDrift = { ahead: missingFrom(base, applied).length, behind: missingFrom(applied, base).length };
+    snapshot.snapshotDrift = snapshotDrift(base, applied);
   }
 }
 

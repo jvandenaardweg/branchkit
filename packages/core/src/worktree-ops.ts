@@ -22,7 +22,7 @@ import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClien
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
 import { hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
-import { assessMigrationStatus, firstPromoteBlocker, missingFrom } from "./worktree-migrations";
+import { firstPromoteBlocker, type MigrationReference, missingFrom, readMigrationStatus } from "./worktree-migrations";
 import {
   assertNamingSafe,
   assertSafeIdentifier,
@@ -961,17 +961,10 @@ async function replaceBaseAndSnapshot(
 }
 
 /** What to promote, and what its migrations are judged against. Origin state is resolved by callers (core has no git access). */
-export interface PromoteRequest {
+export interface PromoteRequest extends Omit<MigrationReference, "mainOnDisk"> {
   /** Origin's default branch (e.g. "origin/main"), for refusal copy. */
   defaultBranch?: string | null;
-  /**
-   * What is committed on the main branch, when the primary checkout has a branch with a database of its own checked
-   * out: its files are that branch's then. Null or absent when they are what the base goes by.
-   */
-  mainBranch?: { migrations: string[]; name: string } | null;
   mainWorktreePath: string;
-  /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
-  originMigrations?: string[] | null;
   /** The worktree database to promote. */
   source: string;
   /** The worktree it belongs to. */
@@ -986,14 +979,11 @@ export interface PromoteRequest {
  * Exported for callers that want the refusal before they ask for a confirmation.
  * `copy` is the copy of the source to judge in its place, once there is one.
  */
-export async function assertPromoteSafe(
-  ctx: WorktreeOpsContext,
-  { defaultBranch, mainBranch, mainWorktreePath, originMigrations, source, worktreePath }: PromoteRequest,
-  copy: string = source
-): Promise<void> {
+export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: PromoteRequest, copy: string = request.source): Promise<void> {
   if (!ctx.migrations.guardsPromote) {
     return;
   }
+  const { defaultBranch, mainBranch, mainWorktreePath, source, worktreePath } = request;
 
   // An unreadable migrations source lists as [] — indistinguishable from "no
   // migrations" — so without this check a misconfigured path would assess in_sync.
@@ -1003,24 +993,13 @@ export async function assertPromoteSafe(
     );
   }
 
-  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, copy, [worktreePath, mainWorktreePath]);
-  if (applied === null) {
+  const assessment = await readMigrationStatus(ctx, copy, worktreePath, request);
+  if (assessment.state === "unknown") {
     throw new RefusalError(
       `refusing to promote: could not read applied migrations from "${source}" — apply migrations in this worktree first`
     );
   }
 
-  const [mainOnDisk, worktreeOnDisk] = await Promise.all([
-    mainBranch?.migrations ?? ctx.migrations.listOnDiskMigrations(mainWorktreePath),
-    ctx.migrations.listOnDiskMigrations(worktreePath),
-  ]);
-  const assessment = assessMigrationStatus({
-    applied,
-    dbExists: true,
-    mainOnDisk,
-    originMigrations: originMigrations ?? undefined,
-    worktreeOnDisk,
-  });
   const originName = defaultBranch ?? "origin";
   const main = mainBranch ? `the branch ${mainBranch.name}` : `main checkout (${mainWorktreePath})`;
 

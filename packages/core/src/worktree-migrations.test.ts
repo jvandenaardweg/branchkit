@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "./worktree-migrations";
+import { NoneAdapter } from "./adapters/none";
+import { FakePg } from "./testing/fake-pg";
+import {
+  assessMigrationStatus,
+  basePendingMigrations,
+  mainCheckoutDrift,
+  missingFrom,
+  readMigrationStatus,
+  snapshotDrift,
+} from "./worktree-migrations";
 
 describe("basePendingMigrations", () => {
   it("returns default-branch migrations not yet applied in base", () => {
@@ -212,4 +221,42 @@ describe("mainCheckoutDrift", () => {
   it("is empty in both directions when the checkout matches origin", () => {
     expect(mainCheckoutDrift(["m1"], ["m1"])).toEqual({ localOnly: [], originOnly: [] });
   });
+});
+
+describe("readMigrationStatus", () => {
+  const onDisk: Record<string, string[]> = { "/main": ["m1", "m2"], "/wt": ["m1", "m2"] };
+  const read: Array<[string, readonly string[] | undefined]> = [];
+  const migrations = Object.assign(new NoneAdapter(), {
+    listAppliedMigrations: (_connector: unknown, database: string, dirs?: readonly string[]) => {
+      read.push([database, dirs]);
+      return Promise.resolve(["m1", "m2"]);
+    },
+    listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
+  });
+  const ports = { connector: new FakePg(), migrations };
+
+  it("judges a worktree's database by the main checkout and origin", async () => {
+    expect(await readMigrationStatus(ports, "db", "/wt", { mainWorktreePath: "/main" })).toMatchObject({ state: "in_sync" });
+    expect(read.pop()).toEqual(["db", ["/wt", "/main"]]);
+    const origin = { mainWorktreePath: "/main", originMigrations: ["m1", "m2", "m3"] };
+    expect(await readMigrationStatus(ports, "db", "/wt", origin)).toMatchObject({ behindOrigin: ["m3"], state: "behind_origin" });
+  });
+
+  it("goes by the main branch instead of the main checkout's files, when that is given", async () => {
+    const reference = { mainBranch: { migrations: ["m1"], name: "main" }, mainOnDisk: ["m1", "m2"], mainWorktreePath: "/main" };
+    expect(await readMigrationStatus(ports, "db", "/wt", reference)).toMatchObject({ ahead: ["m2"], state: "ahead" });
+    expect(await readMigrationStatus(ports, "db", "/wt", { ...reference, mainBranch: null })).toMatchObject({ state: "in_sync" });
+  });
+
+  it("knows nothing without a database, and has nothing to go by without a main checkout", async () => {
+    read.length = 0;
+    expect(await readMigrationStatus(ports, null, "/wt", { mainWorktreePath: "/main" })).toMatchObject({ state: "unknown" });
+    expect(read).toEqual([]);
+    expect(await readMigrationStatus(ports, "db", "/wt", { mainWorktreePath: null })).toMatchObject({ ahead: ["m1", "m2"] });
+    expect(read).toEqual([["db", ["/wt"]]]);
+  });
+});
+
+it("counts how far the snapshot is from base, each way", () => {
+  expect(snapshotDrift(["m1", "m2", "m3"], ["m1", "x"])).toEqual({ ahead: 1, behind: 2 });
 });

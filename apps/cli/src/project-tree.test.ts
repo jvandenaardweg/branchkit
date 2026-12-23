@@ -6,7 +6,7 @@ import type { DbMeta } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
 
 import { tableView } from "./output/table-view";
-import { formatAge, formatSize } from "./output/text";
+import { formatAge } from "./output/text";
 import { type RenderOptions, renderTree } from "./output/tree-lines";
 import { buildTree, type TreeDb, type TreeInput, worktreeUses } from "./project-tree";
 
@@ -346,13 +346,6 @@ describe("renderTree", () => {
 });
 
 describe("formatting", () => {
-  it.each([
-    [0, "0 B"],
-    [7_800_000, "7.4 MB"],
-    [412 * MB, "412 MB"],
-    [3.7 * 1024 * MB, "3.7 GB"],
-  ])("size %d → %s", (bytes, text) => expect(formatSize(bytes)).toBe(text));
-
   it.each([
     [0, "just now"],
     [59, "59m ago"],
