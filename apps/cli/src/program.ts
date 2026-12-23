@@ -250,13 +250,13 @@ export function buildProgram(io: Io): Command {
     .action(run((cmds, globals) => cmds.runRm(globals, io)));
 
   program
-    .command("cleanup")
+    .command("prune")
     .argument("[database...]", "only these, by the names it lists")
     .description("list the branch databases whose worktree is gone, and drop them with their checkpoints after a yes (destructive)")
     .option("--dry-run", "only list them")
     .action(
       run<[string[], { dryRun?: boolean }]>(async (_cmds, globals, databases, opts) => {
-        await (await import("./cleanup")).runCleanup(globals, io, databases, opts);
+        await (await import("./prune")).runPrune(globals, io, databases, opts);
       })
     );
 

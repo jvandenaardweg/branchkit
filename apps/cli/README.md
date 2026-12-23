@@ -44,7 +44,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `cleanup [database…]` | List the branch databases whose worktree is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
+| `prune [database…]` | List the branch databases whose worktree is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `update` | Install the newest Branchkit and show what changed. | no |
@@ -340,7 +340,7 @@ This REPLACES shop_development with a copy of shop_dev_feature_coupons and disco
 - The `Data` line names the tables whose rows were not counted, and every column that only the base
   has, because its values go too.
 
-**`cleanup` drops what removed worktrees left behind.** Run it in any checkout of the repo. It shows each
+**`prune` drops what removed worktrees left behind.** Run it in any checkout of the repo. It shows each
 database with its size, age, branch, old folder and checkpoints, and asks once for all of them:
 
 ```text
@@ -362,7 +362,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   the main checkout is on now.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
   After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
-- Name databases to drop only those: `branchkit cleanup shop_dev_old_search`.
+- Name databases to drop only those: `branchkit prune shop_dev_old_search`.
 - After a worktree's folder is deleted by hand, git still has a record of it: run `git worktree prune` first.
   If you moved the folder instead, `git worktree repair` in it brings the worktree back.
 - A fork of a dropped database is a full copy, so it stays.
@@ -497,7 +497,7 @@ with one line on stderr. That happens on a terminal only: scripts, agents, `--js
 
 ### Uninstall
 
-Drop what Branchkit made first: `branchkit rm` in each worktree, then `branchkit cleanup`, and what
+Drop what Branchkit made first: `branchkit rm` in each worktree, then `branchkit prune`, and what
 that leaves alone from the interactive view. Then, with your own names, remove the snapshot and the files:
 
 ```bash

@@ -147,7 +147,7 @@ export function progress(io: Io): OnEvent {
 /**
  * This invocation's worktree database. What makes it this worktree's is recorded on it at once. After a branch
  * rename: when the old name is used for another branch, it could no longer be told from a switch. When the worktree
- * goes on with what a removed one on its branch left: `cleanup` would still take that for a leftover.
+ * goes on with what a removed one on its branch left: `prune` would still take that for a leftover.
  */
 export async function resolveOwnDb(context: CliContext): Promise<WorktreeDbMatch> {
   const { link, match } = await resolveWorktreeDb({
