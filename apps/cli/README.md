@@ -200,11 +200,13 @@ This REPLACES shop_development with a copy of shop_dev_coupons and disconnects i
   `branchkit` and press `r`; `d` drops it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. A copy that fails
   changes nothing. Then the base's clients are disconnected while it is backed up and replaced, so
-  what they write while the copy is made is in the backup only.
+  what they write while the copy is made is in the backup only. Once the base is being replaced, `ctrl+c`
+  first waits for the snapshot to match it; pressing it again quits at once.
 - This worktree keeps its database, and the snapshot is rebuilt, so the next `new` starts from the
   new base. Other branch databases stay as they are.
 - Rows are matched by primary key. A table without one, or with over 500,000 rows, is listed as
-  different but not counted, and columns are compared by name, not by type.
+  different but not counted, and columns are compared by name, not by type. The `Data` line names
+  those tables, and every column that only the base has, because its values go too.
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one. Exit

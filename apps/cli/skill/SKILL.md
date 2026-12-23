@@ -63,8 +63,9 @@ this worktree's database. It is not a merge: rows only the base has are gone fro
 1. **Merge the code first** — it refuses (exit 2) while a migration of this database is not in
    the main checkout. The message names the migration and the fix; `--yes` does not skip this.
 2. **Look** — `branchkit promote` without `--yes` changes nothing off a terminal: it prints what
-   differs and how many base rows will be lost on stderr, and exits 2.
-3. **Ask** — tell the user those numbers, any table it could not count, and that every app on the base is disconnected.
+   differs and what the base loses on stderr, and exits 2.
+3. **Ask** — tell the user how many base rows and which base columns will be lost, any table it could not
+   count, and that every app on the base is disconnected.
 4. **Promote** — on a yes, `branchkit promote --yes --json`. Tell the user the name of the
    `backup` it returns: the old base. They go back to it by selecting it in `branchkit` and
    pressing `r`.
