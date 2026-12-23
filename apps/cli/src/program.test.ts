@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Command } from "commander";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildProgram, nearestVerb, runCli } from "./program";
 
@@ -58,6 +58,15 @@ describe("--json", () => {
     const { result } = await failure("new", "coupons", "--json");
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { refused: true } });
+  });
+
+  it("asks nothing, also on a terminal", async () => {
+    const out: string[] = [];
+    const asked = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("asked"));
+    const terminal = { ...io, choose: asked, confirm: asked, interactive: true, out: (line: string) => out.push(line) };
+    expect(await runCli(["feedback", "diff is slow", "--json"], terminal)).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ body: expect.stringContaining("diff is slow") });
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("is not for the command that `run` starts", async () => {

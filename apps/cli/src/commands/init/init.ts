@@ -103,7 +103,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   let agents: AgentSetup | null = null;
   let left: string | null = null;
   let moved: Moved | null = null;
-  const guided = Boolean(io.interactive && !globals.json && !globals.yes);
+  const guided = Boolean(io.interactive && !globals.yes);
   if (guided) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
     if (done.outcome !== "saved") {

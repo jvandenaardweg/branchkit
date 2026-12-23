@@ -446,7 +446,7 @@ export function buildProgram(io: Io): Command {
       if (program.args.length > 0) {
         unknownVerb(program.args[0]);
       }
-      if (io.interactive && !globals.json) {
+      if (io.interactive) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
         const init = await import("./commands/init/init");
         const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
@@ -484,7 +484,7 @@ const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "feedback", "run"
 
 /** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
 async function noticeUpdate(program: Command, io: Io): Promise<void> {
-  if (!io.interactive || program.opts<Globals>().json || WITHOUT_NOTICE.has(program.args[0])) {
+  if (!io.interactive || WITHOUT_NOTICE.has(program.args[0])) {
     return;
   }
   try {
@@ -496,6 +496,9 @@ async function noticeUpdate(program: Command, io: Io): Promise<void> {
     // The command has succeeded: nothing about an update may turn that into a failure.
   }
 }
+
+const refuseToAsk = (): Promise<never> =>
+  Promise.reject(new RefusalError("refusing to proceed without confirmation, which --json does not ask for: pass --yes"));
 
 /** Whether `argv` asks for JSON, also when the rest of it makes no sense. What comes after `--` is for the command that `run` starts. */
 function wantsJson(argv: string[]): boolean {
@@ -511,8 +514,8 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
   let hasResult = false;
   const io: Io = {
     ...given,
-    // The reader of JSON is a program, also when that runs in a terminal.
-    loading: wantsJson(argv) ? undefined : given.loading,
+    // The reader of JSON is a program, also when that runs in a terminal: nothing moves there, and nobody is asked.
+    ...(wantsJson(argv) && { choose: undefined, confirm: refuseToAsk, interactive: false, loading: undefined }),
     out(line) {
       hasResult = true;
       given.out(line);

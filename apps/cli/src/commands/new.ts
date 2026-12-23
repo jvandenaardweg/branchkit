@@ -34,10 +34,9 @@ async function branchDbName(context: CliContext, branch: string, own: string | n
 }
 
 /** After the first `new` of a branch in the primary checkout: have git change the env file as well on the next switch. */
-async function offerHook({ mainWorktreeRoot }: CliContext, globals: Globals, io: Io): Promise<void> {
+async function offerHook({ mainWorktreeRoot }: CliContext, io: Io): Promise<void> {
   const isWanted =
     io.interactive &&
-    !globals.json &&
     (await io.confirm(
       "The env file does not follow yet when you switch branches.",
       "Add a git hook that points it to the right database?"
@@ -76,7 +75,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
         ];
     print(globals, io, { ...made, created: !existing, from: from ?? null, snapshot }, human.join("\n"));
     if (needsHook) {
-      await offerHook(target, globals, io);
+      await offerHook(target, io);
     }
   });
 }

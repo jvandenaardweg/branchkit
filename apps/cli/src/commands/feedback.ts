@@ -118,9 +118,8 @@ export async function runFeedback(
   given?: string,
   { ask = askMessage, open = openBrowser, postgres = postgresMajor } = {}
 ): Promise<void> {
-  const onTerminal = io.interactive && !globals.json;
   const major = postgres(globals);
-  const typed = given ?? (onTerminal ? await ask() : "");
+  const typed = given ?? (io.interactive ? await ask() : "");
   // Without control characters, which can hide text on a terminal: what is shown has to be what goes in the issue.
   const message = stripVTControlCharacters(typed)
     .replace(/(?![\n\t])\p{Cc}/gu, "")
@@ -140,7 +139,7 @@ export async function runFeedback(
     return;
   }
   io.out(`${title && `Title: ${title}\n\n`}${body}\n`);
-  if (!onTerminal) {
+  if (!io.interactive) {
     io.out(url);
     return;
   }

@@ -351,6 +351,10 @@ suite("standalone CLI against a real Postgres", () => {
 
       expect(run).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one"), out: "" });
       expect(await cli("check", "--worktree", hotfix)).toMatchObject({ code: 2 });
+      expect((await cli("merge", "--undo", "--worktree", hotfix)).json).toEqual({
+        error: expect.stringContaining("no database of its own to undo a merge in"),
+        refused: true,
+      });
       expect(await dbNames()).toEqual(before);
     }, 60_000);
 
@@ -405,6 +409,10 @@ suite("standalone CLI against a real Postgres", () => {
         out: () => undefined,
       };
       const run = (): Promise<number> => runCli(["--worktree", asked, "run", "--", process.execPath, "-e", ""], io);
+
+      // Not with --json, whose reader is a program.
+      expect(await runCli(["--worktree", asked, "--json", "run", "--", process.execPath, "-e", ""], io)).toBe(2);
+      expect(prompts).toEqual([]);
 
       // Backing out runs nothing. "Not now" runs on the base and settles nothing, so the next run asks
       // again. "Shared" is remembered: the last run asks nothing.
