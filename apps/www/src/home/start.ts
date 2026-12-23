@@ -42,6 +42,16 @@ export function startPictures({ reduced, signal }: Stage) {
   for (const picture of $$(".pic:not(.in), .term")) {
     watcher.observe(picture);
   }
+  // Another answer to the agent's question: its pictures play again, and the lines don't wait for the question.
+  const agents = $("#agents");
+  const answer = () => {
+    agents.classList.add("answered");
+    for (const picture of $$(".pic", agents)) {
+      picture.classList.remove("in");
+      watcher.observe(picture);
+    }
+  };
+  agents.addEventListener("change", answer, { signal });
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
@@ -94,52 +104,12 @@ function startDemo({ reduced, signal }: Stage) {
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
-const TURN_MS = 2400;
-
-/** The agents take turns in the picture of the question, until the visitor pauses them. */
-function startTurns({ reduced, signal }: Stage) {
-  const box = $("#question");
-  const button = $(".motion", box);
-  if (reduced) {
-    button.hidden = true;
-    return;
-  }
-  const pictures = $$(".pic", box).map((picture) => $$(".turn", picture));
-  let turn = 0;
-  let seen = false;
-  const watcher = new IntersectionObserver(([entry]) => {
-    seen = entry.isIntersecting;
-  });
-  watcher.observe(box);
-  const timer = setInterval(() => {
-    if (!seen || document.hidden || box.classList.contains("paused")) {
-      return;
-    }
-    turn = (turn + 1) % pictures[0].length;
-    for (const agents of pictures) {
-      for (const [i, agent] of agents.entries()) {
-        agent.classList.toggle("on", i === turn);
-      }
-    }
-  }, TURN_MS);
-  button.addEventListener(
-    "click",
-    () => button.setAttribute("aria-label", box.classList.toggle("paused") ? "Play motion" : "Pause motion"),
-    { signal }
-  );
-  signal.addEventListener("abort", () => {
-    clearInterval(timer);
-    watcher.disconnect();
-  });
-}
-
 /** Brings the static page to life. Returns how to stop it. */
 export function startHome() {
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
   attempt("pictures", () => startPictures(stage));
   attempt("demo", () => startDemo(stage));
-  attempt("turns", () => startTurns(stage));
   attempt("copy", () => startCopy(stage));
   attempt("header", () => startHeader(stage));
   return () => controller.abort();

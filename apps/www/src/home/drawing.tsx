@@ -19,22 +19,15 @@ export function Picture({
   size,
   className,
   playsNow,
-  says,
   children,
 }: {
   size: [number, number];
   className?: string;
   playsNow?: boolean;
-  /** For screen readers, when the picture tells something that the text next to it doesn't. */
-  says?: string;
   children: ReactNode;
 }) {
   return (
-    <svg
-      className={names("pic", playsNow && "in", className)}
-      viewBox={`0 0 ${size[0]} ${size[1]}`}
-      {...(says ? { role: "img", "aria-label": says } : { "aria-hidden": true })}
-    >
+    <svg className={names("pic", playsNow && "in", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
       {children}
     </svg>
   );
@@ -129,6 +122,7 @@ export function DatabaseTile({ at, ...place }: { x: number; y: number; size: num
 
 /** On a grid of 24 by 24. To add one, draw it in lines and leave some room around it. */
 const ICONS = {
+  bot: "M12 8V5.500M13.300 4.200a1.300 1.300 0 1 1-2.600 0a1.300 1.300 0 0 1 2.600 0M6.500 8h11a2 2 0 0 1 2 2v7.500a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM9 12.500v2.500M15 12.500v2.500M2 12.500v2.500M22 12.500v2.500",
   branch:
     "M7 8.500v7M17 8.500c0 6-10 2.500-10 7M9.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M19.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M9.500 18a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0",
   check: "M5 12.500l4.500 4.500L19 7.500",

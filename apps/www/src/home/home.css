@@ -147,32 +147,35 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
-.ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. No letter-spacing here: with it, Safari puts
    the outline of each letter over the letter before it. */
 .pic text { font: var(--text, 14px) var(--mono); fill: currentColor; stroke: var(--panel); stroke-width: 9; paint-order: stroke; }
 .pic .bare text { stroke: none; } .patch { fill: var(--panel); stroke: none; }
-.pic .big { font: 500 var(--big, 19px) var(--sans); }
+.pic .big { font: 500 19px var(--sans); }
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .cards { --text: 17px; } .wide { --text: 18px; } }
-@media (max-width: 999px) { .wide { --text: 23px; } #question .wide { --text: 19px; --big: 22px; } }
+@media (max-width: 999px) { .wide { --text: 23px; } }
 /* Below each other, but not yet on a phone, the pictures are large. */
 @media (min-width: 520px) and (max-width: 640px) { .cards { --text: 13px; } }
-@media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
 
-/* The agents take turns, see start.ts. */
-.turn { opacity: 0; transition: opacity .16s; } .turn.on { opacity: 1; transition-delay: .16s; }
-.motion { position: absolute; right: 8px; bottom: 8px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: #7d7c76; }
-.motion[hidden] { display: none; }
-@media (hover: hover) { .motion:hover { color: var(--ink); } }
-@media (max-width: 900px) { .motion { top: 8px; bottom: auto; } }   /* clear of the last label */
-.motion svg { width: 16px; height: 16px; fill: currentColor; }
-.motion .play, .paused .motion .pause { display: none; } .paused .motion .play { display: block; }
+/* ---------- The agent's question, on top of the first of its pictures. The places are parts of that picture, 412 by 280. ---------- */
+.ask { position: relative; container-type: inline-size; margin: 0; }
+.ask fieldset { position: absolute; left: 10.68%; top: 22.14%; width: 57.28%; height: 55.72%; display: grid; grid-template-rows: repeat(3, 1fr); min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 9px; box-shadow: inset 0 0 0 1.5px #55544e; background: var(--ground); font-size: clamp(13.5px, 3.95cqw, 16px); line-height: 1.2; }
+.ask legend, .ask label { display: flex; align-items: center; padding: 0 0 0 12.6cqw; white-space: nowrap; }
+.ask legend { float: left; } .ask legend svg { position: absolute; left: 4cqw; width: 5.8cqw; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.ask label { position: relative; border: 1.5px solid transparent; color: var(--quiet); cursor: pointer; } .ask label:last-child { border-radius: 0 0 9px 9px; } .ask label::before { content: "❯"; position: absolute; left: 4.6cqw; font-family: var(--mono); opacity: 0; }
+.ask input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } .ask label:has(:focus-visible) { outline: 2px solid var(--leaf); outline-offset: 2px; }
+.ask label:has(:checked) { border-color: var(--leaf); background: rgb(47 191 125 / .13); color: var(--leaf); } .ask label:has([value=shared]:checked) { border-color: var(--ink); background: #2b2b28; color: var(--ink); } .ask label:has(:checked)::before { opacity: 1; }
+@media (hover: hover) { .ask label:not(:has(:checked)):hover { color: var(--ink); } }
+/* The answer decides which half of a picture and which of two texts shows. A hidden text keeps its place, so nothing moves. */
+.pic .if-shared, #agents:has([value=shared]:checked) .pic .if-own { display: none; } #agents:has([value=shared]:checked) .pic .if-shared { display: inline; }
+.either { display: grid; } .either > * { grid-area: 1 / 1; }
+.either .if-shared, #agents:has([value=shared]:checked) .either .if-own { visibility: hidden; } #agents:has([value=shared]:checked) .either .if-shared { visibility: visible; }
 
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
-.light { stroke: #eafff4; stroke-width: 3; opacity: 0; } .gone { opacity: 0; }
+.light, .tip { stroke: #eafff4; stroke-width: 3; opacity: 0; } .tip { stroke-dasharray: 30 9999; } .gone { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .plays .pic:not(.in) :is(.d, .f), .plays .term:not(.in) li { opacity: 0; }
   .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) cubic-bezier(.5, 0, .3, 1) calc(var(--t) + var(--o, 0s)) both; }
@@ -184,20 +187,27 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .demo.in .on .typed { animation: type calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .25s) both; }
   .demo.in .on :is(.out, .cmd ~ .cmd) { animation: fade .25s var(--at) both; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
-  .pic.in .ring { animation: ring .9s .7s ease-out both; }
   .pic.in .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
+  /* The line through the agents' pictures has one pace, with a bright tip in front. */
+  #agents .d { animation-timing-function: linear; } .pic.in .tip { animation: tip var(--l) linear calc(var(--t) + var(--o, 0s)) both; }
+  #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: unanswered .9s steps(1) both; } #agents:not(.answered) .pic.in + fieldset label:has([value=own])::before { animation: fade .9s steps(1) both; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes edge { from { scale: 1 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes gone { from { opacity: 1; } }
-@keyframes ring { from { opacity: .7; } to { opacity: 0; scale: 2.4; } }
+@keyframes tip { from { stroke-dashoffset: 30; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: var(--across); opacity: 0; } }
+@keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
+.answered .card:first-child { --o: -1.2s; }
 /* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {
   .steps .card:nth-child(2) { --o: 1s; } .steps .card:nth-child(3) { --o: 3s; }
   #start .card:nth-child(2) { --o: 1.2s; } #start .card:nth-child(3) { --o: 2.5s; }
+  /* 1.2 seconds for the question, then every picture starts when the line leaves the one before it: 132 and 412 units at 320 a second. */
+  #agents .card:nth-child(2) { --o: 1.61s; } #agents .card:nth-child(3) { --o: 2.9s; }
+  #agents.answered .card:nth-child(2) { --o: .41s; } #agents.answered .card:nth-child(3) { --o: 1.7s; }
   #keep .card:nth-child(2) { --o: 1.3s; } #keep .card:nth-child(3) { --o: 2.9s; }
 }
 
@@ -228,7 +238,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said.failed .said-head, .said.failed .said-x, .said.failed .said-head svg { animation: dark .3s .8s both; } @keyframes dark { from { color: #fff; stroke: #fff; } }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
 .install .said code { padding: 0; text-indent: 0; white-space: normal; }
-@media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line, .turn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line { transition: none; } }
 
 /* ---------- Smaller screens ---------- */
 @media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 28px; } .card h3 { font-size: 16px; } }

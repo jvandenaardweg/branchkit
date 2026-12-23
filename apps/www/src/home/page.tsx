@@ -8,17 +8,19 @@ import { Demo } from "./demo";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
 import {
+  AskPicture,
   CheckPicture,
   CodePerBranch,
   DatabasePerBranch,
   DiffPicture,
   InitPicture,
   NewPicture,
+  OneFailsPicture,
   Overview,
   PromotePicture,
-  Question,
   RunPicture,
   SharedDatabase,
+  SideBySidePicture,
 } from "./pictures";
 import { startHome } from "./start";
 
@@ -40,19 +42,6 @@ function External({ href, className, children }: { href: string; className?: str
     <a className={className} target="_blank" rel="noopener" href={href}>
       {children}
     </a>
-  );
-}
-
-function PauseButton() {
-  return (
-    <button className="motion" type="button" aria-label="Pause motion">
-      <svg className="pause" viewBox="0 0 18 18" aria-hidden="true">
-        <path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z" />
-      </svg>
-      <svg className="play" viewBox="0 0 18 18" aria-hidden="true">
-        <path d="M5 2.5v13L15.5 9z" />
-      </svg>
-    </button>
   );
 }
 
@@ -114,7 +103,7 @@ function Hero() {
   );
 }
 
-function Step({ picture, title, own, children }: { picture: ReactNode; title: string; own?: boolean; children: string }) {
+function Step({ picture, title, own, children }: { picture: ReactNode; title: ReactNode; own?: boolean; children: ReactNode }) {
   return (
     <li className={own ? "cell card own" : "cell card"}>
       {picture}
@@ -241,13 +230,45 @@ function Cli() {
   );
 }
 
+/** Two texts in one place: the answer to the agent's question decides which one shows. The place fits both, so nothing moves. */
+const Either = ({ own, shared }: { own: string; shared: string }) => (
+  <span className="either">
+    <span className="if-own">{own}</span>
+    <span className="if-shared">{shared}</span>
+  </span>
+);
+
 function Agents() {
   return (
-    <Section id="agents" title="Your agent asks first." sub="Before it touches your schema or your data.">
-      <div className="cell panel" id="question">
-        <Question />
-        <PauseButton />
+    <section id="agents" aria-labelledby="h-agents">
+      <div className="sec-head lead">
+        <p className="over">AI agents</p>
+        <h2 id="h-agents">
+          Three agents at work. <br />
+          None of them waits.
+        </h2>
+        <p>Your agent gives every task its own copy of your database. So you can start the next one before the first is done.</p>
       </div>
+      <ul className="cards steps">
+        <Step picture={<AskPicture />} title="It asks first.">
+          <Either
+            own="Before it changes your database, it asks which one to use. Pick a copy, and every task gets its own."
+            shared="Before it changes your database, it asks which one to use. Pick the shared one, and every task changes the same data."
+          />
+        </Step>
+        <Step picture={<SideBySidePicture />} title={<Either own="They work side by side." shared="They share one." />}>
+          <Either
+            own="Three branches, three databases, all with your data in it. Nobody waits and nobody gets in the way."
+            shared="Three branches on one database. What one agent changes, the other two have to live with."
+          />
+        </Step>
+        <Step picture={<OneFailsPicture />} title={<Either own="One can fail." shared="One fails, all stop." />}>
+          <Either
+            own="It goes back to its checkpoint and tries again. The others never notice."
+            shared="Going back would also undo the work of the other two."
+          />
+        </Step>
+      </ul>
       <div className="cell row">
         <p>
           <b>Teach your agent once.</b> <code>{SKILL_INSTALL}</code> adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity
@@ -258,7 +279,7 @@ function Agents() {
         </p>
         <CopyButton kind="skill">Copy the command</CopyButton>
       </div>
-    </Section>
+    </section>
   );
 }
 

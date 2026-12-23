@@ -1,4 +1,5 @@
-import { AGENTS } from "./agents";
+import type { CSSProperties, ReactNode } from "react";
+
 import { Appear, AppWindow, Dash, Database, DatabaseTile, Dot, Gone, Halo, Icon, Label, Picture, Tile, Wire } from "./drawing";
 
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
@@ -368,123 +369,178 @@ export function PromotePicture() {
   );
 }
 
-/* ---------- The agent's question. The line goes to the answer only. ---------- */
+/* ---------- Three agents: one line that runs through three cards. The answer to the agent's question decides which line. ---------- */
 
-/** The agents take turns, after "your agent". start.ts decides whose turn it is. */
-function AgentTile({
-  x,
-  y,
-  size,
-  label,
-}: {
-  x: number;
-  y: number;
-  size: number;
-  label: { x: number; y: number; anchor: "start" | "middle" };
-}) {
-  const scale = size / 76;
+const TASKS = [
+  { name: "checkout", y: 60 },
+  { name: "search", y: 140 },
+  { name: "emails", y: 220 },
+];
+/** The line keeps the same pace through all three pictures, in units per second. home.css has when each picture starts. */
+const PACE = 320;
+/** How long the bright tip of the line is. home.css has it too. */
+const TIP = 30;
+
+/** A piece of the line that covers `across` units from left to right, so that lines with a bend arrive together with straight ones. */
+function Run({ d, ink, at = 0, across }: { d: string; ink: "g" | "w" | "r"; at?: number; across: number }) {
   return (
     <>
-      <Tile x={x} y={y} size={size} ink="w" />
-      <g className="turn on">
-        <path
-          className="w"
-          d={`M${x - size * 0.17} ${y - size * 0.12}l${size * 0.12} ${size * 0.12}l${-size * 0.12} ${size * 0.12}M${x + size * 0.01} ${y + size * 0.12}h${size * 0.17}`}
-        />
-        <Label {...label} ink="w">
-          your agent
-        </Label>
-      </g>
-      {AGENTS.map(({ name, logo, width, height }) => (
-        <g key={name} className="turn">
-          <image href={logo} x={x - (width * scale) / 2} y={y - (height * scale) / 2} width={width * scale} height={height * scale} />
-          <Label {...label} ink="w">
-            {name}
-          </Label>
-        </g>
-      ))}
+      <Wire d={d} ink={ink} at={at} takes={across / PACE} />
+      <path
+        className="tip"
+        pathLength={across}
+        d={d}
+        style={{ "--t": `${at}s`, "--l": `${(across + TIP) / PACE}s`, "--across": -across } as CSSProperties}
+      />
     </>
   );
 }
 
-/** Where the agent asks. The dot turns green with the answer. */
-const QuestionDot = ({ x, y }: { x: number; y: number }) => (
+const Answer = ({ own, shared }: { own: ReactNode; shared: ReactNode }) => (
   <>
-    <circle className="w ring" cx={x} cy={y} r={14} />
-    <Dot x={x} y={y} ink="w" r={7} solid />
-    <Halo x={x} y={y} ink="g" at={1.6} r={20} />
-    <Dot x={x} y={y} ink="g" at={1.6} r={7} solid />
+    <g className="if-own">{own}</g>
+    <g className="if-shared">{shared}</g>
   </>
 );
 
-const ANSWERS = "The agent asks: which database? Branched is branchkit new. Shared is branchkit use-base.";
+/** The options are real: a radio button in every row, on top of the picture. */
+export function AskPicture() {
+  const lines = (from: number, ink: "g" | "w") =>
+    TASKS.map(({ name, y }) => <Run key={name} d={`M280 ${from}C348 ${from} 336 ${y} 404 ${y}H412`} ink={ink} at={1.2} across={132} />);
+  return (
+    <figure className="ask">
+      <Picture size={[412, 280]}>
+        <Answer own={lines(140, "g")} shared={lines(192, "w")} />
+      </Picture>
+      <fieldset>
+        <legend>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <Icon name="bot" x={12} y={12} size={24} ink="w" />
+          </svg>
+          Which database?
+        </legend>
+        <label>
+          <input type="radio" name="database" value="own" defaultChecked />
+          Its own copy
+        </label>
+        <label>
+          <input type="radio" name="database" value="shared" />
+          The shared one
+        </label>
+      </fieldset>
+    </figure>
+  );
+}
 
-const QuestionWide = () => (
-  <Picture size={[1240, 400]} className="wide" says={ANSWERS}>
-    <Dash d="M0 200H124M900 0V54M900 346V400" />
-    <Wire d="M236 200H560" ink="w" takes={0.6} light={0.4} />
-    <Wire d="M560 200C705 200 682 104 850 104" ink="g" at={1.8} takes={0.7} light={0.5} />
-    <AgentTile x={180} y={200} size={112} label={{ x: 180, y: 284, anchor: "middle" }} />
-    <Dot x={236} y={200} ink="w" />
-    <QuestionDot x={560} y={200} />
-    <Label x={560} y={158} ink="w" big at={0.6}>
-      Which database?
-    </Label>
-    <DatabaseTile x={900} y={104} size={100} ink="q" />
-    <DatabaseTile x={900} y={104} size={100} ink="g" at={2.3} />
-    <Dot x={850} y={104} ink="g" at={2.3} />
-    <Label x={976} y={100} ink="w" big anchor="start">
-      Branched
-    </Label>
-    <Label x={976} y={126} anchor="start">
-      branchkit new
-    </Label>
-    <DatabaseTile x={900} y={296} size={100} ink="q" />
-    <Label x={976} y={292} ink="w" big anchor="start">
-      Shared
-    </Label>
-    <Label x={976} y={318} anchor="start">
-      branchkit use-base
-    </Label>
-  </Picture>
-);
-
-const QuestionNarrow = () => (
-  <Picture size={[358, 440]} className="narrow" says={ANSWERS}>
-    <Dash d="M179 0V22M0 64H137M0 314H46M312 314H358" />
-    <Wire d="M179 106V172" ink="w" takes={0.3} />
-    <Wire d="M179 172C179 230 92 203 92 268" ink="g" at={1.8} takes={0.6} light={0.4} />
-    <AgentTile x={179} y={64} size={84} label={{ x: 234, y: 69, anchor: "start" }} />
-    <Dot x={179} y={106} ink="w" />
-    <QuestionDot x={179} y={172} />
-    <Label x={214} y={164} ink="w" big at={0.4} anchor="start">
-      Which
-    </Label>
-    <Label x={214} y={187} ink="w" big at={0.4} anchor="start">
-      database?
-    </Label>
-    <DatabaseTile x={92} y={314} size={92} ink="q" />
-    <DatabaseTile x={92} y={314} size={92} ink="g" at={2.2} />
-    <Dot x={92} y={268} ink="g" at={2.2} />
-    <Label x={92} y={390} ink="w" big>
-      Branched
-    </Label>
-    <Label x={92} y={413}>
-      branchkit new
-    </Label>
-    <DatabaseTile x={266} y={314} size={92} ink="q" />
-    <Label x={266} y={390} ink="w" big>
-      Shared
-    </Label>
-    <Label x={266} y={413}>
-      branchkit use-base
-    </Label>
-  </Picture>
-);
-
-export const Question = () => (
+/** An agent waits until the line reaches it. */
+const Agent = ({ y }: { y: number }) => (
   <>
-    <QuestionWide />
-    <QuestionNarrow />
+    <Tile x={96} y={y} size={52} ink="q" />
+    <Icon name="bot" x={96} y={y} size={34} ink="q" />
+    <Tile x={96} y={y} size={52} ink="w" at={0.1} />
+    <Icon name="bot" x={96} y={y} size={34} ink="w" at={0.2} />
   </>
+);
+
+export const SideBySidePicture = () => (
+  <Picture size={[412, 280]}>
+    <Answer
+      own={TASKS.map(({ name, y }) => (
+        <g key={name}>
+          <Run d={`M0 ${y}H412`} ink="g" across={412} />
+          <Agent y={y} />
+          <DatabaseTile x={226} y={y} size={52} ink="q" />
+          <DatabaseTile x={226} y={y} size={52} ink="g" at={0.5} />
+          <Label x={268} y={y - 13} ink="w" anchor="start">
+            {name}
+          </Label>
+        </g>
+      ))}
+      shared={
+        <>
+          {TASKS.map(({ name, y }) => (
+            <g key={name}>
+              <Run d={`M0 ${y}H122C176 ${y} 160 140 214 140`} ink="w" across={214} />
+              <Agent y={y} />
+            </g>
+          ))}
+          <Run d="M278 140H412" ink="w" at={278 / PACE} across={134} />
+          <DatabaseTile x={246} y={140} size={64} ink="q" />
+          <DatabaseTile x={246} y={140} size={64} ink="w" at={0.6} />
+          <Label x={246} y={196} ink="w">
+            shared
+          </Label>
+        </>
+      }
+    />
+  </Picture>
+);
+
+/** The end of a line: a check mark or a cross, once the line is there. */
+const End = ({ y, ink, at }: { y: number; ink: "g" | "r"; at: number }) => (
+  <>
+    <circle className="q tile" cx={346} cy={y} r={16} />
+    <Appear at={at}>
+      <g className={ink}>
+        <circle className="tile" cx={346} cy={y} r={16} />
+        <path d={ink === "g" ? `M339 ${y + 0.5}l5 5 9-10` : `M340 ${y - 6}l12 12M352 ${y - 6}l-12 12`} />
+      </g>
+    </Appear>
+  </>
+);
+const Broken = ({ x, size, at }: { x: number; size: number; at: number }) => (
+  <Appear at={at}>
+    <g className="r">
+      <rect className="tile" x={x} y={140 - size / 2} width={size} height={size} rx={4} />
+      <path d={`M${x + size * 0.3} ${140 - size * 0.2}l${size * 0.4} ${size * 0.4}m0 ${-size * 0.4}l${-size * 0.4} ${size * 0.4}`} />
+      <Label x={x + size / 2} y={140 - size / 2 - 13}>
+        broke it
+      </Label>
+    </g>
+  </Appear>
+);
+
+export const OneFailsPicture = () => (
+  <Picture size={[412, 280]}>
+    <Answer
+      own={
+        <>
+          {TASKS.map(({ name, y }) =>
+            name === "search" ? (
+              <g key={name}>
+                <Run d="M0 140H96" ink="g" across={96} />
+                <Run d="M96 140H206" ink="r" at={96 / PACE} across={110} />
+                <Broken x={206} size={30} at={0.6} />
+                <Run d="M96 140C130 140 126 182 160 182H244C284 182 284 140 330 140" ink="g" at={1.4} across={234} />
+              </g>
+            ) : (
+              <Run key={name} d={`M0 ${y}H330`} ink="g" across={330} />
+            )
+          )}
+          <path className="w solid" d="M96 131l9 9-9 9-9-9z" />
+          <Appear at={1.2}>
+            <path className="g solid" d="M96 131l9 9-9 9-9-9z" />
+          </Appear>
+          <Label x={96} y={112} ink="w">
+            checkpoint
+          </Label>
+          {TASKS.map(({ name, y }) => (
+            <End key={name} y={y} ink="g" at={name === "search" ? 2.05 : 0.95} />
+          ))}
+        </>
+      }
+      shared={
+        <>
+          <Run d="M0 140H110" ink="w" across={110} />
+          <Broken x={110} size={38} at={0.3} />
+          {TASKS.map(({ name, y }) => (
+            <g key={name}>
+              <Run d={`M148 140C236 140 220 ${y} 296 ${y}H330`} ink="r" at={0.8} across={182} />
+              <End y={y} ink="r" at={1.3} />
+            </g>
+          ))}
+        </>
+      }
+    />
+  </Picture>
 );
