@@ -82,7 +82,9 @@ export interface Catalog {
 const TOUCHED = /^(updated|modified|last_?modified|changed)_?(at|on|date|time)?$/i;
 
 const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = 'p' AS partitioned,
-  CASE WHEN EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgenabled IN ('A', 'R')) THEN 'has a trigger that always fires'
+  CASE WHEN EXISTS (SELECT FROM pg_trigger t WHERE t.tgenabled IN ('A', 'R')
+        AND (t.tgrelid = c.oid OR t.tgrelid IN (SELECT relid FROM pg_partition_tree(c.oid)))) THEN 'has a trigger that always fires'
+    WHEN EXISTS (SELECT FROM pg_rewrite r WHERE r.ev_class = c.oid AND r.ev_enabled IN ('A', 'R')) THEN 'has a rule that always fires'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.contype = 'x' AND x.condeferrable)
       THEN 'has an exclusion constraint that is deferrable'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND c.oid IN (x.conrelid, x.confrelid) AND to_jsonb(x) ->> 'conperiod' = 'true')

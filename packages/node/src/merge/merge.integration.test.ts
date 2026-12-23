@@ -814,6 +814,18 @@ suite("a merge on a real Postgres", () => {
       await expect(other.plan("branch", { skip: ["events"] })).rejects.toThrow(says("marks"));
     });
 
+    it("stops at a trigger of a single partition and at a rule, when they always fire", async () => {
+      const db = await shop(`CREATE TABLE events (id int, at int, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+        CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (100); CREATE TABLE notes (id int PRIMARY KEY);
+        CREATE FUNCTION noop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+        CREATE TRIGGER always BEFORE INSERT ON events_1 FOR EACH ROW EXECUTE FUNCTION noop(); ALTER TABLE events_1 ENABLE ALWAYS TRIGGER always;
+        CREATE RULE also AS ON DELETE TO notes DO ALSO NOTIFY notes; ALTER TABLE notes ENABLE ALWAYS RULE also;`);
+      await db.run("branch", "INSERT INTO events VALUES (1, 1)");
+      await expect(db.plan("branch")).rejects.toThrow("events has changes, but it has a trigger that always fires");
+      await db.run("branch", "DELETE FROM events; INSERT INTO notes VALUES (1)");
+      await expect(db.plan("branch")).rejects.toThrow("notes has changes, but it has a rule that always fires");
+    });
+
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
       const db = await shop(`
         CREATE TYPE size AS ENUM ('small', 'big'); CREATE DOMAIN fit AS size;
