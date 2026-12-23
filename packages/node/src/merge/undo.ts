@@ -8,7 +8,7 @@ import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
 import { catalogDifferences, readCatalog, type Table, UNDO_SCHEMA as U } from "./catalog";
-import { type Change, changeOf, createRows } from "./changes";
+import { type Change, changeOf, createRows, indexRows } from "./changes";
 import { brokenReferences, duplicates } from "./checks";
 import { NUMBER, type RowCounts } from "./classify";
 import type { TablePlan } from "./plan";
@@ -128,6 +128,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       for (const temporary of [change.gone, change.added]) {
         await target.query(`ALTER TABLE ${temporary} ADD COLUMN ${NUMBER} serial`);
       }
+      await indexRows(target, change);
       changes.set(name, change);
       copies.set(change, rows);
       if (merged.deleted + merged.inserted + merged.updated > 0) {
@@ -141,11 +142,12 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     if ((await readNotes(target))?.mergedAt !== mergedAt) {
       throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`);
     }
-    const written: string[] = [];
+    const since: string[][] = [];
     for (const change of changes.values()) {
       const reversed = { ...change, added: change.gone, gone: change.added };
-      written.push(...(await changedSince(target, reversed)).map((key) => `${change.table.label} ${key.join("/")}`));
+      since.push((await changedSince(target, reversed)).map((key) => `${change.table.label} ${key.join("/")}`));
     }
+    const written = since.flat();
     if (written.length > 0) {
       throw new RefusalError(`these rows were written after the merge, so undoing it would lose that: ${named(written, ", ")}`);
     }

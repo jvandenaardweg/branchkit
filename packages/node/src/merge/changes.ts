@@ -176,6 +176,23 @@ export async function createRows(client: Client, { columns, generated, name }: T
   }
 }
 
+/** Makes the rows of `gone` and `added` quick to find, by their key and by what has to be unique. */
+export async function indexRows(target: Client, { added, gone, table }: Change): Promise<void> {
+  const index = (rows: string, columns: string[]): Promise<unknown> => target.query(`CREATE INDEX ON ${rows} (${columnList(columns)})`);
+  if (table.key.length > 0) {
+    await index(gone, keyColumns(table));
+    await index(added, keyColumns(table));
+  }
+  for (const unique of table.uniques) {
+    await index(
+      added,
+      unique.map(({ name }) => name)
+    );
+  }
+  await target.query(`ANALYZE ${gone}`);
+  await target.query(`ANALYZE ${added}`);
+}
+
 /** Loads `before` and `after` by comparing hashes. False when they are the same, so nothing was loaded. */
 async function loadByHash(loader: Loader, change: Change): Promise<boolean> {
   const { after, before, table } = change;

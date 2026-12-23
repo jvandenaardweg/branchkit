@@ -850,6 +850,18 @@ suite("a merge on a real Postgres", () => {
     expect(await db.plan("branch")).toMatchObject({ conflicts: [{ because: { columns: ["team", "name"] }, kind: "duplicate" }] });
   });
 
+  it("writes a hundred thousand rows, or leaves them behind", { timeout: 60_000 }, async () => {
+    const db = await shop(
+      "CREATE TABLE logs (id serial PRIMARY KEY, code text UNIQUE, seen boolean); INSERT INTO logs (code) SELECT 'l' || g FROM generate_series(1, 30000) g;"
+    );
+    const add = (who: string): string => `INSERT INTO logs (code) SELECT '${who}' || g FROM generate_series(1, 130000) g`;
+    await db.run("branch", `UPDATE logs SET seen = true; ${add("branch")}`);
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 130_000, table: "logs", updated: 30_000 }]);
+    await db.run("base", add("base"));
+    await db.run("branch", add("again"));
+    expect((await db.plan("base")).stayed).toHaveLength(130_000);
+  });
+
   describe("what it can't do", () => {
     it("stops at a table with a trigger that always fires, unless that is skipped", async () => {
       const db = await shop(`

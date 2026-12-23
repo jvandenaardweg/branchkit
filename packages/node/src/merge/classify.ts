@@ -6,7 +6,7 @@ import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
 import { plain } from "./catalog";
-import { type Change, createRows } from "./changes";
+import { type Change, createRows, indexRows } from "./changes";
 import { columnList, queryRows, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
 
 /** Whose version to use: the one of the database the changes come from, or go to. */
@@ -223,7 +223,8 @@ export async function settle(target: Client, { after, merged, table }: Change, n
 }
 
 /** Fills `gone` and `added`: the rows to take out of the target and to put in. */
-export async function planRows(target: Client, { added, after, gone, merged, table }: Change): Promise<void> {
+export async function planRows(target: Client, change: Change): Promise<void> {
+  const { added, after, gone, merged, table } = change;
   const { columns, from, generated, key } = table;
   const all = columnList([...columns, ...generated], "t");
   await createRows(target, table, [added]);
@@ -243,8 +244,7 @@ export async function planRows(target: Client, { added, after, gone, merged, tab
         SELECT DISTINCT ON (m.${NUMBER}) ${columnList(columns, "t")}, m.${NUMBER}, m.${WANTED} FROM ${after} t JOIN ${merged} m ON ${changes}
       ) t CROSS JOIN LATERAL generate_series(1, t.${WANTED})`);
   }
-  await target.query(`ANALYZE ${gone}`);
-  await target.query(`ANALYZE ${added}`);
+  await indexRows(target, change);
 }
 
 /** Leaves the rows `numbers` of `merged` as they are in the target. */

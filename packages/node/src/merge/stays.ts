@@ -297,8 +297,8 @@ export async function leaveBehind(
     }
   }
 
-  const numbers: RowId[] = [];
-  const stayed: StayedRow[] = [];
+  const numbers: RowId[][] = [];
+  const stayed: StayedRow[][] = [];
   for (const [name, change] of [...changes, ...skipped]) {
     const { after, table } = change;
     const rows = await queryRows<{ id: string | null; key: string[]; reason: string }>(
@@ -306,15 +306,15 @@ export async function leaveBehind(
       `SELECT ${rowKey("a", table)} AS key, ${WHY} AS reason, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS id
         FROM ${after} a WHERE ${WHY} IS NOT NULL ORDER BY ${rowOrder("a", table)}`
     );
-    numbers.push(...rows.flatMap(({ id }) => (id === null ? [] : [{ id, table: name }])));
+    numbers.push(rows.flatMap(({ id }) => (id === null ? [] : [{ id, table: name }])));
     if (skipped.has(name)) {
       continue;
     }
-    stayed.push(...rows.map(({ key, reason }) => ({ key, reason, table: table.label })));
+    stayed.push(rows.map(({ key, reason }) => ({ key, reason, table: table.label })));
     await target.query(`DELETE FROM ${after} WHERE ${WHY} IS NOT NULL`);
     if (!(await dropUnchanged(target, change))) {
       changes.delete(name);
     }
   }
-  return { held: [...held.values()], numbers, stayed };
+  return { held: [...held.values()], numbers: numbers.flat(), stayed: stayed.flat() };
 }
