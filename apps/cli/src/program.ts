@@ -405,7 +405,10 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     if (error instanceof Error && error.name === "CheckFailedError") {
       return 1;
     }
-    io.err(`error: ${error instanceof Error ? error.message : String(error)}`);
+    // It can quote what is in a database, which must not steer the terminal.
+    const { escaped } = await import("./diff-lines");
+    const lines = (error instanceof Error ? error.message : String(error)).split("\n");
+    io.err(`error: ${lines.map(escaped).join("\n")}`);
     return isRefusalError(error) ? 2 : 1;
   }
 }

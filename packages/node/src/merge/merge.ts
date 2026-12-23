@@ -142,8 +142,10 @@ function explain(error: unknown, target: string): unknown {
   >;
   if (code !== undefined && BROKEN_RULE.has(code)) {
     const rule = constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`);
+    // For the other two it is the whole row, with everything in it.
+    const which = code === "23505" || code === "23P01" ? `${detail ?? ""} ` : "";
     return new RefusalError(
-      `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${detail ?? ""} Change one of the two rows, and merge again`,
+      `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${which}Change one of the two rows, and merge again`,
       { cause: error }
     );
   }

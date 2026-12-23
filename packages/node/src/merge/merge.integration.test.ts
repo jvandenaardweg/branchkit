@@ -395,6 +395,25 @@ suite("a merge on a real Postgres", () => {
     expect(conflicts).toMatchObject([{ because: { columns: ["slug"], table: "products" }, kind: "duplicate", oneSided: true, values: [] }]);
   });
 
+  it("merges tables with a column that is computed when it is read", async (context) => {
+    const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+    if (Number(version) < 180_000) {
+      context.skip();
+    }
+    const db = await shop("ALTER TABLE products ADD double numeric GENERATED ALWAYS AS (price * 2) VIRTUAL, ADD CHECK (double < 100);");
+    await db.run("branch", "UPDATE products SET price = 10 WHERE name = 'P1'; INSERT INTO products (name, price) VALUES ('Mug', 12)");
+    await db.run("base", "UPDATE products SET name = 'First' WHERE name = 'P1'; DELETE FROM products WHERE name = 'P2'");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 1, table: "products", updated: 1 }]);
+    const changed = "SELECT name, double::int FROM products WHERE name IN ('First', 'Mug', 'P1') ORDER BY name";
+    expect(await db.run("base", changed)).toEqual([
+      { double: 20, name: "First" },
+      { double: 24, name: "Mug" },
+    ]);
+    await db.undo("base");
+    expect(await db.run("base", changed)).toEqual([{ double: 2, name: "First" }]);
+    expect((await db.merge("base")).tables).toEqual([{ deleted: 1, inserted: 0, table: "products", updated: 1 }]);
+  });
+
   it("finds a row that breaks a CHECK only once both changes are in it", async () => {
     const db = await shop(
       "ALTER TABLE products ADD low int DEFAULT 1, ADD high int DEFAULT 9, ADD CONSTRAINT low_first CHECK (low <= high);"
@@ -747,7 +766,9 @@ suite("a merge on a real Postgres", () => {
       // Rules that only one of the two has: no migration says so.
       await db.run("branch", "UPDATE orders SET status = NULL WHERE id = 2");
       await db.run("base", "ALTER TABLE orders ALTER status SET NOT NULL");
-      await expect(db.merge("branch")).rejects.toThrow("the merged rows of orders would break the rule that status is not empty in");
+      await expect(db.merge("branch")).rejects.toThrow(
+        /the merged rows of orders would break the rule that status is not empty in \w+, so nothing was changed. Change one/
+      );
     });
 
     it("stops at rows that fit none of the partitions", async () => {
