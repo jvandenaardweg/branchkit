@@ -14,7 +14,7 @@ export type MergeSide = "base" | "branch";
 
 /**
  * From when on a side's rows can differ from the starting copy, by the id of the transaction that wrote them: a row
- * that is older is the same there. `branchkit diff` relies on that too.
+ * that is older is the same there.
  */
 export interface Point {
   /** The server, and for base also which database: a promote or a restore puts another one in its place. */

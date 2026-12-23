@@ -194,7 +194,8 @@ side changed a row. While base stays the same, that is the snapshot itself. Once
 changed, the next `new` or `reset` keeps the old snapshot as `start_<base>_<id>`, until the last
 branch database and checkpoint that began with it are gone. On Postgres 18 and later, on a disk
 that can share files between copies (APFS, XFS, Btrfs), that takes no time and no space.
-Elsewhere it is one more copy of base. `tree` names these copies and counts them in its total.
+Elsewhere it is one more copy of base. The first `merge` of a branch, also with `--dry-run`, gives it such a
+copy of its own when it still shares one. `tree` names these copies and counts them in its total.
 
 **`diff` shows what a branch changed.** It compares this worktree's database with the base as they
 both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
@@ -280,8 +281,9 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   a conflict, and nothing is written until `--take` settles every one. In a column like `updated_at`
   the later time wins.
 - **An id never changes.** When both sides gave the same number to a new row, the row that would come over
-  stays behind, together with the new rows that point at it. It is listed each time, and stays where it is.
-  Tables with uuids don't have this.
+  stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
+  where it is. Two new rows with the same number and the same values are one row, unless something else that is new
+  points at them. Tables with uuids don't have this.
 - **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
   id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
@@ -292,7 +294,8 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
 - It shows what it will do and asks, and then writes everything in one transaction. Apps stay connected. Until
   it is done, their writes to those tables wait.
 - `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It
-  works until the next merge or migration of that branch.
+  works until the next merge or migration of that branch, and not after its `reset`, `rm` or `promote`, or after
+  restoring a checkpoint of before the merge.
 - A few rules only Postgres itself can check, once the rows are written: a unique index on an expression or on a part
   of the rows, and an exclusion constraint. When the merged rows break one, nothing is changed, and it says which.
 - You can merge as often as you like, in both directions: each merge starts where the last one ended.

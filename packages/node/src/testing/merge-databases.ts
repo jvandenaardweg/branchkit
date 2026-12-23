@@ -132,8 +132,8 @@ export class MergeDatabases {
   }
 
   /**
-   * The rows that are older than the points say a change can be, and yet not in the start: there should be none, also
-   * for `branchkit diff`, which skips old rows. Asked in another way than the merge does it.
+   * The rows that are older than the points say a change can be, and yet not in the start: there should be none.
+   * Asked in another way than the merge does it.
    */
   async lostChanges(clients: Record<Which, Client>, tables: string[]): Promise<string[]> {
     const { basePoint, branchPoint } = await this.start();

@@ -95,7 +95,8 @@ changes into the branch's database.
 4. **Pass on every entry in `warnings`.** For a column that seems to hold an id, ask what it points at, or look
    it up in the code, and add the `--ref` that the warning gives. Without it, that row can end up pointing at another row.
 5. **Merge**: on a yes, the same command with `--yes` in place of `--dry-run`. Tell the user what changed and which
-   rows stayed behind. `branchkit merge --undo --yes` in the same checkout takes it back.
+   rows stayed behind. `branchkit merge --undo --yes` in the same checkout takes it back, until the branch is merged,
+   migrated, reset, promoted or removed.
 
 ### Promote
 
