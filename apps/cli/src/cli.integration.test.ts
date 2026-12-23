@@ -13,7 +13,9 @@ import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
+import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { clearGitCaches } from "@branchkit/node/git";
+import { createConnector } from "@branchkit/node/pg-client";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -1502,6 +1504,7 @@ suite("standalone CLI against a real Postgres", () => {
       await sql(BASE, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
       const init = `CREATE TABLE item (id serial PRIMARY KEY, name text, price int);
         CREATE TABLE note (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), item_id int, body text);
+        CREATE TABLE tag (item_id int REFERENCES item ON DELETE CASCADE, label text, PRIMARY KEY (item_id, label));
         INSERT INTO item (name, price) VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4)`;
       await migrate("20250101000000_init", init, [main]);
       mkdirSync(join(worktree, "prisma", "migrations", "20250101000000_init"), { recursive: true });
@@ -1633,6 +1636,40 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       expect(await items(BASE)).toBe(before);
     });
 
+    it("takes a side for a conflict that is only there while another one is open", async () => {
+      await sql(branchDb, "INSERT INTO item (id, name, price) VALUES (4, 'd', 40); INSERT INTO tag VALUES (4, 'x')");
+      await sql(BASE, "DELETE FROM item WHERE id = 4");
+      try {
+        const open = await mergeIn(main, "prices", "--dry-run");
+        expect(open.json).toMatchObject({ conflicts: [{ take: "item:2" }, { take: "item:4" }, { take: "tag:4/x" }] });
+        const takes = ["--take", "item=branch", "--take", "tag:4/x=branch"];
+        expect(await mergeIn(main, "prices", "--dry-run", ...takes)).toMatchObject({
+          code: 0,
+          json: {
+            conflicts: [{ take: "item:2" }, { take: "item:4" }],
+            tables: [{ inserted: 1, table: "item" }, {}, { inserted: 1, table: "tag" }],
+          },
+        });
+        expect(await mergeIn(main, "prices", "--dry-run", ...takes, "--take", "tag:4/y=base")).toMatchObject({ code: 2 });
+      } finally {
+        await sql(branchDb, "DELETE FROM item WHERE id = 4");
+        await sql(BASE, "INSERT INTO item VALUES (4, 'd', 4)");
+      }
+    });
+
+    it("does not write to a branch database that is pinned", async () => {
+      const pin = (value: boolean): Promise<void> =>
+        setWorktreeDbProtected(createConnector(uriFor(BASE)), defaultNamingForBase(BASE), branchDb, value);
+      await pin(true);
+      try {
+        const { code, err } = await mergeIn(worktree, "main", "--take", "branch", "--yes");
+        expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected (pinned)") });
+        expect((await mergeIn(worktree, "main", "--dry-run")).code).toBe(0);
+      } finally {
+        await pin(false);
+      }
+    });
+
     it("takes the name of a database, for a worktree without a branch", async () => {
       execFileSync("git", ["-C", worktree, "checkout", "-q", "--detach"]);
       try {
@@ -1691,6 +1728,22 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       ]);
     });
 
+    it("asks before it settles a conflict, also when that changes no row, and can undo it", async () => {
+      const flags = ["prices", "--skip", "note"];
+      expect((await mergeIn(main, ...flags, "--take", "base", "--yes")).code).toBe(0);
+      await sql(branchDb, "UPDATE item SET price = 11 WHERE id = 1");
+      await sql(BASE, "UPDATE item SET price = 12 WHERE id = 1");
+      const declined = await mergeText(main, false, ...flags, "--take", "base");
+      expect(declined).toMatchObject({ code: 0, out: "" });
+      expect(declined.err).toContain("1 conflict settled:\n  item 1  the base wins");
+      expect((await mergeText(main, true, ...flags, "--take", "base")).out).toContain(
+        `merged ${branchDb} into ${BASE}\n\n1 conflict settled:`
+      );
+      expect((await mergeIn(main, ...flags, "--dry-run")).json).toMatchObject({ conflicts: [], tables: [] });
+      expect((await mergeIn(main, "--undo", "--yes")).code).toBe(0);
+      expect((await mergeIn(main, ...flags, "--dry-run")).json).toMatchObject({ conflicts: [{ take: "item:1" }], tables: [] });
+    });
+
     it("undoes a merge for a checkpoint too that was saved after it", async () => {
       const at = ["--worktree", worktree, "--url", uriFor(BASE)];
       await sql(branchDb, "UPDATE item SET price = 33 WHERE id = 3");
@@ -1710,6 +1763,8 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     });
 
     it("leaves no copy of what the branch began with once that is dropped", async () => {
+      await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
+      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
       expect(await starts()).toHaveLength(1);
       expect((await cli("rm", "--worktree", worktree, "--url", uriFor(BASE), "--yes")).code).toBe(0);
       expect(await starts()).toEqual([]);

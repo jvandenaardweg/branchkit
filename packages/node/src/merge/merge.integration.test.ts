@@ -721,6 +721,23 @@ suite("a merge on a real Postgres", () => {
     expect(await db.undo("base")).toEqual(tables);
   });
 
+  it("undoes a merge that only settled a conflict", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE customers SET name = 'Branch' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 1");
+    expect((await db.merge("branch")).merged).toBe(true);
+    await db.run("base", "UPDATE customers SET name = 'Base' WHERE id = 1");
+    await db.run("branch", "UPDATE customers SET name = 'Branch again' WHERE id = 1");
+    expect(await db.merge("branch", { take: take("target") })).toMatchObject({
+      conflicts: [{ taken: "target" }],
+      merged: true,
+      tables: [],
+    });
+    expect(await db.plan("base")).toMatchObject({ conflicts: [], tables: [{ table: "customers", updated: 1 }] });
+    expect(await db.undo("base")).toEqual([]);
+    expect(await db.plan("base")).toMatchObject({ conflicts: [{ kind: "both-changed", taken: null }] });
+    expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([{ status: "paid" }]);
+  });
+
   it("does not undo a merge when that would lose what was written since", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')");

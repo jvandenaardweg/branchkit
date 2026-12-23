@@ -272,14 +272,16 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             throw new Error(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`);
           }
           const mergedAt = new Date().toISOString();
-          if (plan.tables.length > 0) {
+          // Settling a conflict says what the next merges do, so that can be undone as well.
+          const isUndoable = plan.tables.length + plan.conflicts.length > 0;
+          if (isUndoable) {
             await noteMerge(target, targetDb, { mergedAt, mergedFrom: sourceDb });
           }
 
           await start.query("BEGIN");
           // The one before it can't be undone any more: the start moves on.
           await start.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
-          if (plan.tables.length > 0) {
+          if (isUndoable) {
             await keepForUndo(start, target, changes.values(), { into: targetDb, mergedAt, start: mergeStart, tables: plan.tables });
           }
           const now = { ...points };

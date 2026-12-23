@@ -199,11 +199,20 @@ function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merg
   };
 }
 
-/** Refuses a `--take` for a table or a row without a conflict, and one that a row can't be given. */
-function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult): void {
+/**
+ * Refuses a `--take` for a table or a row without a conflict, and one that a row can't be given. Settling a conflict can
+ * end another one: `findAll` gives those that are there while nothing is settled.
+ */
+async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, findAll: () => Promise<MergeResult>): Promise<void> {
+  const isAbout = (name: string, { table, take }: MergeResult["conflicts"][number]): boolean => take === name || table === name;
+  let all: MergeResult["conflicts"] | undefined;
   for (const [name, side] of named) {
-    const meant = conflicts.filter(({ table, take }) => take === name || table === name);
+    const meant = conflicts.filter((conflict) => isAbout(name, conflict));
     if (meant.length === 0) {
+      all ??= (await findAll()).conflicts;
+      if (all.some((conflict) => isAbout(name, conflict))) {
+        continue;
+      }
       throw new RefusalError(
         `there is no conflict in ${name}, so --take ${quoted(`${name}=${side}`)} settles nothing. Nothing was changed`
       );
@@ -293,9 +302,11 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         const isOpen = planned.conflicts.some(({ taken }) => taken === null);
         const nothing = ({ heldBack, stayed }: MergeResult): string =>
           `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
-        assertChoicesFit(choices, planned);
+        // Settling a conflict can change no row, and still says what the next merges do.
+        const isNothing = ({ conflicts, tables: changed }: MergeResult): boolean => conflicts.length + changed.length === 0;
+        await assertChoicesFit(choices, planned, async () => resultOf(await merge.plan(() => null), place, base, false));
         if (opts.dryRun) {
-          show(tables.length === 0 && !isOpen ? nothing(planned) : `${title}, if you merged it now`, planned);
+          show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now`, planned);
           return 0;
         }
         await remember(context, { refs, skip }, io);
@@ -303,7 +314,10 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(`${title}: nothing is merged yet`, planned);
           return 2;
         }
-        if (tables.length > 0 && !globals.yes) {
+        if (from === "base") {
+          await assertNotProtectedDb(connector, branch);
+        }
+        if (!isNothing(planned) && !globals.yes) {
           for (const line of mergeLines(title, planned, from === "branch", io.color)) {
             io.err(line);
           }
