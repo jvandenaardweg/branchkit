@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -56,6 +56,29 @@ describe("the git hook", () => {
     expect(await removeHook(repo)).toBe("removed the git hook");
     expect([await hasHook(repo), existsSync(file())]).toEqual([false, false]);
     expect(await removeHook(repo)).toBe("there is no git hook to remove");
+  });
+
+  it("finds the Node that it was installed with from a git app, whose PATH is short", async () => {
+    await installHook(repo);
+    const home = join(repo, "home");
+    mkdirSync(join(home, ".local", "bin"), { recursive: true });
+    const script = '#!/usr/bin/env node\nrequire("node:fs").writeFileSync(process.env.OUT, process.execPath);\n';
+    writeFileSync(join(home, ".local", "bin", "branchkit"), script, { mode: 0o755 });
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init");
+    const out = join(repo, "out");
+    // Only what git itself needs.
+    const path = [dirname(execFileSync("which", ["git"], { encoding: "utf8" }).trim()), "/usr/bin", "/bin"].join(":");
+    execFileSync("git", ["-C", repo, "switch", "-q", "-c", "feature"], { env: { HOME: home, OUT: out, PATH: path } });
+    expect(existsSync(out)).toBe(true);
+  });
+
+  it.runIf(isNew)("is renewed when it was installed with another Node", async () => {
+    await installHook(repo);
+    const command = git("config", "hook.branchkit.command");
+    expect(command).toContain(dirname(process.execPath));
+    git("config", "hook.branchkit.command", command.replace(dirname(process.execPath), "/gone"));
+    expect(await installHook(repo)).toBe("renewed the git hook");
+    expect(git("config", "--get-all", "hook.branchkit.command")).toBe(command);
   });
 
   it.skipIf(isNew)("never changes somebody else's hook with a git that has only files: it says what to add", async () => {

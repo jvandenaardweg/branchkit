@@ -485,6 +485,8 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
   have, works while Postgres is down, and never makes a switch fail.
 - With git 2.54 or newer it goes into the git config of your clone and runs beside other hooks, such as Husky's.
   An older git has one file for it: `hook install` adds that when there is none, and otherwise prints the line to add to yours.
+- The hook also works in Git apps that don't have your shell's `PATH`: it remembers which Node it was installed with. When you
+  removed that one, run `hook install` again.
 - **A running app has to start again** after a switch. Many apps read the env file again and still keep their connections
   to the old database. `run` stops the app and starts it again; without `run`, do that yourself.
 - Without the hook, `run` still starts a command on the right database, and `check` and `status` name the
