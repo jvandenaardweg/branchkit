@@ -491,14 +491,21 @@ in them.
 
 ## Compared with other tools
 
-| Capability | Cloud branching (Neon, Supabase, PlanetScale) | Local schema-snapshot tools | **Branchkit** |
-|---|---|---|---|
-| Instant branch **with real data** | ✓ copy-on-write | ⚠️ schema-only or empty | ✓ template clone of real data |
-| Parallel live DBs, one per worktree | ✓ per-branch endpoint | ⚠️ one working DB reset in place | ✓ a live DB per worktree, at once |
-| ORM-owned migrations, no invented DDL | ⚠️ often diff-and-generate | ✗ schema-diff / DDL-gen | ✓ your ORM's migrations stay in charge |
-| Plain local Postgres, no special infra | ✗ account + managed service | ⚠️ storage/container layer | ✓ native `CREATE DATABASE`, no Docker |
+Many tools can give a branch its own database. Branchkit also shows whether that branch's migrations
+match main, and checks which database your running app really uses.
 
-Legend: ✓ full · ⚠️ partial · ✗ none. Spot an inaccuracy? Please
+| Capability | Cloud branching | Other local tools | **Branchkit** |
+|---|---|---|---|
+| Shows whether a branch's migrations match main | ⚠️ often a schema diff instead | ⚠️ rarely | ✓ for Prisma and Drizzle |
+| Checks which database a running app uses | ⚠️ rarely | ⚠️ some check the env file, not the app | ✓ `branchkit check`, within its [limits](#known-limits) |
+| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
+| A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
+| Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
+| Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ a full copy per branch, so time and disk use grow with it |
+| Runs on the local Postgres you already have | ✗ a hosted service with an account | ⚠️ many do, others need a container, a proxy or a certain file system | ✓ |
+| Branches your team can reach | ✓ | ⚠️ usually not | ✗ local development only |
+
+Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccuracy? Please
 [open an issue](https://github.com/jvandenaardweg/branchkit/issues).
 
 ## How it resolves everything
