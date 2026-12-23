@@ -14,6 +14,8 @@ export async function withClients<T>(connectionString: string, databases: string
       client.on("error", () => {});
       await client.connect();
       await client.query(SETTINGS_SQL);
+      // As in core's `pinSession`: ctrl+c then ends what runs here too.
+      await client.query("SET client_connection_check_interval = 1000").catch(() => {});
     }
     return await fn(...clients);
   } finally {
