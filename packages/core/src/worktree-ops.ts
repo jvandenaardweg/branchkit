@@ -224,7 +224,7 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
 }
 
 /** Refuse a destructive operation while the database is pinned. */
-async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
+export async function assertNotProtectedDb(connector: PgConnector, dbName: string): Promise<void> {
   const meta = await readDbMeta(connector, dbName);
   if (meta.protectedAt) {
     throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
@@ -542,6 +542,23 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
       await swap().catch(retryWhenInUse(swap));
     });
     return result({ dbName: name, meta: start.meta });
+  });
+}
+
+/**
+ * Runs `fn` with the start of `dbName` as it is, and with all databases that began with it (`users`): what `fn` writes to
+ * it has to hold for each of them. None of them can copy it meanwhile. Runs inside {@link withBranchLock}.
+ */
+export async function withSharedStart<T>(
+  ctx: WorktreeOpsContext,
+  dbName: string,
+  fn: (start: string, users: string[]) => Promise<T>
+): Promise<T> {
+  assertNotReservedDb(ctx.naming, dbName);
+  return withSnapshotLock(ctx, async () => {
+    const meta = await readDbMeta(ctx.connector, dbName);
+    const start = await findStart(ctx, dbName, meta);
+    return fn(start.dbName, await listStartUsers(ctx.connector, String(meta.start)));
   });
 }
 

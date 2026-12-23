@@ -215,9 +215,10 @@ export class MergeDatabases {
     });
   }
 
-  async undo(into: MergeSide): Promise<TablePlan[]> {
+  /** `mergedAt`: of the merge to undo, when that is not the last one that `into` says it got. */
+  async undo(into: MergeSide, mergedAt?: string): Promise<TablePlan[]> {
     const { branch, start } = this.names;
-    const { mergedAt } = await this.meta(into);
-    return undoMerge({ branch, connectionString: this.url, mergedAt: String(mergedAt), start, target: this.names[into] });
+    const last = mergedAt ?? String((await this.meta(into)).mergedAt);
+    return undoMerge({ branch, connectionString: this.url, mergedAt: last, start, target: this.names[into] });
   }
 }

@@ -738,6 +738,25 @@ suite("a merge on a real Postgres", () => {
     ]);
   });
 
+  it("names the first of many rows that an undo would lose", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE orders SET total = 0");
+    await db.merge("branch");
+    await db.run("base", "UPDATE orders SET total = 1");
+    await expect(db.undo("base")).rejects.toThrow(/orders 1, orders 10, .*orders 17, orders 18, and 30 more$/);
+  });
+
+  it("undoes the merge that was asked about, not one that came in since", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    const meta = await db.meta("base");
+    const other = JSON.stringify({ ...meta, mergedAt: new Date().toISOString(), mergedFrom: "another" });
+    await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${other}'`);
+    await expect(db.undo("base", String(meta.mergedAt))).rejects.toThrow(`another merge went into ${db.names.base} meanwhile`);
+    expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
+  });
+
   describe("what it can't do", () => {
     it("stops at a table with a trigger that always fires, unless that is skipped", async () => {
       const db = await shop(`
@@ -947,7 +966,8 @@ suite("a merge on a real Postgres", () => {
       const db = await shop();
       await db.admin(`COMMENT ON DATABASE ${db.names.base} IS 'The good one'`);
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
-      expect((await db.merge("branch")).merged).toBe(true);
+      const warning = `${db.names.base} has a comment of its own, which branchkit leaves alone, so this can't be undone`;
+      expect(await db.merge("branch")).toMatchObject({ merged: true, warnings: [warning] });
       const [{ comment }] = await db.admin(
         `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${db.names.base}'`
       );

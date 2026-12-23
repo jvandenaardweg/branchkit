@@ -23,7 +23,7 @@ import { queryRows, withClients } from "./session";
 import { addIds, CREATE_STATE_SQL, type MergeSide, type Point, pointsOf, readIds, readOwnColumns, writePoints } from "./state";
 import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
 import { keepForUndo } from "./undo";
-import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, writeRows } from "./write";
+import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, readNotes, writeRows } from "./write";
 
 export interface MergeRequest {
   base: string;
@@ -213,6 +213,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           .map((column) => `a migration gave ${label}.${plain(column)} other values in every database, so ${targetDb} keeps its own`)
       ),
       ...(files ? [`${sourceDb} has large objects. Those are not merged`] : []),
+      ...((await readNotes(target)) === null
+        ? [`${targetDb} has a comment of its own, which branchkit leaves alone, so this can't be undone`]
+        : []),
     ];
 
     const given = await readCounters(source, view.catalog, loaded.keys());

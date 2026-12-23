@@ -6,7 +6,7 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { privateStart, readDbMetas, withBranchLock } from "@branchkit/core/worktree-ops";
+import { assertNotProtectedDb, privateStart, readDbMetas, withBranchLock, withSharedStart } from "@branchkit/core/worktree-ops";
 import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
@@ -357,10 +357,15 @@ async function undo(globals: Globals, io: Io, context: CliContext, name: string 
   ) {
     return;
   }
-  const tables = await withBranchLock(ctx, branch, async () => {
-    const { dbName: start } = await privateStart(ctx, branch);
-    return undoMerge({ branch, connectionString: context.connectionStringForDb(naming.baseDbName), mergedAt, start, target: into });
-  });
+  if (!isPrimaryCheckout) {
+    await assertNotProtectedDb(ctx.connector, into);
+  }
+  const takeBack = (start: string, users?: string[]): ReturnType<typeof undoMerge> =>
+    undoMerge({ branch, connectionString: context.connectionStringForDb(naming.baseDbName), mergedAt, start, target: into, users });
+  const tables = await withBranchLock(ctx, branch, async () =>
+    // A checkpoint or a fork that was made since has what came out of base again as a change of its own.
+    isPrimaryCheckout ? withSharedStart(ctx, branch, takeBack) : takeBack((await privateStart(ctx, branch)).dbName)
+  );
   const human = [`took the merge of ${mergedFrom} out of ${into}`, "", ...changedTables(tables, painter(io.color))];
   print(globals, io, { from: mergedFrom, into, tables, undone: true }, human.join("\n"));
 }

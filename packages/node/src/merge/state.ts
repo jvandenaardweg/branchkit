@@ -54,18 +54,25 @@ export function pointsOf({ basePoint, branchPoint }: MergeStart): Points {
   };
 }
 
-/** Writes them to the comments: base's to that of the starting copy, which can be another one per branch. */
-export async function writePoints(client: Client, databases: { branch: string; start: string }, { base, branch }: Points): Promise<void> {
+/**
+ * Writes them to the comments: base's to that of the starting copy, which can be another one per branch. `users`: all
+ * that began with that copy, when what was written to it holds for each. Of the others only comparing all rows tells what changed.
+ */
+export async function writePoints(
+  client: Client,
+  { branch: branchDb, start, users = [] }: { branch: string; start: string; users?: string[] },
+  { base, branch }: Points
+): Promise<void> {
   const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
     "SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
-    [Object.values(databases)]
+    [[branchDb, start, ...users]]
   );
   const statements = comments.map(({ comment, name }) =>
     dbCommentSql(name, {
       ...parseDbMeta(comment),
-      ...(name === databases.start ? { syncPoint: text(base) } : { startPoint: text(branch) }),
+      ...(name === start ? { syncPoint: text(base) } : { startPoint: name === branchDb ? text(branch) : undefined }),
     })
   );
   await client.query(statements.join("\n"));

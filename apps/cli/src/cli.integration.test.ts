@@ -1691,6 +1691,24 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       ]);
     });
 
+    it("undoes a merge for a checkpoint too that was saved after it", async () => {
+      const at = ["--worktree", worktree, "--url", uriFor(BASE)];
+      await sql(branchDb, "UPDATE item SET price = 33 WHERE id = 3");
+      const changes = (): Promise<unknown[]> =>
+        Promise.all([mergeIn(main, "prices", "--dry-run"), mergeIn(worktree, "main", "--dry-run")]).then((runs) =>
+          runs.map(({ json }) => json)
+        );
+      const before = await changes();
+      expect(before).toMatchObject([{ tables: [{ table: "item", updated: 1 }] }, { conflicts: [{ take: "item:1" }] }]);
+      expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
+      expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
+      expect((await mergeIn(main, "--undo", "--yes")).code).toBe(0);
+      expect((await cli("checkpoint", "restore", "after", ...at, "--yes")).code).toBe(0);
+      // What was undone in the base is a change of the branch again, not one that the base took back.
+      expect(await changes()).toEqual(before);
+      expect((await cli("checkpoint", "rm", "after", ...at, "--yes")).code).toBe(0);
+    });
+
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       expect(await starts()).toHaveLength(1);
       expect((await cli("rm", "--worktree", worktree, "--url", uriFor(BASE), "--yes")).code).toBe(0);

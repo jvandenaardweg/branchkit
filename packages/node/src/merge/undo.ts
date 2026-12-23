@@ -14,7 +14,7 @@ import { NUMBER, type RowCounts } from "./classify";
 import type { TablePlan } from "./plan";
 import { queryRows, rowKey, rowText, sameRow, withClients } from "./session";
 import { pointsOf, writePoints } from "./state";
-import { copyTable, keepQuiet, lockTables, noteMerge, replaceRows, writeRows } from "./write";
+import { copyTable, keepQuiet, lockTables, noteMerge, readNotes, replaceRows, writeRows } from "./write";
 
 export interface MergeRecord {
   into: string;
@@ -71,6 +71,11 @@ async function changedSince(target: Client, { added, gone, table }: Change): Pro
   return rows.map(({ key }) => key);
 }
 
+/** How many rows a refusal names. */
+const MAX_NAMED = 10;
+const named = (rows: string[], separator: string): string =>
+  [...rows.slice(0, MAX_NAMED), ...(rows.length > MAX_NAMED ? [`and ${rows.length - MAX_NAMED} more`] : [])].join(separator);
+
 export interface UndoRequest {
   /** The branch of the merge, which is the target or whose changes it brought. */
   branch: string;
@@ -79,10 +84,13 @@ export interface UndoRequest {
   mergedAt: string;
   start: string;
   target: string;
+  /** All that began with `start`, when undoing it holds for each of them: what a branch brought into base is gone for all. */
+  users?: string[];
 }
 
 /** Puts back what the target had before the last merge into it, and returns what that did to its tables. */
-export function undoMerge({ branch, connectionString, mergedAt, start: startDb, target: targetDb }: UndoRequest): Promise<TablePlan[]> {
+export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
+  const { branch, connectionString, mergedAt, start: startDb, target: targetDb, users } = request;
   return withClients(connectionString, [startDb, targetDb], async (start, target) => {
     const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
     interface Merged {
@@ -130,13 +138,16 @@ export function undoMerge({ branch, connectionString, mergedAt, start: startDb, 
     await target.query("BEGIN");
     await keepQuiet(target);
     await lockTables(target, catalog, changes);
+    if ((await readNotes(target))?.mergedAt !== mergedAt) {
+      throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`);
+    }
     const written: string[] = [];
     for (const change of changes.values()) {
       const reversed = { ...change, added: change.gone, gone: change.added };
       written.push(...(await changedSince(target, reversed)).map((key) => `${change.table.label} ${key.join("/")}`));
     }
     if (written.length > 0) {
-      throw new RefusalError(`these rows were written after the merge, so undoing it would lose that: ${written.join(", ")}`);
+      throw new RefusalError(`these rows were written after the merge, so undoing it would lose that: ${named(written, ", ")}`);
     }
     const broken = [
       ...(await brokenReferences({ catalog, changes, target, written: false })),
@@ -146,7 +157,7 @@ export function undoMerge({ branch, connectionString, mergedAt, start: startDb, 
       const rows = broken.map(
         ({ conflict: { because, key, table } }) => `${table} ${key.join("/")} (${because?.table}.${because?.columns.join(", ")})`
       );
-      throw new RefusalError(`rows that were added after the merge need these ones, so it can't be undone: ${rows.join("; ")}`);
+      throw new RefusalError(`rows that were added after the merge need these ones, so it can't be undone: ${named(rows, "; ")}`);
     }
     for (const change of changes.values()) {
       await writeRows(target, change);
@@ -159,7 +170,7 @@ export function undoMerge({ branch, connectionString, mergedAt, start: startDb, 
       await replaceRows(start, table, [rows.after, rows.before], rows.before);
     }
     const points = pointsOf({ basePoint: record.base_point ?? undefined, branchPoint: record.branch_point ?? undefined, dbName: startDb });
-    await writePoints(start, { branch, start: startDb }, points);
+    await writePoints(start, { branch, start: startDb, users }, points);
     await start.query("COMMIT");
     await noteMerge(target, targetDb, null);
     await target.query("COMMIT");

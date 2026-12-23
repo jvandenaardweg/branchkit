@@ -25,6 +25,7 @@ import {
   setWorktreeDbProtected,
   sweepOrphanDbs,
   withBranchLock,
+  withSharedStart,
   type WorktreeOpsContext,
 } from "./worktree-ops";
 
@@ -351,6 +352,19 @@ describe("the start a merge writes to", () => {
     const { dbName } = await privateStart({ ...ctx, connector }, A);
     expect(dbName).toBe(startDbName("app_dev", String(pg.comments.get(A)?.start)));
     expect(pg.comments.get(A)?.protectedAt).toBeDefined();
+  });
+
+  it("is the one that others share as well, for what holds for all of them", async () => {
+    const { ctx, pg } = project();
+    await createWorktreeDb(ctx, A);
+    const { dbName } = await privateStart(ctx, A);
+    await saveCheckpoint(ctx, A, "one");
+    const checkpoint = [...pg.dbs].find((name) => pg.comments.get(name)?.checkpointOf === A);
+    expect(await withSharedStart(ctx, A, (start, users) => Promise.resolve({ start, users }))).toEqual({
+      start: dbName,
+      users: [A, checkpoint],
+    });
+    await expect(withSharedStart(ctx, "app_dev", () => Promise.resolve())).rejects.toThrow(/it is the base database/);
   });
 
   it("is refused when there is none, saying what does work", async () => {

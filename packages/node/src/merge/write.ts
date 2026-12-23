@@ -1,5 +1,5 @@
 /** Everything of a merge that stays: the rows in the target, the start moved along with the source, and what an undo needs. */
-import { dbCommentSql, parseDbMeta } from "@branchkit/core/db-meta";
+import { dbCommentSql, type DbMeta, parseDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
@@ -167,17 +167,19 @@ export async function keepQuiet(target: Client): Promise<void> {
   }
 }
 
-/**
- * Notes on the target, in the transaction that writes to it, what was merged into it last; `null` forgets it. A
- * comment that isn't branchkit's own is left alone.
- */
-export async function noteMerge(target: Client, database: string, note: { mergedAt: string; mergedFrom: string } | null): Promise<void> {
+/** What the comment of the client's own database says; null when it isn't branchkit's, which is then left alone. */
+export async function readNotes(client: Client): Promise<DbMeta | null> {
   const { comment } = await queryRow<{ comment: string | null }>(
-    target,
+    client,
     "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = current_database()"
   );
-  if (comment === null || comment.startsWith("{")) {
-    const { mergedAt: _at, mergedFrom: _from, ...meta } = parseDbMeta(comment);
-    await target.query(dbCommentSql(database, { ...meta, ...note }));
+  return comment === null || comment.startsWith("{") ? parseDbMeta(comment) : null;
+}
+
+/** Notes on the target, in the transaction that writes to it, what was merged into it last; `null` forgets it. */
+export async function noteMerge(target: Client, database: string, note: { mergedAt: string; mergedFrom: string } | null): Promise<void> {
+  const meta = await readNotes(target);
+  if (meta !== null) {
+    await target.query(dbCommentSql(database, { ...meta, mergedAt: note?.mergedAt, mergedFrom: note?.mergedFrom }));
   }
 }
