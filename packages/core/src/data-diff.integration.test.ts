@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, tableKey } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
+import { listDifferingRows, readRow } from "./table-rows";
 
 function hasDocker(): boolean {
   try {
@@ -171,6 +172,24 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     expect(table("audit_log")).toMatchObject({ rowCount: { base: 3, worktree: null }, status: "dropped" });
     // users removed (1) + audit_log dropped (3).
     expect(result.summary.totals.baseRowsLost).toBe(4);
+  });
+
+  it("lists the rows that differ, those of a table only one side has, and reads one", async () => {
+    const list = (name: string) => listDifferingRows(connector, BASE, WT, table(name), { detail: result.detail, limit: 1 });
+    expect(await list("users")).toContainEqual({ change: "changed", columns: ["name"], pk: { id: "2" } });
+    expect(await list("avatars")).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
+    expect(await list("composite")).toEqual([{ change: "changed", columns: ["v"], pk: { a: "1", b: "2" } }]);
+
+    const read = (name: string, ...pk: string[]) => readRow(connector, BASE, WT, { schema: "public", table: name }, pk);
+    // The key as Postgres writes it, and the column that only one side has.
+    expect((await read("users", "02")).row).toEqual({
+      base: { email: "b@x.com", name: "Bob" },
+      pk: { id: "2" },
+      worktree: { avatar_id: null, email: "b@x.com", name: "Robert" },
+    });
+    expect((await read("composite", "1", "2")).row?.pk).toEqual({ a: "1", b: "2" });
+    expect(await read("users", "abc")).toEqual({ pkColumns: ["id"], row: null });
+    expect(await read("nopk", "1")).toEqual({ pkColumns: [], row: null });
   });
 
   it("excludes migration bookkeeping tables", () => {

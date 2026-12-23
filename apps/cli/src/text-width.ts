@@ -22,26 +22,31 @@ const segmenter = new Intl.Segmenter();
 /** The characters of `text` as a reader sees them: an emoji or an accented letter is one, however it is encoded. */
 export const graphemes = (text: string): string[] => Array.from(segmenter.segment(text), ({ segment }) => segment);
 
-/** How many of `cells` fit in `width` columns, from the first. */
-function fitting(cells: string[], width: number): number {
+/** The start of `text`, as much as fits in `width` columns. Stops reading there: a stored value can be megabytes. */
+export function takeStart(text: string, width: number): string {
   let room = width;
-  const over = cells.findIndex((cell) => {
-    room -= textWidth(cell);
-    return room < 0;
-  });
-  return over === -1 ? cells.length : over;
+  for (const { index, segment } of segmenter.segment(text)) {
+    room -= textWidth(segment);
+    if (room < 0) {
+      return text.slice(0, index);
+    }
+  }
+  return text;
 }
 
-/** The start of `text`, as much as fits in `width` columns. */
-export function takeStart(text: string, width: number): string {
-  const cells = graphemes(text);
-  return cells.slice(0, fitting(cells, width)).join("");
-}
+/** `text` in at most `width` columns, cut from the end: the start of a name or a value says the most. */
+export const cut = (text: string, width: number): string =>
+  textWidth(text) <= width ? text : `${takeStart(text, Math.max(0, width - 1))}…`;
 
 /** The end of `text`, as much as fits in `width` columns. */
 export function takeEnd(text: string, width: number): string {
   const cells = graphemes(text);
-  return cells.slice(cells.length - fitting(cells.toReversed(), width)).join("");
+  let room = width;
+  const over = cells.findLastIndex((cell) => {
+    room -= textWidth(cell);
+    return room < 0;
+  });
+  return cells.slice(over + 1).join("");
 }
 
 /** `text` with spaces after it up to `width` columns. */
