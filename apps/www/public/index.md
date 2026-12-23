@@ -32,6 +32,14 @@ branchkit run -- npm run dev    # starts the app on that database
 
 The primary checkout always stays on the shared database. Only linked git worktrees can get their own.
 
+## How fast it is
+
+With PostgreSQL 18 or newer, `branchkit new` takes about 1 second for a 0.9 GB database and about 2 seconds for one of 4.4 GB. Measured on a Mac, while an app was connected to the shared database.
+
+- **What it needs:** PostgreSQL 18 or newer, on a disk that can share files between copies: APFS (every recent Mac), XFS or Btrfs. A copy then takes almost no extra disk space, until its data changes.
+- **Without that**, every file is copied. A larger database takes longer, and each copy takes as much disk space as the original. In Docker Desktop, PostgreSQL 18 was no faster in our test.
+- **When it is slower:** after a migration on the shared database, or when more than a third of its data changed. Branchkit then copies the shared database in full and says why. It also does that every time when its PostgreSQL role is not a superuser.
+
 ## For coding agents
 
 Ask your user before you install Branchkit, unless they already asked for it.
