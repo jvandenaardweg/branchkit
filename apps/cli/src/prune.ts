@@ -1,11 +1,12 @@
 /**
- * `branchkit prune` — list the branch databases whose worktree is gone, and drop them with their checkpoints
- * after a yes. Which ones those are is core's decision (`judgeOrphans`), made again for each right before its
- * drop: the question can stay open for a long time.
+ * `branchkit prune` — list the branch databases whose worktree is gone, or whose branch when it was made in the primary
+ * checkout, and drop them with their checkpoints after a yes. Which ones those are is core's decision (`judgeOrphans`),
+ * made again for each right before its drop: the question can stay open for a long time.
  */
 import { homedir } from "node:os";
 
-import { branchNow, carriersOf, type LocalBranches } from "@branchkit/core/branch-id";
+import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
+import { messageOf } from "@branchkit/core/errors";
 import { judgeOrphans, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
@@ -40,6 +41,7 @@ export interface Orphan {
   /** What `branch` was called when the database was linked to it; null when that has not changed. */
   renamedFrom: string | null;
   sizeBytes: number | null;
+  /** Null for one that was made in the primary checkout. */
   worktreePath: string | null;
 }
 
@@ -47,7 +49,7 @@ export interface Orphan {
 export interface Skipped {
   message: string;
   name: string;
-  /** `changed`: while the question was open; `claimed`: a worktree has it; `missing`: there is no such branch database. */
+  /** `changed`: while the question was open; `claimed`: a worktree or a branch has it; `missing`: there is no such branch database. */
   reason: SkipReason | "changed" | "claimed" | "missing";
 }
 
@@ -146,7 +148,7 @@ const fingerprint = (found: Found, db: DbWithMeta): string =>
 const whyNot = (found: Found, name: string): Skipped =>
   found.skipped.find((other) => other.name === name) ??
   (found.names.has(name)
-    ? { message: "a worktree uses it", name, reason: "claimed" }
+    ? { message: "a worktree or a branch uses it", name, reason: "claimed" }
     : { message: "there is no branch database with this name", name, reason: "missing" });
 
 /** `found` for only the databases called `names`; all of it without any. */
@@ -183,11 +185,12 @@ function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orpha
   return { branch, branchExists: isGone ? false : null, renamedFrom };
 }
 
-function branchFact({ branch, branchExists, renamedFrom }: Orphan): string | null {
+function branchFact({ branch, branchExists, renamedFrom, worktreePath }: Orphan): string | null {
   if (branch === null) {
     return null;
   }
-  const state = branchExists === null ? "was deleted or renamed" : branchExists ? "still exists" : "is gone too";
+  const state =
+    branchExists === null ? "was deleted or renamed" : branchExists ? "still exists" : worktreePath === null ? "is gone" : "is gone too";
   return `branch ${escaped(branch)} ${state}${renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`}`;
 }
 
@@ -216,8 +219,6 @@ function count(dbs: Array<{ checkpoints: string[] }>): string {
   return `${plural(dbs.length, "database")}${checkpoints === 0 ? "" : ` and ${plural(checkpoints, "checkpoint")}`}`;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /** Drops all it finds, or only the databases called `names`: so that a yes to an earlier list is not one to what came after it. */
 export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
@@ -230,13 +231,17 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         clonedAt: meta.clonedAt ?? null,
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
-        worktreePath: meta.worktreePath ?? null,
+        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath ?? null),
       }))
     );
     const listing = [
       ...(orphans.length === 0
-        ? [found.skipped.length === 0 ? "nothing to prune: no branch database has lost its worktree" : "nothing to drop"]
-        : [`${plural(orphans.length, "database")} whose worktree is gone:`, "", ...describeOrphans(orphans, homedir(), Date.now())]),
+        ? [found.skipped.length === 0 ? "nothing to prune: no branch database has lost its worktree or branch" : "nothing to drop"]
+        : [
+            `${plural(orphans.length, "database")} whose worktree or branch is gone:`,
+            "",
+            ...describeOrphans(orphans, homedir(), Date.now()),
+          ]),
       ...describeSkipped(found.skipped),
     ];
     if (opts.dryRun || orphans.length === 0) {

@@ -122,6 +122,21 @@ describe("redirecting a worktree's env files", () => {
     expect(read(root, ".env.local")).toBe(`${own}DIRECT=${BASE.replace(/shop$/, BRANCH)}\n`);
   });
 
+  it("leaves alone what is known to be another database, whatever its name", () => {
+    const text = `A=${BASE}\nTOOLS=${BASE}_dev_tools\n`;
+    const root = checkout({ ".env": text });
+    const others = new Set(["shop_dev_tools"]);
+    redirectEnvFiles({
+      database: BRANCH,
+      family: { ...family, others },
+      injection: DEFAULT_INJECTION,
+      mainWorktreeRoot: root,
+      worktreePath: root,
+    });
+
+    expect(read(root, ".env")).toBe(`A=${BASE.replace(/shop$/, BRANCH)}\nTOOLS=${BASE}_dev_tools\n`);
+  });
+
   it("never writes through a link to the primary checkout's file", () => {
     const main = checkout({ ".env": `URL=${BASE}\n` });
     const root = checkout({});

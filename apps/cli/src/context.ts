@@ -5,9 +5,7 @@
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
-import { execFile } from "node:child_process";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
@@ -23,12 +21,13 @@ import { getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
+import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, readSettings, settingsPath } from "./settings";
+import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
 export interface CliContext {
   connectionStringForDb(dbName: string): string;
@@ -39,13 +38,19 @@ export interface CliContext {
   toolsIssue(): ToolsIssue | null;
   /** How a worktree database's URL reaches its worktree: saved by `init`, else the zero-config default. */
   injection: InjectionSettings;
-  /** True in the repo's primary checkout — the one that works on the base database. */
-  isPrimaryCheckout: boolean;
+  /** True in the repo's primary checkout. */
+  inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
+  /** True in the primary checkout, unless it is on a branch that `new` gave a database of its own there. */
+  worksOnBase: boolean;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
+
+/** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
+export type EnvContext = Pick<CliContext, "connectionStringForDb" | "injection" | "mainWorktreeRoot" | "naming" | "worktreePath"> &
+  Partial<Pick<CliContext, "ctx">>;
 
 export interface ConnectionTargets {
   /** Every host the string can reach, through either consumer. */
@@ -97,47 +102,53 @@ export function isLocalTargets(targets: ConnectionTargets): boolean {
   return targets.hosts.every((host) => host.startsWith("/") || LOOPBACK_HOSTS.has(host.toLowerCase()));
 }
 
-/**
- * The top of the checkout `path` is in: env files are found and written from there, also when a command
- * runs in a folder inside it. `path` itself where there is no checkout (a bare repository).
- */
-async function checkoutRoot(path: string): Promise<string> {
-  const dir = resolve(path);
-  const top = await promisify(execFile)("git", ["-C", dir, "rev-parse", "--show-toplevel"]).catch(() => null);
-  return top?.stdout.trim() || dir;
-}
-
-/** A linked worktree has its own git dir; the primary checkout's IS the shared one. */
-export async function isPrimaryCheckout(worktreePath: string): Promise<boolean> {
-  const git = promisify(execFile)("git", ["-C", worktreePath, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
-  const { stdout } = await git.catch(async (error: unknown) => {
-    // `run` and `env` ask this before anything else: a path that is in no repo is refused in words, not with git's.
-    await settingsPath(worktreePath);
-    throw error;
-  });
-  const [gitDir, commonDir] = stdout.trim().split("\n");
-  return gitDir === commonDir;
-}
-
-interface RepoPlace {
+export interface RepoPlace {
   /** True in the primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
   settingsFile: string;
-  /** The top of the checkout `dir` is in. */
+  /** The primary checkout, on a branch that has no database of its own there. */
+  worksOnBase: boolean;
+  /**
+   * The top of the checkout `dir` is in: env files are found and written from there, also when a command runs in a
+   * folder inside it. The git dir in a bare repository.
+   */
   worktreePath: string;
+}
+
+/** Where in its repo the checkout with this identity is. */
+export async function placeOf({ commonDir, isPrimary, path, token }: WorktreeIdentityInfo): Promise<RepoPlace> {
+  return {
+    inPrimary: isPrimary,
+    mainWorktreeRoot: isPrimary ? path : await getMainWorktreeRoot(path),
+    settingsFile: settingsIn(commonDir),
+    worksOnBase: isPrimary && token === null,
+    worktreePath: path,
+  };
 }
 
 /** Where in a repo `dir` is. */
 export async function locateRepo(dir: string): Promise<RepoPlace> {
-  // First, alone: it is what refuses, in words, a path that is in no repo.
-  const settingsFile = await settingsPath(dir);
-  const [worktreePath, mainWorktreeRoot, inPrimary] = await Promise.all([
-    checkoutRoot(dir),
-    getMainWorktreeRoot(dir),
-    isPrimaryCheckout(dir),
-  ]);
-  return { inPrimary, mainWorktreeRoot, settingsFile, worktreePath };
+  const identity = await readWorktreeIdentity(dir).catch(async (error: unknown) => {
+    // It refuses, in words, a path that is in no repo.
+    await settingsPath(dir);
+    throw error;
+  });
+  return placeOf(identity);
+}
+
+/** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
+export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
+  const saved = readSettings(settingsFile);
+  return (
+    saved && {
+      connectionStringForDb: (dbName) => connectionStringForDb(saved.url, dbName),
+      injection: saved.injection,
+      mainWorktreeRoot,
+      naming: defaultNamingForBase(dbNameFromConnectionString(saved.url) ?? ""),
+      worktreePath,
+    }
+  );
 }
 
 export async function detectMigration(repoDir: string): Promise<MigrationSettings> {
@@ -269,12 +280,13 @@ export async function withContext<T>(
   }
 }
 
+/** `place`: where `worktree` is, when the caller knows. */
 export async function buildContext(
-  opts: { allowRemote?: boolean; url?: string; worktree?: string },
+  opts: { allowRemote?: boolean; place?: RepoPlace; url?: string; worktree?: string },
   onEvent: OnEvent
 ): Promise<CliContext> {
-  const dir = resolve(opts.worktree ?? process.cwd());
-  const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = await locateRepo(dir);
+  const place = opts.place ?? (await locateRepo(resolve(opts.worktree ?? process.cwd())));
+  const { inPrimary, mainWorktreeRoot, settingsFile, worksOnBase, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
@@ -329,9 +341,10 @@ export async function buildContext(
     toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),
     dispose: () => connector.end(),
     injection: saved?.injection ?? DEFAULT_INJECTION,
-    isPrimaryCheckout: inPrimary,
+    inPrimary,
     mainWorktreeRoot,
     naming,
+    worksOnBase,
     worktreePath,
   };
 }

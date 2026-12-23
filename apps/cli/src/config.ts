@@ -18,7 +18,6 @@ import {
   connectionCandidates,
   detectMigration,
   migrationToolName,
-  isPrimaryCheckout,
   locateRepo,
   namingFor,
   pickConnection,
@@ -196,6 +195,6 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
 export async function runConfig(globals: Globals, io: Io): Promise<void> {
   const config = await readConfig(globals);
-  const inPrimary = globals.json || (await isPrimaryCheckout(resolve(globals.worktree ?? process.cwd())));
+  const inPrimary = globals.json || (await locateRepo(globals.worktree ?? process.cwd())).inPrimary;
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), inPrimary).join("\n"));
 }

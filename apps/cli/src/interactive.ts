@@ -198,8 +198,8 @@ async function execute(
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   /** The worktree at `path` can have switched branches since the tree was read: `expected` is then another branch's database. */
   const assertStillOn = async (path: string, expected: string): Promise<void> => {
-    const { match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: path });
-    if (match.dbName !== expected) {
+    const { identity, match } = await resolveWorktreeDb({ connector: ctx.connector, naming: context.naming, worktreePath: path });
+    if (match.dbName !== expected || (identity.isPrimary && identity.token === null)) {
       throw new RefusalError(`${tilde(path, home)} is on another branch now — nothing done, ctrl+r reloads the tree`);
     }
   };
@@ -272,7 +272,7 @@ async function execute(
       } else if (db.role === "checkpoint") {
         await dropCheckpoint(ctx, db.from ?? "", db.checkpoint ?? "");
       } else {
-        await dropBranch(ctx, db.name);
+        await dropBranch(context, db.name);
       }
       return `dropped ${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}`;
     default:
@@ -345,7 +345,6 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     get currentDb() {
       return tree.currentDb;
     },
-    isPrimaryCheckout: context.isPrimaryCheckout,
   };
   let closed = false;
   // Checked up front: tools that can't serve this server would only fail at the end of a long copy.

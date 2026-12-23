@@ -35,6 +35,8 @@ export interface EnvRef extends Entry {
 export interface Family {
   host: string;
   naming: NamingConfig;
+  /** Databases with the name of a branch database that are something else (`shop_dev_tools`), where that is known. */
+  others?: ReadonlySet<string>;
   port: number;
 }
 
@@ -51,6 +53,8 @@ export const normalHost = (host: string): string =>
 /** The base, or any branch database: a copied or older env file can name another branch's. */
 export const isProjectDb = (naming: NamingConfig, database: string): boolean =>
   database === naming.baseDbName || database.startsWith(naming.devDbPrefix);
+
+const isFamilyDb = ({ naming, others }: Family, database: string): boolean => isProjectDb(naming, database) && !others?.has(database);
 
 // scheme (1), credentials, host:port (2), database (3)
 const PG_URL = /^((?:jdbc:)?postgres(?:ql)?(?:\+\w+)?:\/\/(?:[^/?#]*@)?)([^/?#@]*)\/([^/?#]+)/i;
@@ -81,7 +85,7 @@ function urlDatabase(value: string, family: Family): string | null {
   const at = match[2].match(/^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/);
   const database = safeDecode(match[3]);
   const sameServer = at !== null && normalHost(safeDecode(at[1])) === family.host && (Number(at[2]) || 5432) === family.port;
-  return sameServer && isProjectDb(family.naming, database) ? database : null;
+  return sameServer && isFamilyDb(family, database) ? database : null;
 }
 
 /**
@@ -91,7 +95,7 @@ function urlDatabase(value: string, family: Family): string | null {
 export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
   const fromUrl = urlDatabase(value, family);
   const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
-  if (fromUrl !== null || prefix === undefined || !isProjectDb(family.naming, value)) {
+  if (fromUrl !== null || prefix === undefined || !isFamilyDb(family, value)) {
     return fromUrl;
   }
   for (const [name, sibling] of siblings) {
@@ -201,6 +205,15 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 /** Every setting of a checkout that leads to one of the project's databases. */
 export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
+
+/** The variables of an environment that lead to one of the project's databases. */
+export function findVariables(environment: Record<string, string | undefined>, family: Family): Array<Pick<EnvRef, "database" | "key">> {
+  const current = new Map(Object.entries(environment).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  return [...current].flatMap(([key, value]) => {
+    const database = databaseOf(key, value, current, family);
+    return database === null ? [] : [{ database, key }];
+  });
+}
 
 /** True for a file that only applies to a test or production run. */
 const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
@@ -431,7 +444,7 @@ export function envFor(opts: {
   const { database, family, worktreePath: root } = opts;
   // The worktree's own files, plus the primary checkout's for what an ignored file would have set.
   const scans = scanEnvFiles(root, family);
-  for (const [file, scan] of scanEnvFiles(opts.mainWorktreeRoot, family)) {
+  for (const [file, scan] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
     if (!scans.has(file)) {
       scans.set(file, scan);
     }
@@ -473,12 +486,12 @@ export function envFor(opts: {
     }
   }
   // What is already in the environment wins over env files in every loader, so it decides.
-  const current = new Map(Object.entries(opts.environment).filter((entry): entry is [string, string] => Boolean(entry[1])));
-  for (const [key, value] of current) {
-    if (databaseOf(key, value, current, family) === null) {
-      env.delete(key);
-    } else {
+  const leading = new Set(findVariables(opts.environment, family).map(({ key }) => key));
+  for (const [key, value] of Object.entries(opts.environment)) {
+    if (value && leading.has(key)) {
       env.set(key, redirected(value, database));
+    } else if (value) {
+      env.delete(key);
     }
   }
   // Already in the environment, it beats the package's file whatever this does: then it leads to the branch.

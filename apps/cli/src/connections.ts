@@ -101,13 +101,16 @@ export function parseProcNetTcp(table: string, serverPort: number, loopback: boo
 }
 
 /** What `read` gives, or `fallback` when it can't: a path that is gone, or a process that ended or is another user's. */
-const orElse = <T>(fallback: T, read: () => T): T => {
+export const orElse = <T>(fallback: T, read: () => T): T => {
   try {
     return read();
   } catch {
     return fallback;
   }
 };
+
+/** The id of every process on Linux. */
+export const linuxPids = (): string[] => readdirSync("/proc").filter((name) => /^\d+$/.test(name));
 
 /**
  * Linux without lsof: 4.95, which Ubuntu 24.04 has, leaves out a process whose name has an
@@ -119,7 +122,7 @@ function linuxClientSockets(serverPort: number, loopback: boolean): ClientSocket
   if (ports.size === 0) {
     return [];
   }
-  const pids = readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+  const pids = linuxPids().filter((pid) => Number(pid) !== process.pid);
   return pids.flatMap((pid) =>
     orElse<string[]>([], () => readdirSync(`/proc/${pid}/fd`)).flatMap((fd) => {
       const port = ports.get(orElse("", () => readlinkSync(`/proc/${pid}/fd/${fd}`)));

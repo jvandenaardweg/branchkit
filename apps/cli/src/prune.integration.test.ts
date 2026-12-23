@@ -164,7 +164,7 @@ suite("prune against a real Postgres", () => {
     const refused = await cli(["prune", "--worktree", repo]);
     expect(refused).toMatchObject({ code: 2, out: "" });
     expect(refused.err).toMatch(
-      /^1 database whose worktree is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
+      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
     );
     expect(await cli(["prune", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
@@ -174,7 +174,9 @@ suite("prune against a real Postgres", () => {
     expect(done.err).toMatch(/\n→ drop 1 database and 1 checkpoint$/);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
     expect(await sql("SELECT 1 FROM pg_database WHERE datname IN ('shop_development', 'shop_snapshot')")).toHaveLength(2);
-    expect((await cli(["prune", "--yes", "--worktree", repo])).out).toBe("nothing to prune: no branch database has lost its worktree");
+    expect((await cli(["prune", "--yes", "--worktree", repo])).out).toBe(
+      "nothing to prune: no branch database has lost its worktree or branch"
+    );
   }, 90_000);
 
   it("leaves alone what is not certainly left over, and says why", async () => {
@@ -311,7 +313,7 @@ suite("prune against a real Postgres", () => {
       "Left alone:",
       "  shop_dev_gone   there is no branch database with this name",
       "  shop_dev_saved  it changed after it was listed",
-      "  shop_dev_taken  a worktree uses it",
+      "  shop_dev_taken  a worktree or a branch uses it",
     ]);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_saved_late", "shop_dev_saved", "shop_dev_taken"]);
   }, 90_000);

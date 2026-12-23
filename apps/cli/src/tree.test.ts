@@ -1,3 +1,4 @@
+import { NO_RECORD } from "@branchkit/core/branch-id";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase, assertSafeIdentifier } from "@branchkit/core/worktree-naming";
 import type { DbMeta } from "@branchkit/core/worktree-ops";
@@ -120,6 +121,37 @@ describe("buildTree", () => {
       ["shop_dev_a", false, "/home/me/shop-a"],
       ["shop_dev_old", true, null],
     ]);
+  });
+});
+
+describe("a branch with a database of its own in the primary checkout", () => {
+  const ID = "br_aaaaaaaaaaaa@/home/me/shop/.git";
+  const made = { worktreeBranch: "search", worktreeBranchId: ID, worktreePath: "/home/me/shop", worktreeToken: ID };
+  const tree = (branch: string, token: string | null, branches = ["main", "search"]): TreeDb[] =>
+    buildTree(
+      input({
+        catalog: [...input().catalog, db("shop_dev_search", { clonedAt: ago(5), clonedFrom: "shop_snapshot", ...made })],
+        currentDb: token === null ? "shop_development" : "shop_dev_search",
+        localBranches: new Map(
+          branches.map((name) => [name, name === "main" ? NO_RECORD : { dbName: "shop_dev_search", ids: [ID], recordedAs: name }])
+        ),
+        worktrees: [{ ...worktree(branch, "/home/me/shop", true), token }],
+      })
+    );
+
+  it("has the checkout while it is on that branch, and the base has none", () => {
+    const text = renderTree(tree("search", ID), options);
+
+    expect(lineOf(text, "shop_dev_search")).toMatch(/search · ~\/shop +← here$/);
+    expect(lineOf(text, "shop_development")).toMatch(/base$/);
+  });
+
+  it("is not checked out while the checkout is on another one, and an orphan once it is deleted", () => {
+    const text = renderTree(tree("main", null), options);
+    expect(lineOf(text, "shop_dev_search")).toMatch(/search · not checked out$/);
+    expect(lineOf(text, "shop_development")).toContain("base · main · ~/shop");
+
+    expect(lineOf(renderTree(tree("main", null, ["main"]), options), "shop_dev_search")).toMatch(/no worktree · created 5m ago +orphan$/);
   });
 });
 

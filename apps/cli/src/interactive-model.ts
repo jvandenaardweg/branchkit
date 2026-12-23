@@ -42,12 +42,11 @@ export interface Action {
 export interface Scope {
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
-  isPrimaryCheckout: boolean;
 }
 
-/** True when this worktree is a linked worktree whose database does not exist yet. */
+/** True when this checkout is to have a database of its own that does not exist yet. */
 export function canProvisionHere(dbs: TreeDb[], scope: Scope): boolean {
-  return !scope.isPrimaryCheckout && scope.currentDb !== null && !dbs.some((db) => db.name === scope.currentDb);
+  return scope.currentDb !== null && !dbs.some((db) => db.name === scope.currentDb);
 }
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
@@ -120,7 +119,9 @@ export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: Detail
     URL: (db.usesBase || hasUrl(db)) && input.url,
     Worktree: db.orphan
       ? "none: its worktree is gone (orphan)"
-      : db.path && `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
+      : db.path === null
+        ? db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`
+        : `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
   };
   const role =
     db.role === "worktree"
