@@ -13,7 +13,7 @@
  * project's (or the generic `app_development`) names by omission.
  */
 
-import { branchById, type LocalBranches } from "./branch-id";
+import { branchById, branchOfPrimary, type LocalBranches } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { RefusalError } from "./errors";
 
@@ -277,7 +277,8 @@ export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean 
 /**
  * Dev-prefixed databases not claimed by any live worktree (and not
  * base/snapshot/backup) — the databases whose worktree is gone. A database is
- * claimed when it is linked to a live worktree or belongs to a live branch by its id (`links`), or when ANY live
+ * claimed when it is linked to a live worktree, is what an existing branch has in the primary checkout, or belongs to
+ * a live branch by its id (`links`), or when ANY live
  * branch derives its name (so slug collisions keep it alive as long as one of the colliding branches exists). Branches whose slug
  * is empty derive the bare prefix and claim nothing. Each live branch also
  * claims its shadow database name, so an opt-in shadow DB is never reported as
@@ -298,7 +299,8 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
     const branch = branchById(meta, links?.localBranches);
     if (
       (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) ||
-      (branch !== undefined && liveBranches.includes(branch))
+      (branch !== undefined && liveBranches.includes(branch)) ||
+      branchOfPrimary(dbName, meta, links?.localBranches) !== undefined
     ) {
       claimed.add(dbName);
       claimed.add(shadowDbNameFor(dbName));

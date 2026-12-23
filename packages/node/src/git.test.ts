@@ -12,6 +12,7 @@ import {
   clearGitCaches,
   defaultBranchRef,
   fetchOrigin,
+  findMainBranch,
   getBranchForPath,
   getMainWorktreeRoot,
   getWorktreeGitInfo,
@@ -162,6 +163,46 @@ describe("defaultBranchRef", () => {
     });
 
     expect(await defaultBranchRef("/wt")).toBeNull();
+  });
+});
+
+describe("findMainBranch", () => {
+  /** A repo with these refs, origin's default branch and `init.defaultBranch`. */
+  function repoWith(refs: string[], origin: string | null, configured: string | null, bareHead?: string): void {
+    clearGitCaches();
+    mockGit((args) => {
+      if (args.includes("--is-bare-repository")) {
+        return bareHead === undefined ? "false\nmain\n" : `true\n${bareHead}\n`;
+      }
+      const answer = args.includes("symbolic-ref")
+        ? origin
+        : args.includes("config")
+          ? configured
+          : refs.find((ref) => args.some((arg) => arg.startsWith(ref)));
+      if (!answer) {
+        throw new Error("none");
+      }
+      return `${answer}\n`;
+    });
+  }
+
+  it("is origin's default branch, from here when it is there", async () => {
+    repoWith(["refs/heads/trunk", "refs/heads/main"], "origin/trunk", "main");
+    expect(await findMainBranch("/repo")).toEqual({ name: "trunk", ref: "refs/heads/trunk" });
+    repoWith(["refs/heads/main"], "origin/trunk", null);
+    expect(await findMainBranch("/repo")).toEqual({ name: "trunk", ref: "origin/trunk" });
+  });
+
+  it("without an origin is the configured one, main or master, whichever exists", async () => {
+    repoWith(["refs/heads/dev", "refs/heads/main"], null, "dev");
+    expect(await findMainBranch("/repo")).toEqual({ name: "dev", ref: "refs/heads/dev" });
+    repoWith(["refs/heads/master"], null, "dev");
+    expect(await findMainBranch("/repo")).toEqual({ name: "master", ref: "refs/heads/master" });
+    repoWith(["refs/heads/other"], null, null);
+    expect(await findMainBranch("/repo")).toBeNull();
+    // `git clone --bare` gives it no origin/HEAD, but the HEAD of origin itself.
+    repoWith(["refs/heads/develop", "refs/heads/main"], null, null, "develop");
+    expect(await findMainBranch("/repo")).toEqual({ name: "develop", ref: "refs/heads/develop" });
   });
 });
 

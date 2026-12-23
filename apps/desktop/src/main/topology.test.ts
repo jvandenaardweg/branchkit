@@ -1,6 +1,7 @@
 import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PRISMA_MIGRATION_DIR_PATTERN } from "@branchkit/core/adapters/prisma";
+import { NO_RECORD } from "@branchkit/core/branch-id";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeGitInfo, WorktreeInfo } from "@branchkit/node/git";
@@ -164,8 +165,8 @@ describe("buildTopology", () => {
         listLocalBranches: () =>
           Promise.resolve(
             new Map([
-              ["feat/x", []],
-              ["feat-x", []],
+              ["feat/x", NO_RECORD],
+              ["feat-x", NO_RECORD],
             ])
           ),
         worktrees,

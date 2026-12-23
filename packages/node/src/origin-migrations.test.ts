@@ -3,11 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const gitMocks = vi.hoisted(() => ({
   defaultBranchRef: vi.fn(),
+  findMainBranch: vi.fn(),
   lastFetchAt: vi.fn(),
   listTreeDirectories: vi.fn(),
   readTreeFile: vi.fn(),
 }));
 vi.mock("./git", () => gitMocks);
+const identity = vi.hoisted(() => ({ readWorktreeIdentity: vi.fn() }));
+vi.mock("./worktree-link", () => identity);
 
 import { resolveOriginMigrations } from "./origin-migrations";
 
@@ -29,6 +32,8 @@ function adapter(overrides: Partial<MigrationAdapter> = {}): MigrationAdapter {
 beforeEach(() => {
   gitMocks.defaultBranchRef.mockReset();
   gitMocks.lastFetchAt.mockReset();
+  gitMocks.findMainBranch.mockReset();
+  identity.readWorktreeIdentity.mockReset().mockResolvedValue({ token: null });
 });
 
 describe("resolveOriginMigrations", () => {
@@ -51,6 +56,30 @@ describe("resolveOriginMigrations", () => {
       "/main",
       "origin/main"
     );
+  });
+
+  it("reads the main branch too while the primary checkout is on a branch with a database of its own", async () => {
+    gitMocks.defaultBranchRef.mockResolvedValue("origin/main");
+    gitMocks.findMainBranch.mockResolvedValue({ name: "main", ref: "refs/heads/main" });
+    const listMigrationsOnRef = (_reader: RefTreeReader, _repoDir: string, ref: string): Promise<string[]> =>
+      Promise.resolve(ref === "refs/heads/main" ? ["m1"] : ["m1", "m2"]);
+    identity.readWorktreeIdentity.mockResolvedValue({ token: "br_a" });
+
+    expect(await resolveOriginMigrations(adapter({ listMigrationsOnRef }), "/main")).toMatchObject({
+      mainBranch: { migrations: ["m1"], name: "main" },
+      migrations: ["m1", "m2"],
+    });
+    // Not known, or not to be read: then nothing counts as merged.
+    gitMocks.findMainBranch.mockResolvedValue(null);
+    expect(await resolveOriginMigrations(adapter({ listMigrationsOnRef }), "/main")).toMatchObject({
+      mainBranch: { migrations: [], name: "main" },
+    });
+    gitMocks.findMainBranch.mockResolvedValue({ name: "trunk", ref: "refs/heads/trunk" });
+    const failing = adapter({ listMigrationsOnRef: () => Promise.reject(new Error("git exploded")) });
+    expect(await resolveOriginMigrations(failing, "/main")).toMatchObject({
+      mainBranch: { migrations: [], name: "trunk" },
+      migrations: null,
+    });
   });
 
   it("skips git entirely for an adapter that does not guard promote", async () => {

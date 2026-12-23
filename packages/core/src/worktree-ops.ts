@@ -965,6 +965,11 @@ async function replaceBaseAndSnapshot(
 export interface PromoteRequest {
   /** Origin's default branch (e.g. "origin/main"), for refusal copy. */
   defaultBranch?: string | null;
+  /**
+   * What is committed on the main branch, when the primary checkout has a branch with a database of its own checked
+   * out: its files are that branch's then. Null or absent when they are what the base goes by.
+   */
+  mainBranch?: { migrations: string[]; name: string } | null;
   mainWorktreePath: string;
   /** Migration names committed on origin's default branch (as last fetched); null/undefined when unresolvable. */
   originMigrations?: string[] | null;
@@ -976,7 +981,7 @@ export interface PromoteRequest {
 
 /**
  * Refuse promote unless the source DB's applied migrations are consistent with the
- * main checkout (no ahead/behind/pending) and, when origin state is known, with
+ * main checkout, or with `mainBranch` in its place (no ahead/behind/pending) and, when origin state is known, with
  * origin's default branch (no behind-origin). Skipped entirely for adapters that do
  * not guard promote (the "none" adapter): {@link promoteWorktreeDb} warns about those.
  * Exported for callers that want the refusal before they ask for a confirmation.
@@ -984,7 +989,7 @@ export interface PromoteRequest {
  */
 export async function assertPromoteSafe(
   ctx: WorktreeOpsContext,
-  { defaultBranch, mainWorktreePath, originMigrations, source, worktreePath }: PromoteRequest,
+  { defaultBranch, mainBranch, mainWorktreePath, originMigrations, source, worktreePath }: PromoteRequest,
   copy: string = source
 ): Promise<void> {
   if (!ctx.migrations.guardsPromote) {
@@ -1007,7 +1012,7 @@ export async function assertPromoteSafe(
   }
 
   const [mainOnDisk, worktreeOnDisk] = await Promise.all([
-    ctx.migrations.listOnDiskMigrations(mainWorktreePath),
+    mainBranch?.migrations ?? ctx.migrations.listOnDiskMigrations(mainWorktreePath),
     ctx.migrations.listOnDiskMigrations(worktreePath),
   ]);
   const assessment = assessMigrationStatus({
@@ -1018,6 +1023,7 @@ export async function assertPromoteSafe(
     worktreeOnDisk,
   });
   const originName = defaultBranch ?? "origin";
+  const main = mainBranch ? `the branch ${mainBranch.name}` : `main checkout (${mainWorktreePath})`;
 
   const blocker = firstPromoteBlocker(assessment);
   if (blocker === null) {
@@ -1029,19 +1035,17 @@ export async function assertPromoteSafe(
     case "ahead":
       if (assessment.aheadMergedUpstream.length === count) {
         throw new RefusalError(
-          `refusing to promote: ${count} migration(s) applied in "${source}" are already on ${originName} but missing from the main checkout (${mainWorktreePath}). Pull main first:\n${list}`
+          `refusing to promote: ${count} migration(s) applied in "${source}" are already on ${originName} but missing from ${mainBranch ? main : `the ${main}`}. Pull main first:\n${list}`
         );
       }
-      throw new RefusalError(
-        `refusing to promote: ${count} migration(s) applied in "${source}" but not on main checkout (${mainWorktreePath}). Merge first:\n${list}`
-      );
+      throw new RefusalError(`refusing to promote: ${count} migration(s) applied in "${source}" but not on ${main}. Merge first:\n${list}`);
     case "behind":
       throw new RefusalError(
-        `refusing to promote: ${count} migration(s) on main checkout (${mainWorktreePath}) but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${list}`
+        `refusing to promote: ${count} migration(s) on ${main} but missing from "${source}" — promoting would regress the schema. Merge/rebase from main first:\n${list}`
       );
     case "behind_origin":
       throw new RefusalError(
-        `refusing to promote: main checkout (${mainWorktreePath}) is behind ${originName} — ${count} migration(s) committed on origin but missing locally. Pull main first:\n${list}`
+        `refusing to promote: ${main} is behind ${originName} — ${count} migration(s) committed on origin but missing locally. Pull main first:\n${list}`
       );
     default: // "pending"
       throw new RefusalError(

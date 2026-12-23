@@ -2,6 +2,7 @@ import { mkdtemp, readFile, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { NO_RECORD } from "@branchkit/core/branch-id";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { describe, expect, it } from "vitest";
@@ -253,8 +254,8 @@ describe("runRemoved", () => {
     });
     const { linkState } = deps;
     const localBranches = new Map([
-      ["feature/foo", []],
-      ["feature/login", ["br_aaaaaaaaaaaa"]],
+      ["feature/foo", NO_RECORD],
+      ["feature/login", { ...NO_RECORD, ids: ["br_aaaaaaaaaaaa"] }],
     ]);
     deps.linkState = async (path) => {
       const state = await linkState(path);

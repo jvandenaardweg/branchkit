@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { holdersOf, type LocalBranches, NO_RECORD } from "@branchkit/core/branch-id";
 import type { DbMeta } from "@branchkit/core/db-meta";
 import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getMainWorktreeRoot } from "./git";
 import {
   ensureWorktreeToken,
+  forgetBranchDb,
   linkContextAt,
   linkedDbFor,
   listedWorktreeDb,
@@ -22,6 +24,9 @@ import {
   liveWorktreeTokens,
   newWorktreeToken,
   readWorktreeIdentity,
+  recordBranchDb,
+  recordedBranchDbs,
+  releaseBranchDb,
   resolveWorktreeDb,
 } from "./worktree-link";
 
@@ -34,6 +39,10 @@ const NAMING: NamingConfig = {
 
 let dir: string;
 let repo: string;
+
+/** The local branches as they are listed, with these ids and no database in the primary checkout. */
+const withIds = (branches: Record<string, string[]>): LocalBranches =>
+  new Map(Object.entries(branches).map(([name, ids]) => [name, { ...NO_RECORD, ids }]));
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
@@ -184,12 +193,7 @@ describe("resolveWorktreeDb", () => {
     git(repo, "worktree", "add", "-q", wt, "-b", "rel");
     git(repo, "tag", "rel");
     expect((await readWorktreeIdentity(wt)).branch).toBe("rel");
-    expect(await listLocalBranches(repo)).toEqual(
-      new Map([
-        ["main", []],
-        ["rel", []],
-      ])
-    );
+    expect(await listLocalBranches(repo)).toEqual(withIds({ main: [], rel: [] }));
     git(wt, "switch", "-q", "--orphan", "empty");
     expect((await readWorktreeIdentity(wt)).branch).toBe("empty");
   });
@@ -236,12 +240,7 @@ describe("link robustness", () => {
     const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
     const context = await linkContextAt(repo);
     expect([...context.liveWorktrees]).toEqual([[token, "feat"]]);
-    expect(context.localBranches).toEqual(
-      new Map([
-        ["feat", []],
-        ["main", []],
-      ])
-    );
+    expect(context.localBranches).toEqual(withIds({ feat: [], main: [] }));
   });
 
   it("listedWorktreeDb follows the link of a listed worktree, and has none when another holds its name", async () => {
@@ -272,7 +271,7 @@ describe("link robustness", () => {
 
 describe("branch ids", () => {
   const ID = /^br_[a-z2-7]{12}@.+\/repo\/\.git$/;
-  const idsOf = async (branch: string): Promise<readonly string[] | undefined> => (await listLocalBranches(repo))?.get(branch);
+  const idsOf = async (branch: string): Promise<readonly string[] | undefined> => (await listLocalBranches(repo))?.get(branch)?.ids;
   const config = (): string => readFileSync(join(repo, ".git", "config"), "utf8");
 
   it("gives a branch an id once, which git moves on a rename and removes with the branch", async () => {
@@ -284,12 +283,7 @@ describe("branch ids", () => {
     expect((await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId).toBe(id);
 
     git(wt, "branch", "-m", "login");
-    expect(await listLocalBranches(repo)).toEqual(
-      new Map([
-        ["login", [id]],
-        ["main", []],
-      ])
-    );
+    expect(await listLocalBranches(repo)).toEqual(withIds({ login: [id], main: [] }));
     expect((await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId).toBe(id);
     git(wt, "switch", "-q", "--detach");
     expect(await worktreeLinkAt(wt, [], "app_dev_feat")).not.toHaveProperty("worktreeBranchId");
@@ -306,7 +300,7 @@ describe("branch ids", () => {
     const links = await Promise.all([...branches, "b0"].map((branch) => worktreeLinkAt(join(dir, branch), [], `app_dev_${branch}`)));
     const now = await listLocalBranches(repo);
     for (const link of links) {
-      expect(now?.get(link?.worktreeBranch ?? "")).toContain(link?.worktreeBranchId);
+      expect(now?.get(link?.worktreeBranch ?? "")?.ids).toContain(link?.worktreeBranchId);
     }
   });
 
@@ -340,7 +334,7 @@ describe("branch ids", () => {
     const id = (await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId as string;
     const copy = join(dir, "copied");
     cpSync(repo, copy, { recursive: true });
-    const [copied] = (await listLocalBranches(copy))?.get("feat") ?? [];
+    const [copied] = (await listLocalBranches(copy))?.get("feat")?.ids ?? [];
     expect(copied.split("@")[0]).toBe(id.split("@")[0]);
     expect(copied).not.toBe(id);
   });
@@ -391,6 +385,120 @@ describe("branch ids", () => {
     const older = await resolve({ ...link });
     expect(older).toMatchObject({ lacksBranchId: true, link: { worktreeBranchId: expect.stringMatching(ID) } });
     expect(await resolve({ ...older.link })).toMatchObject({ lacksBranchId: false, link: older.link });
+  });
+});
+
+describe("a branch with a database of its own in the primary checkout", () => {
+  const ID = /^br_[a-z2-7]{12}@.+\/repo\/\.git$/;
+  const A = "app_dev_feature_a";
+
+  it("is known by its id there, also after a rename, until it is forgotten or the branch is deleted", async () => {
+    git(repo, "switch", "-q", "-c", "feature/a");
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branchDb: null, token: null });
+    await recordBranchDb(repo, "feature/a", [], A);
+
+    const identity = await readWorktreeIdentity(repo);
+    expect(identity).toMatchObject({ branch: "feature/a", branchDb: A, isPrimary: true, token: expect.stringMatching(ID) });
+    expect(await worktreeLinkAt(repo, [], A)).toEqual({
+      worktreeBranch: "feature/a",
+      worktreeBranchId: identity.token,
+      worktreePath: repo,
+      worktreeRepo: expect.stringMatching(/^repo_/),
+      worktreeToken: identity.token,
+    });
+    expect(await listWorktreesWithTokens(repo)).toEqual([expect.objectContaining({ branch: "feature/a", token: identity.token })]);
+
+    git(repo, "branch", "-m", "feature/login");
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: "feature/login", branchDb: A, token: identity.token });
+    git(repo, "switch", "-q", "main");
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branchDb: null, token: null });
+    expect(await recordedBranchDbs(repo)).toEqual(new Map([["feature/login", A]]));
+    expect((await listLocalBranches(repo))?.get("feature/login")).toEqual({
+      dbName: A,
+      ids: [identity.token],
+      recordedAs: "feature/a",
+    });
+
+    await forgetBranchDb(repo, "feature/login");
+    expect(await recordedBranchDbs(repo)).toEqual(new Map());
+    await recordBranchDb(repo, "feature/login", [], A);
+    git(repo, "branch", "-q", "-D", "feature/login");
+    expect(await recordedBranchDbs(repo)).toEqual(new Map());
+  });
+
+  it("keeps its link during a rebase, and has none on a detached HEAD", async () => {
+    git(repo, "switch", "-q", "-c", "feature/a");
+    await recordBranchDb(repo, "feature/a", [], A);
+    const { token } = await readWorktreeIdentity(repo);
+    git(repo, "switch", "-q", "--detach");
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: null, branchDb: null, token: null });
+    expect(await listWorktreesWithTokens(repo)).toEqual([expect.objectContaining({ branch: null, token: null })]);
+
+    mkdirSync(join(repo, ".git", "rebase-merge"));
+    writeFileSync(join(repo, ".git", "rebase-merge", "head-name"), "refs/heads/feature/a\n");
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: "feature/a", branchDb: A, token });
+    expect(await listWorktreesWithTokens(repo)).toEqual([expect.objectContaining({ branch: "feature/a", token })]);
+  });
+
+  it("does not share it with a copy of the branch that gets its own", async () => {
+    git(repo, "switch", "-q", "-c", "feature/a");
+    await recordBranchDb(repo, "feature/a", [], A);
+    const link = await worktreeLinkAt(repo, [], A);
+    git(repo, "branch", "-c", "copy");
+    git(repo, "switch", "-q", "copy");
+    const dbs = [{ meta: { ...link }, name: A }];
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branch: "copy", branchDb: null, token: null });
+
+    await recordBranchDb(repo, "copy", dbs, "app_dev_copy");
+    const { branchDb, token } = await readWorktreeIdentity(repo);
+    expect(branchDb).toBe("app_dev_copy");
+    expect(token).toMatch(ID);
+    expect(token).not.toBe(link?.worktreeToken);
+  });
+
+  it("goes with a renamed branch, and not with a copy of that, from the first command on either", async () => {
+    git(repo, "switch", "-q", "-c", "feature/a");
+    await recordBranchDb(repo, "feature/a", [], A);
+    const dbs = [{ meta: { ...(await worktreeLinkAt(repo, [], A)) }, name: A }];
+    git(repo, "branch", "-m", "feature/login");
+    git(repo, "branch", "-c", "copy");
+    const holders = async (): Promise<string[]> => holdersOf(A, (await readWorktreeIdentity(repo)).records);
+    expect(await holders()).toEqual(["feature/login", "copy"]);
+
+    const { link, match } = await resolveWorktreeDb({ connector: catalog(dbs), naming: NAMING, worktreePath: repo });
+    expect(match).toMatchObject({ dbName: A, renamedFrom: "feature/a" });
+    expect(link).toMatchObject({ worktreeBranch: "feature/login", worktreeBranchId: link?.worktreeToken });
+    expect(await holders()).toEqual(["feature/login"]);
+    expect(git(repo, "config", "--get-regexp", "branchkitdb")).toBe(`branch.feature/login.branchkitdb ${A} feature/login`);
+  });
+
+  it("is the owner's alone once its copies are released, and nobody's when it was dropped", async () => {
+    git(repo, "branch", "feature/a");
+    await recordBranchDb(repo, "feature/a", [], A);
+    git(repo, "branch", "-c", "feature/a", "copy");
+    git(repo, "branch", "other");
+    await recordBranchDb(repo, "other", [], "app_dev_other");
+    expect((await recordedBranchDbs(repo)).get("copy")).toBe(A);
+
+    await releaseBranchDb(repo, A, "feature/a");
+    expect(Object.fromEntries(await recordedBranchDbs(repo))).toEqual({ "feature/a": A, other: "app_dev_other" });
+    await releaseBranchDb(repo, A);
+    expect(Object.fromEntries(await recordedBranchDbs(repo))).toEqual({ other: "app_dev_other" });
+  });
+
+  it("goes by the folder that a submodule is checked out in, which git lists as its git dir", async () => {
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "sub");
+    const sub = join(repo, "sub");
+    git(sub, "switch", "-q", "-c", "feature/a");
+    await recordBranchDb(sub, "feature/a", [], A);
+    const { path, token } = await readWorktreeIdentity(sub);
+    expect(path).toBe(sub);
+    expect(await listWorktreesWithTokens(sub)).toEqual([expect.objectContaining({ branch: "feature/a", isMain: true, token })]);
+  });
+
+  it("says so when it can't be recorded", async () => {
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    await expect(recordBranchDb(repo, "main", [], A)).rejects.toThrow("could not record the database of main in the git config");
   });
 });
 

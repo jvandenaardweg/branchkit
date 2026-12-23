@@ -51,9 +51,10 @@ export async function listWorktreeRecords(repoDir: string): Promise<{ repo: stri
   const adminRoot = join(commonDir, "worktrees");
   const entries = (await unlessAbsent(readdir(adminRoot))) ?? [];
   const admins = await Promise.all(entries.map((entry) => readAdminDir(join(adminRoot, entry))));
+  const main = await readWorktreeIdentity(listed[0].path);
   const records = listed.map(({ branch, path, prunable }, index): WorktreeRecord => {
-    const admin = admins.find((candidate) => candidate.path === path) ?? { branch: null, token: null };
     const isMain = index === 0;
+    const admin = isMain ? main : (admins.find((candidate) => candidate.path === path) ?? { branch: null, token: null });
     const there = isMain || (!prunable && existsSync(join(path, ".git")));
     return {
       branch: branch ?? admin.branch,

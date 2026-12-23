@@ -11,6 +11,9 @@ export class RefusalError extends Error {
   readonly isRefusal = true;
 }
 
+/** What an error says, for a line that goes on after it. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export function isRefusalError(error: unknown): boolean {
   return error instanceof Error && (error as { isRefusal?: unknown }).isRefusal === true;
 }

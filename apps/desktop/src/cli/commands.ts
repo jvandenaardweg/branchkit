@@ -244,6 +244,7 @@ export async function runPromote(
   const origin = await deps.resolveOriginMigrations(cli.ctx.migrations, cli.mainWorktreeRoot);
   await promoteWorktreeDb(cli.ctx, {
     defaultBranch: origin.defaultBranch,
+    mainBranch: origin.mainBranch,
     mainWorktreePath: cli.mainWorktreeRoot,
     originMigrations: origin.migrations,
     source: dbName,
@@ -305,7 +306,7 @@ export async function runStatus(
   const assessment = assessMigrationStatus({
     applied,
     dbExists,
-    mainOnDisk,
+    mainOnDisk: origin.mainBranch?.migrations ?? mainOnDisk,
     originMigrations: origin.migrations ?? undefined,
     worktreeOnDisk,
   });
