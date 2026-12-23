@@ -721,8 +721,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
   without tools of the server's major the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
 - **`check` sees open connections only**, so a quick migration command can slip past it;
-  start those with `run`. It needs `lsof`, and can't trace unix sockets or apps that run in
-  containers. When Postgres itself runs in a container, the server does not see which
+  start those with `run`. On macOS it needs `lsof`. It can't trace unix sockets or apps
+  that run in containers. When Postgres itself runs in a container, the server does not see which
   local process a connection belongs to: with several databases in use, `check` can only
   tell for apps started with `run`, and says so otherwise.
 - **`run` overrides test settings too.** Real variables beat `.env.test`; it warns when that

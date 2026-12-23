@@ -65,7 +65,7 @@ import {
 import { checkoutOf, judge, listBackends, listClientSockets, runTag, type Verdict } from "./connections";
 import { type CliContext, connectionTargets, isLocalTargets, isPrimaryCheckout, withContext } from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
-import { diffCommand, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
+import { diffCommand, escaped, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
 import { otherBranchLines, otherSettings } from "./env-owner";
 import { envFor, envSpot, envSpotProblem, familyOf, isProjectDb, type RedirectResult, redirectEnvFiles } from "./env-refs";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
@@ -728,7 +728,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       `${verdict.state === "ok" ? "✓" : "✗"} ${answer}`,
       ...verdict.clients.map(
         (client) =>
-          `  ${client.command} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
+          `  ${escaped(client.command)} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
       ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
       ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
