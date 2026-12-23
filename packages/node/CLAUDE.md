@@ -55,7 +55,7 @@ runtime dependency; this package is where pg-composing infra lives.
   `undecided`, or `primary` (the primary checkout, whose branch has none of its own). `settleCheckout` for a command that
   acts on it (it records what ties the database to the checkout), `readCheckout` for one that only looks, `judgeCheckout`
   with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
-  the app's. Don't work this out from a branch, a token or a file anywhere else (the CLI's git hook does, without a server).
+  the app's. Don't work this out from a branch, a token or a file in new code.
 - `worktree-link.ts` — reads and writes what Branchkit keeps in git: the token file, the choice for
   the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `liveWorktreeTokens`
   (from `<common>/worktrees/*`, no git per worktree), `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches,

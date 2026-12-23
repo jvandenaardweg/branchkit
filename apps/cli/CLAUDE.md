@@ -21,8 +21,8 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 
 ## Rules
 
-- Which database a checkout uses is decided in `@branchkit/node/checkout`. Only `commands/follow.ts`, which the git hook runs
-  on every switch, goes by the branch's record alone: the server may not be running then.
+- Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
+  branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
 - With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to
   that. "Reading the result" in `skill/SKILL.md` has the keys of each command that an agent reads, and the integration tests
   fail when a result has others.
