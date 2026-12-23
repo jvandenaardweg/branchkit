@@ -81,7 +81,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .split h3, .split p { padding: 0 44px; }
 .split h3 { font-size: 27px; line-height: 1.3; letter-spacing: -.024em; }
 .split p { margin-top: 6px; font-size: 18px; color: var(--quiet); }
-.split .own { --back: var(--green); background: var(--green); border-color: var(--green); } .split .own p { color: #d9f0e3; }
+.split .own { --back: var(--green); background: var(--green); border-color: var(--green); } .split .own p { color: #e4f5eb; }
 
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
@@ -108,7 +108,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install code { flex: 1; min-width: 0; padding: 0 14px; font-size: 14.5px; white-space: pre; }
 .install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; }
-.close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: #d9f0e3; text-wrap: balance; transition: opacity .18s; }
+.close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: #e4f5eb; text-wrap: balance; transition: opacity .18s; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; padding: 0 20px; border-top: 1px solid var(--line); font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
@@ -130,7 +130,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .pic .ink, .pic .big { fill: var(--ink); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); } .pic .amber { fill: var(--amber); }
 .pic .big { font: 500 19px var(--sans); letter-spacing: -.01em; }
 .split .pic text { font-size: 15px; }
-.own .w { stroke: #fff; } .own .q { stroke: #7cc4a0; } .own .pic text { fill: #d9f0e3; } .own .pic .ink { fill: #fff; }
+.own .w { stroke: #fff; } .own .q { stroke: #7cc4a0; } .own .pic text { fill: #e4f5eb; } .own .pic .ink { fill: #fff; }
 /* A small picture needs larger letters. */
 @media (max-width: 1200px) { .card .pic text { font-size: 17px; } .panel .wide text:not(.big) { font-size: 18px; } }
 @media (max-width: 999px) {
