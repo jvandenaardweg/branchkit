@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -270,7 +270,7 @@ describe("link robustness", () => {
 });
 
 describe("branch ids", () => {
-  const ID = /^br_[a-z2-7]{12}$/;
+  const ID = /^br_[a-z2-7]{12}@.+\/repo\/\.git$/;
   const idsOf = async (branch: string): Promise<readonly string[] | undefined> => (await listLocalBranches(repo))?.get(branch);
   const config = (): string => readFileSync(join(repo, ".git", "config"), "utf8");
 
@@ -278,9 +278,9 @@ describe("branch ids", () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "Feat/x.y");
     expect(await idsOf("Feat/x.y")).toEqual([]);
-    const id = (await worktreeLinkAt(wt))?.worktreeBranchId as string;
+    const id = (await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId as string;
     expect(id).toMatch(ID);
-    expect((await worktreeLinkAt(wt))?.worktreeBranchId).toBe(id);
+    expect((await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId).toBe(id);
 
     git(wt, "branch", "-m", "login");
     expect(await listLocalBranches(repo)).toEqual(
@@ -289,9 +289,9 @@ describe("branch ids", () => {
         ["main", []],
       ])
     );
-    expect((await worktreeLinkAt(wt))?.worktreeBranchId).toBe(id);
+    expect((await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId).toBe(id);
     git(wt, "switch", "-q", "--detach");
-    expect(await worktreeLinkAt(wt)).not.toHaveProperty("worktreeBranchId");
+    expect(await worktreeLinkAt(wt, [], "app_dev_feat")).not.toHaveProperty("worktreeBranchId");
     git(repo, "branch", "-q", "-D", "login");
     git(repo, "branch", "login");
     expect(await idsOf("login")).toEqual([]);
@@ -302,25 +302,72 @@ describe("branch ids", () => {
     for (const branch of branches) {
       git(repo, "worktree", "add", "-q", join(dir, branch), "-b", branch);
     }
-    const links = await Promise.all([...branches, "b0"].map((branch) => worktreeLinkAt(join(dir, branch))));
+    const links = await Promise.all([...branches, "b0"].map((branch) => worktreeLinkAt(join(dir, branch), [], `app_dev_${branch}`)));
     const now = await listLocalBranches(repo);
     for (const link of links) {
       expect(now?.get(link?.worktreeBranch ?? "")).toContain(link?.worktreeBranchId);
     }
   });
 
+  it("gives a branch made with `git branch -c` its own, unless the one it was made from was renamed since", async () => {
+    git(repo, "branch", "feat");
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "feat");
+    const meta = (await worktreeLinkAt(wt, [], "app_dev_feat")) as DbMeta;
+    const dbs = [{ meta, name: "app_dev_feat" }];
+    git(repo, "branch", "-c", "feat", "copy");
+    const copy = join(dir, "copy");
+    git(repo, "worktree", "add", "-q", copy, "copy");
+    const id = meta.worktreeBranchId as string;
+    expect(await idsOf("copy")).toEqual([id]);
+
+    git(repo, "branch", "-m", "feat", "login");
+    // Either can be the renamed one: both keep the id.
+    expect(await worktreeLinkAt(copy, dbs, "app_dev_copy")).not.toHaveProperty("worktreeBranchId");
+    expect([await idsOf("copy"), await idsOf("login")]).toEqual([[id], [id]]);
+
+    git(repo, "branch", "-m", "login", "feat");
+    const own = (await worktreeLinkAt(copy, dbs, "app_dev_copy"))?.worktreeBranchId as string;
+    expect(own).toMatch(ID);
+    expect(own).not.toBe(id);
+    expect([await idsOf("copy"), await idsOf("feat")]).toEqual([[own], [id]]);
+  });
+
+  it("has other ids in a copy of the repository", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
+    const id = (await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId as string;
+    const copy = join(dir, "copied");
+    cpSync(repo, copy, { recursive: true });
+    const [copied] = (await listLocalBranches(copy))?.get("feat") ?? [];
+    expect(copied.split("@")[0]).toBe(id.split("@")[0]);
+    expect(copied).not.toBe(id);
+  });
+
+  it("listedWorktreeDb finds a renamed branch's database while no worktree has a token", async () => {
+    const wt = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
+    const dbs = [{ meta: (await worktreeLinkAt(wt, [], "app_dev_feat")) as DbMeta, name: "app_dev_feat" }];
+    git(repo, "worktree", "remove", wt);
+    git(repo, "branch", "-m", "feat", "login");
+    git(repo, "worktree", "add", "-q", wt, "login");
+    const listed = await listWorktreesWithTokens(repo);
+    const target = listed.find((worktree) => worktree.path === wt) as (typeof listed)[number];
+    expect(await listedWorktreeDb(catalog(dbs), NAMING, listed, target)).toBe("app_dev_feat");
+  });
+
   it("goes on without one while the config can't be written", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "feat");
     writeFileSync(join(repo, ".git", "config.lock"), "");
-    const link = await worktreeLinkAt(wt);
+    const link = await worktreeLinkAt(wt, [], "app_dev_feat");
     expect(link).toMatchObject({ worktreeBranch: "feat", worktreeToken: expect.stringMatching(/^wt_/) });
     expect(link).not.toHaveProperty("worktreeBranchId");
     rmSync(join(repo, ".git", "config.lock"));
 
     chmodSync(join(repo, ".git"), 0o500);
     try {
-      expect(await worktreeLinkAt(wt)).not.toHaveProperty("worktreeBranchId");
+      expect(await worktreeLinkAt(wt, [], "app_dev_feat")).not.toHaveProperty("worktreeBranchId");
     } finally {
       chmodSync(join(repo, ".git"), 0o700);
     }
@@ -350,12 +397,12 @@ describe("link helpers", () => {
   it("worktreeLinkAt links a worktree and nothing in the primary checkout", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    expect(await worktreeLinkAt(wt)).toMatchObject({
+    expect(await worktreeLinkAt(wt, [], "app_dev_feat")).toMatchObject({
       worktreeBranch: "feat",
       worktreePath: wt,
       worktreeToken: expect.stringMatching(/^wt_/),
     });
-    expect(await worktreeLinkAt(repo)).toBeNull();
+    expect(await worktreeLinkAt(repo, [], "app_dev_feat")).toBeNull();
   });
 
   it("worktreeLinkState never throws, and reports no token outside a repo", async () => {

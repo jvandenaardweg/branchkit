@@ -13,8 +13,9 @@ export const BRANCH_ID_KEY = "branchkitid";
 export const isBranchId = (value: string): boolean => /^br_[a-z0-9]{12}$/.test(value);
 
 /**
- * The repo's local branches, each with its ids. None before a database was linked to it, and several after
- * `git branch -M` over another branch: it gets the ids of both.
+ * The repo's local branches, each with its ids: `<id>@<shared git dir>`, since a copied repository has the same
+ * config. None before a database was linked to it, and several after `git branch -M` over another branch: it gets
+ * the ids of both.
  */
 export type LocalBranches = ReadonlyMap<string, readonly string[]>;
 
@@ -31,6 +32,22 @@ export function branchById({ worktreeBranch, worktreeBranchId: id }: DbMeta, bra
   }
   const carriers = [...branches].flatMap(([name, ids]) => (ids.includes(id) ? [name] : []));
   return carriers.length === 1 ? carriers[0] : undefined;
+}
+
+/**
+ * The id that `branch` carries for the database `dbName`, or for a new one: not one it only has because it was made
+ * from another branch with `git branch -c`. Undefined when it has none.
+ */
+export function ownBranchId(
+  branch: string,
+  branches: LocalBranches,
+  dbs: ReadonlyArray<{ meta: DbMeta; name: string }>,
+  dbName: string
+): string | undefined {
+  const ids = branches.get(branch) ?? [];
+  const recorded = dbs.find((db) => db.name === dbName)?.meta.worktreeBranchId;
+  const isShared = (id: string): boolean => [...branches].some(([name, others]) => name !== branch && others.includes(id));
+  return ids.find((id) => id === recorded) ?? ids.find((id) => !isShared(id));
 }
 
 /** What the branch recorded in `meta` is called now: the recorded name, unless its id says that it was renamed. */

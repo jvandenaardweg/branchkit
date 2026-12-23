@@ -343,7 +343,8 @@ export async function pointWorktreeAt(
 /** Clone (or with `destructive`, re-clone) `dbName` and point the env files of the worktree at `worktreePath` to it. */
 export async function provisionAt(context: CliContext, dbName: string, worktreePath: string, destructive: boolean): Promise<Provisioned> {
   assertEnvWritable(context, worktreePath);
-  const link = (await worktreeLinkAt(worktreePath)) ?? undefined;
+  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
+  const link = (await worktreeLinkAt(worktreePath, dbs, dbName)) ?? undefined;
   const outcome = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,

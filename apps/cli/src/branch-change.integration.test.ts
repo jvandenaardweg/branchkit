@@ -211,11 +211,23 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
     }, 60_000);
 
+    it("follows its branch, not one that was made from it with `git branch -c`", async () => {
+      const path = await featureA();
+      git(repo, "branch", "-c", "feature/a", "copy");
+      const copy = checkout("copy", "copy");
+      expect(await json("new", "--worktree", copy)).toMatchObject({ created: true, name: "shop_dev_copy" });
+      git(path, "branch", "-m", "feature/login");
+      removeWorktree(path);
+      const again = checkout("again", "feature/login");
+      expect(await json("new", "--worktree", again)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("new", "--worktree", copy)).toMatchObject({ created: false, name: "shop_dev_copy" });
+    }, 60_000);
+
     it("keeps the id through a reset, a checkpoint and a fork", async () => {
       const path = await featureA();
       const { worktreeBranchId } = await metaOf(A_DB);
       expect(worktreeBranchId).toMatch(/^br_/);
-      expect(git(repo, "config", "--get", "branch.feature/a.branchkitid").trim()).toBe(worktreeBranchId);
+      expect(worktreeBranchId).toBe(`${git(repo, "config", "--get", "branch.feature/a.branchkitid").trim()}@${join(repo, ".git")}`);
 
       await json("checkpoint", "save", "one", "--worktree", path);
       await json("checkpoint", "restore", "one", "--yes", "--worktree", path);
@@ -328,7 +340,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     const again = checkout("again", "feature/a");
     expect(await json("new", "--worktree", again)).toMatchObject({ created: false, name: A_DB });
     const id = git(repo, "config", "--get", "branch.feature/a.branchkitid").trim();
-    expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId: id });
+    expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId: `${id}@${join(repo, ".git")}` });
   }, 60_000);
 
   it("a database without an id gets it from the next command, and until then prune does not say what it can't know", async () => {

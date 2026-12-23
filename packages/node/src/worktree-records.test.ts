@@ -33,7 +33,7 @@ function makeRepo(path: string): void {
 async function addWorktree(from: string, name: string): Promise<{ path: string; token: string }> {
   const path = join(dir, name);
   git(from, "worktree", "add", "-q", "-b", name, path);
-  return { path, token: (await worktreeLinkAt(path))?.worktreeToken ?? "" };
+  return { path, token: (await worktreeLinkAt(path, [], "app_dev_feat"))?.worktreeToken ?? "" };
 }
 
 beforeEach(() => {

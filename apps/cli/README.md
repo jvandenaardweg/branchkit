@@ -455,7 +455,7 @@ links existed, and what a removed worktree on the same branch left, are picked u
 branch-derived name and linked by the next command that uses them.
 
 The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
-same id in the database's provenance. Git moves it along when you rename the branch and removes it when you delete
+same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete
 the branch. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
 branch with the old name never gets it: Branchkit then refuses, and asks you to rename that branch. A database from
 before these ids gets one from the next command that uses it. Where the git config can't be written, the
