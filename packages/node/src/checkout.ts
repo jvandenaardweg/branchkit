@@ -70,12 +70,15 @@ export function judgeCheckout(identity: WorktreeIdentityInfo, { dbs, links, nami
     : matched(identity, matchWorktreeDb(identity, dbs, links, naming));
 }
 
-/** {@link judgeCheckout} of the one at `worktreePath`, for a command that only looks. */
+/**
+ * {@link judgeCheckout} of the one at `worktreePath`, for a command that only looks. It does give the worktree its token: without
+ * one, a detached worktree can't be told from another in a folder of the same name.
+ */
 export async function readCheckout(
   { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
   worktreePath: string
 ): Promise<Checkout> {
-  const identity = await readWorktreeIdentity(worktreePath);
+  const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
   const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(identity.path)]);
   return judgeCheckout(identity, { dbs, links, naming });
 }

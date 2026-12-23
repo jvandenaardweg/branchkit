@@ -360,6 +360,14 @@ describe("the desktop app's lookups", () => {
     expect(await worktreeDbAt(project, wt, "feat", { override: "other" })).toEqual({ dbName: "app_dev_other", link: null });
   });
 
+  it("tells detached worktrees in folders of the same name apart, also when a command only looks", async () => {
+    const [first, second] = [worktree(join("a", "app"), "--detach"), worktree(join("b", "app"), "--detach")];
+    await give(first, "app_dev_wt_app");
+    expect(await judged(second)).toMatchObject({ state: "undecided" });
+    expect(await settled(second)).toMatchObject({ state: "undecided" });
+    expect(await settled(first)).toMatchObject({ dbName: "app_dev_wt_app", state: "own" });
+  });
+
   it("listedWorktreeDb returns null for a detached worktree while nothing is linked", async () => {
     const target = { branch: null, head: "x", isMain: false, path: "/w/d" };
     expect(await listedWorktreeDb(catalog([]), NAMING, [target], target)).toBeNull();
