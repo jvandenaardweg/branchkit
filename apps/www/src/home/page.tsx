@@ -231,7 +231,6 @@ function Promote() {
           </div>
           <div className="pr-pic">
             <canvas />
-            <div className="pr-field" />
             <div className="pr-tag off">
               <DiffLine mark="+" item="Gift card" total="25.00" />
             </div>
