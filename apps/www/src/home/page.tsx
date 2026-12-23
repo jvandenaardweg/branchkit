@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { AGENTS } from "./agents";
 import { REPO, SITE } from "./commands";
 import type { CopyKind } from "./copy";
+import drizzle from "./logos/drizzle.svg?inline";
+import prisma from "./logos/prisma.svg?inline";
 import { startHome } from "./start";
 
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
@@ -192,6 +194,67 @@ function Start() {
   );
 }
 
+/** What works with any ORM, and what Branchkit can only do when it can read the migrations: with Prisma and Drizzle. */
+const FEATURES = [
+  { name: "A database for every branch", any: true },
+  { name: "Checkpoints, forks and resets", any: true },
+  { name: "Your agent asks first", any: true },
+  { name: "Migration status", detail: "In sync, pending, or not on main.", any: false },
+];
+
+function Mark({ yes }: { yes: boolean }) {
+  return (
+    <svg className={yes ? "yes" : "no"} viewBox="0 0 24 24" role="img" aria-label={yes ? "Yes" : "No"}>
+      <path d={yes ? "m5 12.500 4.500 4.500L19 7.500" : "M7 12h10"} />
+    </svg>
+  );
+}
+
+function Orms() {
+  return (
+    <section id="orms" aria-labelledby="h-orms">
+      <div className="sec-head">
+        <h2 id="h-orms">
+          Works with any ORM, or none. <span>Prisma and Drizzle also get migration status.</span>
+        </h2>
+      </div>
+      <div className="cell">
+        <table className="orms" aria-labelledby="h-orms">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">Any ORM, or none</th>
+              <th scope="col">
+                <span className="orm-logos">
+                  <img src={prisma} alt="" width={26} height={26} />
+                  <img src={drizzle} alt="" width={42} height={23} />
+                </span>
+                Prisma, Drizzle
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {FEATURES.map(({ name, detail, any }) => (
+              <tr key={name}>
+                <th scope="row">
+                  {name}
+                  {detail && <span>{detail}</span>}
+                </th>
+                <td>
+                  <Mark yes={any} />
+                </td>
+                <td>
+                  <Mark yes />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Agents() {
   return (
     <section id="agents" aria-labelledby="h-agents">
@@ -323,6 +386,7 @@ export function HomePage() {
         <div className="body">
           <Problem />
           <Start />
+          <Orms />
           <Agents />
           <Install />
         </div>
