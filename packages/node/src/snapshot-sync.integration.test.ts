@@ -6,7 +6,8 @@
 import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -115,7 +116,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   }
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
+    container = await startPostgres(16);
     await run("postgres", "CREATE ROLE plain LOGIN PASSWORD 'plain' CREATEDB");
   }, 120_000);
 

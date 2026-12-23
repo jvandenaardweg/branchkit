@@ -8,13 +8,14 @@
 import { execFileSync } from "node:child_process";
 import type { Socket } from "node:net";
 
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, pinSession, tableKey } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { listDifferingRows, readRow } from "./table-rows";
+import { startPostgres } from "./testing/postgres-container";
 
 function hasDocker(): boolean {
   try {
@@ -41,7 +42,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
   }
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
+    container = await startPostgres(16);
     const baseUri = container.getConnectionUri();
     const uriFor = (db: string): string => {
       const url = new URL(baseUri);

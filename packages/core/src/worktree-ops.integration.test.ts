@@ -11,7 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -19,6 +19,7 @@ import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { interceptQueries } from "./testing/fake-pg";
+import { startPostgres } from "./testing/postgres-container";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -60,7 +61,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
   let uriFor: (db: string) => string;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
+    container = await startPostgres(16);
     const baseUri = container.getConnectionUri();
     uriFor = (db) => {
       const url = new URL(baseUri);
