@@ -351,4 +351,4 @@ h1 span { display: block; }
   .orms :is(th, td) { height: 76px; padding: 12px 8px 12px 20px; font-size: 16.5px; } .orms th { width: 54%; } .orms th span { font-size: 15px; }
   .orm { display: flex; gap: 0; margin: 0; } .orm :is(img, svg) { box-sizing: content-box; width: 24px; margin-right: 10px; object-fit: contain; } .orm img { width: 32px; margin-left: -4px; margin-right: 6px; }
 }
-@media (max-width: 330px) { .orms :is(th, td) { padding: 12px 4px 12px 10px; font-size: 15.5px; } .orms th { width: 52%; } .orm :is(img, svg) { margin-right: 6px; } }
+@media (max-width: 330px) { .orms :is(th, td) { padding: 12px 4px 12px 10px; font-size: 15.5px; } .orms th { width: 52%; } .orm :is(img, svg) { margin-right: 6px; } .orm svg { width: 18px; margin-right: 6px; } }
