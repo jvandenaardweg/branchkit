@@ -42,16 +42,19 @@ export function startPictures({ reduced, signal }: Stage) {
   for (const picture of $$(".pic:not(.in), .term")) {
     watcher.observe(picture);
   }
-  // Another answer to the agent's question: its pictures play again, and the lines don't wait for the question.
-  const agents = $("#agents");
-  const answer = () => {
-    agents.classList.add("answered");
-    for (const picture of $$(".pic", agents)) {
-      picture.classList.remove("in");
-      watcher.observe(picture);
-    }
-  };
-  agents.addEventListener("change", answer, { signal });
+  // Another answer to the agent's question: its pictures play again, and the lines don't wait for the question. The library has no question.
+  const agents = document.querySelector("#agents");
+  agents?.addEventListener(
+    "change",
+    () => {
+      agents.classList.add("answered");
+      for (const picture of $$(".pic", agents)) {
+        picture.classList.remove("in");
+        watcher.observe(picture);
+      }
+    },
+    { signal }
+  );
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
