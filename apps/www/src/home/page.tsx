@@ -14,10 +14,10 @@ import {
   DatabasePerBranch,
   DiffPicture,
   InitPicture,
+  MergePicture,
   NewPicture,
   OneFailsPicture,
   Overview,
-  PromotePicture,
   RunPicture,
   SharedDatabase,
   SideBySidePicture,
@@ -214,7 +214,7 @@ function Keep() {
   return (
     <Section
       id="keep"
-      title={<>Check&nbsp;it. Diff&nbsp;it. Promote&nbsp;it.</>}
+      title={<>Check&nbsp;it. Diff&nbsp;it. Merge&nbsp;it.</>}
       sub="Be sure which database you’re on, see what changed, then keep it."
     >
       <ul className="cards">
@@ -224,10 +224,16 @@ function Keep() {
         <Card picture={<DiffPicture />} command="branchkit diff">
           Shows what the branch changed, down to a single row.
         </Card>
-        <Card picture={<PromotePicture />} command="branchkit promote">
-          Makes the branch’s copy your dev database. The old one is kept as a backup.
+        <Card picture={<MergePicture />} command="branchkit merge checkout">
+          Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
+      <div className="cell row">
+        <p>
+          <b>Want to keep all of it?</b> <code>branchkit promote</code> makes the branch’s copy your dev database. The old one is kept as a
+          backup.
+        </p>
+      </div>
     </Section>
   );
 }
