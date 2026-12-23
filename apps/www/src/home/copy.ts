@@ -1,7 +1,6 @@
 import { INSTALL, PROMPT, SKILL_INSTALL } from "./commands";
-import { threshold } from "./printer";
-import { $, ratio } from "./scenes";
-import type { Stage } from "./scenes";
+import { $ } from "./stage";
+import type { Stage } from "./stage";
 
 const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
@@ -37,6 +36,15 @@ async function copyText(text: string) {
   }
 }
 
+/** The ordered 16 by 16 pattern the panel is printed in, 0 to 255. */
+function threshold(i: number, j: number) {
+  let value = 0;
+  for (let bit = 0; bit < 4; bit++) {
+    value = value * 4 + [0, 2, 3, 1][((j >> bit) & 1) * 2 + ((i >> bit) & 1)];
+  }
+  return value;
+}
+
 type Cell = [x: number, y: number, at: number, shown: string | null];
 const CELL = 4;
 
@@ -54,7 +62,7 @@ function play(
   if (!ctx) {
     return;
   }
-  const dpr = ratio();
+  const dpr = Math.min(3, devicePixelRatio || 1);
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   ctx.scale(dpr, dpr);
@@ -90,7 +98,7 @@ function play(
   frame(begin);
 }
 
-/** The panel is covered in cells that fall away in the pattern the databases are printed in, starting at the button. */
+/** The panel is covered in cells that fall away in a printed pattern, starting at the button. */
 function uncover(el: HTMLElement, from: number) {
   const [w, h] = [el.offsetWidth, el.offsetHeight];
   const far = Math.max(from, w - from) + h;
@@ -140,7 +148,7 @@ function breakable(text: string) {
 }
 
 /** Copy buttons, and the panel that shows what was copied under the button that copied it. */
-export function startCopy({ reduced, signal }: Stage, makeRoom: (el: HTMLElement | null) => void) {
+export function startCopy({ reduced, signal }: Stage) {
   const live = $("#live");
   const hero = $(".hero");
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
@@ -161,7 +169,6 @@ export function startCopy({ reduced, signal }: Stage, makeRoom: (el: HTMLElement
     }
     old.classList.add("leaving");
     hero.classList.remove("has-said");
-    makeRoom(null);
     setTimeout(() => old.remove(), reduced ? 0 : 170);
   };
   /* It stays 12 seconds, and longer while the pointer, the focus or a text selection is in it. */
@@ -214,13 +221,7 @@ export function startCopy({ reduced, signal }: Stage, makeRoom: (el: HTMLElement
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
-    if (host.matches(".duo")) {
-      hero.classList.add("has-said");
-      makeRoom(said);
-    } else {
-      hero.classList.remove("has-said");
-      makeRoom(null);
-    }
+    hero.classList.toggle("has-said", host.matches(".duo"));
     if (!host.matches(".top")) {
       // Never opens out of sight.
       said.scrollIntoView({ block: "nearest" });

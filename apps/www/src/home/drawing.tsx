@@ -1,0 +1,244 @@
+import type { CSSProperties, ReactNode } from "react";
+
+/**
+ * One set of line drawings for the whole page. Every shape takes `at`: how many seconds after its
+ * picture comes into view it appears. Without `at` it is there from the start.
+ */
+
+/** Quiet, white, green for what belongs to a branch, red for what breaks or was removed. */
+type Ink = "q" | "w" | "g" | "r";
+
+const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
+const time = (at?: number, takes?: number) =>
+  at === undefined ? undefined : ({ "--t": `${at}s`, "--l": takes && `${takes}s` } as CSSProperties);
+const round = (value: number) => Math.round(value * 10) / 10;
+
+/** `playsNow` is for the first screen: it doesn't wait for a script to see that it is in view. */
+export function Picture({
+  size,
+  className,
+  playsNow,
+  children,
+}: {
+  size: [number, number];
+  className?: string;
+  playsNow?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <svg className={names("pic", playsNow && "now", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+export function Appear({ at, children }: { at: number; children: ReactNode }) {
+  return (
+    <g className="f" style={time(at)}>
+      {children}
+    </g>
+  );
+}
+
+/** A line that draws itself. With `light`, a bright piece runs along it once, that many seconds later. */
+export function Wire({ d, ink, at = 0, takes, light }: { d: string; ink: Ink; at?: number; takes?: number; light?: number }) {
+  return (
+    <>
+      <path className={`${ink} d`} pathLength={1} d={d} style={time(at, takes)} />
+      {light !== undefined && <path className="light" pathLength={1} d={d} style={time(at + light, takes)} />}
+    </>
+  );
+}
+
+/** The dashed lines of the grid behind everything. */
+export const Dash = ({ d }: { d: string }) => <path className="q dash" d={d} />;
+
+/** A database of three layers, `width` wide, with its middle at x, y. */
+export function Database({
+  x,
+  y,
+  width,
+  ink,
+  at,
+  dashed,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  ink: Ink;
+  at?: number;
+  dashed?: boolean;
+}) {
+  const [rx, ry] = [round(width / 2), round(width * 0.17)];
+  const [left, right] = [round(x - width / 2), round(x + width / 2)];
+  const top = y - width * 0.29;
+  const third = (width * 0.58) / 3;
+  const rim = (layer: number) => `M${left} ${round(top + third * layer)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * layer)}`;
+  const lid = `M${left} ${round(top)}A${rx} ${ry} 0 0 1 ${right} ${round(top)}A${rx} ${ry} 0 0 1 ${left} ${round(top)}`;
+  const wall = `V${round(top + third * 3)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * 3)}V${round(top)}`;
+  return (
+    <path
+      className={names(ink, dashed && "dash", at !== undefined && "d")}
+      pathLength={dashed ? undefined : 1}
+      d={`${lid}${wall}${rim(1)}${rim(2)}`}
+      style={time(at, 0.9)}
+    />
+  );
+}
+
+/** A rounded box around a drawing. */
+export function Tile({ x, y, size, ink, at }: { x: number; y: number; size: number; ink: Ink; at?: number }) {
+  return (
+    <rect
+      className={names(ink, "tile", at !== undefined && "f")}
+      x={x - size / 2}
+      y={y - size / 2}
+      width={size}
+      height={size}
+      rx={size > 120 ? 15 : 10}
+      style={time(at)}
+    />
+  );
+}
+
+export function DatabaseTile({ at, ...place }: { x: number; y: number; size: number; ink: Ink; at?: number }) {
+  return (
+    <>
+      <Tile {...place} at={at} />
+      <Database x={place.x} y={place.y} width={place.size / 2} ink={place.ink} at={at === undefined ? undefined : at + 0.1} />
+    </>
+  );
+}
+
+/** A git branch in a box. */
+export function BranchTile({ x, y, size, ink }: { x: number; y: number; size: number; ink: Ink }) {
+  const s = size * 0.4;
+  const [left, right, top, bottom, r] = [x - s * 0.3, x + s * 0.3, y - s * 0.36, y + s * 0.36, s * 0.13].map(round);
+  return (
+    <>
+      <Tile x={x} y={y} size={size} ink={ink} />
+      <g className={ink}>
+        <circle cx={left} cy={top} r={r} />
+        <circle cx={left} cy={bottom} r={r} />
+        <circle cx={right} cy={top} r={r} />
+        <path
+          d={`M${left} ${round(top + r)}V${round(bottom - r)}M${right} ${round(top + r)}C${right} ${round(y + s * 0.12)} ${left} ${round(y - s * 0.05)} ${left} ${round(y + s * 0.18)}`}
+        />
+      </g>
+    </>
+  );
+}
+
+/** Where a line enters a box. `solid` makes it a commit, a migration or a changed value. */
+export function Dot({ x, y, ink, at, r = 4.5, solid }: { x: number; y: number; ink: Ink; at?: number; r?: number; solid?: boolean }) {
+  return <circle className={names(ink, solid ? "solid" : "dot", at !== undefined && "f")} cx={x} cy={y} r={r} style={time(at)} />;
+}
+
+export function Halo({ x, y, ink, at, r = 17 }: { x: number; y: number; ink: "g" | "r"; at: number; r?: number }) {
+  return <circle className={`${ink} halo f`} cx={x} cy={y} r={r} style={time(at)} />;
+}
+
+interface LabelProps {
+  x: number;
+  y: number;
+  children: string;
+  /** Quiet by default. */
+  look?: "ink" | "red" | "green" | "big" | "say" | "say off" | "note";
+  at?: number;
+  anchor?: "start" | "middle" | "end";
+  /** Says again what the card before it says. Only shown where the cards are stacked. */
+  repeats?: boolean;
+}
+export function Label({ x, y, children, look, at, anchor = "middle", repeats }: LabelProps) {
+  return (
+    <text className={names(look, repeats && "repeats", at !== undefined && "f")} x={x} y={y} textAnchor={anchor} style={time(at)}>
+      {children}
+    </text>
+  );
+}
+
+const Bar = ({ x, y, width }: { x: number; y: number; width: number }) => (
+  <rect className="bar" x={round(x)} y={round(y)} width={round(width)} height={6} rx={3} />
+);
+const Box = ({ x, y, width, height, r = 4 }: { x: number; y: number; width: number; height: number; r?: number }) => (
+  <rect x={round(x)} y={round(y)} width={round(width)} height={round(height)} rx={r} />
+);
+
+interface Inside {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const APPS = {
+  checkout: ({ x, y, w, h }: Inside) => (
+    <>
+      <Box x={x} y={y} width={w} height={h * 0.26} />
+      <Bar x={x + 10} y={y + h * 0.13 - 3} width={w * 0.34} />
+      <Box x={x} y={y + h * 0.36} width={w} height={h * 0.26} />
+      <Bar x={x + 10} y={y + h * 0.49 - 3} width={w * 0.5} />
+      <rect className="button" x={round(x + w * 0.62)} y={round(y + h * 0.76)} width={round(w * 0.38)} height={round(h * 0.24)} rx={4} />
+    </>
+  ),
+  search: ({ x, y, w, h }: Inside) => (
+    <>
+      <Box x={x} y={y} width={w} height={h * 0.28} r={round(h * 0.14)} />
+      <Bar x={x + 14} y={y + h * 0.14 - 3} width={w * 0.42} />
+      <circle cx={x + w - 17} cy={round(y + h * 0.14 - 1)} r={4.5} />
+      <path d={`M${x + w - 13.5} ${round(y + h * 0.14 + 2.5)}l4 4`} />
+      {[0.8, 0.94, 0.62].map((part, i) => (
+        <Bar key={part} x={x + w * (1 - part)} y={y + h * (0.5 + i * 0.21)} width={w * part} />
+      ))}
+    </>
+  ),
+  emails: ({ x, y, w, h }: Inside) =>
+    [0.72, 0.5, 0.62].map((part, i) => {
+      const middle = round(y + h * (0.13 + i * 0.37));
+      return (
+        <g key={part}>
+          <circle cx={x + 9} cy={middle} r={8} />
+          <Bar x={x + 28} y={middle - 7} width={w * part * 0.6} />
+          <Bar x={x + 28} y={middle + 4} width={w * part} />
+        </g>
+      );
+    }),
+  invoices: ({ x, y, w, h }: Inside) => (
+    <>
+      <Box x={x} y={y} width={w} height={h} />
+      <path d={[1, 2, 3].map((i) => `M${x} ${round(y + (h * i) / 4)}h${w}`).join("")} />
+      <path d={[0.44, 0.74].map((part) => `M${round(x + w * part)} ${y}v${h}`).join("")} />
+      {[0.22, 0.3, 0.26, 0.34].map((part, i) => (
+        <Bar key={part} x={x + 9} y={y + h * (0.125 + i / 4) - 3} width={w * part} />
+      ))}
+    </>
+  ),
+};
+
+/** The app of a branch. The window is empty until `at`, when it has a database. */
+export function AppWindow({
+  app,
+  x,
+  y,
+  width,
+  height,
+  at,
+}: {
+  app: keyof typeof APPS;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  at: number;
+}) {
+  const [left, top] = [x - width / 2, y - height / 2];
+  return (
+    <g className="q app">
+      <rect className="tile" x={left} y={top} width={width} height={height} rx={8} />
+      <path d={`M${left} ${top + 24}h${width}`} />
+      {[13, 23, 33].map((dx) => (
+        <circle key={dx} className="speck" cx={left + dx} cy={top + 12} r={2.4} />
+      ))}
+      <Appear at={at}>{APPS[app]({ x: left + 16, y: top + 40, w: width - 32, h: height - 56 })}</Appear>
+    </g>
+  );
+}

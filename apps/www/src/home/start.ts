@@ -1,8 +1,6 @@
 import { startCopy } from "./copy";
-import { startHero } from "./hero-picture";
-import { startAgents, startClose, startComparison } from "./pictures";
-import { $, $$, attempt, createStage } from "./scenes";
-import type { Stage } from "./scenes";
+import { $, $$, attempt } from "./stage";
+import type { Stage } from "./stage";
 
 /** The top bar offers the prompt once the hero's own buttons have scrolled away. */
 function startHeader({ signal }: Stage) {
@@ -24,39 +22,75 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-function startPause({ reduced, signal, wake }: Stage) {
-  const root = document.documentElement;
-  const buttons = $$("[data-motion]");
-  for (const button of buttons) {
-    button.style.display = reduced ? "none" : "";
-    button.addEventListener(
-      "click",
-      () => {
-        const paused = root.classList.toggle("paused");
-        for (const other of buttons) {
-          other.setAttribute("aria-label", paused ? "Play motion" : "Pause motion");
-        }
-        wake();
-      },
-      { signal }
-    );
+/** A picture plays once, when about half of it is in view. home.css has the motion. */
+function startPictures({ reduced, signal }: Stage) {
+  if (reduced) {
+    return;
   }
-  signal.addEventListener("abort", () => root.classList.remove("paused"));
+  const watcher = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) {
+          target.classList.add("in");
+          watcher.unobserve(target);
+        }
+      }
+    },
+    { threshold: 0.45 }
+  );
+  document.documentElement.classList.add("plays");
+  for (const picture of $$(".pic:not(.now)")) {
+    watcher.observe(picture);
+  }
+  signal.addEventListener("abort", () => watcher.disconnect());
+}
+
+const TURN_MS = 2400;
+
+/** The agents take turns in the picture of the question, until the visitor pauses them. */
+function startTurns({ reduced, signal }: Stage) {
+  const box = $("#question");
+  const button = $("[data-motion]", box);
+  if (reduced) {
+    button.hidden = true;
+    return;
+  }
+  const pictures = $$(".pic", box).map((picture) => $$(".turn", picture));
+  let turn = 0;
+  let seen = false;
+  const watcher = new IntersectionObserver(([entry]) => {
+    seen = entry.isIntersecting;
+  });
+  watcher.observe(box);
+  const timer = setInterval(() => {
+    if (!seen || document.hidden || box.classList.contains("paused")) {
+      return;
+    }
+    turn = (turn + 1) % pictures[0].length;
+    for (const agents of pictures) {
+      for (const [i, agent] of agents.entries()) {
+        agent.classList.toggle("on", i === turn);
+      }
+    }
+  }, TURN_MS);
+  button.addEventListener(
+    "click",
+    () => button.setAttribute("aria-label", box.classList.toggle("paused") ? "Play motion" : "Pause motion"),
+    { signal }
+  );
+  signal.addEventListener("abort", () => {
+    clearInterval(timer);
+    watcher.disconnect();
+  });
 }
 
 /** Brings the static page to life. Returns how to stop it. */
 export function startHome() {
   const controller = new AbortController();
-  const stage = createStage(controller.signal);
-  let makeRoom: ReturnType<typeof startHero> = () => {};
-  attempt("hero", () => {
-    makeRoom = startHero(stage);
-  });
-  attempt("close", () => startClose(stage));
-  attempt("comparison", () => startComparison(stage));
-  attempt("agents", () => startAgents(stage));
-  attempt("copy", () => startCopy(stage, (el) => makeRoom(el)));
+  const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
+  attempt("pictures", () => startPictures(stage));
+  attempt("turns", () => startTurns(stage));
+  attempt("copy", () => startCopy(stage));
   attempt("header", () => startHeader(stage));
-  attempt("pause", () => startPause(stage));
   return () => controller.abort();
 }

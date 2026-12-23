@@ -9,10 +9,11 @@ Workers static assets. The Worker server entry stays as the fallback for anythin
 prerendered, so we can add dynamic routes later without changing the deploy model.
 
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
-draws the pictures and handles the buttons once the page has loaded. The picture under the title
-is `hero-picture.ts` alone, so it can be replaced without touching the rest.
+plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
+drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
+who asked for less motion, they are simply finished.
 
-The image in link previews, `public/og.png`, is a picture of the header. After changing the header,
+The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
