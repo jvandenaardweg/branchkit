@@ -147,7 +147,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
-.pair { fill: rgb(241 240 234 / .07); stroke: #77766f; }
 .ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
@@ -174,11 +173,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .motion .play, .paused .motion .pause { display: none; } .paused .motion .play { display: block; }
 
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
-.light { stroke: #eafff4; stroke-width: 3; opacity: 0; }
+.light { stroke: #eafff4; stroke-width: 3; opacity: 0; } .gone { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .plays .pic:not(.in) :is(.d, .f), .plays .term:not(.in) li { opacity: 0; }
-  .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) var(--pace, cubic-bezier(.5, 0, .3, 1)) calc(var(--t) + var(--o, 0s)) both; }
+  .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) cubic-bezier(.5, 0, .3, 1) calc(var(--t) + var(--o, 0s)) both; }
   .pic.in .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .plays .pic:not(.in) .gone { opacity: 1; } .pic.in .gone { animation: gone .35s calc(var(--t) + var(--o, 0s)) both; }
   .term.in li { animation: fade .4s calc(.3s + var(--i, 0) * .18s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
   .plays .demo:not(.in) .shot :is(.typed, .out, .cmd ~ .cmd) { visibility: hidden; }
@@ -192,14 +192,14 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes edge { from { scale: 1 0; } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes gone { from { opacity: 1; } }
 @keyframes ring { from { opacity: .7; } to { opacity: 0; scale: 2.4; } }
 @keyframes light { from { stroke-dashoffset: .1; opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
-/* Next to each other, the pictures play one after the other, so a line runs from card to card, and only the first card names the lines. */
+/* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {
-  .card + .card .lane text { display: none; }
   .split .own { --o: .9s; }
   #start .card:nth-child(2) { --o: 1.2s; } #start .card:nth-child(3) { --o: 2.5s; }
-  #keep .card { --pace: linear; } #keep .card:nth-child(2) { --o: .8s; } #keep .card:nth-child(3) { --o: 1.6s; }
+  #keep .card:nth-child(2) { --o: 1.3s; } #keep .card:nth-child(3) { --o: 2.9s; }
 }
 
 /* ---------- What was copied, under the button that copied it ---------- */

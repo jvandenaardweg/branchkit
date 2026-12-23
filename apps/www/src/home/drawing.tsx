@@ -48,6 +48,15 @@ export function Appear({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
+/** The opposite: it is there first and leaves at `at`. */
+export function Gone({ at, children }: { at: number; children: ReactNode }) {
+  return (
+    <g className="gone" style={time(at)}>
+      {children}
+    </g>
+  );
+}
+
 /** A line that draws itself. With `light`, a bright piece runs along it once, that many seconds later. */
 export function Wire({ d, ink, at = 0, takes, light }: { d: string; ink: Ink; at?: number; takes?: number; light?: number }) {
   return (

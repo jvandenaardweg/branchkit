@@ -1,5 +1,5 @@
 import { AGENTS } from "./agents";
-import { Appear, AppWindow, BranchTile, Dash, Database, DatabaseTile, Dot, Halo, Label, Picture, Tile, Wire } from "./drawing";
+import { Appear, AppWindow, BranchTile, Dash, Database, DatabaseTile, Dot, Gone, Halo, Label, Picture, Tile, Wire } from "./drawing";
 
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
 
@@ -210,94 +210,129 @@ export function RunPicture() {
   );
 }
 
-/* ---------- Check, diff, promote: one drawing over three cards. The same three lines run through all of them. ---------- */
+/* ---------- Check, diff, promote: a picture for each. On wide screens they play one after the other. ---------- */
 
-const COLUMNS = [103, 206, 309];
-const LANES = {
-  search: { y: 62, ink: "q" },
-  checkout: { y: 125, ink: "g" },
-  "dev database": { y: 188, ink: "q" },
-} as const;
-
-/** One of the three lines, or its part up to `end`. */
-function Lane({ name, end = 412, dots = COLUMNS }: { name: keyof typeof LANES; end?: number; dots?: number[] }) {
-  const { y, ink } = LANES[name];
-  return (
-    <g className="lane">
-      <Wire d={`M0 ${y}H${end}`} ink={ink} takes={(0.8 * end) / 412} />
-      {dots.map((x) => (
-        <Dot key={x} x={x} y={y} ink={ink} at={(0.8 * x) / 412} r={5.5} solid />
-      ))}
-      <Label x={14} y={y - 12} ink={ink === "g" ? "w" : undefined} anchor="start">
-        {name}
-      </Label>
-    </g>
-  );
-}
-
-/** The running app turns out to be on the branch's line. */
+/** The running app turns out to be on the branch's database, not on the dev database. */
 export function CheckPicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M103 0V250M206 0V98M206 152V250M309 0V250" />
-      <Lane name="search" />
-      <Lane name="checkout" dots={[103, 309]} />
-      <Lane name="dev database" />
-      <Appear at={0.7}>
-        <rect className="w tile" x={168} y={98} width={76} height={54} rx={7} />
-        <path className="w" d="M168 111H244" />
+      <Dash d="M0 118H26M98 0V60M98 176V250M330 0V24M366 60H412M366 176H412" />
+      <Wire d="M170 118C234 118 230 60 294 60" ink="g" at={0.3} takes={0.7} light={0.4} />
+      <AppWindow app="checkout" x={98} y={118} width={144} height={116} at={0} />
+      <DatabaseTile x={330} y={60} size={72} ink="q" />
+      <Appear at={0.9}>
+        <DatabaseTile x={330} y={60} size={72} ink="g" />
       </Appear>
-      <Wire d="M197 131L204 138L217 124" ink="g" at={1.1} takes={0.4} />
-      <Label x={256} y={113} ink="w" at={0.8} anchor="start">
+      <DatabaseTile x={330} y={176} size={72} ink="q" />
+      <Dot x={170} y={118} ink="g" />
+      <Dot x={294} y={60} ink="g" at={0.9} />
+      <Appear at={1.1}>
+        <circle className="patch" cx={232} cy={89} r={17} />
+      </Appear>
+      <Halo x={232} y={89} ink="g" at={1.1} />
+      <Wire d="M225 89L230 94L240 83" ink="g" at={1.2} takes={0.3} />
+      <Label x={98} y={204} ink="w">
         your app
+      </Label>
+      <Label x={330} y={118} ink="w">
+        checkout
+      </Label>
+      <Label x={330} y={234}>
+        dev database
       </Label>
     </Picture>
   );
 }
 
-/** The branch next to the dev database: everything is the same, except one value. */
+const PRODUCTS: { name: string; price: string; mark?: { sign: "-" | "+"; ink: "r" | "g"; at: number } }[] = [
+  { name: "Pencil", price: "3.00" },
+  { name: "Notebook", price: "12.00", mark: { sign: "-", ink: "r", at: 0.4 } },
+  { name: "Notebook", price: "15.00", mark: { sign: "+", ink: "g", at: 0.8 } },
+  { name: "Stapler", price: "8.00", mark: { sign: "+", ink: "g", at: 1.1 } },
+  { name: "Tape", price: "2.00" },
+];
+
+function Product({ name, price, y, ink }: { name: string; price: string; y: number; ink?: "r" | "g" }) {
+  return (
+    <>
+      <Label x={76} y={y + 21} ink={ink} anchor="start">
+        {name}
+      </Label>
+      <Label x={360} y={y + 21} ink={ink} anchor="end">
+        {price}
+      </Label>
+    </>
+  );
+}
+
+/** A table, with the rows that the branch changed marked the way git does it. */
 export function DiffPicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M103 0V250M206 0V108M206 205V250M309 0V250" />
-      <Lane name="search" />
-      <Lane name="checkout" dots={[103, 309]} />
-      <Lane name="dev database" dots={[103, 309]} />
-      <Appear at={0.8}>
-        <rect className="pair" x={189} y={108} width={34} height={97} rx={17} />
-      </Appear>
-      <Dot x={206} y={125} ink="g" at={0.8} r={6.5} solid />
-      <Dot x={206} y={188} ink="r" at={0.8} r={6.5} solid />
-      <Label x={230} y={111} ink="g" at={1} anchor="start">
-        + Notebook 15.00
-      </Label>
-      <Label x={230} y={212} ink="r" at={1} anchor="start">
-        - Notebook 12.00
-      </Label>
+      <Dash d="M0 125H36M376 125H412M206 0V28M206 222V250" />
+      <rect className="q tile" x={36} y={28} width={340} height={194} rx={8} />
+      <path className="q" d="M36 62h340M36 94h340M36 126h340M36 158h340M36 190h340" />
+      <g className="bare">
+        <Label x={52} y={50} ink="w" anchor="start">
+          products
+        </Label>
+        {PRODUCTS.map(({ name, price, mark }, i) => {
+          const product = { name, price, y: 62 + 32 * i };
+          if (!mark) {
+            return <Product key={price} {...product} />;
+          }
+          const { sign, ink, at } = mark;
+          return (
+            <g key={price}>
+              {sign === "-" && (
+                <Gone at={at}>
+                  <Product {...product} />
+                </Gone>
+              )}
+              <Appear at={at}>
+                <rect className={`${ink} band`} x={37} y={product.y} width={338} height={32} />
+                <Label x={52} y={product.y + 21} ink={ink} anchor="start">
+                  {sign}
+                </Label>
+                <Product {...product} ink={ink} />
+              </Appear>
+            </g>
+          );
+        })}
+      </g>
     </Picture>
   );
 }
 
-/** The branch's line takes the place of the dev database. The old one goes to a backup. */
+/** The branch's database moves into the place of the dev database, and the old one moves on to a backup. */
 export function PromotePicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M103 0V250M206 0V250M309 0V196" />
-      <Lane name="search" />
-      <Lane name="dev database" end={206} dots={[103]} />
-      <Appear at={0.9}>
-        <Dash d="M206 188C246 188 250 226 284 226H302" />
-        <Database x={322} y={226} width={34} ink="q" dashed />
+      <Dash d="M0 112H38M374 112H412M206 0V60M256 112H310" />
+      <Tile x={70} y={112} size={64} ink="q" dashed />
+      <Database x={70} y={112} width={32} ink="q" dashed />
+      <Gone at={0.5}>
+        <DatabaseTile x={70} y={112} size={64} ink="g" />
+      </Gone>
+      <Wire d="M102 112H156" ink="g" at={0.6} takes={0.4} light={0.1} />
+      <Tile x={206} y={112} size={100} ink="q" />
+      <Gone at={0.6}>
+        <Database x={206} y={112} width={50} ink="q" />
+      </Gone>
+      <Appear at={0.8}>
+        <Tile x={342} y={112} size={64} ink="q" dashed />
+        <Database x={342} y={112} width={32} ink="q" dashed />
       </Appear>
-      <Lane name="checkout" end={110} dots={[103]} />
-      <Wire d="M110 125C170 125 146 188 206 188H412" ink="g" at={0.21} takes={0.7} light={0.7} />
-      <Halo x={206} y={188} ink="g" at={0.6} />
-      <Dot x={206} y={188} ink="g" at={0.6} r={6.5} solid />
-      <Dot x={309} y={188} ink="g" at={0.8} r={5.5} solid />
-      <Label x={398} y={172} ink="w" at={1} anchor="end">
+      <DatabaseTile x={206} y={112} size={100} ink="g" at={1} />
+      <Dot x={102} y={112} ink="g" />
+      <Dot x={156} y={112} ink="g" at={0.9} />
+      <Label x={70} y={186}>
+        checkout
+      </Label>
+      <Label x={206} y={186} ink="w">
         dev database
       </Label>
-      <Label x={402} y={231} at={1.1} anchor="end">
+      <Label x={342} y={186} at={0.9}>
         backup
       </Label>
     </Picture>
