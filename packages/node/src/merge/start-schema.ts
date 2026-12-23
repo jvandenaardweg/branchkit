@@ -212,10 +212,12 @@ async function findOwnColumns(
       }
       const differ = (one: string, other: string): string =>
         `count(*) FILTER (WHERE NOT (${sameValue(`${one}.${column}`, `${other}.${column}`)}))::float8`;
+      // Without the rows that the migration left empty: what is in those now, people put there.
       const counts = await queryRow<{ base: number; both: number; branch: number; rows: number }>(
         inStart,
         `SELECT count(*)::float8 AS rows, ${differ("t", "a")} AS base, ${differ("t", "b")} AS branch, ${differ("a", "b")} AS both
-          FROM ${table.from} t JOIN ${copies[0]} a ON ${sameKey("a", "t", table.key)} JOIN ${copies[1]} b ON ${sameKey("b", "t", table.key)}`
+          FROM ${table.from} t JOIN ${copies[0]} a ON ${sameKey("a", "t", table.key)} JOIN ${copies[1]} b ON ${sameKey("b", "t", table.key)}
+          WHERE t.${column} IS NOT NULL`
       );
       await inStart.query(`DROP TABLE ${copies.join(", ")}`);
       return counts.rows >= FEW_ROWS && [counts.base, counts.branch, counts.both].every((different) => different * 2 > counts.rows);

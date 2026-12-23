@@ -148,6 +148,28 @@ suite("the start of a branch, and migrations", () => {
     expect(((await ids("branch")) as unknown[])[10]).toEqual(after[10]);
   });
 
+  it("does not take a new column that people filled in for one that a migration did", async () => {
+    const db = await create();
+    await migrate(db, ["base", "branch"], "20260203000000_phone", "ALTER TABLE customers ADD COLUMN phone text");
+    await db.run("branch", "UPDATE customers SET phone = 'branch ' || id");
+    await db.run("base", "UPDATE customers SET phone = 'base ' || id WHERE id > 1");
+    await bringAlong(db);
+    const { conflicts, tables, warnings } = await db.plan("branch");
+    expect(conflicts).toHaveLength(9);
+    expect({ tables, warnings }).toEqual({ tables: [{ deleted: 0, inserted: 0, table: "customers", updated: 1 }], warnings: [] });
+  });
+
+  it("says which columns it leaves alone, also when nothing else changed in their table", async () => {
+    const db = await create();
+    const sql = "ALTER TABLE customers ADD COLUMN public_id uuid NOT NULL DEFAULT gen_random_uuid()";
+    await migrate(db, ["base", "branch"], "20260203000000_ids", sql);
+    await db.run("branch", "UPDATE customers SET public_id = '00000000-0000-0000-0000-000000000000' WHERE id = 1");
+    await bringAlong(db);
+    const warning = `a migration gave customers.public_id other values in every database, so ${db.names.base} keeps its own`;
+    expect(await db.plan("branch")).toMatchObject({ tables: [], warnings: [warning] });
+    expect(await db.plan("branch", { skip: ["customers"] })).toMatchObject({ tables: [], warnings: [] });
+  });
+
   it("asks about a new column when there are too few rows to tell who filled it in", async () => {
     const db = await create();
     await db.run("all", "DELETE FROM customers WHERE id > 1");

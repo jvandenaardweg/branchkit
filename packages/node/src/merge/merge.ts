@@ -207,8 +207,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
     const { files } = await queryRow<{ files: boolean }>(source, "SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS files");
     const warnings = [
-      ...[...loaded.values()].flatMap(({ table: { columns, compared, label } }) =>
-        columns
+      ...[...catalog.tables.values()].flatMap(({ columns, compared, label, name }) =>
+        (skipped.has(name) ? [] : columns)
           .filter((column) => !compared.includes(column))
           .map((column) => `a migration gave ${label}.${plain(column)} other values in every database, so ${targetDb} keeps its own`)
       ),
