@@ -8,6 +8,7 @@ import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { getMainWorktreeRoot } from "./git";
 import {
   ensureWorktreeToken,
   linkContextAt,
@@ -394,6 +395,28 @@ describe("branch ids", () => {
 });
 
 describe("link helpers", () => {
+  it("reads a bare repository, whose worktrees keep theirs", async () => {
+    const bare = join(dir, "bare.git");
+    git(dir, "clone", "-q", "--bare", repo, bare);
+    const wt = join(dir, "wt");
+    git(bare, "worktree", "add", "-q", wt, "-b", "feat");
+    const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
+
+    expect(await readWorktreeIdentity(bare)).toMatchObject({ branch: null, commonDir: bare, isPrimary: true, path: bare, token: null });
+    expect((await listWorktreesWithTokens(bare)).map((worktree) => [worktree.path, worktree.branch, worktree.token])).toEqual([
+      [bare, null, null],
+      [wt, "feat", token],
+    ]);
+  });
+
+  it("knows the folder of a submodule, which git lists as its git dir", async () => {
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "sub");
+    const wt = join(dir, "sub-wt");
+    git(join(repo, "sub"), "worktree", "add", "-q", wt);
+    expect(await getMainWorktreeRoot(wt)).toBe(join(repo, "sub"));
+    expect((await listWorktreesWithTokens(wt)).map(({ path }) => path)).toEqual([join(repo, "sub"), wt]);
+  });
+
   it("worktreeLinkAt links a worktree and nothing in the primary checkout", async () => {
     const wt = join(dir, "wt");
     git(repo, "worktree", "add", "-q", wt, "-b", "feat");

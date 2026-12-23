@@ -44,38 +44,31 @@ interface WorktreeGitLocation {
   /** The worktree's private git dir (`<common>/worktrees/<id>`); equals `commonDir` in the primary checkout. */
   gitDir: string;
   commonDir: string;
+  /** Its folder; the git dir itself in a bare repository, which has none. */
   root: string;
 }
 
 async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
-  const { stdout } = await execFileAsync("git", [
-    "-C",
-    worktreePath,
-    "rev-parse",
-    "--path-format=absolute",
-    "--show-toplevel",
-    "--git-dir",
-    "--git-common-dir",
+  const ask = async (...what: string[]): Promise<string[]> => {
+    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
+    return stdout.trim().split("\n");
+  };
+  const dirs = ["--git-dir", "--git-common-dir"];
+  // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
+  const [[gitDir = "", commonDir = "", root = gitDir], head] = await Promise.all([
+    ask(...dirs, "--show-toplevel").catch(() => ask(...dirs)),
+    execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]).then(
+      ({ stdout }) => stdout.trim(),
+      () => null
+    ),
   ]);
-  const [root = "", gitDir = "", commonDir = ""] = stdout.split("\n").map((line) => line.trim());
-  return { branch: await headBranch(worktreePath, gitDir), commonDir, gitDir, root };
+  // The HEAD of a bare repository names a branch too, but none is checked out there.
+  const branch = root === gitDir ? null : head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
+  return { branch, commonDir, gitDir, root };
 }
 
 /** The branch a full ref names; null for anything else. */
 const branchOfRef = (ref: string): string | null => (ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null);
-
-/**
- * The checked-out branch. Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the
- * same name, and fails on a branch without commits.
- */
-async function headBranch(worktreePath: string, gitDir: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]);
-    return branchOfRef(stdout.trim());
-  } catch {
-    return rebasingBranch(gitDir);
-  }
-}
 
 /** The branch a rebase in progress will return to: git detaches HEAD meanwhile, but the work is still that branch's. */
 export async function rebasingBranch(gitDir: string): Promise<string | null> {

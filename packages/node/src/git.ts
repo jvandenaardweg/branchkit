@@ -1,8 +1,9 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 /**
@@ -39,6 +40,12 @@ export interface WorktreeGitInfo {
 /** `git -C <repoDir>` prefix (all git ops target the managed repo, not the app's cwd). */
 function repoArgs(repoDir: string): string[] {
   return ["-C", repoDir];
+}
+
+/** What git prints for `args` in `repoDir`, trimmed; null when it fails, which is also how it says that there is none. */
+export async function askGit(repoDir: string, ...args: string[]): Promise<string | null> {
+  const run = execFileAsync("git", [...repoArgs(repoDir), ...args]);
+  return (await run.catch(() => null))?.stdout.trim() ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -343,12 +350,18 @@ export async function githubOwner(repoDir: string): Promise<string | null> {
   return url ? parseGithubOwner(url) : null;
 }
 
+/** The folder of the primary worktree that git lists as `path`. For a submodule that is its git dir, which knows the folder; a bare repository has none. */
+async function primaryFolder(path: string): Promise<string> {
+  const isGitDir = existsSync(join(path, "HEAD"));
+  return (isGitDir ? await askGit(path, "rev-parse", "--show-toplevel") : null) ?? path;
+}
+
 /** Absolute path of the primary worktree of the managed repository. */
 export async function getMainWorktreeRoot(repoDir: string): Promise<string> {
   const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
   const first = stdout.split("\n").find((line) => line.startsWith("worktree "));
   if (first) {
-    return first.slice("worktree ".length).trim();
+    return primaryFolder(first.slice("worktree ".length).trim());
   }
   const top = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--show-toplevel"]);
   return top.stdout.trim();
@@ -395,6 +408,10 @@ export async function readPorcelainWorktrees(repoDir: string): Promise<Porcelain
     }
   }
   flush();
+  const [primary] = records;
+  if (primary) {
+    primary.path = await primaryFolder(primary.path);
+  }
   return records;
 }
 
