@@ -35,16 +35,18 @@ export interface RowId {
  * added since the branch began, and whether every database filled it with values of its own; NULL while that
  * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of. `migrated`
  * and `numbers`: since when migrations added rows, and the numbers they gave out, until it is known which of those
- * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows. `merged`: per table, the
- * database that is base, as long as the start has what the branch brought there.
+ * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows. `halfway`: what was there
+ * before the tool's own command ran, until it is noted what that did. `merged`: per table, the database that is base, as
+ * long as the start has what the branch brought there.
  */
 export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.ids (side text, name text, id bigint, PRIMARY KEY (side, name, id));
   CREATE TABLE IF NOT EXISTS ${S}.added_columns (table_id oid, number int2, own boolean, PRIMARY KEY (table_id, number));
   CREATE TABLE IF NOT EXISTS ${S}.migrations (name text PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS ${S}.migrated (since xid);
-  CREATE TABLE IF NOT EXISTS ${S}.numbers (sequence oid, above bigint, upto bigint, several boolean);
+  CREATE TABLE IF NOT EXISTS ${S}.numbers (sequence oid, above bigint, upto bigint, is_new boolean, several boolean);
   CREATE TABLE IF NOT EXISTS ${S}.added_rows (name text, row jsonb);
+  CREATE TABLE IF NOT EXISTS ${S}.halfway (before jsonb);
   CREATE TABLE IF NOT EXISTS ${S}.merged (name text PRIMARY KEY, base text);`;
 
 /** Null: only comparing all rows tells what changed on that side. */
@@ -66,14 +68,14 @@ export function pointsOf({ basePoint, branchPoint }: MergeStart): Points {
  */
 export async function writePoints(
   client: Client,
-  { branch: branchDb, start, users = [] }: { branch: string; start: string; users?: string[] },
+  { branch: branchDb, start, users = [branchDb] }: { branch: string; start: string; users?: string[] },
   { base, branch }: Points
 ): Promise<void> {
   const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
     "SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
-    [[branchDb, start, ...users]]
+    [[start, ...users]]
   );
   const statements = comments.map(({ comment, name }) =>
     dbCommentSql(name, {

@@ -15,7 +15,7 @@ import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
 import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
-import { type BeforeRows, followNumbers, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import { type BeforeRows, FEW_ROWS, followNumbers, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -67,6 +67,14 @@ async function noteMigrated(client: Client, before: Before, several: boolean): P
       await client.query(`INSERT INTO ${S}.added_columns VALUES ($1, $2)`, [table, number]);
     }
   }
+}
+
+/** Notes what the tool's own command did. That can be a part of it: some migrations are there when it stops at a later one. */
+async function noteCommand(client: Client, before: Before, several: boolean): Promise<void> {
+  await client.query("BEGIN");
+  await noteMigrated(client, before, several);
+  await client.query(`TRUNCATE ${S}.halfway`);
+  await client.query("COMMIT");
 }
 
 /** SQLSTATEs of what can't be in a transaction: a VACUUM, or a COMMIT inside a DO. */
@@ -142,6 +150,10 @@ export async function migrateStart(
     if (applied.length === 0) {
       return start;
     }
+    const [halfway] = await queryRows<{ before: Before }>(client, `SELECT before FROM ${S}.halfway`);
+    if (halfway) {
+      await noteCommand(client, halfway.before, true);
+    }
     const known = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
     const missing = missingFrom(
       known.map(({ name }) => name),
@@ -176,13 +188,14 @@ export async function migrateStart(
           return { dbName: start.dbName };
         }
         const before = await readBefore(client);
+        await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
         await runMigrateCommand({
           command: adapter.migrateCommand as string,
           connectionString: connectionStringForDb(connectionString, start.dbName),
           cwd: dirs[0],
           onEvent,
         });
-        await noteMigrated(client, before, missing.length > 1);
+        await noteCommand(client, before, missing.length > 1);
       } catch (error) {
         throw new RefusalError(
           `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
@@ -206,8 +219,6 @@ export async function migrateStart(
   return migrated;
 }
 
-/** Below this many rows, two people can have filled in every one of them. */
-const FEW_ROWS = 5;
 /** Enough groups of a hundred rows to tell, out of a big table. */
 const SAMPLE = Array.from({ length: 100 }, (_, group) => String(group));
 

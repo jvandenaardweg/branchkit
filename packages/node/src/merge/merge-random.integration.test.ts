@@ -329,9 +329,13 @@ suite("random work, merged", () => {
   async function mixRows(mixed: MergeDatabases, seed: number): Promise<void> {
     const random = createRandom(seed);
     await mixed.reset();
+    if (random.chance(0.3)) {
+      await mixed.run("all", "TRUNCATE roles RESTART IDENTITY");
+    }
     const values = (): string => `('${random.pick(["a", "b", "c"])}', ${random.below(2)})`;
     /** What made the row with a number. */
     const madeBy = { base: new Map<unknown, string>(), branch: new Map<unknown, string>() };
+    const changed = { base: new Set<unknown>(), branch: new Set<unknown>() };
     const add = async (side: MergeSide, who: string, rows: string[]): Promise<void> => {
       const added = await mixed.run(side, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")} RETURNING id`);
       added.forEach(({ id }, i) => madeBy[side].set(id, `${who} ${i}`));
@@ -343,7 +347,9 @@ suite("random work, merged", () => {
         if (random.chance(0.5)) {
           await add(side, `${side} ${i} of ${times}`, [values()]);
         } else {
-          await mixed.run(side, random.chance(0.5) ? `UPDATE roles SET name = 'b' WHERE id = ${id}` : `DELETE FROM roles WHERE id = ${id}`);
+          const change = random.pick(["UPDATE roles SET name = 'b'", `UPDATE roles SET created_at = '203${i}-01-01'`, "DELETE FROM roles"]);
+          await mixed.run(side, `${change} WHERE id = ${id}`);
+          changed[side].add(id);
         }
       }
     };
@@ -371,7 +377,14 @@ suite("random work, merged", () => {
     );
     const read = async (which: Which): Promise<Map<unknown, string>> =>
       new Map((await mixed.run(which, "SELECT id, name || level AS value FROM roles")).map(({ id, value }) => [id, String(value)]));
-    const [base, branch] = [await read("base"), await read("branch")];
+    const readSet = async (which: Which): Promise<Map<unknown, unknown>> =>
+      new Map(
+        (await mixed.run(which, "SELECT id, created_at::text AS at FROM roles WHERE created_at > '2030-01-01'")).map(({ at, id }) => [
+          id,
+          at,
+        ])
+      );
+    const [base, branch, times] = [await read("base"), await read("branch"), await readSet("branch")];
     const { stayed } = await mixed.merge("branch", { take: take("source") });
     const after = await read("base");
     const isMixedUp = [...base].filter(([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id));
@@ -381,6 +394,16 @@ suite("random work, merged", () => {
       ([id, value]) => madeBy.branch.get(id)?.startsWith("branch") && after.get(id) !== value && !behind.has(String(id))
     );
     expect(isLost, `seed ${seed}`).toEqual([]);
+    // Which of two times somebody wrote shows from another row of that migration, which nobody changed.
+    const timesAfter = await readSet("base");
+    const nobodyChanged = [...branch.keys()].filter((id) => !changed.base.has(id) && !changed.branch.has(id));
+    const isTimeLost = [...times].filter(([id, at]) => {
+      const maker = madeBy.branch.get(id)?.split(" ")[0];
+      const isSame = base.has(id) && !changed.base.has(id) && madeBy.base.get(id) === madeBy.branch.get(id);
+      const canTell = maker === undefined || nobodyChanged.some((other) => madeBy.branch.get(other)?.split(" ")[0] === maker);
+      return isSame && canTell && !behind.has(String(id)) && timesAfter.get(id) !== at;
+    });
+    expect(isTimeLost, `seed ${seed}`).toEqual([]);
   }
 
   it(
