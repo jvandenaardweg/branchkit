@@ -388,7 +388,7 @@ psql -d postgres -c 'DROP DATABASE shop_snapshot'
 rm .git/branchkit.json                     # in the primary checkout of each repo
 rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
 rm -r ~/.claude/skills/branchkit
-rm -f ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
+rm -rf ~/.agents/skills/branchkit ~/.codex/skills/branchkit ~/.config/opencode/skills/branchkit
 ```
 
 What you said yes to in `init` stays until you remove it: the `Bash(branchkit …)` rules in
@@ -422,6 +422,9 @@ imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/`
 that directory into `~/.agents/skills/`, which Codex, OpenCode, Grok Build, Antigravity and
 GitHub Copilot read, and into Codex's and OpenCode's own skill directories when those tools
 are installed. The skill is baked into the bundle, so it always matches the installed CLI.
+`npx skills add jvandenaardweg/branchkit` installs the newest one from GitHub instead, which can
+name commands that your version does not have yet. Update that one with `npx skills update branchkit`:
+`branchkit update` may leave it as it is.
 
 Or hand the whole setup to your agent:
 
