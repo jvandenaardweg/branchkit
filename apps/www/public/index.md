@@ -1,8 +1,8 @@
 # Branchkit
 
-> Database branching for local Postgres. A command-line tool that gives any git worktree its own copy of your development database, data included.
+> Database branching for local Postgres. A command-line tool that gives any git worktree or branch its own copy of your development database, data included.
 
-Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree can have its own database, cloned on the Postgres you already run.
+Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree or branch can have its own database, cloned on the Postgres you already run.
 
 - No account, no telemetry. Free and open source, Apache-2.0.
 - Works with any ORM or migration tool. For Prisma (7 and 8) and Drizzle it also shows whether each branch's migrations match the main checkout.
@@ -26,17 +26,17 @@ The script downloads one file, checks its sha256, and puts `branchkit` in `~/.lo
 
 ```bash
 branchkit init                  # once per repo: finds the dev database, makes an idle copy to clone from
-branchkit new                   # in a git worktree: gives it its own database, writes DATABASE_URL to .env.local
+branchkit new                   # in a git worktree or on a branch: gives it its own database, writes DATABASE_URL to .env.local
 branchkit run -- npm run dev    # starts the app on that database
 ```
 
-The primary checkout always stays on the shared database. Only linked git worktrees can get their own.
+The main branch always uses the shared database. In the primary checkout, other branches use it too, until `branchkit new` gives them their own. `branchkit hook install` makes the env file follow when you switch branches; it adds a git hook to the clone, so ask your user first. Restart the app after a switch, or start it with `branchkit run`, which does that for you.
 
 ## For coding agents
 
 Ask your user before you install Branchkit, unless they already asked for it.
 
-Whether a worktree gets its own database is the user's choice. Before the first migration, schema change, seed or other write, ask: "A branched database, or the shared one?"
+Whether a worktree or branch gets its own database is the user's choice. Before the first migration, schema change, seed or other write, ask: "A branched database, or the shared one?"
 
 - Branched: `branchkit new`
 - Shared: `branchkit use-base`
@@ -52,16 +52,21 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit new --from <branch>` | Start from another branch's database |
 | `branchkit checkpoint save <name>` | Save the database before a risky change |
 | `branchkit checkpoint restore <name>` | Undo a bad migration: go back to that save point |
+| `branchkit status` | Which database this checkout uses, its migrations and its checkpoints |
 | `branchkit check` | Ask Postgres which database the running app uses |
 | `branchkit tree` | Every database, where it came from, and its migration state |
 | `branchkit reset` | Replace this database with a fresh copy |
-| `branchkit diff` | See what differs between this database and the shared one |
-| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the shared database |
+| `branchkit diff` | See what differs between this database and the shared one. In the primary checkout, name the branch: `branchkit diff <branch>` |
+| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the shared database. `--dry-run` only shows them, `--undo` takes the last merge back |
+| `branchkit merge main` | In a worktree: bring in what the shared database got in the meantime |
 | `branchkit promote` | Replace the shared database with this one. The old one is kept as a backup |
-| `branchkit rm` | Drop this worktree's database and its checkpoints |
+| `branchkit rm` | Drop this worktree's or branch's database and its checkpoints |
+| `branchkit prune` | Drop the databases of removed worktrees and deleted branches |
+| `branchkit hook install` | Make the env file follow when you switch branches in the primary checkout |
 | `branchkit update` | Install the newest version |
+| `branchkit feedback` | Write a GitHub issue about Branchkit. Your user reads and submits it in the browser |
 
-`checkpoint restore`, `reset`, `merge`, `promote` and `rm` change, replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
+`checkpoint restore`, `reset`, `merge`, `promote`, `rm` and `prune` change, replace or delete data. They ask first on a terminal and need `--yes` elsewhere.
 
 ## More
 
