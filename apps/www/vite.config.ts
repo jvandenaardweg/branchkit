@@ -4,6 +4,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  // Lets a phone on the same network open the dev server (`vite dev --host`) at the computer's .local name.
+  server: { allowedHosts: [".local"] },
   plugins: [
     // `viteEnvironment: { name: "ssr" }` hands TanStack Start's SSR/server-entry code to
     // the Cloudflare Workers runtime (workerd) instead of Node.
