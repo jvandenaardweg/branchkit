@@ -2,11 +2,12 @@
  * What a merge has to remember for the next one. It is kept inside the starting copy, in a schema of its own, or
  * in the comments of the databases. A transaction of the starting copy can write both together with the data they are about.
  */
+import { quoteIdent } from "@branchkit/core/data-diff";
 import { dbCommentSql, parseDbMeta } from "@branchkit/core/db-meta";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { STATE_SCHEMA } from "./catalog";
+import { qualified, STATE_SCHEMA as S } from "./catalog";
 import { queryRows } from "./session";
 
 /** One of the two databases of a merge: the worktree's, or base. */
@@ -27,8 +28,6 @@ export interface RowId {
   id: string;
   table: string;
 }
-
-const S = STATE_SCHEMA;
 
 /**
  * Creates what is not there yet. `ids`: numbers that `side`'s counter is past, but that no other row got, so
@@ -116,14 +115,38 @@ export async function addIds(client: Client, side: string, ids: RowId[]): Promis
   }
 }
 
+/** A column that a migration added since the branch began. */
+export interface AddedColumn {
+  /** Quoted, like `table`. */
+  column: string;
+  /** With `tableId`, what it is noted by: those stay the same when it or its table gets another name. */
+  number: number;
+  own: boolean | null;
+  table: string;
+  tableId: string;
+}
+
+export async function readAddedColumns(client: Client): Promise<AddedColumn[]> {
+  const rows = await queryRows<AddedColumn & { name: string; schema: string }>(
+    client,
+    `SELECT o.table_id::text AS "tableId", o.number, o.own, a.attname AS column, c.relname AS name, n.nspname AS schema FROM ${S}.added_columns o
+      JOIN pg_attribute a ON a.attrelid = o.table_id AND a.attnum = o.number AND NOT a.attisdropped
+      JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace`
+  );
+  return rows.map(({ column, name, number, own, schema, tableId }) => ({
+    column: quoteIdent(column),
+    number,
+    own,
+    table: qualified(schema, name),
+    tableId,
+  }));
+}
+
 /** Per table, the columns in which every database has values of its own. */
 export async function readOwnColumns(client: Client): Promise<Map<string, string[]>> {
-  const rows = await queryRows<{ columns: string[]; name: string }>(
-    client,
-    `SELECT format('"%s"."%s"', replace(n.nspname, '"', '""'), replace(c.relname, '"', '""')) AS name,
-      array_agg('"' || replace(a.attname, '"', '""') || '"') AS columns
-      FROM ${S}.added_columns o JOIN pg_attribute a ON a.attrelid = o.table_id AND a.attnum = o.number AND NOT a.attisdropped
-      JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE o.own GROUP BY 1`
-  );
-  return new Map(rows.map(({ columns, name }) => [name, columns]));
+  const own = new Map<string, string[]>();
+  for (const { column, table } of (await readAddedColumns(client)).filter((added) => added.own)) {
+    own.set(table, [...(own.get(table) ?? []), column]);
+  }
+  return own;
 }

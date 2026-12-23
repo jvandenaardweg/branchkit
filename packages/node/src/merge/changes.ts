@@ -8,9 +8,9 @@
  */
 import type { Client } from "pg";
 
-import { copyRows, queryRow } from "../snapshot-sync";
+import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
 import type { Table } from "./catalog";
-import { columnList, queryRows, rowText, sameKey } from "./session";
+import { columnList, contentCounts, queryRows, rowText, sameKey } from "./session";
 
 /** One table's part in a merge. All but `table` are names of temporary tables in the target's session. */
 export interface Change {
@@ -42,13 +42,6 @@ export interface Loader {
 
 export const keyColumns = ({ key }: Table): string[] => key.map(({ name }) => name);
 
-/** SQL for the group, out of `groups`, that the row `t` belongs to by its key. */
-export const groupSql = (table: Table, groups: number): string =>
-  `(hashtextextended(ROW(${columnList(keyColumns(table), "t")})::text, 0) & ${groups - 1})`;
-
-/** About a hundred rows per group, so that one changed row costs a hundred to find. */
-const groupsFor = (rows: number): number => Math.min(2 ** 18, 2 ** Math.ceil(Math.log2(rows / 100 + 64)));
-
 interface Group {
   bucket: string;
   value: string;
@@ -64,8 +57,6 @@ async function differingGroups(loader: Loader, sourceSql: string, startSql: stri
     ...start.filter(({ bucket }) => !inSource.has(bucket)),
   ].map(({ bucket }) => bucket);
 }
-
-export const inGroups = (sql: string, groups: string[]): string => `${sql} = ANY ('{${groups.join(",")}}'::bigint[])`;
 
 /** Loads the rows of both sides, or those for which `where` holds. */
 async function loadRows({ source, start, target }: Loader, { after, before, table }: Change, where = "true"): Promise<void> {
@@ -99,7 +90,7 @@ async function loadFresh(
     // What the source did not write since the point, it has in common with the start, unless it deleted it.
     const [kept, left] = [counts.source - counts.fresh, counts.start - found];
     if (left > kept) {
-      const group = groupSql(table, groupsFor(left));
+      const group = groupSql(keyColumns(table), left);
       const count = (where: string): string =>
         `SELECT ${group}::text AS bucket, count(*)::text AS value FROM ${table.from} t WHERE ${where} GROUP BY 1`;
       const groups = inGroups(group, await differingGroups({ source, start, target }, count(`NOT (${isFresh})`), count(`NOT ${inFresh}`)));
@@ -135,8 +126,7 @@ export async function dropUnchanged(target: Client, { after, before, table }: Ch
       gone AS (DELETE FROM ${before} b USING same WHERE b.ctid = same.before)
       DELETE FROM ${after} a USING same WHERE a.ctid = same.after`);
   } else {
-    const counted = (rows: string): string => `SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1`;
-    await target.query(`WITH same AS MATERIALIZED (${counted(before)} INTERSECT ${counted(after)}),
+    await target.query(`WITH same AS MATERIALIZED (${contentCounts(before, table)} INTERSECT ${contentCounts(after, table)}),
       gone AS (DELETE FROM ${before} t USING same WHERE ${rowText("t", table)} = same.content)
       DELETE FROM ${after} t USING same WHERE ${rowText("t", table)} = same.content`);
   }
@@ -198,7 +188,7 @@ async function loadByHash(loader: Loader, change: Change): Promise<boolean> {
   const { after, before, table } = change;
   const { rows } = await queryRow<{ rows: number }>(loader.source, `SELECT count(*)::float8 AS rows FROM ${table.from}`);
   // Without a key there is nothing to group by.
-  const group = table.key.length === 0 ? "0" : groupSql(table, groupsFor(rows));
+  const group = table.key.length === 0 ? "0" : groupSql(keyColumns(table), rows);
   const contents = `count(*)::text || ':' || sum(hashtextextended(${rowText("t", table)}, 0)::numeric)::text`;
   const sql = `SELECT ${group}::text AS bucket, ${contents} AS value FROM ${table.from} t GROUP BY 1`;
   const groups = await differingGroups(loader, sql, sql);

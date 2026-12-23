@@ -8,50 +8,38 @@ import type { Client } from "pg";
 
 import { copyRows, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, type Counted, plain, qualified, readCatalog, STATE_SCHEMA as S, type Table } from "./catalog";
-import { type Change, createRows } from "./changes";
-import { columnList, queryRows, rowKey, rowOrder, sameKey, sameValue } from "./session";
-import { IS_NEW, pointsAt, readCounters } from "./stays";
-
-/** Where every counter is, by its oid; null before its first number. */
-type Counters = Map<string, string | null>;
-
-async function readAllCounters(client: Client): Promise<Counters> {
-  const rows = await queryRows<{ last: string | null; sequence: string }>(
-    client,
-    "SELECT seqrelid::text AS sequence, pg_sequence_last_value(seqrelid)::text AS last FROM pg_sequence"
-  );
-  return new Map(rows.map(({ last, sequence }) => [sequence, last]));
-}
+import { type Change, keyColumns } from "./changes";
+import { columnList, hasRow, queryRows, rowKey, rowOrder, sameValue } from "./session";
+import { type Counter, IS_NEW, pointsAt, readCounters } from "./stays";
 
 /** What to know of the start before a migration adds rows to it. */
 export interface BeforeRows {
-  counters: Counters;
+  counters: Counter[];
   /** The number of the first transaction that is not there yet. */
   since: string;
 }
 
 export async function readBeforeRows(client: Client): Promise<BeforeRows> {
-  const counters = await readAllCounters(client);
+  const counters = await readCounters(client);
   return { counters, ...(await queryRow<{ since: string }>(client, "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since")) };
 }
 
 /** Notes what was added since `before`, by one migration or by `several`. */
 export async function noteRows(client: Client, before: BeforeRows, several: boolean): Promise<void> {
   await client.query(`INSERT INTO ${S}.migrated VALUES ($1)`, [before.since]);
-  for (const [sequence, last] of await readAllCounters(client)) {
-    const above = before.counters.get(sequence) ?? null;
+  for (const { last, oid } of await readCounters(client)) {
+    const above = before.counters.find((counter) => counter.oid === oid)?.last ?? null;
     if (last !== above) {
-      await client.query(`INSERT INTO ${S}.numbers VALUES ($1, $2, $3, $4)`, [sequence, above, last, several]);
+      await client.query(`INSERT INTO ${S}.numbers VALUES ($1, $2, $3, $4)`, [oid, above, last, several]);
     }
   }
 }
 
 /** Moves the start's counters past the rows that merges brought there, so that a migration goes on from the number it went on from in the others. */
 export async function followNumbers(start: Client, others: Client[]): Promise<void> {
-  const catalog = await readCatalog(start);
-  const counters = await Promise.all(others.map(async (other) => readCounters(other, await readCatalog(other), catalog.tables.keys())));
-  for (const { counted, from, name } of catalog.tables.values()) {
-    const given = counters.flatMap((last) => last.get(name) ?? []);
+  const counters = (await Promise.all(others.map(readCounters))).flat();
+  for (const { counted, from } of (await readCatalog(start)).tables.values()) {
+    const given = counters.flatMap(({ last, name }) => (name === counted?.sequence ? (last ?? []) : []));
     if (counted === null || given.length < others.length) {
       continue;
     }
@@ -93,14 +81,17 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
   for (const { column, name, schema } of await queryRows<{ column: string; name: string; schema: string }>(client, VARYING_SQL)) {
     varying.get(qualified(schema, name))?.add(quoteIdent(column));
   }
-  for (let more = 0, size = -1; size !== more;) {
-    size = more;
+  for (let more = true; more;) {
+    more = false;
     for (const { child, childColumns, parent, parentColumns } of foreignKeys) {
-      const isRandom = (column: string): boolean =>
-        column !== tables.get(parent)?.counted?.column && varying.get(parent)?.has(column) === true;
-      childColumns.filter((_, i) => isRandom(parentColumns[i])).forEach((column) => varying.get(child)?.add(column));
+      for (const [i, column] of parentColumns.entries()) {
+        const isRandom = column !== tables.get(parent)?.counted?.column && varying.get(parent)?.has(column);
+        if (isRandom && !varying.get(child)?.has(childColumns[i])) {
+          varying.get(child)?.add(childColumns[i]);
+          more = true;
+        }
+      }
     }
-    more = [...varying.values()].reduce((sum, columns) => sum + columns.size, 0);
   }
   return varying;
 }
@@ -127,28 +118,26 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   const varying = await readVarying(start, catalog);
 
   await start.query("BEGIN");
-  /** Per table, the rows that were taken out. */
-  const out = new Map<string, string>();
-  const takeOut = async (table: Table, where: string): Promise<boolean> => {
-    const rows = out.get(table.name) ?? `pg_temp.out_${out.size}`;
-    if (!out.has(table.name)) {
-      await createRows(start, table, [rows]);
-      out.set(table.name, rows);
-    }
+  /** The tables that rows were taken out of. */
+  const out = new Set<string>();
+  const takeOut = async ({ counted, from, name }: Table, where: string): Promise<boolean> => {
+    const ignored = [...(varying.get(name) as Set<string>), ...(counted ? [counted.column] : [])].map(plain);
     const { rowCount } = await start.query(
-      `WITH gone AS (DELETE FROM ${table.from} t WHERE ${where} RETURNING ${columnList(table.columns, "t")})
-        INSERT INTO ${rows} (${columnList(table.columns)}) SELECT * FROM gone`
+      `WITH gone AS (DELETE FROM ${from} t WHERE ${where} RETURNING t.*) INSERT INTO ${S}.added_rows SELECT $1, to_jsonb(gone) - $2::text[] FROM gone`,
+      [name, ignored]
     );
-    return Number(rowCount) > 0;
+    if (rowCount) {
+      out.add(name);
+    }
+    return Boolean(rowCount);
   };
   /** Copies the rows of both databases that are `wanted`, as far as their `columns` go. */
   const load = async (table: Table, columns: string[], wanted: string): Promise<void> => {
-    await createRows(start, { ...table, columns, generated: [] }, [IN_BASE, IN_BRANCH]);
     for (const [copy, database] of [
       [IN_BASE, base],
       [IN_BRANCH, branch],
     ] as const) {
-      await start.query(`ALTER TABLE ${copy} ADD COLUMN ${AGE} int`);
+      await start.query(`CREATE TABLE ${copy} AS SELECT ${columnList(columns)}, 0 AS ${AGE} FROM ${table.name} LIMIT 0`);
       await copyRows(database, `SELECT ${columnList(columns, "t")}, age(t.xmin) FROM ${table.from} t WHERE ${wanted}`, start, copy);
     }
   };
@@ -160,12 +149,8 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       // No row that was added here is in the others. One that isn't there may also have been deleted in both, which is as good as gone.
       const isNew = `age(t.xmin) <= (SELECT max(age(since)) FROM ${S}.migrated)`;
       if ((await queryRows(start, `SELECT FROM ${from} t WHERE ${isNew} LIMIT 1`)).length > 0) {
-        await load(
-          table,
-          key.map((column) => column.name),
-          "true"
-        );
-        const isThere = [IN_BASE, IN_BRANCH].map((copy) => `EXISTS (SELECT FROM ${copy} o WHERE ${sameKey("o", "t", key)})`);
+        await load(table, keyColumns(table), "true");
+        const isThere = [IN_BASE, IN_BRANCH].map((copy) => hasRow(copy, "t", table));
         await takeOut(table, `${isNew} AND NOT (${isThere.join(" OR ")})`);
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
       }
@@ -216,21 +201,16 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     }
     await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
   }
-  for (const [name, rows] of out) {
-    const ignored = [...(varying.get(name) as Set<string>), catalog.tables.get(name)?.counted?.column ?? []].flat().map(plain);
-    await start.query(
-      `INSERT INTO ${S}.added_rows SELECT $1, row FROM (SELECT to_jsonb(o) - $2::text[] AS row FROM ${rows} o) o WHERE row <> '{}'`,
-      [name, ignored]
-    );
-  }
 
   // A row whose key has the number of one that is gone can't be told apart by that key.
   for (let more = true; more;) {
     more = false;
     for (const foreignKey of catalog.foreignKeys) {
-      const [child, parent] = [catalog.tables.get(foreignKey.child) as Table, out.get(foreignKey.parent)];
-      if (parent !== undefined && child.key.some(({ name }) => foreignKey.childColumns.includes(name))) {
-        more = (await takeOut(child, `EXISTS (SELECT FROM ${parent} p WHERE ${pointsAt("p", "t", foreignKey)})`)) || more;
+      const [child, parent] = [foreignKey.child, foreignKey.parent].map((name) => catalog.tables.get(name) as Table);
+      if (out.has(parent.name) && keyColumns(child).some((column) => foreignKey.childColumns.includes(column))) {
+        const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
+        const isLeft = `${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
+        more = (await takeOut(child, isLeft)) || more;
       }
     }
   }
@@ -241,7 +221,10 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
 /** The new rows that come over although the target has them already, under another number: a migration added them. */
 export async function findDoubled(target: Client, start: Client, changes: Iterable<Change>): Promise<string[]> {
   const added = new Map<string, string[]>();
-  for (const { name, row } of await queryRows<{ name: string; row: string }>(start, `SELECT name, row::text AS row FROM ${S}.added_rows`)) {
+  for (const { name, row } of await queryRows<{ name: string; row: string }>(
+    start,
+    `SELECT name, row::text AS row FROM ${S}.added_rows WHERE row <> '{}'`
+  )) {
     added.set(name, [...(added.get(name) ?? []), row]);
   }
   const doubled: string[][] = [];

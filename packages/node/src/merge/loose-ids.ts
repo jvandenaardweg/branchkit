@@ -5,11 +5,10 @@
 import { escapeRegExp } from "@branchkit/core/env-injection";
 import type { Client } from "pg";
 
-import { type Catalog, plain, type Table } from "./catalog";
+import { type Catalog, type Link, plain, type Table } from "./catalog";
 import type { Change } from "./changes";
 import { queryRows } from "./session";
 import type { RowId } from "./state";
-import type { Link } from "./stays";
 
 export interface LooseId {
   column: string;

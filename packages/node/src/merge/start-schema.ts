@@ -3,7 +3,6 @@
  * of it be compared with one of today, and does a migration not look like a change that somebody made.
  */
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import { quoteIdent } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import { splitSqlStatements } from "@branchkit/core/migration-sql";
@@ -12,13 +11,13 @@ import { missingFrom } from "@branchkit/core/worktree-migrations";
 import { type MergeStart, step } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { clientConfigFor, connectionStringForDb } from "../pg-client";
-import { copyRows, queryRow } from "../snapshot-sync";
-import { qualified, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
-import { createRows, groupSql, inGroups } from "./changes";
+import { connectionStringForDb } from "../pg-client";
+import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
+import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
+import { createRows, keyColumns } from "./changes";
 import { type BeforeRows, followNumbers, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
-import { CREATE_STATE_SQL, readOwnColumns, writePoints } from "./state";
+import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
 
 export interface StartMigrations {
@@ -31,15 +30,11 @@ export interface StartMigrations {
 }
 
 /** Runs `fn` on a new connection, with the settings that an app has: a migration means `public` when it says no schema. */
-async function withApp<T>(connectionString: string, database: string, fn: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client(clientConfigFor(connectionString, database));
-  client.on("error", () => {});
-  try {
-    await client.connect();
-    return await fn(client);
-  } finally {
-    await client.end().catch(() => {});
-  }
+function withApp<T>(connectionString: string, database: string, fn: (client: Client) => Promise<T>): Promise<T> {
+  return withClients(connectionString, [database], async (client) => {
+    await client.query("RESET ALL");
+    return fn(client);
+  });
 }
 
 /** A column by numbers, which stay the same when it or its table gets another name. */
@@ -213,36 +208,30 @@ export async function migrateStart(
 
 /** Below this many rows, two people can have filled in every one of them. */
 const FEW_ROWS = 5;
-/** Enough rows to tell, out of a big table. */
-const SAMPLE = 10_000;
+/** Enough groups of a hundred rows to tell, out of a big table. */
+const SAMPLE = Array.from({ length: 100 }, (_, group) => String(group));
 
 /**
  * A migration can fill a new column with something else every time it runs: a random id, the time. When most of its values
  * differ between all three databases, they say nothing about who changed what, so they are left out of the comparison.
  */
 async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client): Promise<void> {
-  const added = await queryRows<ColumnId & { column: string; name: string; schema: string }>(
-    inStart,
-    `SELECT o.table_id::text AS table, o.number, a.attname AS column, c.relname AS name, n.nspname AS schema FROM ${S}.added_columns o
-        JOIN pg_attribute a ON a.attrelid = o.table_id AND a.attnum = o.number AND NOT a.attisdropped
-        JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE o.own IS NULL`
-  );
+  const added = (await readAddedColumns(inStart)).filter(({ own }) => own === null);
   if (added.length === 0) {
     return;
   }
   const [{ tables }, ...others] = [await readCatalog(inStart), await readCatalog(inBase), await readCatalog(inBranch)];
-  for (const { column, name, number, schema, table: id } of added) {
-    const table = tables.get(qualified(schema, name));
-    const values = quoteIdent(column);
-    const isEverywhere = table !== undefined && others.every((other) => other.tables.get(table.name)?.types.has(values));
-    const own = isEverywhere && table.key.length > 0 && !table.key.some((key) => key.name === values) && (await isOwn(table, values));
-    await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, id, number]);
+  for (const { column, number, table: name, tableId } of added) {
+    const table = tables.get(name);
+    const isEverywhere = table !== undefined && others.every((other) => other.tables.get(name)?.types.has(column));
+    const own = isEverywhere && table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
+    await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, tableId, number]);
   }
 
   async function isOwn(table: Table, column: string): Promise<boolean> {
     const { rows } = await queryRow<{ rows: number }>(inStart, `SELECT count(*)::float8 AS rows FROM ${table.from}`);
-    const isSampled = inGroups(groupSql(table, 2 ** Math.max(0, Math.ceil(Math.log2(rows / SAMPLE)))), ["0"]);
-    const read = { ...table, columns: [...table.key.map((key) => key.name), column], generated: [] };
+    const isSampled = inGroups(groupSql(keyColumns(table), rows), SAMPLE);
+    const read = { ...table, columns: [...keyColumns(table), column], generated: [] };
     const copies = ["pg_temp.in_base", "pg_temp.in_branch"];
     await createRows(inStart, read, copies);
     for (const [copy, database] of [

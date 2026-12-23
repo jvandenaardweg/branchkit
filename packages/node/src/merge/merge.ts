@@ -12,8 +12,8 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { freshSql, POINT_SQL, queryRow, XIDS } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, findTable, isSameCatalog, plain, qualified, readCatalog, UNDO_SCHEMA } from "./catalog";
+import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
+import { type Catalog, catalogDifferences, findTable, isSameCatalog, type Link, plain, qualified, readCatalog } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
 import { brokenReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
@@ -33,9 +33,9 @@ import {
   readReplaced,
   writePoints,
 } from "./state";
-import { createOwnIds, type HeldReference, leaveBehind, type Link, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
-import { keepForUndo } from "./undo";
-import { keepQuiet, keepsOldRows, keptIds, lockTables, moveStart, movesStart, noteMerge, readNotes, writeRows } from "./write";
+import { createOwnIds, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
+import { moveStart } from "./undo";
+import { keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
 
 export interface MergeRequest {
   base: string;
@@ -47,7 +47,6 @@ export interface MergeRequest {
   refs?: Record<string, string>;
   /** `refs` and `skip` of earlier merges. What is not there any more is passed over. */
   remembered?: Pick<MergeRequest, "refs" | "skip">;
-  /** Tables to leave alone. */
   skip?: string[];
   start: MergeStart;
 }
@@ -96,7 +95,7 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   // Base can be replaced by another database with the same name. A worktree's can't without losing its start.
   const now: Point = { database: side === "base" ? point.database : point.database.split("/")[0], xid: BigInt(point.xid) };
   const next = BigInt(point.next);
-  if (since === null || since.database !== now.database || next < since.xid || next - since.xid >= XIDS) {
+  if (since === null || isOutdated(since, now.database, next)) {
     return { catalog, isFresh: () => null, now };
   }
   // Altering a table can change its rows without saying so in them.
@@ -249,7 +248,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         : []),
     ];
 
-    const given = await readCounters(source, view.catalog, loaded.keys());
+    const counters = await readCounters(source);
+    const given = (table: string): string | null =>
+      counters.find(({ name }) => name === view.catalog.tables.get(table)?.counted?.sequence)?.last ?? null;
     // Nothing more to read there: its tables are not kept locked while somebody thinks about the plan.
     await source.query("COMMIT");
 
@@ -301,7 +302,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             await target.query("ROLLBACK");
             return { ...plan, merged: false };
           }
-          if (plan.tables.length === 0 && !(await movesStart(target, changes.values()))) {
+          if (changes.size === 0) {
             await target.query("ROLLBACK"); // So the merge before this one can still be undone.
             return { ...plan, merged: true };
           }
@@ -315,17 +316,11 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           }
           const mergedAt = new Date().toISOString();
           // Settling a conflict says what the next merges do, so that can be undone as well.
-          const isUndoable = plan.tables.length + plan.conflicts.length > 0;
-          if (isUndoable) {
+          if (plan.tables.length + plan.conflicts.length > 0) {
             await noteMerge(target, targetDb, { mergedAt, mergedFrom: sourceDb });
           }
 
           await start.query("BEGIN");
-          // The one before it can't be undone any more: the start moves on.
-          await start.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
-          if (isUndoable) {
-            await keepForUndo(start, target, changes.values(), { into: targetDb, mergedAt, start: mergeStart, tables: plan.tables });
-          }
           const now = { ...points };
           if (plan.stayed.length === 0 && plan.held.length === 0 && skipped.size === 0) {
             now[from] = view.now;
@@ -339,7 +334,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
               now[into] = null;
             }
           }
-          await moveStart(start, target, changes.values());
+          await moveStart(start, target, [...changes.values()], { into: targetDb, mergedAt, start: mergeStart, tables: plan.tables });
           await noteBase(start, from, [...(from === "base" ? loaded : changes).keys()], database);
           // Should this stop between the two, the next merge finds the target's rows as they should be, and moves the start.
           await target.query("COMMIT");

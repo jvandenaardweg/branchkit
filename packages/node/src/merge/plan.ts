@@ -19,7 +19,6 @@ import {
   type Take,
 } from "./classify";
 
-/** What happens to one table. */
 export interface TablePlan extends RowCounts {
   table: string;
 }

@@ -50,12 +50,19 @@ export const sameKey = (a: string, b: string, key: KeyColumn[]): string =>
 export const sameRow = (a: string, b: string, table: Table): string =>
   table.key.length > 0 ? sameKey(a, b, table.key) : `${rowText(a, table)} = ${rowText(b, table)}`;
 
+/** Whether `rows` has the row `alias` of `table`, maybe with other values. */
+export const hasRow = (rows: string, alias: string, table: Table): string =>
+  `EXISTS (SELECT FROM ${rows} x WHERE ${sameRow("x", alias, table)})`;
+
+/** Every `content` in `rows`, and how many `rows` have it. */
+export const contentCounts = (rows: string, table: Table): string =>
+  `(SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
+
 /** What tells the row `alias` apart, as a text array. */
 export const rowKey = (alias: string, table: Table): string =>
   table.key.length > 0
     ? `ARRAY[${table.key.map(({ name }) => `${alias}.${name}::text`).join(", ")}]`
     : `ARRAY[${rowText(alias, table)}::text]`;
 
-/** What to sort the rows `alias` by. */
 export const rowOrder = (alias: string, table: Table): string =>
   table.key.length > 0 ? table.key.map(({ name }) => `${alias}.${name}`).join(", ") : rowText(alias, table);

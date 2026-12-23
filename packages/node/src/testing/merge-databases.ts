@@ -10,6 +10,7 @@ import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
 import type { TablePlan } from "../merge/plan";
 import type { MergeSide } from "../merge/state";
 import { undoMerge } from "../merge/undo";
+import { POINT_SQL } from "../snapshot-sync";
 
 /** An own server to run these tests on, instead of a container. */
 const OWN_SERVER = process.env.MERGE_TEST_URL;
@@ -88,16 +89,13 @@ export class MergeDatabases {
     const { base, branch, start } = this.names;
     await this.dropAll([base, branch, start]);
     await this.admin(`CREATE DATABASE ${base} TEMPLATE ${this.original}`);
-    const [point] = await this.run(
-      "base",
-      `SELECT system_identifier || '/' || d.oid || '/' || pg_snapshot_xmin(pg_current_snapshot()) || '/schema' AS base,
-        system_identifier || '/' || pg_snapshot_xmin(pg_current_snapshot()) AS branch
-        FROM pg_control_system(), pg_database d WHERE datname = current_database()`
-    );
+    const [{ database, xid }] = await this.run("base", POINT_SQL);
     await this.admin(`CREATE DATABASE ${start} TEMPLATE ${this.original}`);
     await this.admin(`CREATE DATABASE ${branch} TEMPLATE ${this.original}`);
-    await this.admin(`COMMENT ON DATABASE ${start} IS '${JSON.stringify({ startId: "s", syncPoint: point.base })}'`);
-    await this.admin(`COMMENT ON DATABASE ${branch} IS '${JSON.stringify({ start: "s", startPoint: point.branch })}'`);
+    await this.admin(`COMMENT ON DATABASE ${start} IS '${JSON.stringify({ startId: "s", syncPoint: `${database}/${xid}/schema` })}'`);
+    await this.admin(
+      `COMMENT ON DATABASE ${branch} IS '${JSON.stringify({ start: "s", startPoint: `${String(database).split("/")[0]}/${xid}` })}'`
+    );
   }
 
   /** Puts another database in base's place, as it was when the branch began: a promote or a restore does that. */

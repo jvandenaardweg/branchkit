@@ -8,7 +8,7 @@ import type { Client } from "pg";
 import { type Catalog, type ForeignKey, plain, type Table } from "./catalog";
 import type { Change } from "./changes";
 import { type Conflict, type Found, NUMBER } from "./classify";
-import { queryRows, rowKey, rowOrder, sameKey, sameRow, sameValue } from "./session";
+import { hasRow, queryRows, rowKey, rowOrder, sameKey, sameRow, sameValue } from "./session";
 import { pointsAt } from "./stays";
 
 interface Check {
@@ -22,7 +22,7 @@ interface Check {
 /** SQL for whether the target ends up with a row `alias` of `table` for which `condition` holds. */
 function endsUpWith({ changes, written }: Check, table: Table, alias: string, condition: string): string {
   const change = written ? undefined : changes.get(table.name);
-  const stays = change ? ` AND NOT EXISTS (SELECT FROM ${change.gone} g WHERE ${sameRow("g", alias, table)})` : "";
+  const stays = change ? ` AND NOT ${hasRow(change.gone, alias, table)}` : "";
   const there = `EXISTS (SELECT FROM ${table.from} ${alias} WHERE ${condition}${stays})`;
   return change ? `(${there} OR EXISTS (SELECT FROM ${change.added} ${alias} WHERE ${condition}))` : there;
 }
@@ -68,7 +68,7 @@ async function brokenForeignKey(check: Check, foreignKey: ForeignKey): Promise<F
   }
   if (parentChange) {
     // Only by rows that stay as they are: one that comes over is without a parent, above.
-    const stays = childChange && !written ? ` AND NOT EXISTS (SELECT FROM ${childChange.gone} g WHERE ${sameRow("g", "c", child)})` : "";
+    const stays = childChange && !written ? ` AND NOT ${hasRow(childChange.gone, "c", child)}` : "";
     const same = foreignKey.parentColumns.map((column, i) => `q.${column} ${foreignKey.parentEquals[i]} p.${column}`).join(" AND ");
     const isUsed = `EXISTS (SELECT FROM ${child.from} c WHERE ${pointing}${stays}) AND NOT ${endsUpWith(check, parent, "q", same)}`;
     broken.push(await findBroken(target, parentChange, parentChange.gone, "p", isUsed, { because, kind: "still-used" }));
@@ -104,7 +104,7 @@ export async function duplicates(target: Client, changes: Iterable<Change>): Pro
     const { added, gone, table } = change;
     for (const unique of table.uniques) {
       const isDuplicate = `(EXISTS (SELECT FROM ${table.from} t WHERE ${sameKey("t", "a", unique)}
-          AND NOT EXISTS (SELECT FROM ${gone} g WHERE ${sameRow("g", "t", table)}))
+          AND NOT ${hasRow(gone, "t", table)})
         OR EXISTS (SELECT FROM ${added} o WHERE ${sameKey("o", "a", unique)} AND o.ctid <> a.ctid))`;
       const because = { columns: unique.map(({ name }) => plain(name)), table: table.label };
       broken.push(await findBroken(target, change, added, "a", isDuplicate, { because, kind: "duplicate" }));

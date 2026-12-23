@@ -12,59 +12,71 @@ import { type Change, changeOf, createRows, indexRows } from "./changes";
 import { brokenReferences, duplicates } from "./checks";
 import { NUMBER, type RowCounts } from "./classify";
 import type { TablePlan } from "./plan";
-import { queryRows, rowKey, rowText, sameRow, withClients } from "./session";
+import { hasRow, queryRows, rowKey, rowText, withClients } from "./session";
 import { pointsOf, writePoints } from "./state";
 import { copyTable, keepQuiet, lockTables, noteMerge, readNotes, replaceRows, writeRows } from "./write";
 
-export interface MergeRecord {
+/** What an undo has to know, next to the rows. `counts`: what the merge did to `table`, whose rows have this place as their number. */
+interface MergeRecord {
+  counts: (RowCounts & { name: string })[];
   into: string;
   mergedAt: string;
   /** As it was before the merge. */
   start: MergeStart;
-  tables: TablePlan[];
 }
 
 /** The rows of one table that are kept: the start's before and after, and those taken out of and put into the target. */
-const kept = (number: number): { added: string; after: string; before: string; gone: string } => ({
+const kept = (number: number): Pick<Change, "added" | "after" | "before" | "gone"> => ({
   added: `${U}.added_${number}`,
   after: `${U}.after_${number}`,
   before: `${U}.before_${number}`,
   gone: `${U}.gone_${number}`,
 });
 
-/** Keeps the rows that a merge is about to replace, in the start's transaction that moves it on. */
-export async function keepForUndo(start: Client, target: Client, changes: Iterable<Change>, record: MergeRecord): Promise<void> {
-  await start.query(`CREATE SCHEMA ${U}`);
-  await start.query(`CREATE TABLE ${U}.merge (into_db text, merged_at text, base_point text, branch_point text)`);
-  const { basePoint, branchPoint } = record.start;
-  await start.query(`INSERT INTO ${U}.merge VALUES ($1, $2, $3, $4)`, [record.into, record.mergedAt, basePoint, branchPoint]);
-  await start.query(`CREATE TABLE ${U}.merged AS TABLE ${S}.merged`);
-  await start.query(`CREATE TABLE ${U}.tables (number int, name text, deleted float8, inserted float8, updated float8)`);
-  let number = 0;
-  for (const change of changes) {
+/** Moves the start on to what the source is now, and keeps the rows that the merge replaces, there and in the target. */
+export async function moveStart(
+  start: Client,
+  target: Client,
+  changes: Change[],
+  { tables, ...merge }: Omit<MergeRecord, "counts"> & { tables: TablePlan[] }
+): Promise<void> {
+  // The one before it can't be undone any more.
+  await start.query(`DROP SCHEMA IF EXISTS ${U} CASCADE; CREATE SCHEMA ${U}; CREATE TABLE ${U}.merged AS TABLE ${S}.merged`);
+  const counts = changes.map(({ table: { label, name } }) => {
+    const { deleted = 0, inserted = 0, updated = 0 } = tables.find(({ table }) => table === label) ?? {};
+    return { deleted, inserted, name, updated };
+  });
+  const record: MergeRecord = { ...merge, counts };
+  await start.query(`CREATE TABLE ${U}.merge AS SELECT $1::jsonb AS record`, [JSON.stringify(record)]);
+  for (const [number, change] of changes.entries()) {
+    const { table } = change;
     const rows = kept(number);
-    const counts = record.tables.find(({ table }) => table === change.table.label);
-    await start.query(`INSERT INTO ${U}.tables VALUES ($1, $2, $3, $4, $5)`, [
-      number,
-      change.table.name,
-      counts?.deleted ?? 0,
-      counts?.inserted ?? 0,
-      counts?.updated ?? 0,
-    ]);
-    await createRows(start, change.table, Object.values(rows));
+    await createRows(start, table, Object.values(rows));
     for (const [version, copy] of Object.entries(rows)) {
-      await copyTable(target, change[version as keyof typeof rows], start, copy, change.table);
+      await copyTable(target, change[version as keyof typeof rows], start, copy, table);
     }
-    number += 1;
+    try {
+      await replaceRows(start, table, [rows.before], rows.after);
+    } catch (error) {
+      const { code, constraint, detail } = error as { code?: string; constraint?: string; detail?: string };
+      const reason = {
+        "23505": `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: what that one points at now stays behind. ${detail}`,
+        "23514": `a row of ${table.label} breaks ${constraint} without what it points at, which stays behind.`,
+      }[String(code)];
+      if (reason === undefined) {
+        throw error;
+      }
+      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error });
+    }
   }
 }
 
-/** The rows of the target that are not as the merge left them. */
-async function changedSince(target: Client, { added, gone, table }: Change): Promise<string[][]> {
+/** The rows of the target that are not as the merge left them, for the change `undo` that takes it back. */
+async function changedSince(target: Client, { added: before, gone: merged, table }: Change): Promise<string[][]> {
   const contents = (rows: string): string =>
     `SELECT ${rowKey("t", table)} AS key, ${rowText("t", table)} AS content, count(*) FROM ${rows} GROUP BY 1, 2`;
-  const written = `${table.from} t WHERE EXISTS (SELECT FROM ${gone} g WHERE ${sameRow("g", "t", table)}) OR EXISTS (SELECT FROM ${added} a WHERE ${sameRow("a", "t", table)})`;
-  const [now, then] = [contents(written), contents(`${added} t`)];
+  const written = `${table.from} t WHERE ${hasRow(before, "t", table)} OR ${hasRow(merged, "t", table)}`;
+  const [now, then] = [contents(written), contents(`${merged} t`)];
   const rows = await queryRows<{ key: string[] }>(
     target,
     `SELECT DISTINCT key FROM ((${now} EXCEPT ${then}) UNION ALL (${then} EXCEPT ${now})) changed ORDER BY key`
@@ -95,14 +107,8 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
   return withClients(connectionString, [startDb, targetDb], async (start, target) => {
     await keepQuiet(start, target);
     const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
-    interface Merged {
-      base_point: string | null;
-      branch_point: string | null;
-      into_db: string;
-      merged_at: string;
-    }
-    const [record] = found ? await queryRows<Merged>(start, `SELECT * FROM ${U}.merge`) : [];
-    if (record?.into_db !== targetDb || record.merged_at !== mergedAt) {
+    const record = found ? (await queryRow<{ record: MergeRecord }>(start, `SELECT record FROM ${U}.merge`)).record : null;
+    if (record?.into !== targetDb || record.mergedAt !== mergedAt) {
       throw new RefusalError(
         `the last merge into ${targetDb} can't be undone any more: only the last one of a branch, until its next migration`
       );
@@ -117,10 +123,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     const changes = new Map<string, Change>();
     const copies = new Map<Change, ReturnType<typeof kept>>();
     const undone: TablePlan[] = [];
-    for (const { name, number, ...merged } of await queryRows<RowCounts & { name: string; number: number }>(
-      start,
-      `SELECT * FROM ${U}.tables ORDER BY number`
-    )) {
+    for (const [number, { deleted, inserted, name, updated }] of record.counts.entries()) {
       const table = catalog.tables.get(name) as Table; // The check above found it in both.
       const change = changeOf(table, number);
       const rows = kept(number);
@@ -133,8 +136,8 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       await indexRows(target, change);
       changes.set(name, change);
       copies.set(change, rows);
-      if (merged.deleted + merged.inserted + merged.updated > 0) {
-        undone.push({ deleted: merged.inserted, inserted: merged.deleted, table: table.label, updated: merged.updated });
+      if (deleted + inserted + updated > 0) {
+        undone.push({ deleted: inserted, inserted: deleted, table: table.label, updated });
       }
     }
 
@@ -145,8 +148,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     }
     const since: string[][] = [];
     for (const change of changes.values()) {
-      const reversed = { ...change, added: change.gone, gone: change.added };
-      since.push((await changedSince(target, reversed)).map((key) => `${change.table.label} ${key.join("/")}`));
+      since.push((await changedSince(target, change)).map((key) => `${change.table.label} ${key.join("/")}`));
     }
     const written = since.flat();
     if (written.length > 0) {
@@ -172,8 +174,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       await replaceRows(start, table, [rows.after, rows.before], rows.before);
     }
     await start.query(`TRUNCATE ${S}.merged; INSERT INTO ${S}.merged TABLE ${U}.merged`);
-    const points = pointsOf({ basePoint: record.base_point ?? undefined, branchPoint: record.branch_point ?? undefined, dbName: startDb });
-    await writePoints(start, { branch, start: startDb, users }, points);
+    await writePoints(start, { branch, start: startDb, users }, pointsOf(record.start));
     await start.query("COMMIT");
     await noteMerge(target, targetDb, null);
     await target.query("COMMIT");

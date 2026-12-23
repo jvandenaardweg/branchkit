@@ -63,16 +63,19 @@ export interface Table {
   uniques: KeyColumn[][];
 }
 
-export interface ForeignKey {
+/** Columns that point at another table: a foreign key, or what the user says is one. */
+export interface Link {
   child: string;
   childColumns: string[];
-  /** One per column, for `parent <equals> child`. */
-  equals: string[];
-  /** Either all of its columns are empty or none. */
-  full: boolean;
-  name: string;
+  /** One operator per column, for `parent <equals> child`; null when the two are of other types, and compared as text. */
+  equals: (string | null)[];
   parent: string;
   parentColumns: string[];
+}
+
+export interface ForeignKey extends Link {
+  /** Either all of its columns are empty or none. */
+  full: boolean;
   /** One per column, for `parent <parentEquals> parent`. */
   parentEquals: string[];
 }
@@ -135,7 +138,7 @@ const UNIQUES_SQL = `WITH equalities AS MATERIALIZED (SELECT p.oid AS class, for
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
 
-const FOREIGN_KEYS_SQL = `SELECT f.conname AS name, f.confmatchtype = 'f' AS full, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
+const FOREIGN_KEYS_SQL = `SELECT f.confmatchtype = 'f' AS full, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
   json_agg(json_build_object('child', ca.attname, 'parent', pa.attname, 'equals', format('OPERATOR(%I.%s)', op.nspname, o.oprname),
     'parentEquals', format('OPERATOR(%I.%s)', sp.nspname, s.oprname)) ORDER BY k.position) AS columns
   FROM pg_constraint f
@@ -177,7 +180,6 @@ interface ForeignKeyRow {
   child_schema: string;
   columns: { child: string; equals: string; parent: string; parentEquals: string }[];
   full: boolean;
-  name: string;
   parent: string;
   parent_schema: string;
 }
@@ -261,7 +263,6 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       childColumns: row.columns.map(({ child }) => quoteIdent(child)),
       equals: row.columns.map(({ equals }) => equals),
       full: row.full,
-      name: row.name,
       parent: qualified(row.parent_schema, row.parent),
       parentColumns: row.columns.map(({ parent }) => quoteIdent(parent)),
       parentEquals: row.columns.map(({ parentEquals }) => parentEquals),

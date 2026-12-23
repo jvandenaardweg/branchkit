@@ -1,12 +1,12 @@
-/** Everything of a merge that stays: the rows in the target, the start moved along with the source, and what an undo needs. */
+/** Writes to the target: the locks, the rows, and the note of what was merged into it. */
 import { dbCommentSql, type DbMeta, parseDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
 import { copyRows, queryRow } from "../snapshot-sync";
 import type { Catalog, Table } from "./catalog";
-import { type Change, createRows } from "./changes";
-import { columnList, queryRows, rowText, sameKey, sameRow, withClients } from "./session";
+import type { Change } from "./changes";
+import { columnList, contentCounts, hasRow, queryRows, rowText, sameKey, withClients } from "./session";
 import type { RowId } from "./state";
 
 /** How long one try to lock the tables may take. An app that waits for us a second longer can be seen as a deadlock, and lose. */
@@ -51,13 +51,12 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
  */
 export async function replaceRows(client: Client, table: Table, gone: string[], added: string): Promise<{ added: number; gone: number }> {
   const columns = columnList(table.columns);
-  const isGone = gone.map((rows) => `EXISTS (SELECT FROM ${rows} g WHERE ${sameRow("g", "t", table)})`).join(" OR ");
+  const isGone = gone.map((rows) => hasRow(rows, "t", table)).join(" OR ");
   const deleted = await client.query(`DELETE FROM ${table.from} t WHERE ${isGone}`);
   const inserted = await client.query(`INSERT INTO ${table.name} (${columns}) OVERRIDING SYSTEM VALUE SELECT ${columns} FROM ${added}`);
   return { added: Number(inserted.rowCount), gone: Number(deleted.rowCount) };
 }
 
-/** Writes `gone` and `added` to the target. */
 export async function writeRows(target: Client, { added, gone, table }: Change): Promise<void> {
   const planned = await queryRow<{ added: number; gone: number }>(
     target,
@@ -77,7 +76,7 @@ export async function keptIds(target: Client, { after, before, gone, table }: Ch
     return [];
   }
   const { column } = table.counted;
-  const has = (rows: string): string => `EXISTS (SELECT FROM ${rows} o WHERE ${sameKey("o", "b", table.key)})`;
+  const has = (rows: string): string => hasRow(rows, "b", table);
   const rows = await queryRows<{ id: string }>(
     target,
     `SELECT b.${column}::text AS id FROM ${before} b WHERE b.${column} IS NOT NULL AND NOT ${has(after)} AND ${has(table.from)} AND NOT ${has(gone)}`
@@ -90,56 +89,14 @@ export async function keptIds(target: Client, { after, before, gone, table }: Ch
  * to the source's version, so that row then differs from it, while nothing says that it was written since.
  */
 export async function keepsOldRows(target: Client, { after, before, table }: Change): Promise<boolean> {
-  const content = (alias: string): string => rowText(alias, table);
-  const contents = (rows: string): string => `(SELECT ${content("t")} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
   const { some } = await queryRow<{ some: boolean }>(
     target,
     table.key.length > 0
-      ? `SELECT EXISTS (SELECT FROM ${before} b JOIN ${table.from} t ON ${sameKey("t", "b", table.key)} WHERE ${content("t")} = ${content("b")}) AS some`
-      : `SELECT EXISTS (SELECT FROM ${contents(before)} b JOIN ${contents(table.from)} t USING (content) LEFT JOIN ${contents(after)} a USING (content)
-          WHERE least(b.rows, t.rows) > coalesce(a.rows, 0)) AS some`
+      ? `SELECT EXISTS (SELECT FROM ${before} b JOIN ${table.from} t ON ${sameKey("t", "b", table.key)} WHERE ${rowText("t", table)} = ${rowText("b", table)}) AS some`
+      : `SELECT EXISTS (SELECT FROM ${contentCounts(before, table)} b JOIN ${contentCounts(table.from, table)} t USING (content)
+          LEFT JOIN ${contentCounts(after, table)} a USING (content) WHERE least(b.rows, t.rows) > coalesce(a.rows, 0)) AS some`
   );
   return some;
-}
-
-/** Whether {@link moveStart} would change anything: not when the source only has rows that stay behind. */
-export async function movesStart(target: Client, changes: Iterable<Change>): Promise<boolean> {
-  for (const { after, before, table } of changes) {
-    const contents = (rows: string): string => `SELECT ${rowText("t", table)} FROM ${rows} t`;
-    const { some } = await queryRow<{ some: boolean }>(
-      target,
-      `SELECT EXISTS (${contents(before)} EXCEPT ALL ${contents(after)}) OR EXISTS (${contents(after)} EXCEPT ALL ${contents(before)}) AS some`
-    );
-    if (some) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Moves the start on to what the source is now, inside a transaction of it that the caller commits. */
-export async function moveStart(start: Client, target: Client, changes: Iterable<Change>): Promise<void> {
-  let number = 0;
-  for (const { after, before, table } of changes) {
-    const [old, now] = [`pg_temp.old_${number}`, `pg_temp.now_${number}`];
-    await createRows(start, table, [old, now]);
-    await copyTable(target, before, start, old, table);
-    await copyTable(target, after, start, now, table);
-    try {
-      await replaceRows(start, table, [old], now);
-    } catch (error) {
-      const { code, constraint, detail } = error as { code?: string; constraint?: string; detail?: string };
-      const reason = {
-        "23505": `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: what that one points at now stays behind. ${detail}`,
-        "23514": `a row of ${table.label} breaks ${constraint} without what it points at, which stays behind.`,
-      }[String(code)];
-      if (reason === undefined) {
-        throw error;
-      }
-      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error });
-    }
-    number += 1;
-  }
 }
 
 /** Copies the columns of `table` from `rows` to `copy`, two tables that have them. */

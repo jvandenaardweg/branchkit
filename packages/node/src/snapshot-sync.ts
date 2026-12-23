@@ -59,7 +59,7 @@ export interface Changed extends Table {
 const ATTEMPTS = 3;
 /** From here on, copying more than a third of base row by row takes longer than a full copy. */
 const LARGE_BYTES = 100_000_000;
-export const XIDS = 2n ** 32n;
+const XIDS = 2n ** 32n;
 
 /** Base is busy in a way that passes: another try may work. */
 class BusyError extends Error {
@@ -106,6 +106,18 @@ export function freshSql(xmin: string, since: bigint, next: bigint): string {
   const id = `${xmin}::text::bigint`;
   return from <= to ? `${id} BETWEEN ${from} AND ${to}` : `(${id} >= ${from} OR ${id} <= ${to})`;
 }
+
+/** Whether `since` says nothing about the database any more, which is now where `now` and `next` say. */
+export const isOutdated = (since: Pick<Point, "database" | "xid">, database: string, next: bigint): boolean =>
+  database !== since.database || next < since.xid || next - since.xid >= XIDS;
+
+/** SQL for the group that the row `t` belongs to by its `key`, with about a hundred of the `rows` in each: one changed row costs a hundred to find. */
+export function groupSql(key: string[], rows: number): string {
+  const groups = Math.min(2 ** 18, 2 ** Math.ceil(Math.log2(rows / 100 + 64)));
+  return `(hashtextextended(ROW(${key.map((column) => `t.${column}`).join(", ")})::text, 0) & ${groups - 1})`;
+}
+
+export const inGroups = (group: string, groups: string[]): string => `${group} = ANY ('{${groups.join(",")}}'::bigint[])`;
 
 function tablesSql(isFresh: (xmin: string) => string): string {
   return `SELECT format('%I.%I', n.nspname, c.relname) AS name,
@@ -160,9 +172,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
   }
 
   if (left > kept) {
-    // About a hundred rows per bucket, so that one deleted row costs a hundred keys to find.
-    const buckets = Math.min(2 ** 18, 2 ** Math.ceil(Math.log2(left / 100 + 64)));
-    const bucket = `(hashtextextended(ROW(${key.map((column) => `t.${column}`).join(", ")})::text, 0) & ${buckets - 1})`;
+    const bucket = groupSql(key, left);
     const count = (where: string): string => `SELECT ${bucket} AS bucket, count(*)::float8 AS rows FROM ONLY ${name} t ${where} GROUP BY 1`;
     const [inBase, here] = await Promise.all([
       base.query<{ bucket: string; rows: number }>(count(`WHERE NOT (${isFresh})`)),
@@ -170,7 +180,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
     ]);
     const expected = new Map(inBase.rows.map((row) => [row.bucket, row.rows]));
     const differing = here.rows.filter((row) => expected.get(row.bucket) !== row.rows).map((row) => row.bucket);
-    const inDiffering = `${bucket} = ANY ('{${differing.join(",")}}'::bigint[])`;
+    const inDiffering = inGroups(bucket, differing);
     const keys = key.join(", ");
     await snapshot.query(`CREATE TEMP TABLE branchkit_keys ON COMMIT DROP AS SELECT ${keys} FROM ONLY ${name} LIMIT 0`);
     await copyRows(
@@ -292,7 +302,7 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
   }
   const now = await queryRow<{ database: string; next: string; xid: string }>(base, POINT_SQL);
   const next = BigInt(now.next);
-  if (now.database !== since.database || next < since.xid || next - since.xid >= XIDS) {
+  if (isOutdated(since, now.database, next)) {
     throw new Error("base was replaced");
   }
   const { rows: tables } = await base.query<Table>(tablesSql((xmin) => freshSql(xmin, since.xid, next)));

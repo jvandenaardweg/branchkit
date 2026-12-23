@@ -6,8 +6,8 @@ import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
 import { plain } from "./catalog";
-import { type Change, createRows, indexRows } from "./changes";
-import { columnList, queryRows, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
+import { type Change, createRows, indexRows, keyColumns } from "./changes";
+import { columnList, contentCounts, queryRows, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
 
 /** Whose version to use: the one of the database the changes come from, or go to. */
 export type Side = "source" | "target";
@@ -58,7 +58,6 @@ export interface Conflict {
 /** Whose version to use in a conflict; null leaves it open, and then nothing is merged. */
 export type Take = (conflict: Pick<Conflict, "key" | "kind" | "table">) => Side | null;
 
-/** What happens to a table's rows. */
 export interface RowCounts {
   deleted: number;
   inserted: number;
@@ -88,13 +87,13 @@ const DATA_CONFLICTS = "('both-added', 'both-changed', 'changed-deleted', 'delet
 
 /** Without a key a row is its content, and what changed is how many there are of it. */
 function countContents(target: Client, { after, before, merged, table }: Change, isReplaced: boolean): Promise<unknown> {
-  const counted = (rows: string): string => `(SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
   return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
       CASE WHEN source = target THEN 'same' WHEN ${isReplaced} AND source < start THEN 'replaced-deleted' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
       CASE WHEN ${isReplaced} AND source < start THEN target WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
         WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
     FROM (SELECT content, coalesce(b.rows, 0) AS start, coalesce(a.rows, 0) AS source, coalesce(t.rows, 0) AS target
-      FROM ${counted(before)} b FULL JOIN ${counted(after)} a USING (content) LEFT JOIN ${counted(table.from)} t USING (content)) counts`);
+      FROM ${contentCounts(before, table)} b FULL JOIN ${contentCounts(after, table)} a USING (content)
+      LEFT JOIN ${contentCounts(table.from, table)} t USING (content)) counts`);
 }
 
 /**
@@ -136,7 +135,7 @@ export async function compareVersions(target: Client, change: Change, isReplaced
       FROM ${before} b FULL JOIN ${after} a ON ${sameKey("b", "a", key)}
       LEFT JOIN ${from} t ON ${key.map(({ equals, name }) => `t.${name} ${equals} coalesce(b.${name}, a.${name})`).join(" AND ")}
       CROSS JOIN LATERAL (SELECT array_remove(ARRAY[${[...clashes, "NULL"].join(", ")}]::text[], NULL) AS ${CLASHES}) c) compared`);
-  await target.query(`CREATE INDEX ON ${merged} (${columnList(key.map(({ name }) => name))})`);
+  await target.query(`CREATE INDEX ON ${merged} (${columnList(keyColumns(table))})`);
   await target.query(`ANALYZE ${merged}`);
 }
 
