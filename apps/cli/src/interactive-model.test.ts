@@ -41,12 +41,17 @@ const dbs: TreeDb[] = buildTree({
     { meta: meta({ clonedFrom: "shop_snapshot" }), name: "shop_dev_feature", sizeBytes: 1 },
     { meta: meta({ clonedFrom: "shop_snapshot", protectedAt: "2026-12-15T10:00:00Z" }), name: "shop_dev_pinned", sizeBytes: 1 },
     { meta: meta({ clonedFrom: "shop_snapshot" }), name: "shop_dev_old", sizeBytes: 1 },
+    { meta: meta({ clonedFrom: "shop_snapshot" }), name: "shop_dev_theirs", sizeBytes: 1 },
   ],
   checkpoints: [
     { dbName: "ckpt_shop_dev_feature_before", name: "before", of: "shop_dev_feature", savedAt: null, sizeBytes: 1 },
     { dbName: "ckpt_shop_dev_gone_x", name: "x", of: "shop_dev_gone", savedAt: null, sizeBytes: 1 },
   ],
   currentDb: "shop_dev_new",
+  leftOver: new Map([
+    ["shop_dev_old", null],
+    ["shop_dev_theirs", { message: "made for a worktree of another clone: ~/x", reason: "clone" }],
+  ]),
   naming,
   worktrees: [
     { branch: "main", isMain: true, path: "/code/shop" },
@@ -119,6 +124,9 @@ describe("confirmationFor", () => {
     );
     expect(confirmationFor("drop", byName("ckpt_shop_dev_feature_before"), dbs, naming.baseDbName)).toBe(
       'Drop checkpoint "before" of shop_dev_feature?'
+    );
+    expect(confirmationFor("drop", byName("shop_dev_theirs"), dbs, naming.baseDbName)).toBe(
+      "Drop shop_dev_theirs? It may still be in use: made for a worktree of another clone: ~/x. Its data is lost."
     );
     expect(confirmationFor("reset", byName("shop_dev_feature"), dbs, naming.baseDbName)).toContain("fresh clone");
     expect(confirmationFor("restore", byName("shop_development_bak_20261213120000"), dbs, naming.baseDbName)).toContain(
@@ -459,6 +467,7 @@ describe("detailLines", () => {
     );
     expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  pinned");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
+    expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
   });
 });

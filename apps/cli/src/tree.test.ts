@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTree,
+  type Doubt,
   formatAge,
   formatSize,
   type RenderOptions,
@@ -109,10 +110,15 @@ describe("buildTree", () => {
     expect(renderTree(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
   });
 
-  it("marks a branch database no live worktree claims as an orphan, and hides shadows", () => {
+  it("marks a branch database as an orphan only when it is left over for certain, and hides shadows", () => {
     const dbs = buildTree(
       input({
         catalog: [...input().catalog, db("shop_dev_a"), db("shop_dev_a_shadow", { shadowOf: "shop_dev_a" }), db("shop_dev_old")],
+        // A worktree's row wins from a verdict: it was there a moment ago.
+        leftOver: new Map([
+          ["shop_dev_a", null],
+          ["shop_dev_old", null],
+        ]),
         worktrees: [worktree("main", "/home/me/shop", true), worktree("a", "/home/me/shop-a"), worktree(null, "/home/me/detached")],
       })
     );
@@ -121,6 +127,34 @@ describe("buildTree", () => {
       ["shop_dev_a", false, "/home/me/shop-a"],
       ["shop_dev_old", true, null],
     ]);
+  });
+
+  it("calls none an orphan that another clone may use, or that nothing is known about", () => {
+    const clone = { message: "made for a worktree of another clone: /code/x", reason: "clone" } as const;
+    const older = { message: "nothing records which clone it was made in", reason: "older" } as const;
+    const dbs = buildTree(
+      input({
+        catalog: [
+          ...input().catalog,
+          fork("shop_dev_older", "shop_snapshot"),
+          fork("shop_dev_theirs", "shop_snapshot"),
+          db("shop_dev_unjudged"),
+        ],
+        leftOver: new Map<string, Doubt>([
+          ["shop_dev_older", older],
+          ["shop_dev_theirs", clone],
+        ]),
+      })
+    );
+    const text = renderTree(dbs, options);
+
+    expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.doubt])).toEqual([
+      ["shop_dev_older", false, older],
+      ["shop_dev_theirs", false, clone],
+      ["shop_dev_unjudged", false, null],
+    ]);
+    expect(lineOf(text, "shop_dev_theirs")).toMatch(/no worktree here · created 5m ago +other clone$/);
+    expect(lineOf(text, "shop_dev_older")).toMatch(/no worktree here · created 5m ago +unclear$/);
   });
 });
 
@@ -132,6 +166,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
       input({
         catalog: [...input().catalog, db("shop_dev_search", { clonedAt: ago(5), clonedFrom: "shop_snapshot", ...made })],
         currentDb: token === null ? "shop_development" : "shop_dev_search",
+        leftOver: branches.includes("search") ? undefined : new Map([["shop_dev_search", null]]),
         localBranches: new Map(
           branches.map((name) => [name, name === "main" ? NO_RECORD : { dbName: "shop_dev_search", ids: [ID], recordedAs: name }])
         ),
@@ -239,6 +274,7 @@ describe("renderTree", () => {
         { dbName: "ckpt_2", name: "before", of: "shop_dev_feature_checkout", savedAt: ago(14), sizeBytes: null },
       ],
       currentDb: "shop_dev_hotfix",
+      leftOver: new Map([["shop_dev_old", null]]),
       naming,
       worktrees: [
         worktree("main", "/home/me/shop", true),
