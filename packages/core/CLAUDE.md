@@ -34,7 +34,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   worktree DB, used by the standalone CLI only. Checkpoint databases are named
   `ckpt_<db>_<name>`, deliberately outside the dev prefix so no catalog query lists or
   sweeps them; ownership is provenance (`checkpointOf`), never the name.
-- `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`):
+- `db-meta.ts` — the `DbMeta` provenance model (JSON `COMMENT ON DATABASE`). A comment names the database's kind
+  (`kindOf`; base, snapshot, branch, checkpoint, shadow or backup) and a version, and holds only that kind's fields:
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.

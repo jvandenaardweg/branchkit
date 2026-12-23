@@ -16,7 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
-import { type DbMeta, dbCommentSql, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
+import { type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
 import { RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
@@ -56,7 +56,7 @@ export {
   type ManagedDb,
   type StartCopy,
 } from "./db-catalog";
-export { type DbMeta, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
+export { type DbMeta, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -218,9 +218,8 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(naming, dbName);
   const meta = await readDbMeta(connector, dbName);
-  // undefined (not delete) — JSON.stringify in setDbComment drops the key either way.
-  meta.protectedAt = value ? nowIso() : undefined;
-  await setDbComment(connector, dbName, meta);
+  const kind = dbName.startsWith(backupDbPrefix(naming)) ? "backup" : (kindOf(meta) ?? "branch");
+  await setDbComment(connector, dbName, kind, { ...meta, protectedAt: value ? nowIso() : undefined });
 }
 
 /** Refuse a destructive operation while the database is pinned. */
@@ -390,7 +389,7 @@ async function stampSnapshot(
   staging: string,
   at: { baseWrites: string | null; syncPoint: string | undefined }
 ): Promise<void> {
-  await setDbComment(ctx.connector, staging, {
+  await setDbComment(ctx.connector, staging, "snapshot", {
     baseWrites: at.baseWrites ?? undefined,
     clonedFrom: ctx.naming.baseDbName,
     snapshotAt: nowIso(),
@@ -466,7 +465,7 @@ async function keepStart(ctx: WorktreeOpsContext, meta: DbMeta, kept: string, ne
   const { snapshotDbName } = ctx.naming;
   await cloneViaTemplate(ctx, snapshotDbName, kept);
   // One string, so one transaction: from here on the old id names the copy only.
-  const comments = [dbCommentSql(kept, meta), dbCommentSql(snapshotDbName, { ...meta, startId: nextId })];
+  const comments = [dbCommentSql(kept, "snapshot", meta), dbCommentSql(snapshotDbName, "snapshot", { ...meta, startId: nextId })];
   await ctx.connector.withClient("postgres", (client) => client.query(comments.join("\n")));
   log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
 }
@@ -535,8 +534,8 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
       // One string, so one transaction: the copy is never without the database it is for.
       const statements = [
         renameDatabaseSql(staging, name),
-        dbCommentSql(name, { ...start.meta, startId }),
-        dbCommentSql(dbName, { ...now, start: startId }),
+        dbCommentSql(name, "snapshot", { ...start.meta, startId }),
+        dbCommentSql(dbName, "branch", { ...now, start: startId }),
       ];
       const swap = () => swapIn(ctx, staging, name, [statements.join("\n")]);
       await swap().catch(retryWhenInUse(swap));
@@ -641,10 +640,10 @@ async function swapInBase(
   ctx: WorktreeOpsContext,
   staging: string,
   backup: string | null,
-  opts: { baseMeta: DbMeta; opLabel: string }
+  opts: { baseMeta: MetaOf<"base">; opLabel: string }
 ): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
-  const statements = [renameDatabaseSql(staging, baseDbName), dbCommentSql(baseDbName, opts.baseMeta)];
+  const statements = [renameDatabaseSql(staging, baseDbName), dbCommentSql(baseDbName, "base", opts.baseMeta)];
   if (backup !== null) {
     assertSafeIdentifier("backup database", backup);
     statements.unshift(
@@ -891,7 +890,7 @@ async function replaceBaseAndSnapshot(
   ctx: WorktreeOpsContext,
   source: string,
   opts: {
-    baseMeta: DbMeta;
+    baseMeta: MetaOf<"base">;
     /** How `source` is copied; the caller documents why at the call site. */
     copy: "dump" | "template";
     /** Names the operation in the failure message. */
@@ -1082,7 +1081,7 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
               next = await sync.update(baseDbName, snapshotDbName, syncPoint);
             }
             // Only now: until this is written the older point stands, which only means more rows to compare.
-            await setDbComment(ctx.connector, snapshotDbName, {
+            await setDbComment(ctx.connector, snapshotDbName, "snapshot", {
               ...meta,
               baseWrites: baseWrites ?? undefined,
               snapshotAt: nowIso(),
@@ -1212,7 +1211,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
     const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
     await cloneViaTemplate(ctx, snapshotDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink });
+    await setDbComment(ctx.connector, dbName, "branch", { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink });
   });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
@@ -1274,7 +1273,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
     return;
   }
   const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
-  await setDbComment(ctx.connector, dbName, { ...rest, ...recordedLink(meta, link) });
+  await setDbComment(ctx.connector, dbName, "branch", { ...rest, ...recordedLink(meta, link) });
 }
 
 /** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
@@ -1316,7 +1315,7 @@ export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): P
   }
   log(ctx, `creating shadow database ${shadowName} (empty)...`);
   await createEmptyDatabase(ctx.connector, shadowName);
-  await setDbComment(ctx.connector, shadowName, { shadowOf: dbName, clonedAt: nowIso() });
+  await setDbComment(ctx.connector, shadowName, "shadow", { shadowOf: dbName, clonedAt: nowIso() });
   return shadowName;
 }
 
@@ -1333,8 +1332,7 @@ export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: strin
     return;
   }
   const meta = await readDbMeta(ctx.connector, dbName);
-  meta.worktreeRemovedAt = nowIso();
-  await setDbComment(ctx.connector, dbName, meta);
+  await setDbComment(ctx.connector, dbName, "branch", { ...meta, worktreeRemovedAt: nowIso() });
   log(ctx, `marked ${dbName}: worktree removed, database kept for sweeping`);
 }
 
@@ -1422,7 +1420,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     try {
       const sourceMeta = await readDbMeta(ctx.connector, source);
       const start = await startAtSnapshot(ctx, startPoint);
-      await setDbComment(ctx.connector, source, { ...sourceMeta, lastPromotedAt: nowIso(), ...start });
+      await setDbComment(ctx.connector, source, "branch", { ...sourceMeta, lastPromotedAt: nowIso(), ...start });
     } catch (error) {
       warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
     }
@@ -1545,7 +1543,13 @@ async function saveCheckpointLocked(
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
     const { start, startPoint } = await readDbMeta(ctx.connector, dbName);
     await cloneViaTemplate(ctx, dbName, checkpointDb);
-    await setDbComment(ctx.connector, checkpointDb, { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso(), start, startPoint });
+    await setDbComment(ctx.connector, checkpointDb, "checkpoint", {
+      checkpointName: slug,
+      checkpointOf: dbName,
+      clonedAt: nowIso(),
+      start,
+      startPoint,
+    });
   });
 }
 
@@ -1570,7 +1574,7 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   const { start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, checkpointDb, dbName);
-    await setDbComment(ctx.connector, dbName, { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint });
+    await setDbComment(ctx.connector, dbName, "branch", { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint });
   });
 }
 
@@ -1627,6 +1631,6 @@ async function forkWorktreeDbLocked(ctx: WorktreeOpsContext, sourceDbName: strin
   await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
     const { start, startPoint } = await readDbMeta(ctx.connector, sourceDbName);
     await cloneViaTemplate(ctx, sourceDbName, dbName);
-    await setDbComment(ctx.connector, dbName, { clonedAt: nowIso(), clonedFrom: sourceDbName, start, startPoint, ...link });
+    await setDbComment(ctx.connector, dbName, "branch", { clonedAt: nowIso(), clonedFrom: sourceDbName, start, startPoint, ...link });
   });
 }

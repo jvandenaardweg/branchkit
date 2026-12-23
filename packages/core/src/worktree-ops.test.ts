@@ -86,6 +86,9 @@ function logText(events: WorktreeOpEvent[]): string {
   return events.map((e) => e.data).join("\n");
 }
 
+/** What the comment of a branch database starts with, whatever else it says. */
+const STAMP = { kind: "branch", version: 1 };
+
 describe("listWorktreeDbs", () => {
   it("returns only databases matching the dev prefix, sorted", async () => {
     const pg = new FakePg();
@@ -233,7 +236,7 @@ describe("ensureWorktreeDb", () => {
 
     await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
 
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", ...LINK });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...LINK });
     expect(pg.sqlLog.some((s) => s.includes("TEMPLATE"))).toBe(false);
   });
 });
@@ -334,6 +337,7 @@ describe("linkWorktreeDb", () => {
     await linkWorktreeDb(ctx, "app_dev_wt_x", { worktreePath: "/w/feat", worktreeToken: LINK.worktreeToken });
 
     expect(pg.comments.get("app_dev_wt_x")).toEqual({
+      ...STAMP,
       protectedAt: "2026-01-01T00:00:00.000Z",
       worktreePath: "/w/feat",
       worktreeRepo: LINK.worktreeRepo,
@@ -350,7 +354,7 @@ describe("linkWorktreeDb", () => {
     const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, ...other, worktreeRepo: "several" });
     await createWorktreeDb(ctx, "app_dev_wt_x", other);
     expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
   });
@@ -551,7 +555,7 @@ describe("setWorktreeDbProtected", () => {
     expect((await readDbMeta(pg, "app_dev_wt_x")).protectedAt).toBeTruthy();
 
     await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", false);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
   });
 
   it("refuses to pin the base or snapshot database", async () => {

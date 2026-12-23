@@ -1,5 +1,5 @@
 /** Writes to the target: the locks, the rows, and the note of what was merged into it. */
-import { dbCommentSql, type DbMeta, parseDbMeta } from "@branchkit/core/db-meta";
+import { dbCommentSql, type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
@@ -135,6 +135,7 @@ export async function readNotes(client: Client): Promise<DbMeta | null> {
 export async function noteMerge(target: Client, database: string, note: { mergedAt: string; mergedFrom: string } | null): Promise<void> {
   const meta = await readNotes(target);
   if (meta !== null) {
-    await target.query(dbCommentSql(database, { ...meta, mergedAt: note?.mergedAt, mergedFrom: note?.mergedFrom }));
+    const kind = kindOf(meta) === "branch" ? "branch" : "base";
+    await target.query(dbCommentSql(database, kind, { ...meta, mergedAt: note?.mergedAt, mergedFrom: note?.mergedFrom }));
   }
 }
