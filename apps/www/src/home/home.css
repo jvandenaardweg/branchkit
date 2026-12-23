@@ -10,7 +10,7 @@
   --edge: #3a3a37;
   --wire: #5a5953;          /* quiet lines in the pictures */
   --wait: #403f3b;          /* the same lines, before they get their color */
-  --green: #007d48;         /* solid: the solution and the install block */
+  --green: #007d48;         /* solid: the solution, and what you copied */
   --leaf: #2fbf7d;          /* lines: what belongs to a branch */
   --coral: #ef6a5a;         /* what breaks, is missing or was removed */
   --amber: #dba63f;         /* what still has to run */
@@ -65,7 +65,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .agent-line ul { display: flex; justify-content: center; gap: 16px; margin-bottom: 6px; } .agent-line li { display: grid; place-items: center; width: 32px; height: 32px; }
 
 /* ---------- Rails, cells and corner marks ---------- */
-.body { position: relative; isolation: isolate; padding: 0 var(--gutter) 132px; }
+.body { position: relative; isolation: isolate; padding: 0 var(--gutter); }
 .body::before { content: ""; position: absolute; z-index: -1; inset: 0 var(--gutter); border: solid var(--line); border-width: 0 1px; }
 /* Joined cells overlap by one pixel, so their corner marks print on top of each other. */
 .cell { position: relative; border: 1px solid var(--line); min-width: 0; }
@@ -128,13 +128,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (hover: hover) { .moment:hover b { color: var(--ink); } }
 
 /* ---------- Install and footer ---------- */
-.close { margin: 0 12px 12px; padding: 116px 24px 108px; border-radius: 12px; background: var(--green); text-align: center; }
-.install { display: flex; align-items: center; width: min(700px, 100%); margin: 34px auto 0; padding: 6px; background: var(--ground); border-radius: 6px; text-align: left; }
+.close { padding: 104px 24px; text-align: center; }
+.install { display: flex; align-items: center; width: min(700px, 100%); margin: 34px auto 0; padding: 6px; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; text-align: left; }
 .install code { flex: 1; min-width: 0; padding: 0 14px; font-size: 14.5px; white-space: pre; }
 .install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; }
-.close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: #e4f5eb; text-wrap: balance; transition: opacity .18s; }
-.foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; padding: 0 20px; border-top: 1px solid var(--line); font-size: 16px; color: var(--quiet); }
+.close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
+.foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
@@ -270,13 +270,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   body { font-size: 16.5px; }
   .hero-in { padding-block: 52px; } .lede { margin-top: 18px; font-size: 17px; }
   .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; padding-inline: 12px; font-size: 17px; } .lead { padding-inline: 20px; } .lead p { margin-top: 18px; padding: 0; } .lead .over { margin: 0 0 12px; font-size: 14px; }
-  .body { padding-bottom: 92px; }
   .demo .panel { padding: 34px 16px; } .window { padding: 56px 14px 18px; font-size: 13.5px; } .moment { padding: 22px 20px 24px; }
   .beside { margin-top: -1px; padding-top: 0; } .beside > div { padding: 28px 20px 24px; } .beside > div:first-child { padding: 70px 20px 36px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
   .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
   .term li { grid-template-columns: 1fr auto; padding: 14px 0; min-height: 0; } .term i { grid-area: 1 / 2; } .term li span { grid-row: 2; font-size: 14.5px; }
   .card > div { padding: 24px 20px; } .row { column-gap: 24px; padding-inline: 20px; }
-  .close { margin: 0 8px 8px; padding: 84px 14px 76px; }
+  .close { padding: 76px 14px; }
   /* The whole install command, over as many lines as it needs. */
   .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px 28px; font-size: 14px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; }
 }
@@ -287,15 +286,15 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
   .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
-  .foot { padding: 0 16px; gap: 6px 14px; }
+  .foot { padding: 0 20px; gap: 6px 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
   .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
-@media (max-width: 480px) { .sec-head br { display: none; } }
+@media (max-width: 480px) { .sec-head br { display: none; } .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
 @media (max-width: 384px) { .window { font-size: 13px; } }
 @media (max-width: 370px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s calc(var(--at) + .35s) both; } }
-@media (max-width: 379px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } .card h3 { font-size: 15px; } }
+@media (max-width: 379px) { .card h3 { font-size: 15px; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {
   .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; }

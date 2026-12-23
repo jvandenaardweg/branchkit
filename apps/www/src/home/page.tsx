@@ -337,10 +337,10 @@ export function HomePage() {
           <Keep />
           <Cli />
           <Agents />
+          <Install />
         </div>
-        <Install />
       </main>
-      <footer className="foot">
+      <footer className="cell foot">
         <span>Branchkit</span>
         <External href={REPO}>GitHub</External>
         <External href={DOCS}>Docs</External>
