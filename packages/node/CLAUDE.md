@@ -29,6 +29,16 @@ runtime dependency; this package is where pg-composing infra lives.
   snapshot was taken by their transaction id (`xmin`) and copies only those; its header says
   how and why that is exact. It refuses what it can't do right, and core makes a full copy.
   Only `apps/cli` passes it to the factory, so the app doesn't bundle `pg-copy-streams`.
+- `merge/` — `branchkit merge` (only `apps/cli` uses it). `merge.ts` is the way in and runs inside core's
+  `withBranchLock`; `changes.ts` loads what the source changed since the start into temp tables of the
+  target, `stays.ts` takes out the new rows whose number is taken, `classify.ts` and `checks.ts` find the
+  conflicts, `write.ts` writes and moves the start on, `undo.ts` takes that back, and `start-schema.ts` runs new
+  migrations on the start. Rules to keep: an id never changes; nothing is written while a conflict is open;
+  the target commits before the start, so a merge that is cut short is finished by the next one; and a row older
+  than the start's `syncPoint` or the branch's `startPoint` is the same as in the start, or that point is
+  removed (`diff` skips old rows by it). `merge-random.integration.test.ts` compares random merges with
+  `testing/merge-oracle.ts`, a second merge that shares no code with this one: a new rule goes into both.
+  `MERGE_RANDOM_SECONDS` makes it run longer, and `MERGE_TEST_URL` on a server of your own.
 - `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
   postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
 - `pg-major.ts` — probed server version → bundled binary major.

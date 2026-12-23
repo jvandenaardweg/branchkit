@@ -29,7 +29,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`diff`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`reset`/`checkpoint`/`skill`/`update`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
 | `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |

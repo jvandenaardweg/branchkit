@@ -20,6 +20,8 @@ branchkit new --from feature/checkout   # in another worktree: fork that branch'
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
 branchkit reset                  # fresh clone of the snapshot
+branchkit merge main             # bring what the base got in the meantime into this database
+branchkit merge feature/checkout # in the primary checkout: bring what that branch changed into the base
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -33,6 +35,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `env` | Print those variables for a shell. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. | no |
+| `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -247,9 +250,57 @@ orders 1042 compared with base
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
-**`promote` brings a branch's data back.** It replaces the base with a copy of this worktree's
-database. It is not a merge: rows that only the base has are gone from it afterwards, and so are
-its versions of rows that differ. So it shows the tables that differ first, what is lost, and asks:
+**`merge` brings over what changed, and keeps the rest.** As with git, it goes into the checkout it runs
+in: `branchkit merge feature/coupons` in the primary checkout writes the branch's changes to the base, and
+`branchkit merge main` in a worktree brings the base's changes into the branch. It compares both
+databases with the data the branch began with, so it knows which side changed a row, and in which columns:
+
+```text
+$ branchkit merge feature/coupons
+shop_dev_feature_coupons into shop_development: nothing is merged yet
+
+  TABLE    ROWS
+  coupons  3 new
+  orders   1 new · 2 changed
+
+1 conflict. Merge again and say which side wins:
+
+  orders 1042: both changed it
+    COLUMN  BEFORE   BASE       BRANCH
+    status  pending  cancelled  paid
+    --take orders:1042=base  or  --take orders:1042=branch
+
+  For a whole table: --take orders=base. For everything: --take base, or --take branch
+
+1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave the number to another row
+  orders 1047  its number is taken
+```
+
+- **Two changes to one row go together** when they are in different columns. In the same column they are
+  a conflict, and nothing is written until `--take` settles every one. In a column like `updated_at`
+  the later time wins.
+- **An id never changes.** When both sides gave the same number to a new row, the row that would come over
+  stays behind, together with the new rows that point at it. It is listed each time, and stays where it is.
+  Tables with uuids don't have this.
+- **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
+  id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
+- `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
+  `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
+- **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
+  are then run on the data the branch began with as well, so what a migration changed is not taken for a change
+  of yours.
+- It shows what it will do and asks, and then writes everything in one transaction. Apps stay connected. Until
+  it is done, their writes to those tables wait.
+- `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It
+  works until the next merge or migration of that branch.
+- You can merge as often as you like, in both directions: each merge starts where the last one ended.
+- It needs a superuser, as copying only the changed rows does. Large objects are not merged. A branch
+  database made by an older Branchkit has no record of the data it began with; `reset` gives it one, and drops
+  its changes.
+
+**`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
+rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
+shows the tables that differ first, what is lost, and asks:
 
 ```text
 Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
@@ -453,7 +504,7 @@ All databases live on one local Postgres server, and their names derive from you
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it. |
+| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it; a merge writes rows to it. |
 | **snapshot** | `shop_snapshot` | Idle copy of base; exists only to be cloned. |
 | **branch database** | `shop_dev_<branch-slug>` | A worktree's own live database. |
 | **backup** | `shop_development_bak_<timestamp>` | Safety copy of base, also made before every promote. |
