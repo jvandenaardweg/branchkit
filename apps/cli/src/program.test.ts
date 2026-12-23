@@ -55,7 +55,7 @@ describe("help", () => {
       err: "error: unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)",
       out: "",
     });
-    expect((await cli("status")).err).toBe("error: unknown command 'status' (`branchkit help` lists the commands)");
+    expect((await cli("frobnicate")).err).toBe("error: unknown command 'frobnicate' (`branchkit help` lists the commands)");
     expect(await cli("help", "chekpoint")).toEqual({
       code: 2,
       err: "error: unknown command 'chekpoint' — did you mean `checkpoint`? (`branchkit help` lists the commands)",
@@ -69,7 +69,7 @@ describe("help", () => {
     expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
     expect(nearestVerb("usebase", verbs)).toBe("use-base");
     expect(nearestVerb("rest", verbs)).toBe("reset");
-    expect(nearestVerb("status", verbs)).toBeNull();
+    expect(nearestVerb("stash", verbs)).toBeNull();
     expect(nearestVerb("db", verbs)).toBeNull();
     expect(nearestVerb("x", [])).toBeNull();
   });

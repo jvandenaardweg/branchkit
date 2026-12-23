@@ -252,7 +252,7 @@ export function formatAge(iso: string, now: number): string {
 
 type Style = Parameters<Paint>[0];
 
-const TONE_STYLE: Record<StatusTone, Style> = { amber: "yellow", green: "green", muted: "dim", red: "red" };
+export const TONE_STYLE: Record<StatusTone, Style> = { amber: "yellow", green: "green", muted: "dim", red: "red" };
 
 /** A snapshot kept because a branch began with its data (see core's listStartCopies). No row of its own: there is nothing to do with it. */
 export interface StartCopyRow {
