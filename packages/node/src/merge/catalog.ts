@@ -14,6 +14,8 @@ export const UNDO_SCHEMA = "branchkit_undo";
 export interface KeyColumn {
   equals: string;
   name: string;
+  /** Two rows without a value have the same one. */
+  nullsEqual: boolean;
 }
 
 /** A column that a sequence fills. */
@@ -66,6 +68,8 @@ export interface ForeignKey {
   childColumns: string[];
   /** One per column, for `parent <equals> child`. */
   equals: string[];
+  /** Either all of its columns are empty or none. */
+  full: boolean;
   name: string;
   parent: string;
   parentColumns: string[];
@@ -107,7 +111,7 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
     FROM pg_depend d
     JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
     JOIN pg_class sc ON sc.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace
-    WHERE a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AND (
+    WHERE coalesce(nullif(y.typbasetype, 0), a.atttypid) IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AND (
       (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
       OR (d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum AND d.deptype = 'i'))
     LIMIT 1
@@ -117,7 +121,7 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
 // The operator is the one of the index: strategy 3 of a btree is equality. A key WITHOUT OVERLAPS is not one of equal values.
 const UNIQUES_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, i.indisprimary AS primary,
   json_agg(json_build_object('name', a.attname, 'equals', format('OPERATOR(%I.%s)', pn.nspname, o.oprname), 'notNull', a.attnotnull,
-    'generated', a.attgenerated <> '') ORDER BY k.position) AS columns
+    'generated', a.attgenerated <> '', 'nullsEqual', coalesce(to_jsonb(i) ->> 'indnullsnotdistinct' = 'true', false)) ORDER BY k.position) AS columns
   FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN LATERAL unnest((i.indkey::int2[])[0:i.indnkeyatts - 1], (i.indclass::oid[])[0:i.indnkeyatts - 1])
     WITH ORDINALITY AS k(num, class, position)
@@ -129,7 +133,7 @@ const UNIQUES_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, i.indisprimar
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
 
-const FOREIGN_KEYS_SQL = `SELECT f.conname AS name, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
+const FOREIGN_KEYS_SQL = `SELECT f.conname AS name, f.confmatchtype = 'f' AS full, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
   json_agg(json_build_object('child', ca.attname, 'parent', pa.attname, 'equals', format('OPERATOR(%I.%s)', op.nspname, o.oprname),
     'parentEquals', format('OPERATOR(%I.%s)', sp.nspname, s.oprname)) ORDER BY k.position) AS columns
   FROM pg_constraint f
@@ -161,7 +165,7 @@ interface ColumnRow {
 }
 
 interface UniqueRow {
-  columns: { equals: string; generated: boolean; name: string; notNull: boolean }[];
+  columns: { equals: string; generated: boolean; name: string; notNull: boolean; nullsEqual: boolean }[];
   primary: boolean;
   schema: string;
   tbl: string;
@@ -171,6 +175,7 @@ interface ForeignKeyRow {
   child: string;
   child_schema: string;
   columns: { child: string; equals: string; parent: string; parentEquals: string }[];
+  full: boolean;
   name: string;
   parent: string;
   parent_schema: string;
@@ -192,11 +197,12 @@ const group = <T extends { schema: string; tbl: string }>(rows: T[]): Map<string
 
 /**
  * The counted column that says which row this is: the one in the key, else one that is unique by
- * itself, like an order number next to a uuid. Any other counted column is a value like the rest.
+ * itself, like an order number next to a uuid. Any other counted column is a value like the rest, and
+ * one that refers to another table (in `references`) holds the number of a row of that one.
  */
-function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColumn[][]): Counted | null {
+function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColumn[][], references: Set<string>): Counted | null {
   const found = columns
-    .filter(({ sequence }) => sequence !== null)
+    .filter(({ name, sequence }) => sequence !== null && !references.has(name))
     .map(({ down, name, sequence }) => ({ column: quoteIdent(name), down, sequence: sequence as string }));
   return (
     found.find(({ column }) => key.some(({ name }) => name === column)) ??
@@ -211,6 +217,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
   const columns = group(await queryRows<ColumnRow>(client, COLUMNS_SQL));
   const uniqueRows = group(await queryRows<UniqueRow>(client, UNIQUES_SQL));
   const checks = group(await queryRows<CheckRule & { schema: string; tbl: string }>(client, CHECKS_SQL));
+  const foreignKeyRows = await queryRows<ForeignKeyRow>(client, FOREIGN_KEYS_SQL);
   const tables = new Map<string, Table>();
   for (const { name: table, obstacle, partitioned, schema } of tableRows) {
     const name = qualified(schema, table);
@@ -223,14 +230,16 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
     const rules = uniqueRows.get(name) ?? [];
     // Rows are told apart by a rule that always holds: a NULL is not unique, and a generated value can't be written.
     const keyRule = rules.find((rule) => rule.columns.every(({ generated, notNull }) => notNull && !generated));
-    const quoted = (rule: UniqueRow): KeyColumn[] => rule.columns.map(({ equals, name: column }) => ({ equals, name: quoteIdent(column) }));
+    const quoted = (rule: UniqueRow): KeyColumn[] =>
+      rule.columns.map(({ equals, name: column, nullsEqual }) => ({ equals, name: quoteIdent(column), nullsEqual }));
     const key = keyRule ? quoted(keyRule) : [];
     const uniques = rules.filter((rule) => rule !== keyRule).map(quoted);
+    const references = foreignKeyRows.filter((row) => qualified(row.child_schema, row.child) === name).flatMap((row) => row.columns);
     tables.set(name, {
       checks: (checks.get(name) ?? []).map(({ columns: about, name: rule, sql }) => ({ columns: about, name: rule, sql })),
       columns: writable.map((column) => quoteIdent(column.name)),
       compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own.get(name)?.includes(column)),
-      counted: countedColumn(all, key, uniques),
+      counted: countedColumn(all, key, uniques, new Set(references.map(({ child }) => child))),
       from: partitioned ? name : `ONLY ${name}`,
       generated: all.filter(({ generated }) => generated).map((column) => quoteIdent(column.name)),
       key,
@@ -245,11 +254,12 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       uniques,
     });
   }
-  const foreignKeys = (await queryRows<ForeignKeyRow>(client, FOREIGN_KEYS_SQL))
+  const foreignKeys = foreignKeyRows
     .map((row) => ({
       child: qualified(row.child_schema, row.child),
       childColumns: row.columns.map(({ child }) => quoteIdent(child)),
       equals: row.columns.map(({ equals }) => equals),
+      full: row.full,
       name: row.name,
       parent: qualified(row.parent_schema, row.parent),
       parentColumns: row.columns.map(({ parent }) => quoteIdent(parent)),

@@ -5,10 +5,10 @@
  */
 import type { Client } from "pg";
 
-import { type Catalog, type ForeignKey, type KeyColumn, plain, type Table } from "./catalog";
+import { type Catalog, type ForeignKey, plain, type Table } from "./catalog";
 import type { Change } from "./changes";
 import { type Conflict, type Found, NUMBER } from "./classify";
-import { queryRows, rowKey, rowOrder, sameRow } from "./session";
+import { queryRows, rowKey, rowOrder, sameKey, sameRow, sameValue } from "./session";
 import { pointsAt } from "./stays";
 
 interface Check {
@@ -56,57 +56,59 @@ async function brokenForeignKey(check: Check, foreignKey: ForeignKey): Promise<F
   const [childChange, parentChange] = [changes.get(child.name), changes.get(parent.name)];
   const because = { columns: foreignKey.childColumns.map(plain), table: child.label };
   const pointing = pointsAt("p", "c", foreignKey);
-  const broken: Found[] = [];
+  const broken: Found[][] = [];
   if (childChange) {
-    const isSet = foreignKey.childColumns.map((column) => `c.${column} IS NOT NULL`).join(" AND ");
-    const isMissing = `${isSet} AND NOT ${endsUpWith(check, parent, "p", pointing)}`;
-    broken.push(...(await findBroken(target, childChange, childChange.added, "c", isMissing, { because, kind: "missing-parent" })));
+    const isSet = foreignKey.childColumns.map((column) => `c.${column} IS NOT NULL`).join(foreignKey.full ? " OR " : " AND ");
+    // The target's row can point at nothing already, by a foreign key that is NOT VALID.
+    const same = foreignKey.childColumns.map((column) => sameValue(`g.${column}`, `c.${column}`)).join(" AND ");
+    const isRemoved = parentChange ? ` AND NOT EXISTS (SELECT FROM ${parentChange.gone} p WHERE ${pointing})` : "";
+    const wasMissing = `EXISTS (SELECT FROM ${childChange.gone} g WHERE ${sameRow("g", "c", child)} AND ${same})${isRemoved}`;
+    const isMissing = `(${isSet}) AND NOT ${endsUpWith(check, parent, "p", pointing)} AND NOT (${wasMissing})`;
+    broken.push(await findBroken(target, childChange, childChange.added, "c", isMissing, { because, kind: "missing-parent" }));
   }
   if (parentChange) {
     // Only by rows that stay as they are: one that comes over is without a parent, above.
     const stays = childChange && !written ? ` AND NOT EXISTS (SELECT FROM ${childChange.gone} g WHERE ${sameRow("g", "c", child)})` : "";
     const same = foreignKey.parentColumns.map((column, i) => `q.${column} ${foreignKey.parentEquals[i]} p.${column}`).join(" AND ");
     const isUsed = `EXISTS (SELECT FROM ${child.from} c WHERE ${pointing}${stays}) AND NOT ${endsUpWith(check, parent, "q", same)}`;
-    broken.push(...(await findBroken(target, parentChange, parentChange.gone, "p", isUsed, { because, kind: "still-used" })));
+    broken.push(await findBroken(target, parentChange, parentChange.gone, "p", isUsed, { because, kind: "still-used" }));
   }
-  return broken;
+  return broken.flat();
 }
 
 /** The changes that leave a row pointing at nothing. */
 export async function brokenReferences(check: Check): Promise<Found[]> {
-  const broken: Found[] = [];
+  const broken: Found[][] = [];
   for (const foreignKey of check.catalog.foreignKeys) {
-    broken.push(...(await brokenForeignKey(check, foreignKey)));
+    broken.push(await brokenForeignKey(check, foreignKey));
   }
-  return broken;
+  return broken.flat();
 }
 
 /** The merged rows that break a CHECK, which each side's own version did not. */
 export async function brokenChecks(target: Client, changes: Iterable<Change>): Promise<Found[]> {
-  const broken: Found[] = [];
+  const broken: Found[][] = [];
   for (const change of changes) {
     for (const { columns, name, sql } of change.table.checks) {
       const because = { columns, rule: name, table: change.table.label };
-      broken.push(...(await findBroken(target, change, change.added, "a", `(${sql}) IS FALSE`, { because, kind: "broken-check" })));
+      broken.push(await findBroken(target, change, change.added, "a", `(${sql}) IS FALSE`, { because, kind: "broken-check" }));
     }
   }
-  return broken;
+  return broken.flat();
 }
 
 /** The changes that give a second row the same value where only one may have it. */
 export async function duplicates(target: Client, changes: Iterable<Change>): Promise<Found[]> {
-  const broken: Found[] = [];
+  const broken: Found[][] = [];
   for (const change of changes) {
     const { added, gone, table } = change;
-    const sameValues = (other: string, unique: KeyColumn[]): string =>
-      unique.map(({ equals, name }) => `${other}.${name} ${equals} a.${name}`).join(" AND ");
     for (const unique of table.uniques) {
-      const isDuplicate = `(EXISTS (SELECT FROM ${table.from} t WHERE ${sameValues("t", unique)}
+      const isDuplicate = `(EXISTS (SELECT FROM ${table.from} t WHERE ${sameKey("t", "a", unique)}
           AND NOT EXISTS (SELECT FROM ${gone} g WHERE ${sameRow("g", "t", table)}))
-        OR EXISTS (SELECT FROM ${added} o WHERE ${sameValues("o", unique)} AND o.ctid <> a.ctid))`;
+        OR EXISTS (SELECT FROM ${added} o WHERE ${sameKey("o", "a", unique)} AND o.ctid <> a.ctid))`;
       const because = { columns: unique.map(({ name }) => plain(name)), table: table.label };
-      broken.push(...(await findBroken(target, change, added, "a", isDuplicate, { because, kind: "duplicate" })));
+      broken.push(await findBroken(target, change, added, "a", isDuplicate, { because, kind: "duplicate" }));
     }
   }
-  return broken;
+  return broken.flat();
 }

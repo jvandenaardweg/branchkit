@@ -797,6 +797,59 @@ suite("a merge on a real Postgres", () => {
     }
   });
 
+  it("takes a counted column that is a foreign key for that, not for the number of the row", async () => {
+    const db = await shop(`CREATE TABLE tags (id serial PRIMARY KEY, name text); INSERT INTO tags (name) VALUES ('a'), ('b'), ('c');
+      CREATE TABLE order_tags (order_id serial REFERENCES orders, tag_id serial REFERENCES tags, PRIMARY KEY (order_id, tag_id));
+      INSERT INTO order_tags VALUES (1, 1); SELECT setval('order_tags_order_id_seq', 9);`);
+    await db.run("branch", "INSERT INTO order_tags VALUES (2, 1)");
+    await db.run("base", "INSERT INTO order_tags VALUES (2, 2)");
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "order_tags" }] });
+  });
+
+  it("knows a number whose type is a domain", async () => {
+    const db = await shop(`CREATE DOMAIN number AS bigint; CREATE SEQUENCE tickets_id_seq;
+      CREATE TABLE tickets (id number PRIMARY KEY DEFAULT nextval('tickets_id_seq'), title text);`);
+    await db.run("branch", "INSERT INTO tickets (title) VALUES ('of the branch')");
+    await db.run("base", "INSERT INTO tickets (title) VALUES ('of base')");
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["1"], table: "tickets" }], tables: [] });
+  });
+
+  it("lets a row that pointed at nothing already change in another column", async () => {
+    const db =
+      await shop(`CREATE TABLE visits (id int PRIMARY KEY, customer_id int, note text); INSERT INTO visits VALUES (1, 77), (2, 1), (3, 77);
+      ALTER TABLE visits ADD FOREIGN KEY (customer_id) REFERENCES customers NOT VALID;`);
+    const unchecked = (sql: string): string => `SET session_replication_role = replica; ${sql}`;
+    await db.run("branch", unchecked("UPDATE visits SET note = 'x' WHERE id = 1; UPDATE visits SET customer_id = 78 WHERE id = 2"));
+    expect(await db.merge("branch", { take: take("target") })).toMatchObject({
+      conflicts: [{ key: ["2"], kind: "missing-parent" }],
+      merged: true,
+      tables: [{ table: "visits", updated: 1 }],
+    });
+    expect(await db.run("base", "SELECT note FROM visits ORDER BY id")).toEqual([{ note: "x" }, { note: null }, { note: null }]);
+  });
+
+  it("finds a key that is empty in part, which MATCH FULL does not allow", async () => {
+    const db = await shop(`CREATE TABLE seats (hall int, seat int, PRIMARY KEY (hall, seat)); INSERT INTO seats VALUES (1, 1), (1, 2);
+      CREATE TABLE bookings (id int PRIMARY KEY, hall int, seat int, FOREIGN KEY (hall, seat) REFERENCES seats MATCH FULL); INSERT INTO bookings VALUES (1, 1, 1);`);
+    await db.run("branch", "UPDATE bookings SET hall = NULL, seat = NULL");
+    await db.run("base", "UPDATE bookings SET seat = 2");
+    const { conflicts, merged } = await db.merge("branch", { take: take("target") });
+    expect({ kinds: conflicts.map(({ kind }) => kind), merged }).toEqual({ kinds: ["both-changed", "missing-parent"], merged: true });
+    expect(await db.run("base", "SELECT hall, seat FROM bookings")).toEqual([{ hall: 1, seat: 2 }]);
+  });
+
+  it("finds a second row without a value where only one may be without it", async (context) => {
+    const db = await shop();
+    const [{ version }] = await db.admin("SELECT current_setting('server_version_num')::int AS version");
+    if (Number(version) < 150_000) {
+      context.skip();
+    }
+    await db.run("all", "CREATE TABLE roles (id uuid PRIMARY KEY, team int, name text, UNIQUE NULLS NOT DISTINCT (team, name) DEFERRABLE)");
+    await db.run("branch", `INSERT INTO roles VALUES ('${"1".repeat(32)}', NULL, 'admin')`);
+    await db.run("base", `INSERT INTO roles VALUES ('${"2".repeat(32)}', NULL, 'admin')`);
+    expect(await db.plan("branch")).toMatchObject({ conflicts: [{ because: { columns: ["team", "name"] }, kind: "duplicate" }] });
+  });
+
   describe("what it can't do", () => {
     it("stops at a table with a trigger that always fires, unless that is skipped", async () => {
       const db = await shop(`

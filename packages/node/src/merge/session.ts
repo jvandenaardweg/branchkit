@@ -39,7 +39,12 @@ export const columnList = (columns: string[], alias?: string): string =>
 export const rowText = (alias: string, { compared }: Table): string => `(ROW(${columnList(compared, alias)})::text COLLATE "C")`;
 
 export const sameKey = (a: string, b: string, key: KeyColumn[]): string =>
-  key.map(({ equals, name }) => `${a}.${name} ${equals} ${b}.${name}`).join(" AND ");
+  key
+    .map(({ equals, name, nullsEqual }) => {
+      const same = `${a}.${name} ${equals} ${b}.${name}`;
+      return nullsEqual ? `(${same} OR (${a}.${name} IS NULL AND ${b}.${name} IS NULL))` : same;
+    })
+    .join(" AND ");
 
 /** Whether `a` and `b` are the same row, maybe with other values. Without a key a row is its whole content. */
 export const sameRow = (a: string, b: string, table: Table): string =>
