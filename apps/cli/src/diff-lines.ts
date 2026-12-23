@@ -18,7 +18,6 @@ import type { DifferingRow } from "@branchkit/core/table-rows";
 
 import type { BranchDiff } from "./diff";
 import { wrap } from "./init-view";
-import { formatElapsed, spinnerFrame } from "./interactive-model";
 import { cut, padEnd, type Paint, painter, table, takeStart, textWidth } from "./text-width";
 import { plural, shorten } from "./tree";
 
@@ -39,11 +38,9 @@ const escaped = (text: string): string =>
 /** `value` as a shell takes it. */
 const quoted = (value: string): string => (/^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`);
 
-/** How far a comparison is: `⠼ table 12 of 64: orders  ·  38s`. One large table can take most of the time. */
-export function progressLine({ table: name, tablesDone, tablesTotal }: DataDiffProgress, elapsed: number, now: number): string {
-  const which = tablesTotal > 1 ? `table ${tablesDone + 1} of ${tablesTotal}: ` : "";
-  return `${spinnerFrame(now)} ${name === undefined ? "listing the tables" : which + escaped(name)}  ·  ${formatElapsed(elapsed)}`;
-}
+/** How far a comparison is, e.g. `table 12 of 64: orders`; empty while it lists the tables, and for the one table it was asked for. */
+export const comparedSoFar = ({ table: name, tablesDone, tablesTotal }: DataDiffProgress): string =>
+  name === undefined || tablesTotal === 1 ? "" : `table ${tablesDone + 1} of ${tablesTotal}: ${escaped(name)}`;
 
 /** The command that shows a table, or the row with these key values; `option` goes first, as nothing after a `--` is one. */
 export const diffCommand = (name: string, key: string[] = [], option?: "--json"): string =>

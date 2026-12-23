@@ -48,6 +48,9 @@ const FEATURE_DB = `${NAMING.devDbPrefix}feature`;
 const HOTFIX_DB = `${NAMING.devDbPrefix}hotfix`;
 const CHECKPOINT_DB = `ckpt_${FEATURE_DB}_before`;
 
+/** Whether a frame of the interactive view has a moving line. */
+const isLoading = (frame: string | undefined): boolean => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u.test(frame ?? "");
+
 suite("standalone CLI against a real Postgres", () => {
   let container: StartedPostgreSqlContainer;
   let tmp: string;
@@ -611,7 +614,7 @@ suite("standalone CLI against a real Postgres", () => {
       leave: () => undefined,
       // Actions run in the background; a script waits for each to finish before its next key.
       readKey: async () => {
-        while (frames.at(-1)?.includes("running:")) {
+        while (isLoading(frames.at(-1))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return keys.shift() ?? { name: "q" };
@@ -645,7 +648,7 @@ suite("standalone CLI against a real Postgres", () => {
   it("interactive: ? shows the keys, ctrl+r reads what changed elsewhere, and Esc clears the footer without quitting", async () => {
     const elsewhere = `${NAMING.devDbPrefix}elsewhere`;
     const keys: Key[] = [{ sequence: "?" }, { name: "space", sequence: " " }, { ctrl: true, name: "r" }, { name: "escape" }];
-    const frames: string[] = [];
+    const drawn: string[] = [];
     const terminal: Terminal = {
       color: false,
       columns: () => 120,
@@ -653,7 +656,7 @@ suite("standalone CLI against a real Postgres", () => {
       enter: () => undefined,
       leave: () => undefined,
       readKey: async () => {
-        while (frames.at(-1)?.includes("reloading…")) {
+        while (isLoading(drawn.at(-1))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const next = keys.shift() ?? { name: "q" };
@@ -664,7 +667,7 @@ suite("standalone CLI against a real Postgres", () => {
         return next;
       },
       rows: () => 40,
-      write: (text) => frames.push(text),
+      write: (text) => drawn.push(text),
     };
     clearGitCaches();
 
@@ -678,13 +681,15 @@ suite("standalone CLI against a real Postgres", () => {
       await sql("postgres", `DROP DATABASE IF EXISTS "${elsewhere}"`);
     }
 
+    // However long the reload took, its line is one frame here.
+    const frames = drawn.filter((frame, index) => !isLoading(frame) || !isLoading(drawn[index - 1]));
     expect(frames).toHaveLength(6);
     expect(frames[0]).toContain("[ctrl+r] reload  [?] help  [q] quit");
     expect(frames[1]).toContain("Press any key to go back.");
     expect(frames[1]).not.toContain(HOTFIX_DB);
     expect(frames[2]).not.toContain(elsewhere);
     // Drawn at once: a reload never holds up the keys.
-    expect(frames[3]).toContain("reloading…");
+    expect(frames[3]).toMatch(/. reload {2}· {2}0s/u);
     expect(frames[4]).toContain(elsewhere);
     expect(frames[4]).toContain("reloaded");
     // Esc took the message away and the view is still there: only q ended it.
@@ -718,7 +723,7 @@ suite("standalone CLI against a real Postgres", () => {
       enter: () => undefined,
       leave: () => undefined,
       readKey: async () => {
-        while (frames.at(-1)?.includes("running:")) {
+        while (isLoading(frames.at(-1))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return keys.shift() ?? { name: "q" };
@@ -782,7 +787,7 @@ suite("standalone CLI against a real Postgres", () => {
       enter: () => undefined,
       leave: () => undefined,
       readKey: async () => {
-        while (frames.at(-1)?.includes("running:")) {
+        while (isLoading(frames.at(-1))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return keys.shift() ?? { name: "q" };
@@ -818,7 +823,7 @@ suite("standalone CLI against a real Postgres", () => {
       enter: () => undefined,
       leave: () => undefined,
       readKey: async () => {
-        while (frames.at(-1)?.includes("running:") || !frames.some((frame) => frame.includes("update to 9.0.0"))) {
+        while (isLoading(frames.at(-1)) || !frames.some((frame) => frame.includes("update to 9.0.0"))) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         return keys.shift() ?? { name: "q" };
@@ -970,7 +975,7 @@ suite("standalone CLI against a real Postgres", () => {
     );
     return { errors, frames };
   }
-  const idle = (frame: string): boolean => !frame.includes("running:");
+  const idle = (frame: string): boolean => !isLoading(frame);
 
   it("interactive: refuses a reset once the worktree is on another branch, whose database is not the row's", async () => {
     await sql(HOTFIX_DB, "CREATE TABLE kept (id int)");
@@ -1093,10 +1098,14 @@ suite("standalone CLI against a real Postgres", () => {
           leave: () => undefined,
           readKey: async () => {
             const next = keys.shift() ?? { name: "q" };
-            if (next.name === "early y") {
-              return { name: "y" };
+            if (next.name?.startsWith("early ")) {
+              return { name: next.name.slice("early ".length) };
             }
-            while (/running:|Comparing|reading the row/.test(frames.at(-1) ?? "")) {
+            if (next.name === "pause") {
+              await new Promise((resolve) => setTimeout(resolve, 600));
+              return { name: "resize" };
+            }
+            while (isLoading(frames.at(-1))) {
               await new Promise((resolve) => setTimeout(resolve, 20));
             }
             return next;
@@ -1262,7 +1271,7 @@ suite("standalone CLI against a real Postgres", () => {
       const at = (pattern: RegExp): number => frames.findIndex((frame) => pattern.test(frame));
 
       const steps = [
-        at(/Comparing/),
+        at(/→ compare /),
         at(/❯ coupon +new table/),
         at(/❯ item +same +1 new · 1 changed · 1 only in base/),
         at(/coupons {2}› {2}item\b[^]*❯ 2 +changed +name/),
@@ -1277,13 +1286,13 @@ suite("standalone CLI against a real Postgres", () => {
     }, 60_000);
 
     /** The same context with a database that takes a while to count a table's rows. */
-    const slow = (context: CliContext): CliContext => {
+    const slow = (context: CliContext, ms = 250): CliContext => {
       const { connector } = context.ctx;
       const withClient: typeof connector.withClient = (db, fn) =>
         connector.withClient(db, (client) =>
           fn({
             query: async (text, values) => {
-              await new Promise((resolve) => setTimeout(resolve, text.startsWith("SELECT count(*)") ? 250 : 0));
+              await new Promise((resolve) => setTimeout(resolve, text.startsWith("SELECT count(*)") ? ms : 0));
               return client.query(text, values);
             },
           })
@@ -1291,11 +1300,18 @@ suite("standalone CLI against a real Postgres", () => {
       return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
     };
 
-    const atLastTable = /Comparing [^]*. table 2 of 2: item {2}· {2}0s/u;
+    const atLastTable = /→ compare [^]*. table 2 of 2: item {2}· {2}0s/u;
 
     it("interactive: says which table it is at while it compares", async () => {
       const frames = await pressIn(["enter"], slow);
       expect(frames.some((frame) => atLastTable.test(frame))).toBe(true);
+    }, 60_000);
+
+    it("interactive: draws nothing anymore for a comparison that was cancelled, while Postgres still works on it", async () => {
+      const frames = await pressIn(["enter", "early escape", "pause"], (context) => slow(context, 1000));
+      const cancelled = frames.slice(frames.findLastIndex((frame) => isLoading(frame)) + 1);
+      // For esc, for its end and for the resize that the pause ends with.
+      expect(cancelled).toHaveLength(3);
     }, 60_000);
 
     it("interactive: says why a branch could not be compared", async () => {
