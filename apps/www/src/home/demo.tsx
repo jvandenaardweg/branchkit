@@ -23,22 +23,6 @@ const Output = ({ at, done, children }: { at: number; done?: boolean; children: 
 /** `plays` is how many seconds a moment is shown before the next one starts. */
 const MOMENTS = [
   {
-    title: "Start with a copy",
-    text: "Creates the branch’s database and points your app at it.",
-    plays: 3.6,
-    terminal: (
-      <>
-        <Command>branchkit new</Command>
-        <Output at={1} done>
-          shop_dev_search
-        </Output>
-        <Output at={1.3} done>
-          DATABASE_URL in .env.local
-        </Output>
-      </>
-    ),
-  },
-  {
     title: "Go back when it breaks",
     text: "Save a checkpoint before a migration, and return to it.",
     plays: 6.2,
@@ -71,7 +55,7 @@ const MOMENTS = [
   },
 ];
 
-/** The text on the right picks what the terminal shows. start.ts plays all three once. */
+/** The text on the right picks what the terminal shows. start.ts plays both once. */
 export const Demo = () => (
   <div className="demo" id="demo">
     <div className="cell panel">

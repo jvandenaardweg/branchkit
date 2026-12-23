@@ -81,10 +81,13 @@ function Hero() {
           <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
         </h1>
         <p className="lede">
-          A command-line tool for your local Postgres. Any git worktree can have its own copy of the database, data included.
+          <span>
+            A free, open source <span className="whole">command-line</span> tool for your local Postgres.
+          </span>{" "}
+          <span>Any git worktree can have its own copy of the database, data included.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt">Copy the prompt</CopyButton>
+          <CopyButton kind="prompt">Copy install prompt</CopyButton>
           <CopyButton kind="install" className="line">
             Copy install command
           </CopyButton>
@@ -144,7 +147,7 @@ function Problem() {
 
 function Start() {
   return (
-    <Section id="start" title="Create it and run your app on it.">
+    <Section id="start" title="Give a branch its database. Run your app on it.">
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
           Once per repo. It finds your dev database and makes an idle copy to clone from.
@@ -293,7 +296,7 @@ function Skill() {
         <p>
           <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="prompt">Copy the prompt</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </div>
     </section>
   );
@@ -339,7 +342,7 @@ export function HomePage() {
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt">Copy the prompt</CopyButton>
+        <CopyButton kind="prompt">Copy install prompt</CopyButton>
       </header>
       <main id="main">
         <Hero />
