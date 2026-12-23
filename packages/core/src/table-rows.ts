@@ -53,7 +53,7 @@ async function firstKeys(client: SqlClient, ref: DataDiffTableRef, limit: number
   if (pkColumns.length === 0) {
     return [];
   }
-  const { rows } = await client.query<Record<string, string>>(keysetPageSql(ref, pkColumns, pkColumns, false, limit));
+  const { rows } = await client.query<Record<string, string>>(keysetPageSql(ref, pkColumns, [], false, limit));
   return rows.map((row) => Object.fromEntries(pkColumns.map((column, i) => [column, row[`k${i}`]])));
 }
 
