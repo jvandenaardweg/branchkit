@@ -61,25 +61,10 @@ export function Gone({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-/** It starts somewhere else: `from` there, and in another size around its middle at x, y. */
-export function Move({
-  at,
-  from: [dx, dy],
-  scale = 1,
-  x = 0,
-  y = 0,
-  children,
-}: {
-  at: number;
-  from: [number, number];
-  scale?: number;
-  x?: number;
-  y?: number;
-  children: ReactNode;
-}) {
-  const start = { "--from": `translate(${dx}px, ${dy}px) scale(${scale})`, "--stroke": 1.5 / scale, transformOrigin: `${x}px ${y}px` };
+/** It starts somewhere else, that far to the right and down. */
+export function Move({ at, from: [x, y], children }: { at: number; from: [number, number]; children: ReactNode }) {
   return (
-    <g className="move" style={{ ...time(at), ...start } as CSSProperties}>
+    <g className="move" style={{ ...time(at), "--from": `translate(${x}px, ${y}px)` } as CSSProperties}>
       {children}
     </g>
   );
@@ -377,10 +362,10 @@ interface Place {
 }
 
 /** A window with nothing in it, with its middle at x, y. */
-export function Window({ x, y, width, height, ink = "q", children }: Place & { ink?: Ink; children?: ReactNode }) {
+export function Window({ x, y, width, height, at, children }: Place & { at?: number; children?: ReactNode }) {
   const [left, top] = [x - width / 2, y - height / 2];
   return (
-    <g className={`${ink} app`}>
+    <g className={names("q app", lit(at))} style={time(at)}>
       <rect className="tile" x={left} y={top} width={width} height={height} rx={8} />
       <path d={`M${left} ${top + 24}h${width}`} />
       {[13, 23, 33].map((dx) => (
@@ -391,11 +376,11 @@ export function Window({ x, y, width, height, ink = "q", children }: Place & { i
   );
 }
 
-/** The app of a branch. What is in the window stays dim until `at`, when it has a database. */
+/** The app of a branch. It stays dim until `at`, when it has a database. */
 export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APPS; at?: number }) {
   const { x, y, width, height } = place;
   return (
-    <Window {...place}>
+    <Window {...place} at={at}>
       <g className={names(at !== undefined && "wake")} style={time(at)}>
         {APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}
       </g>

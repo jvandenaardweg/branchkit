@@ -9,6 +9,7 @@
   --line: #2a2a28;
   --edge: #3a3a37;
   --wire: #5a5953;          /* quiet lines in the pictures */
+  --wait: #403f3b;          /* the same lines, before they get their color */
   --green: #007d48;         /* solid: the solution and the install block */
   --leaf: #2fbf7d;          /* lines: what belongs to a branch */
   --coral: #ef6a5a;         /* what breaks, is missing or was removed */
@@ -90,7 +91,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .steps .card { background: var(--panel); } .steps .card .pic { border: 0; }
 .steps .card > div { padding: 14px 44px 48px; }
 .steps .card h3 { font-size: 27px; line-height: 1.25; letter-spacing: -.024em; } .steps .card p { margin-top: 12px; font-size: 17.5px; line-height: 1.55; }
-.own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; }
+.own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; --wait: #46a47b; }
 
 /* ---------- One-line rows ---------- */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 14px 40px; min-height: 88px; margin-top: -1px; padding: 18px 30px; color: var(--quiet); }
@@ -142,12 +143,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
 .q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
-.dash { stroke-dasharray: 5 7; opacity: .75; }
+.dash { stroke-dasharray: 5 7; opacity: .55; }
 .tile, .dot { fill: var(--panel); }
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
-.speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
+.speck { fill: currentColor; stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. No letter-spacing here: with it, Safari puts
    the outline of each letter over the letter before it. */
 .pic text { font: var(--text, 14px) var(--mono); fill: currentColor; stroke: var(--panel); stroke-width: 9; paint-order: stroke; }
@@ -180,12 +181,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (prefers-reduced-motion: no-preference) {
   /* Before it plays, a picture is complete, in gray. */
   .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
-  .plays .pic:not(.in) .lit { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .35; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
-  .plays .pic:not(.in) .move { transform: var(--from); stroke-width: var(--stroke); } .plays .pic:not(.in) .gone { opacity: 1; }
+  .plays .pic:not(.in) :is(.lit:not(text), .q:not(.dash)) { color: var(--wait); } .plays .pic:not(.in) text.lit { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .5; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
+  .plays .pic:not(.in) .move { transform: var(--from); } .plays .pic:not(.in) .gone { opacity: 1; }
   .pic.in :is(.d, .f, .lit, .wake, .move, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .pic.in .q:not(.dash, .lit) { animation: lit .45s var(--o, 0s) both; }   /* what stays gray gets a little lighter when its picture starts */
   .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
   .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
-  .pic.in .lit { animation-name: lit; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
+  .pic.in .lit { animation-name: lit; } .pic.in text.lit { animation-name: lit-text; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
   .pic.in .move { animation-name: move; animation-duration: .7s; animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
   @media (scripting: enabled) { .pic.in.waits * { animation-play-state: paused !important; } }
   .term.in li { animation: row .4s calc(.3s + var(--i, 0) * .25s) both; }
@@ -207,10 +209,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes edge { from { scale: 1 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes gone { from { opacity: 1; } }
-@keyframes wake { from { opacity: .35; } }
+@keyframes wake { from { opacity: .5; } }
 @keyframes row { from { opacity: .35; filter: grayscale(1); } }
-@keyframes lit { from { color: var(--wire); } }
-@keyframes move { from { transform: var(--from); stroke-width: var(--stroke); } }
+@keyframes lit { from { color: var(--wait); } }
+@keyframes lit-text { from { color: var(--wire); } }
+@keyframes move { from { transform: var(--from); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
 .answered .card:first-child { --o: -1.2s; }

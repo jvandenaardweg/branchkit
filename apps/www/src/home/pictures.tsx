@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import {
   Appear,
@@ -265,7 +265,7 @@ export function CheckPicture() {
       <AppWindow app="checkout" x={98} y={118} width={144} height={116} />
       <DatabaseTile x={330} y={60} size={72} ink="g" at={0.7} />
       <DatabaseTile x={330} y={176} size={72} ink="q" />
-      <Dot x={170} y={118} ink="g" />
+      <Dot x={170} y={118} ink="g" at={0.2} />
       <Dot x={294} y={60} ink="g" at={0.7} />
       <Appear at={1.1}>
         <circle className="patch" cx={232} cy={89} r={17} />
@@ -351,37 +351,30 @@ export function DiffPicture() {
   );
 }
 
-/** The dev database moves on to a backup, and the branch's database takes its place. */
+/** The dev database is kept as a backup, and then the branch's copy becomes the dev database. White is the old data, green the branch's. */
 export function PromotePicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M0 112H38M374 112H412M206 0V60M256 112H310" />
-      <Wire d="M102 112H156" ink="g" at={1} takes={0.4} />
-      {[70, 342].map((x) => (
-        <g key={x}>
-          <Tile x={x} y={112} size={64} ink="q" dashed />
-          <Database x={x} y={112} width={32} ink="q" dashed />
-        </g>
-      ))}
-      <rect className="q tile dash" x={156} y={62} width={100} height={100} rx={16} />
-      <Move at={0.3} from={[-136, 0]} scale={100 / 64} x={342} y={112}>
-        <DatabaseTile x={342} y={112} size={64} ink="q" />
-      </Move>
-      <Dot x={156} y={112} ink="q" />
-      <Move at={0.9} from={[-136, 0]} scale={64 / 100} x={206} y={112}>
-        <DatabaseTile x={206} y={112} size={100} ink="g" />
-      </Move>
-      <Appear at={1.4}>
-        <Dot x={102} y={112} ink="g" />
-        <Dot x={156} y={112} ink="g" />
-      </Appear>
-      <Label x={70} y={186}>
+      <Dash d="M0 112H34M378 112H412M206 0V76M206 184V250" />
+      <Wire d="M242 112H306" ink="w" at={0.3} takes={0.3} />
+      <Wire d="M106 112H170" ink="g" at={1.2} takes={0.3} />
+      <DatabaseTile x={70} y={112} size={72} ink="g" />
+      {/* white until the branch's copy gets here, not gray */}
+      <g style={{ "--wait": "var(--ink)" } as CSSProperties}>
+        <DatabaseTile x={206} y={112} size={72} ink="g" at={1.5} />
+        <Dot x={170} y={112} ink="g" at={1.5} />
+      </g>
+      <DatabaseTile x={342} y={112} size={72} ink="w" at={0.6} />
+      <Dot x={106} y={112} ink="g" />
+      <Dot x={242} y={112} ink="w" />
+      <Dot x={306} y={112} ink="w" at={0.6} />
+      <Label x={70} y={172}>
         checkout
       </Label>
-      <Label x={206} y={186} ink="w">
+      <Label x={206} y={172} ink="w">
         dev database
       </Label>
-      <Label x={342} y={186} at={0.8}>
+      <Label x={342} y={172} at={0.7}>
         backup
       </Label>
     </Picture>
@@ -476,10 +469,11 @@ export const SideBySidePicture = () => (
 /** The end of a line: a check mark or a cross, once the line is there. */
 const End = ({ y, ink, at }: { y: number; ink: "g" | "r"; at: number }) => (
   <>
-    <circle className="q tile" cx={346} cy={y} r={16} />
+    <Lit at={at} ink={ink}>
+      <circle className="tile" cx={346} cy={y} r={16} />
+    </Lit>
     <Appear at={at}>
       <g className={ink}>
-        <circle className="tile" cx={346} cy={y} r={16} />
         <path d={ink === "g" ? `M339 ${y + 0.5}l5 5 9-10` : `M340 ${y - 6}l12 12M352 ${y - 6}l-12 12`} />
       </g>
     </Appear>
