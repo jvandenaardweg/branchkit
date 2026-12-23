@@ -22,7 +22,7 @@ function startHeader({ signal }: Stage) {
   });
 }
 
-/** A picture plays once, when about half of it is in view. home.css has the motion. */
+/** A picture plays once, when it reaches the middle of the screen, however tall it is. home.css has the motion. */
 function startPictures({ reduced, signal }: Stage) {
   if (reduced) {
     return;
@@ -36,7 +36,7 @@ function startPictures({ reduced, signal }: Stage) {
         }
       }
     },
-    { threshold: 0.45 }
+    { rootMargin: "-20% 0px -30%" }
   );
   document.documentElement.classList.add("plays");
   for (const picture of $$(".pic:not(.now)")) {

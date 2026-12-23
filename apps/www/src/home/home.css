@@ -116,7 +116,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.pic.narrow { display: none; }
+.pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
 .q { stroke: var(--wire); } .w { stroke: var(--ink); } .g { stroke: var(--leaf); } .r { stroke: var(--coral); } .a { stroke: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .75; }
 .tile, .dot { fill: var(--back, var(--panel)); }
@@ -138,7 +138,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   #question .wide text:not(.big) { font-size: 19px; } #question .wide .big { font-size: 22px; }
 }
 @media (min-width: 1000px) { .repeats { display: none; } }
-@media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; max-width: 480px; margin: 0 auto; } }
+@media (max-width: 900px) { #question .wide { display: none; } #question .narrow { display: block; } }
 @media (max-width: 760px) { .panel .wide { display: none; } .panel .narrow { display: block; } }
 
 /* The agents take turns, see start.ts. */
