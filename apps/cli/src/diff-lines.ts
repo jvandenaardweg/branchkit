@@ -31,11 +31,12 @@ const widest = (texts: string[]): number => texts.reduce((width, text) => Math.m
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
 
 /** Text from a database on one line: a value, a name or a default must not move the cursor or colour the terminal. */
-const escaped = (text: string): string =>
+export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** `value` as a shell takes it. */
-const quoted = (value: string): string => (/^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`);
+export const quoted = (value: string): string =>
+  /^[\w.:@%+=/-]+$/.test(value) ? value : `'${escaped(value).replaceAll("'", String.raw`'\''`)}'`;
 
 /** The command that shows a table, or the row with these key values; `option` goes first, as nothing after a `--` is one. */
 export const diffCommand = (name: string, key: string[] = [], option?: "--json"): string =>
@@ -56,12 +57,12 @@ export interface Block {
 }
 
 /** `rows` in columns under `titles`; an item each. */
-function columnsBlock(titles: string[], rows: string[][], paint: Paint): Block {
+export function columnsBlock(titles: string[], rows: string[][], paint: Paint): Block {
   const [head, ...lines] = table([titles.map((title) => paint("dim", title)), ...rows]).split("\n");
   return { items: lines.map((line) => [`  ${line}`]), titles: `  ${head}` };
 }
 
-const flat = ({ items, titles }: Block): string[] => [titles, ...items.flat()];
+export const flat = ({ items, titles }: Block): string[] => [titles, ...items.flat()];
 
 // ---------------------------------------------------------------------------
 // Which tables differ

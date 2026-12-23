@@ -12,11 +12,12 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { Globals, Io } from "./commands";
 import type { InitOptions } from "./init";
+import type { MergeOptions } from "./merge";
 import { VERSION } from "./version";
 
 type Commands = typeof import("./commands");
 
-/** The command `run` started ended with this code; it has said why itself. */
+/** What a command printed says why it ends with this code. */
 class CommandExitError extends Error {
   readonly code: number;
 
@@ -198,6 +199,25 @@ export function buildProgram(io: Io): Command {
     .command("tree")
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
     .action(run((cmds, globals) => cmds.runTree(globals, io)));
+
+  const collect = (value: string, all: string[] = []): string[] => [...all, value];
+  program
+    .command("merge [name]")
+    .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")
+    .helpGroup("Everyday:")
+    .option("--take <side>", "who wins a conflict, base or branch: for everything, or as orders=base or orders:1=branch", collect)
+    .option("--dry-run", "only show what it would do")
+    .option("--undo", "take the last merge into this checkout's database back")
+    .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
+    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. orders.customer=customers", collect)
+    .action(
+      run<[string | undefined, MergeOptions]>(async (_cmds, globals, name, opts) => {
+        const code = await (await import("./merge")).runMerge(globals, io, name, opts);
+        if (code !== 0) {
+          throw new CommandExitError(code);
+        }
+      })
+    );
 
   program
     .commandsGroup("Destructive:")

@@ -1,0 +1,360 @@
+/**
+ * `branchkit merge` — bring over what one side of a branch changed since it began: the changes of a branch into the
+ * base, or those of the base into a branch. The merge itself is @branchkit/node's; this module works out which
+ * databases are meant and what `--take` settles, asks, and prints.
+ */
+import { homedir } from "node:os";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { privateStart, readDbMetas, withBranchLock } from "@branchkit/core/worktree-ops";
+import { defaultBranchRef, getBranchForPath } from "@branchkit/node/git";
+import type { Conflict, Take } from "@branchkit/node/merge/classify";
+import type { LooseId } from "@branchkit/node/merge/loose-ids";
+import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
+import { migrateStart } from "@branchkit/node/merge/start-schema";
+import type { MergeSide } from "@branchkit/node/merge/state";
+import { undoMerge } from "@branchkit/node/merge/undo";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
+
+import { confirmed, findBranchDb, type Globals, hasOwnDb, type Io, noOwnDb, print, progress, resolveOwnDb } from "./commands";
+import { type CliContext, withContext } from "./context";
+import { compareMigrations } from "./diff";
+import { quoted } from "./diff-lines";
+import { changedTables, mergeLines, type MergeResult, type TakeSide } from "./merge-lines";
+import { type MergeSettings, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
+import { painter } from "./text-width";
+import { formatAge, plural, tilde } from "./tree";
+
+export interface MergeOptions {
+  dryRun?: boolean;
+  ref?: string[];
+  skip?: string[];
+  take?: string[];
+  undo?: boolean;
+}
+
+/** What `--take` says: which side wins everywhere, in a table (`orders`) or in a row (`orders:1`). The closest one counts. */
+export interface Choices {
+  all: TakeSide | null;
+  named: Map<string, TakeSide>;
+}
+
+const isSide = (text: string): text is TakeSide => text === "base" || text === "branch";
+
+export function parseTake(typed: string[]): Choices {
+  const choices: Choices = { all: null, named: new Map() };
+  // A key can hold a comma or a `=`, so only what a side ends counts as the end of one.
+  for (const one of typed.flatMap((text) => text.split(/(?<=(?:^|[=,])(?:base|branch)),/))) {
+    const at = one.lastIndexOf("=");
+    const side = one.slice(at + 1);
+    if (!isSide(side) || at === 0) {
+      throw new RefusalError(
+        `--take ${quoted(one)} does not say which side wins: give base or branch, for everything or as <table>=<side> or <table>:<key>=<side>`
+      );
+    }
+    if (at === -1) {
+      choices.all = side;
+    } else {
+      choices.named.set(one.slice(0, at), side);
+    }
+  }
+  return choices;
+}
+
+export function parseRefs(typed: string[]): Record<string, string> {
+  return Object.fromEntries(
+    typed
+      .flatMap((text) => text.split(","))
+      .map((one) => {
+        const [column, table, ...rest] = one.split("=");
+        if (!(column.includes(".") && table) || rest.length > 0) {
+          throw new RefusalError(`--ref ${quoted(one)} does not say what points where: give <table>.<column>=<table>`);
+        }
+        return [column, table];
+      })
+  );
+}
+
+/** What a conflict's row is called in `--take`. */
+const takeName = ({ key, table }: Pick<Conflict, "key" | "table">): string => `${table}:${key.join("/")}`;
+
+/** The databases of one merge. */
+interface Place {
+  branchDb: string;
+  /** The branch's worktree; null when that is gone. */
+  branchPath: string | null;
+  from: MergeSide;
+}
+
+const names = (branches: string[]): string =>
+  branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
+
+/** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
+async function resolvePlace(context: CliContext, name: string | undefined): Promise<Place> {
+  const { isPrimaryCheckout, mainWorktreeRoot, naming, worktreePath } = context;
+  const { baseDbName } = naming;
+  const [mainBranch, defaultBranch] = await Promise.all([getBranchForPath(mainWorktreeRoot), defaultBranchRef(mainWorktreeRoot)]);
+  const isBase = name !== undefined && [baseDbName, mainBranch, defaultBranch?.replace(/^origin\//, "")].includes(name);
+  const intoBase = (branch: string): string => `\`branchkit merge ${quoted(branch)} --worktree ${quoted(mainWorktreeRoot)}\``;
+
+  if (isPrimaryCheckout) {
+    if (name === undefined) {
+      const { branches } = await findBranchDb(context, baseDbName);
+      throw new RefusalError(`say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\`\n${names(branches)}`);
+    }
+    const { branches, dbName, exists, path } = await findBranchDb(context, name);
+    if (exists) {
+      return { branchDb: dbName, branchPath: path, from: "branch" };
+    }
+    throw new RefusalError(
+      isBase
+        ? `this checkout works on ${baseDbName} itself. To bring its changes into a branch, run \`branchkit merge ${quoted(name)}\` in that branch's worktree`
+        : `branch "${name}" has no database to merge (${dbName} does not exist)\n${names(branches)}`
+    );
+  }
+
+  const { dbName: own } = await resolveOwnDb(context);
+  if (!(await hasOwnDb({ ...context, dbName: own }))) {
+    throw noOwnDb("merge");
+  }
+  if (isBase) {
+    return { branchDb: own, branchPath: worktreePath, from: "base" };
+  }
+  const branch = (await readWorktreeIdentity(worktreePath)).branch ?? own;
+  const fromBase = `\`branchkit merge ${quoted(mainBranch ?? baseDbName)}\``;
+  if (name === undefined) {
+    throw new RefusalError(
+      `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${intoBase(branch)}`
+    );
+  }
+  if (name === branch || name === own) {
+    throw new RefusalError(
+      `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${intoBase(branch)}`
+    );
+  }
+  const { dbName, exists } = await findBranchDb(context, name, own);
+  if (!exists) {
+    throw new RefusalError(
+      `branch "${name}" has no database to merge (${dbName} does not exist)\nHere, ${fromBase} brings in the changes of ${baseDbName}`
+    );
+  }
+  throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${intoBase(name)}, then ${fromBase} here`);
+}
+
+/** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
+async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
+  const { ctx, mainWorktreeRoot, naming } = context;
+  const migrations = await compareMigrations(context, branchDb, journals);
+  const run = ctx.migrations.migrateCommand === null ? "run them" : `run \`${ctx.migrations.migrateCommand}\``;
+  const lines = [
+    ...(migrations?.onlyInBranch.length
+      ? [
+          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${migrations.onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainWorktreeRoot}, then merge the data`,
+        ]
+      : []),
+    ...(migrations?.onlyInBase.length
+      ? [
+          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${migrations.onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
+        ]
+      : []),
+  ];
+  if (lines.length > 0) {
+    throw new RefusalError(lines.join("\n"));
+  }
+}
+
+function looseText({ column, example, of, rows, table }: LooseId, into: string): string {
+  const isNumber = /^-?\d+$/.test(example);
+  const said = `${table}.${column} seems to hold the id of a row of ${of} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
+  return isNumber ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${of}`)}` : said;
+}
+
+/** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
+function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merged: boolean): MergeResult {
+  const [source, target]: TakeSide[] = from === "branch" ? ["branch", "base"] : ["base", "branch"];
+  const into = target === "base" ? base : branchDb;
+  return {
+    conflicts: plan.conflicts.map((conflict) => ({
+      because: conflict.because,
+      choices: conflict.oneSided ? [target] : ["base", "branch"],
+      key: conflict.key,
+      kind: conflict.kind,
+      table: conflict.table,
+      take: takeName(conflict),
+      taken: conflict.taken && (conflict.taken === "source" ? source : target),
+      values: conflict.values.map((value) => ({
+        base: from === "base" ? value.source : value.target,
+        branch: from === "branch" ? value.source : value.target,
+        column: value.column,
+        start: value.start,
+      })),
+    })),
+    from: source === "base" ? base : branchDb,
+    heldBack: plan.held,
+    into,
+    merged,
+    stayed: plan.stayed,
+    tables: plan.tables,
+    warnings: [...plan.warnings, ...plan.loose.map((loose) => looseText(loose, into))],
+  };
+}
+
+/** Refuses a `--take` for a table or a row without a conflict, and one that a row can't be given. */
+function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult): void {
+  for (const [name, side] of named) {
+    const meant = conflicts.filter(({ table, take }) => take === name || table === name);
+    if (meant.length === 0) {
+      throw new RefusalError(
+        `there is no conflict in ${name}, so --take ${quoted(`${name}=${side}`)} settles nothing. Nothing was changed`
+      );
+    }
+    if (meant.some(({ choices, take }) => take === name && !choices.includes(side))) {
+      const other = side === "base" ? "branch" : "base";
+      throw new RefusalError(
+        `${name} can't be taken from the ${side}: that would break a rule of the tables. --take ${quoted(`${name}=${other}`)} leaves the row as it is there`
+      );
+    }
+  }
+}
+
+const shownSettings = (path: string, { isPrimaryCheckout, mainWorktreeRoot }: CliContext): string =>
+  tilde(shownSettingsPath(path, mainWorktreeRoot, isPrimaryCheckout), homedir());
+
+/** Remembers `refs` and `skip` in the saved setup, and says so. */
+async function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): Promise<void> {
+  if (Object.keys(refs).length + skip.length === 0) {
+    return;
+  }
+  const path = await settingsPath(context.mainWorktreeRoot);
+  const saved = readSettings(path);
+  if (saved === null) {
+    io.err("note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it");
+    return;
+  }
+  const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
+  writeSettings(path, { ...saved, merge });
+  io.err(`note: --skip and --ref are remembered in ${shownSettings(path, context)}`);
+}
+
+/** What earlier merges remembered. It is said every time: nobody typed it now. */
+async function recall(context: CliContext, io: Io): Promise<MergeSettings | undefined> {
+  const path = await settingsPath(context.mainWorktreeRoot);
+  const merge = readSettings(path)?.merge;
+  const flags = [
+    ...(merge?.skip ?? []).map((table) => `--skip ${quoted(table)}`),
+    ...Object.entries(merge?.refs ?? {}).map(([column, table]) => `--ref ${quoted(`${column}=${table}`)}`),
+  ];
+  if (flags.length > 0) {
+    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(path, context)}`);
+  }
+  return merge;
+}
+
+/** `merge <name>`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. */
+export function runMerge(globals: Globals, io: Io, name: string | undefined, opts: MergeOptions): Promise<number> {
+  const { ref = [], skip: skipped = [], take: takes = [] } = opts;
+  const choices = parseTake(takes);
+  const [refs, skip] = [parseRefs(ref), skipped.flatMap((text) => text.split(","))];
+  return withContext(globals, progress(io), async (context) => {
+    if (opts.undo) {
+      await undo(globals, io, context, name);
+      return 0;
+    }
+    const { ctx, mainWorktreeRoot, naming } = context;
+    const base = naming.baseDbName;
+    const place = await resolvePlace(context, name);
+    const { branchDb: branch, branchPath, from } = place;
+    const connectionString = context.connectionStringForDb(base);
+    const dirs = branchPath === null ? [mainWorktreeRoot] : [branchPath, mainWorktreeRoot];
+    await assertSameMigrations(context, place, dirs);
+
+    const source: TakeSide = from;
+    const take: Take = (conflict) => {
+      const side = choices.named.get(takeName(conflict)) ?? choices.named.get(conflict.table) ?? choices.all;
+      return side && (side === source ? "source" : "target");
+    };
+    const show = (title: string, result: MergeResult): void =>
+      print(globals, io, { ...result }, mergeLines(title, result, from === "branch", io.color).join("\n"));
+
+    return withBranchLock(ctx, branch, async () => {
+      const { connector, migrations: adapter, onEvent } = ctx;
+      const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, await privateStart(ctx, branch), {
+        base,
+        branch,
+      });
+      io.err(`→ find what changed in ${source === "base" ? base : branch}`);
+      const remembered = await recall(context, io);
+      return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
+        const plan = await merge.plan(take);
+        const planned = resultOf(plan, place, base, false);
+        const { from: fromDb, into, tables } = planned;
+        const title = painter(io.color)("bold", `${fromDb} into ${into}`);
+        const isOpen = planned.conflicts.some(({ taken }) => taken === null);
+        const nothing = ({ heldBack, stayed }: MergeResult): string =>
+          `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
+        assertChoicesFit(choices, planned);
+        if (opts.dryRun) {
+          show(tables.length === 0 && !isOpen ? nothing(planned) : `${title}, if you merged it now`, planned);
+          return 0;
+        }
+        await remember(context, { refs, skip }, io);
+        if (isOpen) {
+          show(`${title}: nothing is merged yet`, planned);
+          return 2;
+        }
+        if (tables.length > 0 && !globals.yes) {
+          for (const line of mergeLines(title, planned, from === "branch", io.color)) {
+            io.err(line);
+          }
+          if (!(await confirmed(globals, io, `This writes these changes to ${into}. \`branchkit merge --undo\` takes them back.`))) {
+            return 0;
+          }
+        }
+        if (tables.length > 0) {
+          io.err(`→ write to ${into}`);
+        }
+        const { merged, ...written } = await merge.write(take, plan);
+        const result = resultOf(written, place, base, merged);
+        if (!merged) {
+          show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
+          return 2;
+        }
+        show(result.tables.length === 0 ? nothing(result) : `merged ${fromDb} into ${into}`, result);
+        return 0;
+      });
+    });
+  });
+}
+
+/** `merge --undo` — take the last merge into this checkout's database out of it again. */
+async function undo(globals: Globals, io: Io, context: CliContext, name: string | undefined): Promise<void> {
+  if (name !== undefined) {
+    throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
+  }
+  const { ctx, isPrimaryCheckout, naming } = context;
+  const into = isPrimaryCheckout ? naming.baseDbName : (await resolveOwnDb(context)).dbName;
+  const metas = await readDbMetas(ctx.connector, [into]);
+  const { mergedAt, mergedFrom } = metas.get(into) ?? {};
+  if (mergedAt === undefined || mergedFrom === undefined) {
+    throw new RefusalError(`there is no merge into ${into} to undo`);
+  }
+  const branch = isPrimaryCheckout ? mergedFrom : into;
+  if (!(await hasOwnDb({ ...context, dbName: branch }))) {
+    throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`);
+  }
+  if (
+    !(await confirmed(
+      globals,
+      io,
+      `This takes what was merged from ${mergedFrom} ${formatAge(mergedAt, Date.now())} out of ${into} again.`
+    ))
+  ) {
+    return;
+  }
+  const tables = await withBranchLock(ctx, branch, async () => {
+    const { dbName: start } = await privateStart(ctx, branch);
+    return undoMerge({ branch, connectionString: context.connectionStringForDb(naming.baseDbName), mergedAt, start, target: into });
+  });
+  const human = [`took the merge of ${mergedFrom} out of ${into}`, "", ...changedTables(tables, painter(io.color))];
+  print(globals, io, { from: mergedFrom, into, tables, undone: true }, human.join("\n"));
+}

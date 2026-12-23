@@ -26,7 +26,8 @@ export interface BranchDiff extends SchemaComparison {
   data: DataDiff;
 }
 
-async function compareMigrations(context: CliContext, name: string, journals: string[]): Promise<SchemaComparison["migrations"]> {
+/** `journals`: the checkouts to read migration names from. */
+export async function compareMigrations(context: CliContext, name: string, journals: string[]): Promise<SchemaComparison["migrations"]> {
   const { connector, migrations } = context.ctx;
   if (!migrations.guardsPromote) {
     return null;

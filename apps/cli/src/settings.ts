@@ -11,10 +11,18 @@ import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injec
 import { connectionStringSchema, injectionSchema } from "@branchkit/core/project-schema";
 import { gitCommonDir } from "@branchkit/node/git";
 
+export interface MergeSettings {
+  /** `orders.customer`: `customers`. */
+  refs: Record<string, string>;
+  skip: string[];
+}
+
 export interface CliSettings {
   /** Set when setup was run with --allow-remote for this very connection string. */
   allowRemote?: boolean;
   injection: InjectionSettings;
+  /** What `merge` was told once: tables to leave alone, and columns that point at a table without a foreign key. */
+  merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;
   /** The base database's connection string. */
@@ -42,6 +50,14 @@ export async function settingsPath(repoDir: string): Promise<string> {
   return join(commonDir, SETTINGS_FILENAME);
 }
 
+const isText = (value: unknown): value is string => typeof value === "string";
+
+function mergeSettings(saved: Partial<MergeSettings> | undefined): MergeSettings | undefined {
+  const refs = Object.entries(saved?.refs ?? {}).filter(([, table]) => isText(table));
+  const skip = Array.isArray(saved?.skip) ? saved.skip.filter(isText) : [];
+  return refs.length + skip.length > 0 ? { refs: Object.fromEntries(refs), skip } : undefined;
+}
+
 /** The saved settings, or null when setup never ran. A file that no longer validates is refused, never half-used. */
 export function readSettings(path: string): CliSettings | null {
   if (!existsSync(path)) {
@@ -67,6 +83,7 @@ export function readSettings(path: string): CliSettings | null {
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
     injection: injection.data,
+    merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
     url: url.data,
   };
