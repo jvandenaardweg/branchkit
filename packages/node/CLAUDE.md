@@ -61,6 +61,8 @@ runtime dependency; this package is where pg-composing infra lives.
   `branch.<name>.branchkitdb` is the exception: a branch in the primary checkout has no other link to its database.
 - `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
   folder is gone, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
+- `left-over.ts` — `leftOverDbs`, which databases no worktree uses and why one may still be in use: what the CLI, the app
+  and `branchkit-desktop` all go by before they call a database an orphan or sweep it.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
   (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,

@@ -1,16 +1,17 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import type { LocalBranches } from "@branchkit/core/branch-id";
 import { type MigrationDiffCounts, sumCounts } from "@branchkit/core/migration-sql";
+import type { Doubt } from "@branchkit/core/orphans";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import { assignWorktreeDbs } from "@branchkit/core/worktree-link";
+import { assignWorktreeDbs, type DbWithMeta } from "@branchkit/core/worktree-link";
 import { assessMigrationStatus, basePendingMigrations, mainCheckoutDrift, missingFrom } from "@branchkit/core/worktree-migrations";
 import {
   devDbNameForBranch,
-  findOrphanDbNames,
   findSlugCollisions,
   isBackupDbName,
+  isWorktreeCloneDbName,
   type NamingConfig,
   parseBackupTimestamp,
 } from "@branchkit/core/worktree-naming";
@@ -28,6 +29,7 @@ import type {
   SnapshotDataFreshness,
   SnapshotDrift,
   TopologyGraph,
+  UnclaimedNode,
   WorktreeNode,
 } from "../shared/domain";
 import { cachedMigrationScan } from "./migration-scan-cache";
@@ -43,6 +45,8 @@ export interface TopologyDeps {
   getLastFetchAt(repoDir: string): Promise<number | null>;
   getWorktreeGitInfo(worktreePath: string, baseRef: string | null): Promise<WorktreeGitInfo>;
   listDatabases(): Promise<CatalogDb[]>;
+  /** Which of `dbs` no worktree uses: null for one that is left over for certain, else why that can't be said. */
+  leftOver(dbs: DbWithMeta[]): Promise<ReadonlyMap<string, Doubt | null>>;
   /** List directory entries on a git ref (for reading migrations from the default branch without checkout). */
   listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]>;
   /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
@@ -158,7 +162,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const dbByWorktreePath = new Map(
     [...assignWorktreeDbs(listed, metas, deps.naming, localBranches)].map(([dbName, wt]) => [wt.path, dbName])
   );
-  const liveTokens = new Set(listed.flatMap((wt) => (wt.token === null ? [] : [wt.token])));
 
   const baseDb = byName.get(baseDbName);
   const snapshotDb = byName.get(snapshotDbName);
@@ -243,25 +246,31 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     }))
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
-  // Orphans: dev-prefixed databases no live worktree claims. "Claimed" spans ALL
-  // worktrees (main included — the primary checkout can sit on a feature branch);
-  // detached-HEAD worktrees have no branch and claim nothing.
-  const claimedBranches = worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : []));
-  const orphans: OrphanNode[] = findOrphanDbNames(
-    databases.map((db) => db.name),
-    claimedBranches,
-    deps.naming,
-    { liveTokens, localBranches, metas: metas.map((db) => [db.name, db.meta] as const) }
-  ).map((name) => {
-    const db = byName.get(name) as CatalogDb;
-    return {
-      connectionString: deps.connectionStringForDb(name),
+  // Judged only when there is something to judge: this runs on every poll.
+  const used = new Set(dbByWorktreePath.values());
+  const isUnused = databases.some((db) => isWorktreeCloneDbName(db.name, deps.naming) && !used.has(db.name));
+  const leftOver = isUnused ? await deps.leftOver(metas) : new Map<string, Doubt | null>();
+  const orphans: OrphanNode[] = [];
+  const unclaimed: UnclaimedNode[] = [];
+  for (const db of databases) {
+    const doubt = leftOver.get(db.name);
+    // `unknown` says nothing about this database, which a worktree here may well use.
+    if (doubt === undefined || doubt?.reason === "unknown" || used.has(db.name)) {
+      continue;
+    }
+    const node: OrphanNode = {
+      connectionString: deps.connectionStringForDb(db.name),
       connections: db.connections,
       meta: parseDbMeta(db.comment),
-      name,
+      name: db.name,
       sizeLabel: formatSize(db.sizeBytes),
     };
-  });
+    if (doubt === null) {
+      orphans.push(node);
+    } else {
+      unclaimed.push({ ...node, doubt: doubt.message });
+    }
+  }
 
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
@@ -316,5 +325,6 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     worktrees: worktreeNodes,
     reachable,
     error,
+    unclaimed,
   };
 }

@@ -16,6 +16,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { fetchOrigin, type FetchOriginResult, getBranchForPath } from "@branchkit/node/git";
+import { leftOverDbs } from "@branchkit/node/left-over";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
@@ -44,6 +45,8 @@ export interface CommandDeps {
   getBranchForPath(worktreePath: string): Promise<string | null>;
   /** Raw `git <args>` returning stdout (worktree add / porcelain list). */
   git(args: string[]): Promise<string>;
+  /** Which databases no worktree uses: null for one that is left over for certain, else why that can't be said. */
+  leftOver: typeof leftOverDbs;
   /**
    * The worktree's link identity (writing its token when it has none — the primary
    * checkout gets none) and the tokens of the repo's live worktrees.
@@ -83,6 +86,7 @@ export const DEFAULT_DEPS: CommandDeps = {
   getBranchForPath,
   git: async (args) => (await execFileAsync("git", args)).stdout,
   isInteractive: () => Boolean(process.stdin.isTTY),
+  leftOver: leftOverDbs,
   linkState: worktreeLinkState,
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,

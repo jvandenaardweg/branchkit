@@ -4,7 +4,7 @@
  * with a `parent`, {@link renderTree} draws them. All I/O stays in commands.ts.
  */
 import { branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
-import type { SkipReason } from "@branchkit/core/orphans";
+import type { Doubt } from "@branchkit/core/orphans";
 import {
   type MigrationStatus,
   migrationPillLabel,
@@ -34,12 +34,6 @@ export const worktreeRowName = (path: string): string => `worktree:${path}`;
 
 /** What a row is called on screen: a checkpoint's label, a worktree's branch, else the database's name. */
 export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? (db.branch ?? "(detached)") : db.name);
-
-/** Why nobody can say that a database is left over, though no worktree here uses it; `unknown`: git can't list the worktrees. */
-export interface Doubt {
-  message: string;
-  reason: SkipReason | "unknown";
-}
 
 export interface TreeDb {
   /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { runBackup, runBackupDrop, runBackupList, runBackupRestore, runOrphans, runRefresh, runSweep } from "./commands-server";
 import { collectPrint, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
-/** Two live worktrees: main on main, /wt on feature/foo. */
-const PORCELAIN = "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\n";
+const THEIRS = { message: "made for a worktree of another clone: /theirs", reason: "clone" } as const;
+const LEFT_OVER = { app_wt_gone: null, app_wt_pinned: null, app_wt_theirs: THEIRS };
 
 describe("runRefresh", () => {
   it("rebuilds the snapshot from base via dump/restore and stamps snapshotAt", async () => {
@@ -160,27 +160,28 @@ describe("runBackupRestore", () => {
 
 describe("runOrphans", () => {
   it("lists only unclaimed worktree databases, tagging protected ones", async () => {
-    const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_feature_foo"); // claimed by live /wt
     seedWorktreeDb(pg, "app_wt_gone");
     seedWorktreeDb(pg, "app_wt_pinned");
     pg.comments.set("app_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    seedWorktreeDb(pg, "app_wt_theirs");
     const { print, lines } = collectPrint();
 
     await runOrphans({ json: false }, deps, print);
 
-    expect(lines).toEqual(["app_wt_gone", "app_wt_pinned  (protected)"]);
+    expect(lines).toEqual(["app_wt_gone", "app_wt_pinned  (protected)", `left alone: app_wt_theirs  (${THEIRS.message})`]);
   });
 
   it("prints an empty message, and emits JSON rows with --json", async () => {
-    const none = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const none = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(none.pg);
     const emptyOut = collectPrint();
     await runOrphans({ json: false }, none.deps, emptyOut.print);
     expect(emptyOut.lines).toEqual(["no orphaned databases found."]);
 
-    const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     const { print, lines } = collectPrint();
@@ -191,12 +192,13 @@ describe("runOrphans", () => {
 
 describe("runSweep", () => {
   it("lists the orphans, confirms, drops unprotected ones, and skips pinned ones", async () => {
-    const { deps, pg, calls } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const { deps, pg, calls } = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_feature_foo"); // claimed — untouched
     seedWorktreeDb(pg, "app_wt_gone");
     seedWorktreeDb(pg, "app_wt_pinned");
     pg.comments.set("app_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    seedWorktreeDb(pg, "app_wt_theirs");
     const { print, lines } = collectPrint();
 
     await runSweep({ json: false, yes: false }, deps, print);
@@ -205,18 +207,19 @@ describe("runSweep", () => {
     expect(pg.dbs.has("app_wt_gone")).toBe(false);
     expect(pg.dbs.has("app_wt_pinned")).toBe(true);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.dbs.has("app_wt_theirs")).toBe(true);
     expect(lines).toContain("app_wt_gone");
     expect(lines).toContain("swept 1 orphaned database(s), skipped 1 protected");
   });
 
   it("no-ops cleanly with no orphans, aborts on decline, and emits JSON with --json", async () => {
-    const none = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const none = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(none.pg);
     const emptyOut = collectPrint();
     await runSweep({ json: false, yes: false }, none.deps, emptyOut.print);
     expect(emptyOut.lines).toEqual(["no orphaned databases found."]);
 
-    const declined = fakeDeps({ confirmAnswer: false, gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const declined = fakeDeps({ confirmAnswer: false, leftOver: LEFT_OVER });
     seedServer(declined.pg);
     seedWorktreeDb(declined.pg, "app_wt_gone");
     const aborted = collectPrint();
@@ -224,7 +227,7 @@ describe("runSweep", () => {
     expect(aborted.lines).not.toContain("aborted.");
     expect(declined.pg.dbs.has("app_wt_gone")).toBe(true);
 
-    const { deps, pg } = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     const { print, lines } = collectPrint();
@@ -242,7 +245,7 @@ describe("json edge paths", () => {
     await runBackupDrop({ json: true, name: "app_dev_bak_20260101000000", yes: true }, dropCase.deps, dropOut.print);
     expect(JSON.parse(dropOut.lines[0])).toEqual({ dropped: "app_dev_bak_20260101000000" });
 
-    const sweepCase = fakeDeps({ gitResults: { "worktree list --porcelain": PORCELAIN } });
+    const sweepCase = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(sweepCase.pg);
     const sweepOut = collectPrint();
     await runSweep({ json: true, yes: true }, sweepCase.deps, sweepOut.print);

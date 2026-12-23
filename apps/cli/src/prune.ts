@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 
 import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import { messageOf } from "@branchkit/core/errors";
-import type { SkipReason } from "@branchkit/core/orphans";
+import { type SkipReason, skipMessage } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
   type CheckpointInfo,
@@ -17,13 +17,13 @@ import {
   listCheckpoints,
   listWorktreeDbsWithMeta,
 } from "@branchkit/core/worktree-ops";
+import { judgeBranchDbs } from "@branchkit/node/left-over";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
 
 import { confirmed, type Globals, type Io, print, progress } from "./commands";
 import { listBackends } from "./connections";
 import { type CliContext, withContext } from "./context";
 import { escaped } from "./diff-lines";
-import { judgeBranchDbs, skipMessage } from "./left-over";
 import { table } from "./text-width";
 import { formatAge, formatSize, plural, tilde } from "./tree";
 
@@ -81,14 +81,17 @@ async function look(context: CliContext): Promise<Found> {
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
-  const { localBranches, orphans, skipped } = await judgeBranchDbs(context, dbs, new Set(clients.keys()));
+  const { localBranches, orphans, skipped } = await judgeBranchDbs(context.mainWorktreeRoot, context.naming, dbs, new Set(clients.keys()));
   return {
     checkpoints,
     localBranches,
     names: new Set(dbs.map((db) => db.name)),
     orphans,
     skipped: skipped.map(({ db, detail, reason }) => ({
-      message: reason === "in-use" ? inUseMessage(clients.get(db.name) ?? []) : skipMessage(reason, detail, homedir()),
+      message:
+        reason === "in-use"
+          ? inUseMessage(clients.get(db.name) ?? [])
+          : skipMessage(reason, detail === null ? null : tilde(detail, homedir())),
       name: db.name,
       reason,
     })),

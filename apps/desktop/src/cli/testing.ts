@@ -6,6 +6,7 @@
  */
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
+import type { Doubt } from "@branchkit/core/orphans";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 
 import type { CommandDeps, Print } from "./commands-base";
@@ -35,6 +36,8 @@ export interface FakeOptions {
   confirmAnswer?: boolean;
   entry?: CliProjectEntry;
   gitResults?: Record<string, string | Error>;
+  /** What the judgment of the databases says; those that are not in it are in use. */
+  leftOver?: Record<string, Doubt | null>;
   /** Whether a human can answer prompts (stdin is a TTY; default: false). */
   interactive?: boolean;
   /** The target worktree's link token (default: null — no link) and the live worktrees' tokens. */
@@ -85,6 +88,8 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       return Promise.resolve(result ?? "");
     },
     isInteractive: () => options.interactive ?? false,
+    leftOver: (_repoDir, _naming, dbs) =>
+      Promise.resolve(new Map(Object.entries(options.leftOver ?? {}).filter(([name]) => dbs.some((db) => db.name === name)))),
     linkState: (worktreePath) =>
       Promise.resolve({
         // Live worktrees report no branch here, so every link is followed.

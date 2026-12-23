@@ -44,6 +44,27 @@ export interface SkippedDb {
   reason: SkipReason;
 }
 
+/** Why nobody can say that a database is left over, though no worktree here uses it; `unknown`: git can't list the worktrees. */
+export interface Doubt {
+  message: string;
+  reason: SkipReason | "unknown";
+}
+
+/** Why a database is left alone, and what to do about it where there is something. `where`: its `detail`, as a person reads it. */
+export function skipMessage(reason: Exclude<SkipReason, "in-use">, where: string | null): string {
+  return {
+    absent: `its worktree ${where} is locked, and its folder is not there now`,
+    clone: where === null ? "another clone of the repo may use it too" : `made for a worktree of another clone: ${where}`,
+    older: "nothing records which clone it was made in, as with an older Branchkit",
+    pinned: "pinned",
+    primary: `the main checkout is on its branch: ${where}`,
+    project: `belongs to another project, whose base is ${where}`,
+    unlinked: "nothing records which worktree it was made for",
+    unpruned: `the folder of its worktree is gone, but git still lists it: ${where}. If you deleted it, run \`git worktree prune\` first`,
+    unreadable: `git can't read what is in the folder of its worktree: ${where}`,
+  }[reason];
+}
+
 export interface OrphanInput {
   /** Databases a client is connected to, or to something that is dropped along with them. */
   connected: ReadonlySet<string>;

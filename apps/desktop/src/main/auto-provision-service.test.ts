@@ -63,6 +63,7 @@ function makeGraph(worktrees: Array<{ branch: string | null; path: string }> = [
     baseMigrationStatus: null,
     mainCheckoutStatus: null,
     orphans: [],
+    unclaimed: [],
     reachable: true,
     snapshot: null,
     worktrees: worktrees as unknown as TopologyGraph["worktrees"],

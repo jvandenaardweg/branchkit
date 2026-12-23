@@ -22,6 +22,7 @@ function graph(reachable: boolean, overrides: Partial<TopologyGraph> = {}): Topo
     baseMigrationStatus: null,
     mainCheckoutStatus: null,
     orphans: [],
+    unclaimed: [],
     snapshot: null,
     worktrees: [],
     reachable,

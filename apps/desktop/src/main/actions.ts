@@ -4,9 +4,10 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import type { DbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
+import type { Doubt } from "@branchkit/core/orphans";
 import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
-import { findOrphanDbNames, isBackupDbName, isWorktreeCloneDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
   dropBackupDb,
@@ -24,6 +25,7 @@ import {
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, type ProvisionRequest, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { type FetchOriginResult, fetchOutcomeLabel, type WorktreeInfo } from "@branchkit/node/git";
+import { leftOverDbs } from "@branchkit/node/left-over";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
 import { linkedDbFor, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/worktree-link";
@@ -74,6 +76,8 @@ export interface RunActionDeps {
   getBranchForPath(worktreePath: string): Promise<string | null>;
   getMainWorktreeRoot(): Promise<string>;
   injection: InjectionSettings;
+  /** Which databases no worktree uses; defaults to the real git-backed judgment, injectable for tests. */
+  leftOver?: typeof leftOverDbs;
   /** The worktree's link identity + live tokens; defaults to the real git-backed reader (which never throws). */
   linkState?: (worktreePath: string) => Promise<WorktreeLinkState>;
   /** `token`: the worktree's link token, when the listing read it. */
@@ -84,27 +88,14 @@ export interface RunActionDeps {
 }
 
 /**
- * The CURRENT orphan set, recomputed from a fresh catalog + git worktree list at
- * execution time. The renderer's graph is a poll-interval snapshot, so its orphan
- * list is advisory only — recomputing here closes the render-to-click race where a
- * new worktree claims a database the UI still shows as orphaned.
+ * The databases no worktree uses NOW, from a fresh catalog and then git: null for one that is left over for certain,
+ * else why that can't be said. The renderer's graph is a poll-interval snapshot, so its lists are advisory only —
+ * looking again here closes the render-to-click race where a new worktree claims a database the UI still shows as orphaned.
  */
-async function computeOrphans(deps: RunActionDeps, ops: WorktreeOps): Promise<string[]> {
-  const [dbs, worktrees, { context }] = await Promise.all([
-    ops.listWorktreeDbsWithMeta(deps.ctx.connector, deps.ctx.naming),
-    deps.listWorktrees(),
-    deps.getMainWorktreeRoot().then(deps.linkState ?? worktreeLinkState),
-  ]);
-  return findOrphanDbNames(
-    dbs.map((db) => db.name),
-    worktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
-    deps.ctx.naming,
-    {
-      liveTokens: new Set(worktrees.flatMap((wt) => (wt.token ? [wt.token] : []))),
-      localBranches: context.localBranches,
-      metas: dbs.map((db) => [db.name, db.meta] as const),
-    }
-  );
+async function currentLeftOver(deps: RunActionDeps, ops: WorktreeOps): Promise<ReadonlyMap<string, Doubt | null>> {
+  const { connector, naming } = deps.ctx;
+  const dbs = await ops.listWorktreeDbsWithMeta(connector, naming);
+  return (deps.leftOver ?? leftOverDbs)(await deps.getMainWorktreeRoot(), naming, dbs);
 }
 
 /**
@@ -236,15 +227,18 @@ export async function runAction(
       if (!request.dbName || !isWorktreeCloneDbName(request.dbName, ctx.naming)) {
         throw new Error("dropOrphan requires a worktree-clone database name");
       }
-      const orphans = await computeOrphans(deps, ops);
-      if (!orphans.includes(request.dbName)) {
+      const doubt = (await currentLeftOver(deps, ops)).get(request.dbName);
+      if (doubt && (doubt.reason === "unknown" || request.acceptDoubt !== true)) {
+        throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`);
+      }
+      if (doubt === undefined) {
         throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
       }
       await ops.dropWorktreeDb(ctx, request.dbName);
       break;
     }
     case "sweepOrphans": {
-      const orphans = await computeOrphans(deps, ops);
+      const orphans = [...(await currentLeftOver(deps, ops))].flatMap(([name, doubt]) => (doubt === null ? [name] : []));
       if (orphans.length === 0) {
         onEvent({ type: "log", data: "no orphaned databases" });
         break;

@@ -1,4 +1,5 @@
 import { NO_RECORD } from "@branchkit/core/branch-id";
+import type { Doubt } from "@branchkit/core/orphans";
 import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase, assertSafeIdentifier } from "@branchkit/core/worktree-naming";
 import type { DbMeta } from "@branchkit/core/worktree-ops";
@@ -6,7 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildTree,
-  type Doubt,
   formatAge,
   formatSize,
   type RenderOptions,
