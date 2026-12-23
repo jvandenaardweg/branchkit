@@ -11,7 +11,7 @@ import { constants, homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { branchById } from "@branchkit/core/branch-id";
+import { branchById, branchNow } from "@branchkit/core/branch-id";
 import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
@@ -1004,6 +1004,15 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);
     const branchByDb = new Map([...assigned].map(([dbName, w]) => [dbName, w.branch]));
     const uses = worktreeUses(worktrees, assigned, sharing);
+    // Its worktree is there, but on another branch.
+    const switchedFrom = new Map(
+      dbs.flatMap(({ meta, name }) => {
+        const branch = branchNow(meta, localBranches);
+        return branch !== undefined && worktrees.some(({ token }) => token !== null && token === meta.worktreeToken)
+          ? [[name, branch]]
+          : [];
+      })
+    );
     const databases = dbs
       .filter((db) => !db.meta.shadowOf)
       .map((db) => ({
@@ -1017,7 +1026,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
       }));
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
-      db.branch ?? "(no worktree)",
+      db.branch ?? (switchedFrom.has(db.name) ? `${switchedFrom.get(db.name)} (not checked out)` : "(no worktree)"),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",
     ]);

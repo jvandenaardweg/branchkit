@@ -293,6 +293,17 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["check", "--worktree", path])).out).not.toContain(B_DB);
     }, 90_000);
 
+    it("ls: says which branch the other database is of, not that its worktree is gone", async () => {
+      const path = await featureA();
+      git(path, "switch", "-q", "-c", "feature/b");
+      await json("new", "--worktree", path);
+      const ls = async (): Promise<string> => (await cli(["ls", "--worktree", path])).out;
+
+      expect(await ls()).toMatch(/^ {2}shop_dev_feature_a +feature\/a \(not checked out\) .+\n\* shop_dev_feature_b +feature\/b /m);
+      removeWorktree(path);
+      expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +\(no worktree\) /m);
+    }, 60_000);
+
     it("says nothing for the base, in the primary checkout, or after a rename", async () => {
       const path = await featureA();
       git(path, "branch", "-m", "feature/login");
