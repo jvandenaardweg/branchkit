@@ -12,6 +12,7 @@
   --green: #007d48;         /* solid: the solution and the install block */
   --leaf: #2fbf7d;          /* lines: what belongs to a branch */
   --coral: #ef6a5a;         /* what breaks, is missing or was removed */
+  --amber: #dba63f;         /* what still has to run */
   --sans: "Host Grotesk Variable", system-ui, sans-serif;
   --mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --gutter: max(40px, calc((100vw - 1240px) / 2));
@@ -99,6 +100,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .row code { font-size: .92em; letter-spacing: -.02em; color: var(--ink); }
 .row .see { white-space: nowrap; }
 .row .note { font-size: 15px; color: #8f8e87; }
+.orms { display: flex; align-items: center; gap: 12px; }
 
 /* ---------- Install and footer ---------- */
 .close { margin: 0 12px 12px; padding: 116px 24px 108px; border-radius: 12px; background: var(--green); text-align: center; }
@@ -115,7 +117,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pic.narrow { display: none; }
-.q { stroke: var(--wire); } .w { stroke: var(--ink); } .g { stroke: var(--leaf); } .r { stroke: var(--coral); }
+.q { stroke: var(--wire); } .w { stroke: var(--ink); } .g { stroke: var(--leaf); } .r { stroke: var(--coral); } .a { stroke: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .75; }
 .tile, .dot { fill: var(--back, var(--panel)); }
 .solid { stroke: none; } .w.solid { fill: var(--ink); } .q.solid { fill: #77766f; } .g.solid { fill: var(--leaf); } .r.solid { fill: var(--coral); }
@@ -125,7 +127,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .speck { fill: var(--wire); stroke: none; } .app .bar { fill: #3b3b37; stroke: none; } .app .button { fill: #55544e; stroke: none; }
 /* The outline behind a label keeps lines from running through it. */
 .pic text { font: 14px var(--mono); letter-spacing: -.03em; fill: var(--quiet); stroke: var(--back, var(--panel)); stroke-width: 9; paint-order: stroke; }
-.pic .ink, .pic .big { fill: var(--ink); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); }
+.pic .ink, .pic .big { fill: var(--ink); } .pic .red { fill: var(--coral); } .pic .green { fill: var(--leaf); } .pic .amber { fill: var(--amber); }
 .pic .big { font: 500 19px var(--sans); letter-spacing: -.01em; }
 .split .pic text { font-size: 15px; }
 .own .w { stroke: #fff; } .own .q { stroke: #7cc4a0; } .own .pic text { fill: #d9f0e3; } .own .pic .ink { fill: #fff; }

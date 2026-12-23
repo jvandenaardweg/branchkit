@@ -213,6 +213,103 @@ export function RunPicture() {
   );
 }
 
+/* ---------- Every line is a branch, every dot a migration it has ---------- */
+
+/** In the words `branchkit` uses. A ring is a migration that isn't in the branch's database. */
+const BRANCHES = [
+  { name: "checkout", has: 5, status: "in sync", look: "green" },
+  { name: "search", has: 4, ring: "r", status: "1 missing", look: "red" },
+  { name: "emails", has: 5, ring: "a", status: "1 pending", look: "amber" },
+  { name: "invoices", has: 6, status: "1 not on main", look: "red" },
+] as const;
+
+function Migrations({
+  size,
+  className,
+  column,
+  row,
+  name,
+  status,
+}: {
+  size: [number, number];
+  className: "wide" | "narrow";
+  column: (i: number) => number;
+  row: (i: number) => number;
+  /** Where the names and the statuses are, seen from their line. */
+  name: { x: number; dy: number };
+  status: { x: number; dy: number; anchor: "start" | "end" };
+}) {
+  const columns = [0, 1, 2, 3, 4, 5];
+  const wide = className === "wide";
+  const start = wide ? column(0) - 60 : 0;
+  return (
+    <Picture size={size} className={className}>
+      <Dash d={columns.map((i) => `M${column(i)} ${row(0) - 34}V${size[1]}`).join("")} />
+      {columns.map((i) => (
+        <Label key={i} x={column(i)} y={row(0) - 46}>
+          {`000${i + 1}`}
+        </Label>
+      ))}
+      {wide && (
+        <Label x={name.x} y={row(0) - 46} anchor="start">
+          migration
+        </Label>
+      )}
+      <Wire d={`M${start} ${row(0)}H${column(4)}`} ink="w" takes={0.8} light={0.4} />
+      {columns.slice(0, 5).map((i) => (
+        <Dot key={i} x={column(i)} y={row(0)} ink="w" at={0.1 + i * 0.15} r={5.5} solid />
+      ))}
+      <Label x={name.x} y={row(0) + name.dy} look="ink" anchor="start">
+        main
+      </Label>
+      {BRANCHES.map((branch, b) => {
+        const y = row(b + 1);
+        const at = 0.7 + b * 0.35;
+        const ring = "ring" in branch ? branch.ring : undefined;
+        const own = branch.has === 6;
+        return (
+          <g key={branch.name}>
+            <Wire d={`M${start} ${y}H${column(Math.max(branch.has, ring ? branch.has + 1 : 0) - 1)}`} ink="q" at={at} takes={0.6} />
+            {columns.slice(0, own ? 5 : branch.has).map((i) => (
+              <Dot key={i} x={column(i)} y={y} ink="q" at={at + i * 0.1} r={5.5} solid />
+            ))}
+            {ring === "r" && <Halo x={column(4)} y={y} ink="r" at={at + 0.6} r={15} />}
+            {ring && <Dot x={column(branch.has)} y={y} ink={ring} at={at + 0.6} r={6} />}
+            {own && <Dot x={column(5)} y={y} ink="r" at={at + 0.6} r={6} solid />}
+            <Label x={name.x} y={y + name.dy} anchor="start">
+              {branch.name}
+            </Label>
+            <Label x={status.x} y={y + status.dy} look={branch.look} at={at + 0.7} anchor={status.anchor}>
+              {branch.status}
+            </Label>
+          </g>
+        );
+      })}
+    </Picture>
+  );
+}
+
+export const EveryBranch = () => (
+  <>
+    <Migrations
+      size={[1240, 440]}
+      className="wide"
+      column={(i) => 330 + i * 112}
+      row={(i) => 104 + i * 70}
+      name={{ x: 100, dy: 5 }}
+      status={{ x: 970, dy: 5, anchor: "start" }}
+    />
+    <Migrations
+      size={[358, 398]}
+      className="narrow"
+      column={(i) => 28 + i * 60}
+      row={(i) => 80 + i * 70}
+      name={{ x: 14, dy: -21 }}
+      status={{ x: 344, dy: -21, anchor: "end" }}
+    />
+  </>
+);
+
 /* ---------- Check, diff, promote: one drawing over three cards. The same three lines run through all of them. ---------- */
 
 const COLUMNS = [103, 206, 309];
@@ -248,19 +345,22 @@ function Lane({
   );
 }
 
-/** Every line is a branch's database, every dot a migration. One branch misses the last one. */
+/** The running app turns out to be on the branch's line. */
 export function CheckPicture() {
   const [search, checkout, dev] = LINES;
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M103 0V250M206 0V250M309 0V250" />
-      <Lane line={search} dots={[103, 206]} />
-      <Lane line={checkout} />
+      <Dash d="M103 0V250M206 0V98M206 152V250M309 0V250" />
+      <Lane line={search} />
+      <Lane line={checkout} dots={[103, 309]} />
       <Lane line={dev} />
-      <Halo x={309} y={62} ink="r" at={0.9} />
-      <Dot x={309} y={62} ink="r" at={0.9} r={6} />
-      <Label x={309} y={97} look="red" at={1.1}>
-        missing
+      <Appear at={0.7}>
+        <rect className="w tile" x={168} y={98} width={76} height={54} rx={7} />
+        <path className="w" d="M168 111H244" />
+      </Appear>
+      <Wire d="M197 131L204 138L217 124" ink="g" at={1.1} takes={0.4} />
+      <Label x={256} y={113} look="ink" at={0.8} anchor="start">
+        your app
       </Label>
     </Picture>
   );

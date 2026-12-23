@@ -5,8 +5,8 @@ import type { CSSProperties, ReactNode } from "react";
  * picture comes into view it appears. Without `at` it is there from the start.
  */
 
-/** Quiet, white, green for what belongs to a branch, red for what breaks or was removed. */
-type Ink = "q" | "w" | "g" | "r";
+/** Quiet, white, green for what belongs to a branch, red for what breaks or was removed, amber for what still has to run. */
+type Ink = "q" | "w" | "g" | "r" | "a";
 
 const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
 const time = (at?: number, takes?: number) =>
@@ -143,7 +143,7 @@ interface LabelProps {
   y: number;
   children: string;
   /** Quiet by default. */
-  look?: "ink" | "red" | "green" | "big";
+  look?: "ink" | "red" | "green" | "amber" | "big";
   at?: number;
   anchor?: "start" | "middle" | "end";
   /** Says again what the card before it says. Only shown where the cards are stacked. */

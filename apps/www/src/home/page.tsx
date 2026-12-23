@@ -4,10 +4,13 @@ import type { ReactNode } from "react";
 import { AGENTS } from "./agents";
 import { REPO, SITE } from "./commands";
 import type { CopyKind } from "./copy";
+import drizzle from "./logos/drizzle.svg?inline";
+import prisma from "./logos/prisma.svg?inline";
 import {
   CheckPicture,
   DatabasePerBranch,
   DiffPicture,
+  EveryBranch,
   InitPicture,
   NewPicture,
   Overview,
@@ -150,6 +153,30 @@ function Start() {
   );
 }
 
+function Migrations() {
+  return (
+    <section id="migrations" aria-labelledby="h-migrations">
+      <div className="sec-head">
+        <h2 id="h-migrations">See which branch is missing a migration.</h2>
+        <p>One command checks them all.</p>
+      </div>
+      <div className="cell panel">
+        <EveryBranch />
+      </div>
+      <div className="cell row">
+        <p>
+          Run <code>branchkit</code> in any worktree.
+        </p>
+        <p className="orms">
+          <img src={prisma} alt="" width={22} height={22} />
+          <img src={drizzle} alt="" width={37} height={20} />
+          Works with Prisma and Drizzle.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function Keep() {
   return (
     <section id="keep" aria-labelledby="h-keep">
@@ -158,8 +185,8 @@ function Keep() {
         <p>See what a branch did to its database before you keep it.</p>
       </div>
       <ul className="cards">
-        <Card picture={<CheckPicture />} command="branchkit">
-          Shows which branch is missing a migration. Works with Prisma and Drizzle.
+        <Card picture={<CheckPicture />} command="branchkit check">
+          Asks Postgres which database your running app uses.
         </Card>
         <Card picture={<DiffPicture />} command="branchkit diff">
           Shows what the branch changed, down to a single row.
@@ -246,6 +273,7 @@ export function HomePage() {
           </div>
           <Problem />
           <Start />
+          <Migrations />
           <Keep />
           <Agents />
         </div>
