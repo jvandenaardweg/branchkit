@@ -4,7 +4,7 @@
 import { userInfo } from "node:os";
 
 import { dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
-import { type DbMeta, parseDbMeta } from "@branchkit/core/worktree-ops";
+import { type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
@@ -18,7 +18,7 @@ interface ServerDb {
 }
 
 /** A server that was reached, and what is on it. */
-export interface Server {
+interface Server {
   databases: ServerDb[];
   major: number | null;
 }
@@ -40,8 +40,7 @@ export async function readServer(url: string): Promise<Server> {
 export function baseChoices(databases: ServerDb[]): ServerDb[] {
   const namings = databases.flatMap((db) => namingFor(db.name) ?? []);
   return databases.filter(
-    (db) =>
-      db.name !== "postgres" && !isDerivedDb(db.meta) && !db.meta.snapshotAt && !namings.some((naming) => isBackupDbName(db.name, naming))
+    (db) => db.name !== "postgres" && !isDerivedDb(db.meta) && !namings.some((naming) => isBackupDbName(db.name, naming))
   );
 }
 
@@ -98,7 +97,7 @@ export async function checkBase(url: string, source: Base["source"], allowRemote
     const db = base.server.databases.find((candidate) => candidate.name === base.name);
     if (!db) {
       base.problem = `There is no database "${base.name}" on this server.`;
-    } else if (isDerivedDb(db.meta) && !db.meta.snapshotAt) {
+    } else if (isDerivedDb(db.meta) && kindOf(db.meta) !== "snapshot") {
       base.derived = true;
       base.problem = `"${base.name}" is a Branchkit branch database, not your base.`;
     } else if (base.name === "postgres") {

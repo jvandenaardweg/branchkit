@@ -2,12 +2,14 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
+import { resolve } from "node:path";
+
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { mainBranch, OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
-import { type CliContext, withContext } from "../context";
+import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
+import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
 import { type Globals, type Io, progress } from "../io";
@@ -18,18 +20,16 @@ export interface Target extends CliContext {
   checkout: Checkout;
 }
 
-/** What this checkout uses, for a command that acts on it. */
-async function checkoutHere(context: CliContext, io: Io): Promise<Checkout> {
-  const checkout = await settleCheckout(context.ctx, context.worktreePath);
-  if (checkout.state === "own" && checkout.renamedFrom !== null) {
-    io.err(`${checkout.dbName} is this worktree's database (its branch was renamed from ${checkout.renamedFrom})`);
-  }
-  return checkout;
-}
-
 /** Run `fn` on what this checkout uses. */
-export function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
-  return withContext(globals, progress(io), async (context) => fn({ ...context, checkout: await checkoutHere(context, io) }));
+export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
+  const place = globals.place ?? (await locateRepo(resolve(globals.worktree ?? process.cwd())));
+  return withContext({ ...globals, place }, progress(io), async (context) => {
+    const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
+    if (checkout.state === "own" && checkout.renamedFrom !== null) {
+      io.err(`${checkout.dbName} is this worktree's database (its branch was renamed from ${checkout.renamedFrom})`);
+    }
+    return fn({ ...context, checkout });
+  });
 }
 
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */

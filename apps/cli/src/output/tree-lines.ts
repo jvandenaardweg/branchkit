@@ -43,7 +43,7 @@ export function glyph(db: TreeDb): { char: string; style: Style } {
   }
 }
 
-export function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
+function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
   const path = db.path && tilde(db.path, home);
   const age = db.at === null ? null : formatAge(db.at, now);
   // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).

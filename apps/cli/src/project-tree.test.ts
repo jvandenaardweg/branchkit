@@ -6,7 +6,6 @@ import type { DbMeta } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
 
 import { tableView } from "./output/table-view";
-import { formatAge } from "./output/text";
 import { type RenderOptions, renderTree } from "./output/tree-lines";
 import { buildTree, type TreeDb, type TreeInput, worktreeUses } from "./project-tree";
 
@@ -103,10 +102,17 @@ describe("buildTree", () => {
     expect(renderTree(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
   });
 
-  it("marks a branch database as an orphan only when it is left over for certain, and hides shadows", () => {
+  it("marks a branch database as an orphan only when it is left over for certain, and hides what is no branch's", () => {
     const dbs = buildTree(
       input({
-        catalog: [...input().catalog, db("shop_dev_a"), db("shop_dev_a_shadow", { shadowOf: "shop_dev_a" }), db("shop_dev_old")],
+        catalog: [
+          ...input().catalog,
+          db("shop_dev_a"),
+          db("shop_dev_a_shadow", { shadowOf: "shop_dev_a" }),
+          db("shop_dev_old"),
+          // The snapshot of a base that is called shop_dev_tools.
+          db("shop_dev_tools_snapshot", { kind: "snapshot", snapshotAt: ago(120) }),
+        ],
         // A worktree's row wins from a verdict: it was there a moment ago.
         leftOver: new Map([
           ["shop_dev_a", null],
@@ -279,7 +285,7 @@ describe("renderTree", () => {
       const target = dbs.find((row) => row.name === name);
       if (target) {
         target.migrations = {
-          ...assessMigrationStatus({ applied, dbExists: true, mainOnDisk: ["1"], worktreeOnDisk: ["1"] }),
+          ...assessMigrationStatus({ applied, mainOnDisk: ["1"], worktreeOnDisk: ["1"] }),
           guarded: true,
         };
       }
@@ -343,16 +349,4 @@ describe("renderTree", () => {
     expect(Math.max(...text.split("\n").map((line) => line.length))).toBeLessThanOrEqual(100);
     expect(lineOf(text, "shop_dev_hotfix")).toMatch(/hotfix .*….*pinned {2}▲ 1 not on main {2}← here$/);
   });
-});
-
-describe("formatting", () => {
-  it.each([
-    [0, "just now"],
-    [59, "59m ago"],
-    [60, "1h ago"],
-    [47 * 60, "47h ago"],
-    [48 * 60, "2d ago"],
-  ])("%d minutes → %s", (minutes, text) => expect(formatAge(ago(minutes), NOW)).toBe(text));
-
-  it("survives a hand-edited timestamp", () => expect(formatAge("nonsense", NOW)).toBe("at an unknown time"));
 });

@@ -2,6 +2,7 @@
  * Putting a branch's database in the place of the base: what it changes and whether that is allowed, and doing it. For
  * the command and the interactive view alike, which show the plan in their own way and ask.
  */
+import { messageOf } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { assertBaseCanBeBackup, assertPromoteSafe, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
@@ -36,7 +37,7 @@ export async function planPromote(
   const notes: string[] = [];
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
   const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
-    const why = error instanceof Error ? error.message : String(error);
+    const why = messageOf(error);
     notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
     return null;
   });

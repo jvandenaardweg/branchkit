@@ -1,5 +1,5 @@
 /**
- * What everything printed has in common: how a size, an age, a path and a name from a database are written, and where a line breaks.
+ * What everything printed has in common: how an age, a path and a name from a database are written, and where a line breaks.
  */
 import { painter, takeEnd, takeStart, textWidth } from "./text-width";
 

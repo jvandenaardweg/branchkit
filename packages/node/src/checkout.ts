@@ -96,11 +96,12 @@ export function usedDb(checkout: CheckoutDb, { baseDbName }: NamingConfig): stri
  * recorded at once: a token for the worktree, an id for its branch, and both on the database. After a branch rename:
  * when the old name is used for another branch, it could no longer be told from a switch. When the worktree goes on with
  * what a removed one on its branch left: `prune` would still take that for a leftover. When the database does not have
- * its branch's id yet: a rename could not be told from a deleted branch once the worktree is gone.
+ * its branch's id yet: a rename could not be told from a deleted branch once the worktree is gone. `known`: its identity,
+ * for a caller that has just read it.
  */
-export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: string): Promise<Checkout> {
+export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: string, known?: WorktreeIdentityInfo): Promise<Checkout> {
   const { connector, naming } = ctx;
-  const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
+  const identity = await ensureWorktreeToken(known ?? (await readWorktreeIdentity(worktreePath)));
   if (identity.worksOnBase) {
     return { dbName: null, identity, state: "primary" };
   }

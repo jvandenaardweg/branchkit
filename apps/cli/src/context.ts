@@ -17,7 +17,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { type DbMeta, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
-import { getMainWorktreeRoot } from "@branchkit/node/git";
+import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
@@ -46,6 +46,11 @@ export interface CliContext {
   naming: NamingConfig;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
+}
+
+/** The branch whose work the base has, as far as git can tell. */
+export async function mainBranch({ mainWorktreeRoot }: CliContext): Promise<string | null> {
+  return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
 }
 
 /** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
@@ -103,6 +108,8 @@ export function isLocalTargets(targets: ConnectionTargets): boolean {
 }
 
 export interface RepoPlace {
+  /** As read when this was looked up. */
+  identity: WorktreeIdentityInfo;
   /** True in the primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
@@ -117,8 +124,10 @@ export interface RepoPlace {
 }
 
 /** Where in its repo the checkout with this identity is. */
-export async function placeOf({ commonDir, isPrimary, path, worksOnBase }: WorktreeIdentityInfo): Promise<RepoPlace> {
+export async function placeOf(identity: WorktreeIdentityInfo): Promise<RepoPlace> {
+  const { commonDir, isPrimary, path, worksOnBase } = identity;
   return {
+    identity,
     inPrimary: isPrimary,
     mainWorktreeRoot: isPrimary ? path : await getMainWorktreeRoot(path),
     settingsFile: settingsIn(commonDir),

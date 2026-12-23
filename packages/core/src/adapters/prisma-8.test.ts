@@ -167,7 +167,7 @@ describe("listAppliedMigrations", () => {
     ]);
     const onDisk = await adapter.listOnDiskMigrations(root);
     const applied = await adapter.listAppliedMigrations(connect({ signature: "invoice" }), "db", [root, root]);
-    expect(assessMigrationStatus({ applied, dbExists: true, mainOnDisk: onDisk, worktreeOnDisk: onDisk })).toMatchObject({
+    expect(assessMigrationStatus({ applied, mainOnDisk: onDisk, worktreeOnDisk: onDisk })).toMatchObject({
       pending: [COUPON, INVOICE_AGAIN],
       state: "pending",
     });
@@ -194,9 +194,7 @@ describe("a project upgraded from Prisma 7", () => {
     const applied = await upgraded.listAppliedMigrations(connect({ prisma7: [OLD, "20250202000000_mine"], signature: "h2" }), "db", [main]);
     const mainOnDisk = await upgraded.listOnDiskMigrations(main);
     expect(mainOnDisk).toEqual([OLD, INIT, COUPON]);
-    expect(assessMigrationStatus({ applied, dbExists: true, mainOnDisk, worktreeOnDisk: mainOnDisk }).ahead).toEqual([
-      "20250202000000_mine",
-    ]);
+    expect(assessMigrationStatus({ applied, mainOnDisk, worktreeOnDisk: mainOnDisk }).ahead).toEqual(["20250202000000_mine"]);
   });
 
   it("counts the Prisma 7 migrations as applied in a database Prisma 8 built", async () => {

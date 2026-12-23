@@ -20,8 +20,7 @@ import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { type LinkedWorktreeInfo, listLocalBranches, listWorktreesWithTokens, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { mainBranch } from "./actions/branch-db";
-import type { CliContext } from "./context";
+import { type CliContext, mainBranch } from "./context";
 import { tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
@@ -322,10 +321,10 @@ export interface LoadedTree {
   worktrees: WorktreeUse[];
 }
 
-/** The project's databases, each in its place: `tree` without what takes a look at each of them. */
+/** The project's databases, each in its place: `tree` without what takes a look at each of them. `checkout`: null when it can't be told. */
 export async function placeTree(
   context: CliContext
-): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees">> {
+): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
   const { connector } = context.ctx;
   const [catalog, checkpoints, worktrees, localBranches] = await Promise.all([
     listDatabases(connector, context.naming),
@@ -356,6 +355,7 @@ export async function placeTree(
   });
   return {
     branchWithoutDb: branch === main ? null : branch,
+    checkout,
     currentDb,
     databases,
     worktrees: worktreeUses(worktrees, assignWorktreeDbs(worktrees, rows, context.naming, localBranches), sharing),
@@ -365,7 +365,7 @@ export async function placeTree(
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export async function loadTree(context: CliContext): Promise<LoadedTree> {
   const { connector } = context.ctx;
-  const [placed, starts, major] = await Promise.all([
+  const [{ checkout: _, ...placed }, starts, major] = await Promise.all([
     placeTree(context),
     listStartCopies(connector, context.naming),
     serverMajorVersion(connector),

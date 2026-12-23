@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
+import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
@@ -212,7 +213,7 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
 }
 
 /** Whether the base may be on another machine. False when the user backed out. */
-export async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
+async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
   const allow = await screen.choose(
     "May the base database be on another machine?",
     ["Branchkit creates, replaces and drops databases on the base's server.", "Allow it only for a server whose data you can lose."],
@@ -264,12 +265,7 @@ async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
 /** The summary, until it is accepted (`saved`: the caller does that) or left. */
 export async function confirmSummary(setup: Setup, terminal: Terminal, screen: Screen, firstRun: boolean): Promise<InitOutcome> {
   for (;;) {
-    const summary = {
-      ...(await setup.summary()),
-      currentIn: setup.currentIn(),
-      firstTime: !setup.hasSaved,
-      leave: firstRun ? "skip" : "cancel",
-    };
+    const summary = { ...(await setup.summary()), leave: firstRun ? "skip" : "cancel" };
     screen.draw(summaryLines(summary, screen.color, screen.width));
     const key = await terminal.readKey();
     // Not Esc: it means "back" in the menus above this, and one too many must not drop the changes.
@@ -318,7 +314,7 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
         await withProgress(terminal, install, (onEvent) => runInstall(install, onEvent));
         failed = null;
       } catch (error) {
-        failed = error instanceof Error ? error.message : String(error);
+        failed = messageOf(error);
       } finally {
         terminal.enter();
       }

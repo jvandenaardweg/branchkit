@@ -18,7 +18,6 @@ import {
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
-import { findMainBranch } from "@branchkit/node/git";
 import {
   forgetBaseChoice,
   forgetBranchDb,
@@ -29,17 +28,12 @@ import {
   worktreeLinkAt,
 } from "@branchkit/node/worktree-link";
 
-import type { CliContext } from "../context";
+import { type CliContext, mainBranch } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
 import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
 import { assertEnvWritable, pointPrimaryAt, redirectWorktree } from "./env-files";
-
-/** The branch whose work the base has, as far as git can tell. */
-export async function mainBranch({ mainWorktreeRoot }: CliContext): Promise<string | null> {
-  return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
-}
 
 /** Two lines: that this branch works on the base, then what to do instead. */
 export const worksOnBaseError = ({ mainWorktreeRoot, naming }: CliContext, branch: string | null, instead: string): RefusalError =>
@@ -135,7 +129,7 @@ async function claimBranch(context: CliContext): Promise<string> {
     // The env file that changes now can be the only one that names the base.
     const url = context.connectionStringForDb(naming.baseDbName);
     writeSettings(settings, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
-    const shown = shownSettingsPath(settings, mainWorktreeRoot, true);
+    const shown = tilde(shownSettingsPath(settings, mainWorktreeRoot, true), homedir());
     ctx.onEvent({ data: `note: saved the setup in ${shown}: the env file here goes with the branch from now on`, type: "log" });
   }
   const dbs = await listWorktreeDbsWithMeta(ctx.connector, naming);
@@ -143,7 +137,7 @@ async function claimBranch(context: CliContext): Promise<string> {
   return branch;
 }
 
-export interface Created extends Provisioned {
+interface Created extends Provisioned {
   /** Set when it was there already, with since when. */
   existing: { clonedAt: string | null } | null;
   /** Its env file is that of the primary checkout, and no git hook has that follow a `git switch` yet. */

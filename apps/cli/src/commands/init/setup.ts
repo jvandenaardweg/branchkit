@@ -15,12 +15,13 @@ import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 import { pointWorktreeAt } from "../../actions/env-files";
 import {
   assertBaseUrl,
-  buildContext,
+  type CliContext,
   connectionCandidates,
   detectMigration,
   locateRepo,
   migrationToolName,
   namingFor,
+  type RepoPlace,
   withContext,
 } from "../../context";
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
@@ -76,18 +77,25 @@ export class Setup {
   changed = false;
   /** The base whose switch the user already said yes to in this run, as familyKey gives it. */
   switchAccepted: string | null = null;
-  /** The setup as saved before this run; null when nothing was. */
-  private saved: CliSettings | null = null;
-  private inPrimary = true;
   /** What the change menu answered about remote hosts; null while it was not asked. */
   private allowRemoteChosen: boolean | null = null;
   private readonly globals: Globals;
+  private readonly inPrimary: boolean;
+  /** The setup as saved before this run; null when nothing was. */
+  private readonly saved: CliSettings | null;
 
-  constructor(globals: Globals, worktreePath: string, mainWorktreeRoot: string, path: string, draft: Draft) {
+  constructor(
+    globals: Globals,
+    { inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
+    saved: CliSettings | null,
+    draft: Draft
+  ) {
     this.draft = draft;
     this.globals = globals;
+    this.inPrimary = inPrimary;
     this.mainWorktreeRoot = mainWorktreeRoot;
-    this.path = path;
+    this.path = settingsFile;
+    this.saved = saved;
     this.worktreePath = worktreePath;
   }
 
@@ -103,22 +111,20 @@ export class Setup {
 
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
     const dir = resolve(globals.worktree ?? process.cwd());
-    const { inPrimary, mainWorktreeRoot, settingsFile: path, worktreePath } = await locateRepo(dir);
+    const place = await locateRepo(dir);
     let saved: CliSettings | null = null;
     try {
-      saved = readSettings(path);
+      saved = readSettings(place.settingsFile);
     } catch {
       // A broken file is what running init again is for: start over from detection.
     }
-    const setup = new Setup(globals, worktreePath, mainWorktreeRoot, path, {
+    const setup = new Setup(globals, place, saved, {
       base: null,
       envFile: opts.envPath ?? savedEnvFile(saved),
       envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
       pgBinDir: saved?.pgBinDir,
     });
-    setup.saved = saved;
-    setup.inPrimary = inPrimary;
-    const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, mainWorktreeRoot, saved);
+    const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, place.mainWorktreeRoot, saved);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
@@ -184,7 +190,7 @@ export class Setup {
   }
 
   /** The settings file, while the summary shows what it holds; undefined once something differs. */
-  currentIn(): string | undefined {
+  private currentIn(): string | undefined {
     const { base, envFile, envKey, pgBinDir } = this.draft;
     const { saved } = this;
     // Against what the file holds: --env-path or --env-key makes the summary differ from it.
@@ -235,7 +241,7 @@ export class Setup {
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
-  async summary(): Promise<Omit<Summary, "firstTime" | "leave">> {
+  async summary(): Promise<Omit<Summary, "leave">> {
     const { base, envFile, envKey } = this.draft;
     const migration = await detectMigration(this.mainWorktreeRoot);
     const file = this.envFileShown();
@@ -252,11 +258,13 @@ export class Setup {
       },
       branchPattern: base && base.problem === null ? `${defaultNamingForBase(base.name).devDbPrefix}<branch>` : null,
       alsoRedirected: this.alsoRedirected(),
+      currentIn: this.currentIn(),
       envFile: file,
       envFileAuto: envFile === null,
       envFileNote: checked.note,
       envFileProblem: checked.problem,
       envKey,
+      firstTime: !this.hasSaved,
       migrations: migration.type === "none" ? null : { path: migration.migrationsPath ?? "", tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
@@ -288,8 +296,7 @@ export class Setup {
       return [];
     }
     try {
-      const context = await buildContext({ worktree: this.globals.worktree }, () => undefined);
-      try {
+      return await this.withSaved(async (context) => {
         const { baseDbName } = context.naming;
         const family = familyOf(context.connectionStringForDb(baseDbName), context.naming);
         const { mainWorktreeRoot } = context;
@@ -301,9 +308,7 @@ export class Setup {
             ? [{ ...line, database: worksOn, path }]
             : [];
         });
-      } finally {
-        await context.dispose();
-      }
+      });
     } catch {
       return [];
     }
@@ -313,9 +318,8 @@ export class Setup {
    * Write each worktree's connection string where the setup now puts it, then take the old line out.
    * A worktree whose new line can't be written keeps the old one. Returns how many moved.
    */
-  async moveEnvLines(lines: OldLine[]): Promise<number> {
-    const context = await buildContext({ worktree: this.globals.worktree }, () => undefined);
-    try {
+  moveEnvLines(lines: OldLine[]): Promise<number> {
+    return this.withSaved(async (context) => {
       const family = familyOf(context.connectionStringForDb(context.naming.baseDbName), context.naming);
       let moved = 0;
       for (const { database, from, path, to } of lines) {
@@ -327,13 +331,15 @@ export class Setup {
         }
       }
       return moved;
-    } finally {
-      await context.dispose();
-    }
+    });
   }
 
   async buildSnapshot(onEvent: OnEvent): Promise<void> {
-    // Through the saved settings, like every later command — so this also proves they work.
-    await withContext({ worktree: this.globals.worktree }, onEvent, (context) => refreshSnapshot(context.ctx));
+    await this.withSaved((context) => refreshSnapshot(context.ctx), onEvent);
+  }
+
+  /** Through the saved settings, like every later command — so this also proves they work. */
+  private withSaved<T>(fn: (context: CliContext) => Promise<T>, onEvent: OnEvent = () => undefined): Promise<T> {
+    return withContext({ worktree: this.globals.worktree }, onEvent, fn);
   }
 }

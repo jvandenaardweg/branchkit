@@ -1,16 +1,12 @@
 /**
  * A running action, summed up from the events it reports: its steps, how far the current one is, and why it failed.
  */
+import { messageOf } from "@branchkit/core/errors";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 
 import { loadingLine } from "./loading";
 
-/**
- * A running action, summed up in the busy line under the shortcuts (one fixed place for progress): its steps
- * (core's step:start/step:done events, the same ones the desktop app's activity log
- * draws) and the byte progress of a dump/restore — so a refresh or backup that takes
- * minutes visibly moves.
- */
+/** What there is to draw of it: core's steps, and the bytes of a dump or restore, so that one of minutes visibly moves. */
 export interface Activity {
   /** What core said about a failure beyond the error it threw: which backup to restore. */
   failure: string | null;
@@ -97,7 +93,7 @@ export function busyLines(activities: Activity[], now: number): string[] {
 
 /** A failed action's status line: the error, plus the pg tool's own reason and core's way back when they gave one. */
 export function failureText(error: unknown, activity: Activity = startActivity("", 0)): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
   // pg_restore 17+ writes `SET transaction_timeout`, which older servers reject: only
   // client tools of the server's own major (or one matching it more closely) avoid it.

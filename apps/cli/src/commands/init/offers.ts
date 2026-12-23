@@ -45,18 +45,16 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
         { label: "Skip", note: "`branchkit skill install` does it later", value: "skip" },
       ]
     );
-    if (picked === "all" || picked === "skill") {
-      done.skill = installSkill().path;
+    if (picked !== "all" && picked !== "skill") {
+      return done;
     }
+    done.skill = installSkill().path;
     if (picked === "all") {
       try {
         done.allowedIn = allowCommands();
       } catch {
         // Settings it can't read are left as they are; the commands just ask.
       }
-    }
-    if (picked !== "all" && picked !== "skill") {
-      return done;
     }
   }
   const targets = noteTargets(setup.worktreePath);

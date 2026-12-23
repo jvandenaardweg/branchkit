@@ -34,7 +34,7 @@ const dbs = buildTree({
 const branch = dbs.find((db) => db.name === "shop_dev_me_5f6376");
 if (branch) {
   branch.migrations = {
-    ...assessMigrationStatus({ applied: ["a", "b"], dbExists: true, mainOnDisk: ["a"], worktreeOnDisk: ["a", "b"] }),
+    ...assessMigrationStatus({ applied: ["a", "b"], mainOnDisk: ["a"], worktreeOnDisk: ["a", "b"] }),
     guarded: true,
   };
 }

@@ -16,7 +16,7 @@ import { isBaseName, namedBranchDb, onTheBase, ownDb, type Target, withTarget } 
 const DIFF_COLUMNS = 160;
 
 /** How many of the rows that differ in a table `diff` lists, of each kind: to read, and for a program. */
-export const DIFF_ROWS = 10;
+const DIFF_ROWS = 10;
 const DIFF_ROWS_JSON = 1000;
 
 /** The database `diff` compares with the base: in the primary checkout that of the branch it is given, as with `merge`, elsewhere the worktree's own. */
@@ -45,7 +45,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
     const { dbName, path } = await comparedDb(context, first);
     const onBase = checkout.state === "primary";
     const columns = io.columns ?? DIFF_COLUMNS;
-    const show = (json: object, lines: string[]): void => print(globals, io, { ...json }, lines.join("\n"));
+    const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
     const { comparison, tables } = await compareSchemas(context, dbName, path);
     const branchArg = onBase ? [first] : [];
     // In a worktree `diff main` is what `diff` does anyway, and so is its own branch or database. A table with that name comes first.

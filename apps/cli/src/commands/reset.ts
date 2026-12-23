@@ -15,6 +15,6 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
     }
     const result = await resetBranchDb(target, dbName, target.worktreePath, opts);
     reportRedirect(result, dbName, io);
-    print(globals, io, { ...result }, `${dbName} reset`);
+    print(globals, io, result, `${dbName} reset`);
   });
 }

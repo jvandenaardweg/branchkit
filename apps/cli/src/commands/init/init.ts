@@ -7,7 +7,7 @@
  */
 import { resolve } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 
 import { type Globals, type Io, progress } from "../../io";
@@ -63,13 +63,7 @@ async function guidedInit(
       return { agents: null, built: false, ignoredIn: null, moved: null, outcome };
     }
     // The summary stays on screen with its answer, and where that went, in place of the question.
-    const accepted = {
-      ...(await setup.summary()),
-      currentIn: setup.currentIn(),
-      firstTime: !setup.hasSaved,
-      leave: "",
-      savedIn: setup.shownPath(),
-    };
+    const accepted = { ...(await setup.summary()), leave: "", savedIn: setup.shownPath() };
     setup.save();
     screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();
@@ -89,7 +83,7 @@ async function guidedInit(
 }
 
 function snapshotFailed(error: unknown): never {
-  const reason = error instanceof Error ? error.message : String(error);
+  const reason = messageOf(error);
   throw new Error(`the setup is saved, but building the first snapshot failed: ${reason} — \`branchkit new\` tries it again`, {
     cause: error,
   });

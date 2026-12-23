@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { messageOf } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
@@ -77,7 +78,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
   try {
     saved = readSettings(file);
   } catch (error) {
-    problem = error instanceof Error ? error.message : String(error);
+    problem = messageOf(error);
   }
   const candidates = connectionCandidates(globals, mainWorktreeRoot, saved);
   // The same pick as every command; when that takes a server that is down, the first on offer.
@@ -100,7 +101,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
       assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
     }
   } catch (error) {
-    refused = error instanceof Error ? error.message : String(error);
+    refused = messageOf(error);
   }
   const naming = base === null ? null : namingFor(base);
   return {

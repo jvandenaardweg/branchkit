@@ -7,6 +7,7 @@
 import { homedir } from "node:os";
 
 import { tableKey } from "@branchkit/core/data-diff";
+import { messageOf } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
@@ -46,8 +47,10 @@ import {
 // Not Esc: it backs out of a question, and one press too many must not close the view.
 const isQuit = (key: Key): boolean => key.name === "q" || (key.ctrl === true && key.name === "c");
 
+const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
+
 /** How many rows of each kind the comparison page lists per table. */
-export const DIFF_ROWS = 500;
+const DIFF_ROWS = 500;
 
 /** An action running in the background. */
 interface Job {
@@ -80,34 +83,21 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   let top = 0;
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
-  // Through the tree, which a reload replaces.
-  const scope = {
-    get branchWithoutDb() {
-      return tree.branchWithoutDb;
-    },
-    get currentDb() {
-      return tree.currentDb;
-    },
-  };
   let closed = false;
   // Checked up front: tools that can't serve this server would only fail at the end of a long copy.
   let toolsIssue: ToolsIssue | null = context.toolsIssue();
   let prompt: Prompt | null = toolsIssue
     ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
     : opening === undefined
-      ? tree.branchWithoutDb === null && canProvisionHere(tree.databases, scope) && !tree.databases.some((db) => db.current && db.usesBase)
-        ? {
-            kind: "status",
-            text: "This worktree has no database yet — press n to create it, u to use the shared base, or f on a branch to fork it.",
-            tone: "info",
-          }
+      ? tree.branchWithoutDb === null && canProvisionHere(tree.databases, tree) && !tree.databases.some((db) => db.current && db.usesBase)
+        ? hint("This worktree has no database yet — press n to create it, u to use the shared base, or f on a branch to fork it.")
         : null
       : { kind: "status", text: opening, tone: "ok" };
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
   const actionsAt = (db: TreeDb | undefined): Action[] => [
-    ...actionsFor(db, tree.databases, scope).map((action) => {
-      const touched = db ? touchedBy(action.id, db, tree.databases, scope, context.naming) : [];
+    ...actionsFor(db, tree.databases, tree).map((action) => {
+      const touched = db ? touchedBy(action.id, db, tree.databases, tree, context.naming) : [];
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
     }),
     // On every row while the server's client tools are missing: it isn't about the selected database.
@@ -180,7 +170,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           url,
         }),
         columns: view.columns,
-        empty: emptyHint(tree.databases, scope),
+        empty: emptyHint(tree.databases, tree),
         header: view.facts,
         prompt,
         rows: view.rows.map((row) => row.text),
@@ -306,7 +296,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     background(
       `${action.label}: ${rowLabel(db)}`,
       {
-        touched: touchedBy(action.id, db, tree.databases, scope, context.naming),
+        touched: touchedBy(action.id, db, tree.databases, tree, context.naming),
         usesTools: needsPgTools(action.id) && action.id !== "promote",
       },
       (own) => execute(action, db, own, tree, terminal, input),
@@ -334,11 +324,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     if (jobs.some((job) => job.activity.title === command)) {
-      prompt = { kind: "status", text: "already installing", tone: "info" };
+      prompt = hint("already installing");
       return;
     }
     if (!(await ask(`Install the Postgres ${toolsIssue?.serverMajor} client tools now? This runs: ${command}`))) {
-      prompt = { kind: "status", text: "cancelled", tone: "info" };
+      prompt = hint("cancelled");
       return;
     }
     prompt = null;
@@ -398,7 +388,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       updateLines({ notes: changes, version: release.version }, VERSION, terminal.color, terminal.columns(), terminal.rows())
     );
     if (key.name !== "y") {
-      prompt = { kind: "status", text: "not updated", tone: "info" };
+      prompt = hint("not updated");
       return;
     }
     update = null;
@@ -419,8 +409,6 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       () => Promise.resolve()
     );
   };
-
-  const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 
   /** What a page shows while it compares a branch with the base, and the context that comparison reports to. */
   const comparingPage = (db: TreeDb): { own: CliContext; page: PromoteView } => {
@@ -541,7 +529,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   const run = async (action: Action, db: TreeDb): Promise<void> => {
     if (action.locked) {
-      prompt = { kind: "status", text: `${action.label} waits for the running action on this database to finish`, tone: "info" };
+      prompt = hint(`${action.label} waits for the running action on this database to finish`);
       return;
     }
     if (toolsIssue && needsPgTools(action.id)) {
@@ -556,14 +544,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
     const agreed = action.id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
-      prompt = { kind: "status", text: "cancelled", tone: "info" };
+      prompt = hint("cancelled");
       return;
     }
     let input = "";
     if (action.id === "checkpoint") {
       const name = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
       if (name === null) {
-        prompt = { kind: "status", text: "cancelled", tone: "info" };
+        prompt = hint("cancelled");
         return;
       }
       input = name;
@@ -571,7 +559,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     // A job that finished while the question was up may have changed the tree: ask again.
     const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === action.id);
     if (rows[selected]?.name !== db.name || !fresh || fresh.locked) {
-      prompt = { kind: "status", text: "the tree changed meanwhile — nothing done", tone: "info" };
+      prompt = hint("the tree changed meanwhile — nothing done");
       return;
     }
     prompt = null;
@@ -616,9 +604,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         // Not waited for: behind a running clone it takes as long as that does, and keys must keep working.
         void lookUp("reload", reload())
           .then(
-            () => report({ kind: "status", text: "reloaded", tone: "info" }),
-            (error: unknown) =>
-              report({ kind: "status", text: `reload failed: ${error instanceof Error ? error.message : String(error)}`, tone: "error" })
+            () => report(hint("reloaded")),
+            (error: unknown) => report({ kind: "status", text: `reload failed: ${messageOf(error)}`, tone: "error" })
           )
           .then(draw);
       } else if (key.name === "escape") {

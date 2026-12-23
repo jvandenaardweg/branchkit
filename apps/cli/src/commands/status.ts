@@ -6,7 +6,6 @@ import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promot
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, usedDb } from "@branchkit/node/checkout";
 
-import { mainBranch } from "../actions/branch-db";
 import type { Verdict } from "../connections";
 import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
@@ -115,7 +114,9 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
 export function runStatus(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
-    const [{ databases, worktrees }, checkout] = await Promise.all([placeTree(context), readCheckout(ctx, worktreePath)]);
+    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
+    // Asked again when it can't be told: that says why.
+    const checkout = placed ?? (await readCheckout(ctx, worktreePath));
     const { state } = checkout;
     const { branch } = checkout.identity;
     const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
@@ -139,8 +140,8 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
-    const isMainBranch = state === "primary" && branch !== null && branch === (await mainBranch(context));
+    const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
     const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now(), onBase };
-    print(globals, io, { ...status }, statusLines(status, options).join("\n"));
+    print(globals, io, status, statusLines(status, options).join("\n"));
   });
 }

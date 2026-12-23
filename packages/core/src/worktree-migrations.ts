@@ -119,18 +119,17 @@ const UNKNOWN_ASSESSMENT: MigrationAssessment = {
  */
 export function assessMigrationStatus({
   applied,
-  dbExists,
   mainOnDisk,
   originMigrations,
   worktreeOnDisk,
 }: {
+  /** Null when there is no database, or when that can't be read. */
   applied: string[] | null;
-  dbExists: boolean;
   mainOnDisk: string[];
   originMigrations?: string[];
   worktreeOnDisk: string[];
 }): MigrationAssessment {
-  if (!dbExists || applied === null) {
+  if (applied === null) {
     return UNKNOWN_ASSESSMENT;
   }
 
@@ -192,7 +191,6 @@ export async function readMigrationStatus(
   ]);
   return assessMigrationStatus({
     applied,
-    dbExists: applied !== null,
     mainOnDisk: main,
     originMigrations: originMigrations ?? undefined,
     worktreeOnDisk,

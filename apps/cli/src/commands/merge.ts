@@ -16,8 +16,7 @@ import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
-import { mainBranch } from "../actions/branch-db";
-import type { CliContext } from "../context";
+import { type CliContext, mainBranch } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
 import { changedTables, mergeLines, type MergeResult } from "../output/merge-lines";
@@ -270,7 +269,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
       return side && (side === from ? "source" : "target");
     };
     const show = (title: string, result: MergeResult): void =>
-      print(globals, io, { ...result }, mergeLines(title, result, from === "branch", io.color).join("\n"));
+      print(globals, io, result, mergeLines(title, result, from === "branch", io.color).join("\n"));
 
     await assertCanMerge(connectionString, base);
     return withBranchLock(ctx, branch, async () => {

@@ -66,6 +66,6 @@ export async function confirmed(globals: Globals, io: Io, prompt: string): Promi
   return false;
 }
 
-export function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
+export function print(globals: Globals, io: Io, result: object, human: string): void {
   io.out(globals.json ? JSON.stringify(result) : human);
 }
