@@ -215,7 +215,8 @@ function Agents() {
       </div>
       <div className="cell row">
         <p>
-          <b>Teach your agent once.</b> <code>{SKILL_INSTALL}</code> adds a skill for Claude Code, Codex and OpenCode.{" "}
+          <b>Teach your agent once.</b> <code>{SKILL_INSTALL}</code> adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity
+          and GitHub Copilot.{" "}
           <External className="see" href={SKILL}>
             Read the skill
           </External>
