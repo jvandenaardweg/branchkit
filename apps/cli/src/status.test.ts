@@ -40,7 +40,7 @@ const none: Status = {
   state: "undecided",
 };
 
-const lines = (status: Status, branchDbs = 1, inPrimary = false): string[] =>
+const lines = (status: Status, branchDbs = 1, inPrimary = false, onBase: Status["settings"] = []): string[] =>
   statusLines(status, {
     branchDbs,
     color: false,
@@ -48,6 +48,7 @@ const lines = (status: Status, branchDbs = 1, inPrimary = false): string[] =>
     isMainBranch: status.branch === "main",
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
+    onBase,
   });
 /** What it says of the apps. */
 const app = (apps: Status["apps"]): string | undefined =>
@@ -88,8 +89,12 @@ describe("statusLines", () => {
     expect(lines({ ...none, settings: [setting] })).toContain(
       "! you're on feature/checkout, but DATABASE_URL in .env.local leads to shop_dev_feature_search, the database of feature/search"
     );
-    // The base is no other branch's.
-    expect(lines({ ...own, settings: [{ ...setting, branch: null, database: "shop_development" }] })).toEqual(lines(own));
+    // One that leads to the base only counts when nothing overrides it.
+    const onBase = [{ ...setting, branch: null, database: "shop_development" }];
+    expect(lines({ ...own, settings: onBase })).toEqual(lines(own));
+    expect(lines({ ...own, settings: onBase }, 1, false, onBase)).toContain(
+      `! DATABASE_URL in .env.local leads to the shared shop_development — \`branchkit new\` points this worktree to ${own.database}`
+    );
   });
 
   it("says what to run without a database of its own", () => {

@@ -80,7 +80,7 @@ import {
 } from "./context";
 import { type BranchDiff, compareData, compareSchemas, compareWithBase, findTable } from "./diff";
 import { diffCommand, escaped, lostDataLine, overviewLines, quoted, rowLines, tableItems, tableLines, tableName } from "./diff-lines";
-import { otherBranchLines, otherSettings } from "./env-owner";
+import { onBaseLines, otherBranchLines, otherSettings } from "./env-owner";
 import {
   envFor,
   envSpot,
@@ -866,7 +866,8 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
         io.err("remembered for this worktree — `branchkit new` gives it its own database later");
       }
     } else {
-      for (const line of await envWarnings(target, dbName)) {
+      const { here, onBase, settings } = await otherSettings(target, dbName);
+      for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
         io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, target.naming.baseDbName)}`);
       }
     }
