@@ -39,7 +39,7 @@ function startPictures({ reduced, signal }: Stage) {
     { rootMargin: "-20% 0px -30%" }
   );
   document.documentElement.classList.add("plays");
-  for (const picture of $$(".pic:not(.in)")) {
+  for (const picture of $$(".pic:not(.in), .term")) {
     watcher.observe(picture);
   }
   signal.addEventListener("abort", () => watcher.disconnect());

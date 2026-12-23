@@ -10,7 +10,6 @@ import {
   CheckPicture,
   DatabasePerBranch,
   DiffPicture,
-  EveryBranch,
   InitPicture,
   NewPicture,
   Overview,
@@ -166,23 +165,39 @@ function Start() {
   );
 }
 
+/** In the words `branchkit` uses. `migration` is the one that a branch's database doesn't have. */
+const BRANCHES = [
+  { name: "checkout", status: "in sync", ink: "g" },
+  { name: "search", migration: "0004_add_discount", status: "1 missing", ink: "r" },
+  { name: "emails", migration: "0005_add_inbox", status: "1 pending", ink: "a" },
+  { name: "invoices", status: "in sync", ink: "g" },
+];
+
 function Migrations() {
   return (
-    <Section id="migrations" title="See which branch is missing a migration." sub="One command checks them all.">
-      <div className="cell panel">
-        <EveryBranch />
-      </div>
-      <div className="cell row">
-        <p>
-          Run <code>branchkit</code> in any worktree.
-        </p>
+    <section id="migrations" className="beside" aria-labelledby="h-migrations">
+      <div className="cell">
+        <h2 id="h-migrations">See where every branch stands.</h2>
+        <p>One command compares the migrations in each database with main.</p>
         <p className="orms">
           <img src={prisma} alt="" width={22} height={22} />
           <img src={drizzle} alt="" width={37} height={20} />
           Works with Prisma and Drizzle.
         </p>
       </div>
-    </Section>
+      <div className="cell panel term">
+        <p>
+          <span>$ </span>branchkit
+        </p>
+        <ul>
+          {BRANCHES.map(({ name, migration, status, ink }) => (
+            <li key={name}>
+              <b>{name}</b> {migration && <span>{migration}</span>} <i className={ink}>{status}</i>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   );
 }
 

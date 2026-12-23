@@ -101,6 +101,17 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .row .see { white-space: nowrap; }
 .orms { display: flex; align-items: center; gap: 12px; }
 
+/* ---------- Text next to what the command shows ---------- */
+.beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); padding-top: 132px; }
+.beside > div { display: flex; flex-direction: column; padding: 40px 34px 32px; }
+.beside h2 { font-size: clamp(27px, 2.5vw, 36px); }
+.beside h2 + p { margin-top: 16px; font-size: 18px; color: var(--quiet); text-wrap: pretty; }
+.beside .orms { margin-top: auto; padding-top: 48px; color: var(--quiet); }
+.beside .term { margin-left: -1px; padding: 30px 44px 26px; font: 17px/1.5 var(--mono); letter-spacing: -.03em; }
+.term p { padding-bottom: 20px; } .term span { color: var(--quiet); }
+.term li { display: grid; grid-template-columns: 1fr 1.3fr 7em; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
+.term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
+
 /* ---------- Install and footer ---------- */
 .close { margin: 0 12px 12px; padding: 116px 24px 108px; border-radius: 12px; background: var(--green); text-align: center; }
 .install { display: flex; align-items: center; width: min(700px, 100%); margin: 34px auto 0; padding: 6px; background: var(--ground); border-radius: 6px; text-align: left; }
@@ -149,9 +160,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
 .light { stroke: #eafff4; stroke-width: 3; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
+  .plays .pic:not(.in) :is(.d, .f), .plays .term:not(.in) li { opacity: 0; }
   .pic.in .d { stroke-dasharray: 1; animation: draw var(--l, .7s) var(--pace, cubic-bezier(.5, 0, .3, 1)) calc(var(--t) + var(--o, 0s)) both; }
   .pic.in .f { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .term.in li { animation: fade .4s calc(.3s + var(--i, 0) * .18s) both; }
+  .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
   .pic.in .ring { animation: ring .9s .7s ease-out both; }
   .pic.in .light { stroke-dasharray: .1 2; animation: light 1s cubic-bezier(.4, 0, .4, 1) calc(var(--t) + var(--o, 0s) + .15s) both; }
 }
@@ -201,6 +214,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 1099px) { .after { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
+  .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .term { margin: -1px 0 0; padding-inline: 30px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { border: solid var(--line); border-width: 0 1px 0 0; }
 }
 @media (min-width: 761px) { .install wbr { display: none; } }
@@ -211,6 +225,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .body { padding-bottom: 92px; }
   .split { grid-template-columns: minmax(0, 1fr); } .split .cell { padding-block: 20px 30px; } .split .cell + .cell { margin: -1px 0 0; } .split .pic { margin-bottom: 14px; }
   .split h3, .split p { padding: 0 20px; } .split h3 { font-size: 23px; } .split p { font-size: 17px; }
+  .beside { padding-top: 96px; } .beside > div { padding: 28px 20px 24px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
+  .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
+  .term li { grid-template-columns: 1fr auto; padding: 14px 0; min-height: 0; } .term i { grid-area: 1 / 2; } .term li span { grid-row: 2; font-size: 14.5px; }
   .card > div { padding: 24px 20px; } .row { column-gap: 24px; padding-inline: 20px; }
   .close { margin: 0 8px 8px; padding: 84px 14px 76px; }
   /* The whole install command, over as many lines as it needs. */
