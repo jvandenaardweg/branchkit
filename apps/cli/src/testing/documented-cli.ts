@@ -76,9 +76,13 @@ function check(argv: string[], code: number, printed: string[]): void {
   const words = argv.filter((word) => /^[a-z]/.test(word));
   const verb = words.includes("checkpoint")
     ? `checkpoint ${words[words.indexOf("checkpoint") + 1]}`
-    : words.find((word) => VERBS.has(word));
+    : // Bare `branchkit` prints the tree.
+      (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "tree" : undefined));
   const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
+  if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
+    throw new Error(`the skill does not say what this prints: ${said}`);
+  }
   const fits = wrong.find(({ found }) => found.length === 0);
   if (fits) {
     seen.add(fits.name);
@@ -88,6 +92,8 @@ function check(argv: string[], code: number, printed: string[]): void {
 }
 
 const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
+/** An agent has no use for what these print. */
+const FOR_PEOPLE = new Set(["config", "feedback", "hook", "update"]);
 /** Their stdout is not theirs, or not a result. */
 const OTHER_OUTPUT = new Set(["run", "skill"]);
 
