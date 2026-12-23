@@ -6,7 +6,8 @@ description: Ask the user "a branched database, or the shared one?" before work 
 # branchkit
 
 A git worktree can have its own database on the local dev Postgres, cloned from the
-project's shared base database. Without one it works on the base, together with every
+project's shared base database, and so can a branch in the primary checkout (the folder that was
+cloned). Without one it works on the base, together with every
 other checkout. Run every command **inside the worktree** (or pass `--worktree <path>`).
 `branchkit <command> --help` lists the flags.
 
@@ -18,7 +19,7 @@ schema, model or migration file, and before the first command that writes to the
 
 1. **Look** — `branchkit env --json`. Exit 0 with a `database`: the choice is made, so use
    that one and go on without asking. Exit 2 with "no database of its own": undecided, ask.
-   `"database": null`: this is the primary checkout, see below.
+   `"database": null`: this is the primary checkout, on a branch that works on the base, see below.
 2. **Ask** — one question through your multiple-choice question tool (`AskUserQuestion` in
    Claude Code, `AskQuestion` in Cursor / Grok Build, `question` in OpenCode,
    `request_user_input` in Codex), or as plain text when this session has none. Then wait
@@ -31,10 +32,15 @@ schema, model or migration file, and before the first command that writes to the
 3. **Record the answer** — branched: `branchkit new --json`. Shared: `branchkit use-base
    --json`. Done when it exits 0; later sessions in this worktree then find the choice made.
 
-The **primary checkout** always works on the base, on any branch, and has no checkpoints.
-Ask there in the same way, with these options: a new worktree with its own database, or
-the shared `<base>`. For a worktree: `git worktree add <path> -b <branch>`, then
-`branchkit new` inside it. For the shared one there is nothing to record.
+In the **primary checkout** the main branch always works on the base, and any other branch does until
+it gets its own database. Ask there in the same way, with these options:
+
+- **A new worktree with its own database**: `git worktree add <path> -b <branch>`, then `branchkit new` inside it.
+- **This folder, on a branch with its own database**: `git switch -c <branch>` while it is on the main branch, then
+  `branchkit new --json`. An app that runs in this folder has to start again then, and after every switch between
+  branches; `branchkit run` does that itself. When stderr says that the env file does not follow yet, offer the user
+  `branchkit hook install`, and run it only on a yes: it adds a git hook to their clone.
+- **Shared `<base>`**: there is nothing to record.
 
 A user can also ask for either at any time: `branchkit new` gives a worktree on the base
 its own database later on.
@@ -66,7 +72,7 @@ what a migration or a seed did, or to answer "what is different here?". Start wi
 3. `branchkit diff <table> <id> --json`: every value of that row, in the base and here. This is the user's
    data: ask for it only when the task needs the values. A key of more columns is given as separate words.
 
-In the primary checkout, which works on the base itself, the branch comes first: `branchkit diff <branch> --json`,
+In a primary checkout that works on the base itself, the branch comes first: `branchkit diff <branch> --json`,
 `branchkit diff <branch> <table> --json`.
 Exit 0 says nothing about whether something differs.
 
@@ -103,7 +109,7 @@ changes into the branch's database.
 ### Promote
 
 1. **Merge the code first** — it refuses (exit 2) while a migration of this database is not in
-   the main checkout. The message names the migration and the fix; `--yes` does not skip this.
+   the main checkout, or, for a branch in the primary checkout, not committed on the main branch. The message names the migration and the fix; `--yes` does not skip this.
 2. **Look** — `branchkit promote` without `--yes` changes nothing off a terminal: it prints what
    differs and what the base loses on stderr, and exits 2.
 3. **Ask** — tell the user how many base rows and which base columns will be lost, any table it could not
@@ -112,10 +118,10 @@ changes into the branch's database.
    `backup` it returns: the old base. They go back to it by selecting it in `branchkit` and
    pressing `r`.
 
-## Cleaning up after removed worktrees
+## Cleaning up after removed worktrees and branches
 
-`branchkit prune` drops the databases of **all** removed worktrees of the repo, with their checkpoints and
-without a backup, also those of other sessions. So ask the user first, every time:
+`branchkit prune` drops the databases of **all** removed worktrees of the repo, and of branches of the primary
+checkout that were deleted, with their checkpoints and without a backup, also those of other sessions. So ask the user first, every time:
 
 1. `branchkit prune --dry-run --json` lists them and changes nothing.
 2. Show the user `orphans` (name, branch, checkpoints), and ask which ones may go.
@@ -142,7 +148,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   object: `new` → `{name, url, envFile, created, changed, left, from?, snapshot}` (`created`: false when the
   database was already there; `left`: settings in files that could not be changed, and the file that overrides each); `status` → `{state, database, base,
   branch, worktree, from, clonedAt, migrations, checkpoints, settings, apps}`: `state` is `own`, `base` (the user chose the shared one),
-  `undecided` (ask) or `primary`; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen); `check` → `{state, expected, wrong, clients,
+  `undecided` (ask) or `primary` (the primary checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen); `check` → `{state, expected, wrong, clients,
   settings: [{key, file, database, branch}]}` (`settings`: those in env files that lead to another database, and `branch` whose that is); `diff` → `{base, branch, name, migrations, schema: {tables, enums}, data: {tables, totals}}`: `added` is only in
   this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted); `diff <table>` adds
   `rows: [{change, pk, columns}]`, up to 1,000 of each kind; `diff <table> <id>` → `{base, branch, name, table, row: {pk, base, worktree}}`,
@@ -181,9 +187,10 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 - **`check` exits 1 for anything but `ok`**, and 2 while no database was chosen. `none`: no app of this worktree is connected (start
   it, or pass `--wait 30`). `unknown`: Postgres runs in a container and several databases are
   in use; restart the app with `branchkit run --` and check again.
-- **"you're on X, but DATABASE_URL in .env.local leads to …, the database of Y"**: the worktree was
+- **"you're on X, but DATABASE_URL in .env.local leads to …, the database of Y"**: the checkout was
   switched to another branch, and an app started without `branchkit run` writes to the database of Y. When X has a
-  database, `branchkit new` points the env file to it. When it has none, ask the user which one to use.
+  database, `branchkit new` points the env file to it. When X is the main branch, `branchkit use-base` does. Otherwise
+  ask the user which one to use.
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
 - **The first `new` in a project is slow**: it builds the clone template with

@@ -1,0 +1,85 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { hasConfigHooks, hasHook, installHook, removeHook } from "./git-hook";
+
+let repo: string;
+const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+const isNew = hasConfigHooks(execFileSync("git", ["version"], { encoding: "utf8" }));
+const file = (): string => join(repo, ".git", "hooks", "post-checkout");
+
+beforeEach(() => {
+  repo = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-hook-")));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(repo, { force: true, recursive: true });
+});
+
+describe("the git hook", () => {
+  it("knows which git has hooks in its config", () => {
+    const versions = ["git version 2.43.0", "git version 2.53.9", "git version 2.54.0 (Apple Git-161)", "git version 3.0.1", ""];
+    expect(versions.map(hasConfigHooks)).toEqual([false, false, true, true, false]);
+  });
+
+  it("is added once, runs after a switch, and is taken out again", async () => {
+    expect(await hasHook(repo)).toBe(false);
+    expect(await installHook(repo)).toContain("added a git hook");
+    expect(await hasHook(repo)).toBe(true);
+    expect(await installHook(repo)).toBe("the git hook is there already");
+    if (!isNew) {
+      expect(statSync(file()).mode % 0o1000).toBe(0o755);
+    }
+
+    // A `branchkit` that only says how it was called.
+    const bin = join(repo, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "branchkit"), '#!/bin/sh\necho "$@" >> "$OUT"\nexit 3\n', { mode: 0o755 });
+    const out = join(repo, "out");
+    const env = { ...process.env, OUT: out, PATH: `${bin}:${process.env.PATH}` };
+    writeFileSync(join(repo, "tracked"), "");
+    git("add", "tracked");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    // What the hook ends with is no failure of the switch.
+    execFileSync("git", ["-C", repo, "switch", "-q", "-c", "feature"], { env });
+    execFileSync("git", ["-C", repo, "checkout", "-q", "main"], { env });
+    // Only files: no switch, so it isn't started.
+    execFileSync("git", ["-C", repo, "checkout", "-q", "--", "tracked"], { env });
+    expect(readFileSync(out, "utf8")).toMatch(/^(hook post-checkout [0-9a-f]{40} [0-9a-f]{40} 1\n){2}$/);
+
+    expect(await removeHook(repo)).toBe("removed the git hook");
+    expect([await hasHook(repo), existsSync(file())]).toEqual([false, false]);
+    expect(await removeHook(repo)).toBe("there is no git hook to remove");
+  });
+
+  it.skipIf(isNew)("never changes somebody else's hook with a git that has only files: it says what to add", async () => {
+    writeFileSync(file(), "#!/bin/sh\necho mine\n");
+    await expect(installHook(repo)).rejects.toThrow(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/);
+    expect(readFileSync(file(), "utf8")).toBe("#!/bin/sh\necho mine\n");
+
+    rmSync(file());
+    git("config", "core.hooksPath", ".husky/_");
+    await expect(installHook(repo)).rejects.toThrow("with Husky the file .husky/post-checkout");
+    expect(existsSync(file())).toBe(false);
+  });
+
+  it("sees the line in a file of the user's, also Husky's, and leaves taking it out to them", async () => {
+    git("config", "core.hooksPath", ".husky/_");
+    mkdirSync(join(repo, ".husky", "_"), { recursive: true });
+    writeFileSync(join(repo, ".husky", "post-checkout"), 'branchkit hook post-checkout "$@" || true\n');
+
+    expect(await hasHook(repo)).toBe(true);
+    await expect(removeHook(repo)).rejects.toThrow("take it out there");
+  });
+
+  it("refuses a folder that is in no repository", async () => {
+    rmSync(join(repo, ".git"), { recursive: true });
+    await expect(installHook(repo)).rejects.toThrow("is not inside a git repository");
+  });
+});

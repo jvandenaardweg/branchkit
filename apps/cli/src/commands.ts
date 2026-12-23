@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { branchById, branchNow, branchOfPrimary } from "@branchkit/core/branch-id";
 import { tableKey } from "@branchkit/core/data-diff";
 import { injectConnection } from "@branchkit/core/env-injection";
-import { RefusalError } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
@@ -94,6 +94,7 @@ import {
   type RedirectResult,
   redirectEnvFiles,
 } from "./env-refs";
+import { HOOK_HINT, hasHook, installHook } from "./git-hook";
 import { applyEvent, howFar, startActivity } from "./interactive-model";
 import { whileLoading } from "./loading";
 import { runCommand, runInPrimary } from "./run-command";
@@ -637,6 +638,22 @@ async function claimBranch(context: CliContext, globals: Globals, io: Io): Promi
   return branch;
 }
 
+/** After the first `new` of a branch in the primary checkout: have git change the env file as well on the next switch. */
+async function offerHook({ mainWorktreeRoot }: CliContext, globals: Globals, io: Io): Promise<void> {
+  if (await hasHook(mainWorktreeRoot)) {
+    return;
+  }
+  const isWanted =
+    io.interactive &&
+    !globals.json &&
+    (await io.confirm(
+      "The env file does not follow yet when you switch branches.",
+      "Add a git hook that points it to the right database?"
+    ));
+  // The database is there, whatever comes of this.
+  io.err(isWanted ? await installHook(mainWorktreeRoot).catch(messageOf) : HOOK_HINT);
+}
+
 /**
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
@@ -656,6 +673,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
       await forgetBranchDb(context.mainWorktreeRoot, branch);
       throw error;
     }
+    await offerHook(context, globals, io);
   });
 }
 
@@ -740,7 +758,7 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Fa
 
 /**
  * What still leads to a branch's database while the primary checkout works on the base: its env files after a
- * `git switch`, or a variable of the shell. Null when nothing does, and what is started there can be
+ * `git switch` without the git hook, or a variable of the shell. Null when nothing does, and what is started there can be
  * left as it is.
  */
 async function leftBehind(

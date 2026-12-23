@@ -1,10 +1,10 @@
 /**
- * What happens to a branch's database when its branch is renamed, or its worktree switched to another branch: the
+ * What happens to a branch's database when its branch is renamed, or its checkout switched to another branch: the
  * real `runCli()` against a real Postgres of its own (testcontainers) and real git worktrees. Needs Docker and
  * pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,9 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Io } from "./commands";
+import { type Io, provisionAt } from "./commands";
+import { buildContext } from "./context";
+import { interact, type Key } from "./interactive";
 import { runCli } from "./program";
 import { systemPgMajor } from "./testing/system-pg";
 
@@ -317,7 +319,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +\(no worktree\) /m);
     }, 60_000);
 
-    it("says nothing for the base, in the primary checkout, or after a rename", async () => {
+    it("says nothing for the base or after a rename, and in the primary checkout what it left there", async () => {
       const path = await featureA();
       git(path, "branch", "-m", "feature/login");
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
@@ -328,7 +330,304 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env.local leads to shop_development");
 
       writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\nDIRECT_URL=${uriFor(A_DB)}\n`);
-      expect((await cli(["check", "--worktree", repo])).out).not.toContain("you're on");
+      expect((await cli(["check", "--worktree", repo])).out).toContain(
+        `you're on main, but DIRECT_URL in .env leads to ${A_DB}, the database of feature/login — \`branchkit use-base\``
+      );
+    }, 60_000);
+  });
+
+  describe("in the primary checkout", () => {
+    const envFile = (): string => readFileSync(join(repo, ".env"), "utf8");
+    /** `git switch`, with what the git hook runs after it. */
+    async function switchTo(branch: string, ...options: string[]): Promise<string> {
+      git(repo, "switch", "-q", ...options, branch);
+      const followed = await cli(["hook", "post-checkout", "0", "1", "1", "--worktree", repo]);
+      expect(followed).toMatchObject({ code: 0, out: "" });
+      return followed.err;
+    }
+    /** The database that a command gets from `run`; null when its environment has none. */
+    async function databaseOfRun(): Promise<{ database: string | null; err: string }> {
+      const file = join(tmp, "url");
+      const script = `require("node:fs").writeFileSync(${JSON.stringify(file)}, process.env.DATABASE_URL ?? "")`;
+      const { code, err } = await cli(["--worktree", repo, "run", "--", process.execPath, "-e", script]);
+      expect(code, err).toBe(0);
+      return { database: readFileSync(file, "utf8").split("/").pop() || null, err };
+    }
+
+    it("new gives a branch its own database, and the env file goes along with every switch", async () => {
+      const before = envFile();
+      await switchTo("feature/a", "-c");
+      expect((await cli(["status", "--worktree", repo])).out).toMatch(
+        /works on the base database: [^]+Give this branch its own database: branchkit new$/
+      );
+      const made = await cli(["new", "--worktree", repo]);
+      expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`created ${A_DB}`) });
+      expect(made.err).toContain("saved the setup in .git/branchkit.json");
+      expect(made.err).toContain("`branchkit hook install`");
+      expect(envFile()).toBe(`DATABASE_URL=${uriFor(A_DB)}\n`);
+      expect((await cli(["status", "--worktree", repo])).out).toContain(`This branch has its own database: ${A_DB}`);
+      expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+
+      expect(await switchTo("main")).toContain("branchkit: main uses shop_development.");
+      expect(envFile()).toBe(before);
+      expect((await databaseOfRun()).err).toBe("");
+      expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +feature\/a \(not checked out\) /m);
+      expect((await cli(["tree", "--worktree", repo])).out).toContain("feature/a · not checked out");
+      expect((await cli(["diff", "feature/a", "--worktree", repo])).out).toContain("feature/a compared with base");
+
+      git(repo, "branch", "-m", "feature/a", "feature/login");
+      expect(await switchTo("feature/login")).toContain(`branchkit: feature/login uses ${A_DB}.`);
+      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, name: A_DB });
+      expect(await branchDbs()).toEqual([A_DB]);
+    }, 90_000);
+
+    it("without the hook, run starts a command on the right database, and says what the env file leads to", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      git(repo, "switch", "-q", "main");
+
+      const { database, err } = await databaseOfRun();
+      expect(database).toBe("shop_development");
+      expect(err).toContain(`warning: DATABASE_URL in .env leads to ${A_DB}, not to shop_development.`);
+      expect(await json("env", "--worktree", repo)).toEqual({ database: null, env: { DATABASE_URL: uriFor("shop_development") } });
+      expect((await cli(["check", "--worktree", repo])).out).toContain(`you're on main, but DATABASE_URL in .env leads to ${A_DB}`);
+
+      await json("use-base", "--worktree", repo);
+      expect(await json("env", "--worktree", repo)).toEqual({ database: null, env: {} });
+      git(repo, "switch", "-q", "feature/a");
+      expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+    }, 60_000);
+
+    it("refuses new where the base is what a branch should use, and leaves nothing behind when it fails", async () => {
+      const refused = (text: string) => ({ code: 2, err: expect.stringContaining(text), out: "" });
+      expect(await cli(["new", "--worktree", repo])).toEqual(refused("where main works on the base database shop_development"));
+      git(repo, "switch", "-q", "--detach");
+      expect(await cli(["new", "--worktree", repo])).toEqual(refused("where a detached HEAD works on the base database"));
+
+      git(repo, "switch", "-q", "-c", "feature/a");
+      expect((await cli(["new", "--from", "nothing", "--worktree", repo])).code).toBe(2);
+      expect((await cli(["status", "--worktree", repo])).out).toContain("works on the base database");
+      git(repo, "branch", "-m", "main", "trunk");
+      expect(await cli(["new", "--worktree", repo])).toEqual(refused("git doesn't say which branch is the main one"));
+      git(repo, "config", "init.defaultBranch", "trunk");
+      await json("new", "--worktree", repo);
+      expect(await branchDbs()).toEqual([A_DB]);
+    }, 60_000);
+
+    it("the database goes along to a worktree and back, and is pruned only once the branch is deleted", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      await sql("CREATE TABLE made_on_a (id int)", A_DB);
+      const clean = { dropped: [], orphans: [], skipped: [] };
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject(clean);
+      await switchTo("main");
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject(clean);
+
+      const path = checkout("a", "feature/a");
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, name: A_DB });
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject(clean);
+      removeWorktree(path);
+      await switchTo("feature/a");
+      expect(await json("new", "--worktree", repo)).toMatchObject({ created: false, name: A_DB });
+      expect(await isMarked(A_DB)).toBe(true);
+
+      await switchTo("main");
+      git(repo, "branch", "-q", "-D", "feature/a");
+      const listed = await cli(["prune", "--dry-run", "--worktree", repo]);
+      expect(listed.out).toMatch(
+        /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_feature_a\n .+ · branch feature\/a is gone$/
+      );
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [{ name: A_DB }] });
+    }, 90_000);
+
+    it("rm drops it, and the branch works on the base again", async () => {
+      const before = envFile();
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      expect((await cli(["use-base", "--worktree", repo])).err).toContain("`branchkit rm` drops it first");
+
+      expect((await cli(["rm", "--yes", "--worktree", repo])).out).toBe(
+        `dropped ${A_DB}\n  this branch works on the base database shop_development again`
+      );
+      expect(envFile()).toBe(before);
+      expect((await cli(["rm", "--yes", "--worktree", repo])).out).toContain("nothing to drop");
+      expect(await databaseOfRun()).toMatchObject({ database: null, err: "" });
+    }, 60_000);
+
+    it("promote and merge go by what is on the main branch, not by the files in the folder", async () => {
+      const migration = (name: string): void => {
+        mkdirSync(join(repo, "prisma", "migrations", name), { recursive: true });
+        writeFileSync(join(repo, "prisma", "migrations", name, "migration.sql"), "SELECT 1;\n");
+        git(repo, "add", "-A");
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", name);
+      };
+      const apply = (db: string, name: string) =>
+        sql(
+          `CREATE TABLE IF NOT EXISTS _prisma_migrations (id text, checksum text, finished_at timestamptz, migration_name text, logs text, rolled_back_at timestamptz, started_at timestamptz DEFAULT now(), applied_steps_count int DEFAULT 1);
+           INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name) VALUES ('${name}', '', now(), '${name}')`,
+          db
+        );
+      mkdirSync(join(repo, "prisma", "migrations"), { recursive: true });
+      writeFileSync(join(repo, "prisma", "migrations", "migration_lock.toml"), 'provider = "postgresql"\n');
+      migration("20260101000000_init");
+      await apply("shop_development", "20260101000000_init");
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      migration("20260102000000_coupons");
+      await apply(A_DB, "20260102000000_coupons");
+
+      expect((await cli(["status", "--worktree", repo])).out).toContain("1 not on main");
+      expect((await cli(["promote", "--yes", "--worktree", repo])).err).toContain(
+        "but not on the branch main. Merge first:\n20260102000000_coupons"
+      );
+      expect((await cli(["merge", "main", "--worktree", repo])).err).toContain(`in ${repo}, on main, then merge the data`);
+      const other = await cli(["merge", "feature/a", "--worktree", repo]);
+      expect(other.err).toContain(`\`git switch main\` in ${repo}, and then \`branchkit merge feature/a\` there`);
+
+      git(repo, "branch", "-f", "main", "feature/a");
+      expect((await cli(["status", "--worktree", repo])).out).toContain("in sync");
+      expect(await json("promote", "--yes", "--worktree", repo)).toMatchObject({ promoted: A_DB });
+    }, 90_000);
+
+    it("a `new` that fails on one branch leaves the database of another one alone", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      // Its database would get the same name.
+      git(repo, "switch", "-q", "-c", "feature-a");
+      expect((await cli(["new", "--worktree", repo])).code).not.toBe(0);
+      expect((await cli(["status", "--worktree", repo])).out).toContain("works on the base database");
+      git(repo, "switch", "-q", "feature/a");
+      expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+    }, 60_000);
+
+    it("a copy made with `git branch -c` works on the base: after a rename, once a command has said which one it is", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      git(repo, "branch", "-c", "feature/a", "other");
+      expect(await switchTo("other")).toContain("branchkit: other uses shop_development.");
+      expect(await databaseOfRun()).toEqual({ database: null, err: "" });
+      expect((await cli(["status", "--worktree", repo])).out).toContain("works on the base database");
+      git(repo, "switch", "-q", "feature/a");
+      git(repo, "branch", "-q", "-D", "other");
+
+      git(repo, "branch", "-m", "feature/login");
+      git(repo, "branch", "-c", "feature/login", "copy");
+      expect(await switchTo("feature/login")).toContain("feature/login and copy have the record of the same database");
+      expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+
+      expect(await switchTo("copy")).toContain("branchkit: copy uses shop_development.");
+      expect((await cli(["status", "--worktree", repo])).out).toContain("Give this branch its own database: branchkit new");
+      expect(await switchTo("feature/login")).toMatch(/^\.env: DATABASE_URL → shop_dev_feature_a\n/);
+    }, 60_000);
+
+    it("a detached HEAD uses the base, also when the env file still leads to a branch's database", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      expect(await switchTo("HEAD", "--detach")).toBe("");
+      const { database, err } = await databaseOfRun();
+      expect(database).toBe("shop_development");
+      expect(err).toContain(`DATABASE_URL in .env leads to ${A_DB}, not to shop_development`);
+    }, 60_000);
+
+    it("another database with a name like that of a branch's is left alone", async () => {
+      await sql('CREATE DATABASE "shop_dev_tools"');
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\nTOOLS_URL=${uriFor("shop_dev_tools")}\n`);
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      expect(envFile()).toBe(`DATABASE_URL=${uriFor(A_DB)}\nTOOLS_URL=${uriFor("shop_dev_tools")}\n`);
+      expect(await json("env", "--worktree", repo)).toEqual({ database: A_DB, env: { DATABASE_URL: uriFor(A_DB) } });
+    }, 60_000);
+
+    it("prune leaves a branch's database alone after it was used in a worktree that is removed", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      git(repo, "switch", "-q", "main");
+      const path = checkout("a", "feature/a");
+      await json("new", "--worktree", path);
+      removeWorktree(path);
+
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], orphans: [] });
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a (not checked out)");
+      git(repo, "switch", "-q", "feature/a");
+      expect(await databaseOfRun()).toMatchObject({ database: A_DB });
+    }, 60_000);
+
+    it("the interactive view goes along with a switch, and gives the main branch no database", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      await json("new", "--worktree", repo);
+      const frames: string[] = [];
+      const keys: Key[] = [{ ctrl: true, name: "r" }, { name: "n" }, { name: "q" }];
+      clearGitCaches();
+      const context = await buildContext({ worktree: repo }, () => undefined);
+      try {
+        await interact(context, {
+          color: false,
+          columns: () => 140,
+          copy: () => Promise.resolve("tool"),
+          enter: () => undefined,
+          leave: () => undefined,
+          readKey: () => {
+            if (keys.length === 3) {
+              git(repo, "switch", "-q", "main");
+              clearGitCaches();
+            }
+            return Promise.resolve(keys.shift() ?? { name: "q" });
+          },
+          rows: () => 40,
+          write: (text) => frames.push(text),
+        });
+        await expect(provisionAt(context, "shop_dev_main", repo, false)).rejects.toThrow("where main works on the base database");
+      } finally {
+        await context.dispose();
+      }
+      expect(await branchDbs()).toEqual([A_DB]);
+      expect(git(repo, "config", "--get-regexp", "branchkitdb").trim()).toBe(`branch.feature/a.branchkitdb ${A_DB} feature/a`);
+    }, 60_000);
+
+    it("in a submodule, the env file is the one in its folder", async () => {
+      const parent = join(tmp, "parent");
+      execFileSync("git", ["init", "-q", "-b", "main", parent]);
+      git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "sub");
+      const sub = join(parent, "sub");
+      writeFileSync(join(sub, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+      git(sub, "switch", "-q", "-c", "feature/a");
+      expect(await json("new", "--worktree", sub)).toMatchObject({ envFile: join(sub, ".env"), name: A_DB });
+      expect(readFileSync(join(sub, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor(A_DB)}\n`);
+      expect(await json("status", "--worktree", sub)).toMatchObject({ database: A_DB, state: "own", worktree: sub });
+
+      // Also for a worktree of the submodule, which finds the base in that folder.
+      git(sub, "switch", "-q", "main");
+      expect((await cli(["use-base", "--worktree", sub])).code).toBe(0);
+      rmSync(join(parent, ".git", "modules", "sub", "branchkit.json"));
+      const path = join(tmp, "sub-wt");
+      git(sub, "worktree", "add", "-q", "-b", "feature/b", path);
+      expect(await json("new", "--worktree", path)).toMatchObject({ name: B_DB });
+      expect((await cli(["tree", "--worktree", path])).out).toContain(`base · main · ${sub}`);
+    }, 60_000);
+
+    it("a bare repository has none, and its worktrees work as they do elsewhere", async () => {
+      const bare = join(tmp, "bare.git");
+      git(tmp, "clone", "-q", "--bare", repo, bare);
+      writeFileSync(join(bare, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+      const path = join(tmp, "wt");
+      git(bare, "worktree", "add", "-q", "-b", "feature/a", path);
+      await json("new", "--worktree", path);
+      expect(await json("merge", "main", "--yes", "--worktree", path)).toMatchObject({ into: A_DB });
+      expect((await cli(["tree", "--worktree", bare])).out).toContain("feature/a · ");
+      expect((await cli(["new", "--worktree", bare])).code).toBe(2);
+      expect(await json("prune", "--dry-run", "--worktree", bare)).toMatchObject({ orphans: [] });
+      expect(await json("rm", "--yes", "--worktree", path)).toMatchObject({ dropped: A_DB });
+    }, 60_000);
+
+    it("offers the git hook on a terminal, once", async () => {
+      git(repo, "switch", "-q", "-c", "feature/a");
+      const confirm = vi.fn(() => Promise.resolve(true));
+      const { err } = await cli(["new", "--worktree", repo], { confirm, interactive: true });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(err).toContain("added a git hook");
+      git(repo, "switch", "-q", "-c", "feature/b");
+      await cli(["new", "--worktree", repo], { confirm, interactive: true });
+      expect(confirm).toHaveBeenCalledTimes(1);
     }, 60_000);
   });
 
