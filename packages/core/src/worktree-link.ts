@@ -18,6 +18,9 @@ import { devDbNameForBranch, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBr
 /** File name of the token inside a worktree's git admin directory. */
 export const WORKTREE_TOKEN_FILE = "branchkit-id";
 
+/** File name of the clone's own id, in the git directory all its worktrees share. */
+export const REPO_ID_FILE = "branchkit-repo-id";
+
 const TOKEN_PATTERN = /^wt_[a-z0-9]{12}$/;
 
 /** Whether `value` has the shape of a worktree token (anything else in the file is ignored). */
@@ -31,6 +34,8 @@ export interface WorktreeIdentity {
   branch: string | null;
   /** The worktree's root directory. */
   path: string;
+  /** The id of the clone it belongs to; null or absent when none was written yet. */
+  repo?: string | null;
   /** Its token; null when none was written yet. */
   token: string | null;
 }
@@ -39,6 +44,7 @@ export interface WorktreeIdentity {
 export interface WorktreeLink {
   worktreeBranch?: string;
   worktreePath: string;
+  worktreeRepo?: string;
   worktreeToken: string;
 }
 
@@ -47,13 +53,19 @@ export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }):
   if (identity.branch !== null) {
     link.worktreeBranch = identity.branch;
   }
+  if (identity.repo) {
+    link.worktreeRepo = identity.repo;
+  }
   return link;
 }
 
 /** Whether `meta` already carries exactly this link. */
 export function hasWorktreeLink(meta: DbMeta, link: WorktreeLink): boolean {
   return (
-    meta.worktreeToken === link.worktreeToken && meta.worktreePath === link.worktreePath && meta.worktreeBranch === link.worktreeBranch
+    meta.worktreeToken === link.worktreeToken &&
+    meta.worktreePath === link.worktreePath &&
+    meta.worktreeBranch === link.worktreeBranch &&
+    (link.worktreeRepo === undefined || meta.worktreeRepo === link.worktreeRepo)
   );
 }
 

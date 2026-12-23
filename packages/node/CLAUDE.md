@@ -40,6 +40,8 @@ runtime dependency; this package is where pg-composing infra lives.
   `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches, local branches),
   `worktreeLinkState`, `linkedDbFor`, `resolveWorktreeDb`, `listedWorktreeDb` (read-only,
   for the app's diffs). A token write that fails (read-only admin dir) degrades to unlinked.
+- `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
+  folder is gone, and the clone's id. Throws on what it can't read, where `worktree-link.ts` leaves it out.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
   (connector, pg tools, adapter) for both the app and the CLI.
 - `cli-projects.ts` — the `cli-projects.json` contract types (`CliProjectEntry`,

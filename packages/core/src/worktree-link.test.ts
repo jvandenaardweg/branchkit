@@ -51,11 +51,16 @@ describe("worktreeLinkFor / hasWorktreeLink", () => {
     });
   });
 
-  it("compares all three fields", () => {
+  it("compares every field, and the clone only when it is known", () => {
     const link = worktreeLinkFor({ branch: "feat", path: "/w/x", token: T1 });
     expect(hasWorktreeLink({ ...link, clonedFrom: "app_snapshot" }, link)).toBe(true);
     expect(hasWorktreeLink({ ...link, worktreeBranch: "old" }, link)).toBe(false);
     expect(hasWorktreeLink({}, link)).toBe(false);
+
+    const withRepo = worktreeLinkFor({ branch: "feat", path: "/w/x", repo: "repo_aaaaaaaaaaaa", token: T1 });
+    expect(withRepo).toEqual({ ...link, worktreeRepo: "repo_aaaaaaaaaaaa" });
+    expect(hasWorktreeLink(link, withRepo)).toBe(false);
+    expect(hasWorktreeLink(withRepo, link)).toBe(true);
   });
 });
 

@@ -1,0 +1,330 @@
+/**
+ * `branchkit cleanup` end to end: the real `runCli()` against a real Postgres of its own (testcontainers) and real
+ * git worktrees. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
+ */
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { RefusalError } from "@branchkit/core/errors";
+import { clearGitCaches } from "@branchkit/node/git";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Orphan, Skipped } from "./cleanup";
+import type { Io } from "./commands";
+import { parsePgMajor } from "./pg-tools";
+import { runCli } from "./program";
+
+function systemPgMajor(): number | null {
+  try {
+    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+    execFileSync("sh", ["-c", "command -v pg_restore"], { stdio: "ignore" });
+    return parsePgMajor(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }));
+  } catch {
+    return null;
+  }
+}
+
+interface Result {
+  dropped: Array<{ checkpoints: string[]; name: string }>;
+  failed: Array<{ error: string; name: string }>;
+  orphans: Orphan[];
+  skipped: Skipped[];
+}
+
+const major = systemPgMajor();
+const suite = major === null ? describe.skip : describe;
+
+suite("cleanup against a real Postgres", () => {
+  let container: StartedPostgreSqlContainer;
+  let tmp: string;
+  let repo: string;
+
+  function uriFor(db: string): string {
+    const url = new URL(container.getConnectionUri());
+    url.pathname = `/${db}`;
+    return url.toString();
+  }
+
+  async function sql(text: string): Promise<Record<string, unknown>[]> {
+    const client = new Client({ connectionString: uriFor("postgres") });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows as Record<string, unknown>[];
+    } finally {
+      await client.end();
+    }
+  }
+
+  const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  /** This project's branch databases and checkpoints. */
+  const branchDbs = async (): Promise<string[]> =>
+    (await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop\\_dev\\_%' OR datname LIKE 'ckpt\\_%' ORDER BY datname")).map(
+      (row) => String(row.datname)
+    );
+
+  /** Run the CLI; `confirm` answers its question, and without one there is no terminal to ask on. */
+  async function cli(argv: string[], confirm?: () => Promise<boolean>): Promise<{ code: number; err: string; out: string }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io: Io = {
+      color: false,
+      confirm: (prompt) => {
+        err.push(prompt);
+        return confirm === undefined ? Promise.reject(new RefusalError("pass --yes")) : confirm();
+      },
+      err: (line) => err.push(line),
+      out: (line) => out.push(line),
+    };
+    clearGitCaches();
+    const code = await runCli(argv, io);
+    return { code, err: err.join("\n"), out: out.join("\n") };
+  }
+
+  async function cleanup(...flags: string[]): Promise<Result & { code: number }> {
+    const { code, err, out } = await cli(["cleanup", "--json", "--worktree", repo, ...flags]);
+    expect(out, err).not.toBe("");
+    return { code, ...(JSON.parse(out) as Result) };
+  }
+
+  const reasons = (skipped: Skipped[]): Record<string, string> => Object.fromEntries(skipped.map(({ name, reason }) => [name, reason]));
+
+  async function ok(...argv: string[]): Promise<void> {
+    const result = await cli(argv);
+    expect(result.code, result.err).toBe(0);
+  }
+
+  /** A worktree of `from` on a new branch, with a database. */
+  async function worktree(branch: string, opts: { forkOf?: string; from?: string } = {}): Promise<string> {
+    const path = join(tmp, branch);
+    git(opts.from ?? repo, "worktree", "add", "-q", "-b", branch, path);
+    await ok("new", "--worktree", path, ...(opts.forkOf === undefined ? [] : ["--from", opts.forkOf]));
+    return path;
+  }
+
+  /** Change what a database says about itself. */
+  async function editMeta(name: string, fields: Record<string, string | undefined>): Promise<void> {
+    const [{ comment }] = await sql(`SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`);
+    const meta = JSON.stringify({ ...(JSON.parse(String(comment)) as object), ...fields });
+    await sql(`COMMENT ON DATABASE "${name}" IS '${meta}'`);
+  }
+
+  const removeWorktree = (path: string): string => git(repo, "worktree", "remove", "--force", path);
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer(`postgres:${major}`).start();
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("BRANCHKIT_PG_DIR", "");
+  }, 180_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await container?.stop();
+  });
+
+  beforeEach(async () => {
+    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-cleanup-")));
+    vi.stubEnv("HOME", join(tmp, "home"));
+    vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
+    repo = join(tmp, "repo");
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    writeFileSync(join(repo, ".gitignore"), ".env*\n");
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+    git(repo, "add", "-A");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    await sql('CREATE DATABASE "shop_development"');
+  });
+
+  afterEach(async () => {
+    rmSync(tmp, { force: true, recursive: true });
+    for (const { datname } of await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop%' OR datname LIKE 'ckpt%'")) {
+      await sql(`ALTER DATABASE "${String(datname)}" IS_TEMPLATE false`);
+      await sql(`DROP DATABASE "${String(datname)}" WITH (FORCE)`);
+    }
+  });
+
+  it("lists what is left over, and drops that and its checkpoints only on a yes", async () => {
+    const old = await worktree("old");
+    await ok("checkpoint", "save", "before", "--worktree", old);
+    await worktree("fork", { forkOf: "old" });
+    removeWorktree(old);
+    await ok("checkpoint", "save", "mine", "--worktree", join(tmp, "fork"));
+    const before = await branchDbs();
+    expect(before).toEqual(["ckpt_shop_dev_fork_mine", "ckpt_shop_dev_old_before", "shop_dev_fork", "shop_dev_old"]);
+
+    const listed = await cleanup("--dry-run");
+    expect(listed).toMatchObject({ code: 0, dropped: [], failed: [], skipped: [] });
+    expect(listed.orphans).toEqual([
+      {
+        branch: "old",
+        branchExists: true,
+        checkpoints: ["before"],
+        clonedAt: expect.any(String),
+        name: "shop_dev_old",
+        sizeBytes: expect.any(Number),
+        worktreePath: old,
+      },
+    ]);
+
+    const refused = await cli(["cleanup", "--worktree", repo]);
+    expect(refused).toMatchObject({ code: 2, out: "" });
+    expect(refused.err).toMatch(
+      /^1 database whose worktree is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
+    );
+    expect(await cli(["cleanup", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
+    expect(await branchDbs()).toEqual(before);
+
+    const done = await cli(["cleanup", "--worktree", repo], () => Promise.resolve(true));
+    expect(done).toMatchObject({ code: 0, out: "dropped 1 database and 1 checkpoint\n  shop_dev_old with checkpoints: before" });
+    expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
+    expect(await sql("SELECT 1 FROM pg_database WHERE datname IN ('shop_development', 'shop_snapshot')")).toHaveLength(2);
+    expect((await cli(["cleanup", "--yes", "--worktree", repo])).out).toBe("nothing to clean up: no branch database has lost its worktree");
+  }, 90_000);
+
+  it("leaves alone what is not certainly left over, and says why", async () => {
+    for (const branch of ["pinned", "busy", "deleted", "switched"]) {
+      await worktree(branch);
+    }
+    await sql('CREATE DATABASE "shop_dev_handmade"');
+    // This worktree went on with another branch: the first one's database is still its.
+    git(join(tmp, "switched"), "switch", "-q", "-c", "next");
+    await ok("new", "--worktree", join(tmp, "switched"));
+    // Another clone of the repo on the same base, with a worktree that was renamed and moved since.
+    const clone = join(tmp, "clone");
+    execFileSync("git", ["clone", "-q", repo, clone]);
+    writeFileSync(join(clone, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+    await worktree("theirs", { from: clone });
+    await worktree("moved", { from: clone });
+    git(clone, "worktree", "move", join(tmp, "moved"), join(tmp, "moved-on"));
+    // One from before the clone was recorded.
+    await worktree("early");
+    await editMeta("shop_dev_early", { worktreeRepo: undefined });
+    removeWorktree(join(tmp, "early"));
+
+    await editMeta("shop_dev_pinned", { protectedAt: "2026-12-01T00:00:00.000Z" });
+    removeWorktree(join(tmp, "pinned"));
+    removeWorktree(join(tmp, "busy"));
+    rmSync(join(tmp, "deleted"), { recursive: true });
+    const client = new Client({ application_name: "my app", connectionString: uriFor("shop_dev_busy") });
+    await client.connect();
+    const before = await branchDbs();
+
+    const result = await cleanup("--yes");
+
+    expect(result).toMatchObject({ code: 0, dropped: [], orphans: [] });
+    expect(reasons(result.skipped)).toEqual({
+      shop_dev_busy: "in-use",
+      shop_dev_deleted: "unpruned",
+      shop_dev_early: "older",
+      shop_dev_handmade: "unlinked",
+      shop_dev_moved: "clone",
+      shop_dev_pinned: "pinned",
+      shop_dev_theirs: "clone",
+    });
+    expect(result.skipped.find(({ reason }) => reason === "in-use")?.message).toBe("1 open connection (my app)");
+    expect(await branchDbs()).toEqual(before);
+
+    await client.end();
+    git(repo, "worktree", "prune");
+    expect((await cleanup("--yes")).dropped.map(({ name }) => name)).toEqual(["shop_dev_busy", "shop_dev_deleted"]);
+  }, 120_000);
+
+  it("drops nothing in a repo that is not the databases' own, while their worktrees are there", async () => {
+    await worktree("feature");
+    const unrelated = join(tmp, "unrelated");
+    execFileSync("git", ["init", "-q", "-b", "main", unrelated]);
+
+    const { code, out } = await cli(["cleanup", "--yes", "--json", "--worktree", unrelated, "--url", uriFor("shop_development")]);
+
+    expect(code).toBe(0);
+    expect(reasons((JSON.parse(out) as Result).skipped)).toEqual({ shop_dev_feature: "clone" });
+    expect(await branchDbs()).toEqual(["shop_dev_feature"]);
+  }, 60_000);
+
+  it("stops when git's records can't be read, instead of taking every database for an orphan", async () => {
+    await worktree("feature");
+    const records = join(repo, ".git", "worktrees");
+    chmodSync(records, 0o000);
+    try {
+      expect((await cli(["cleanup", "--yes", "--worktree", repo])).code).toBe(1);
+    } finally {
+      chmodSync(records, 0o755);
+    }
+    expect(await branchDbs()).toEqual(["shop_dev_feature"]);
+  }, 60_000);
+
+  it("looks again after the yes: drops only what is still as it was shown", async () => {
+    for (const branch of ["taken", "saved", "gone", "still"]) {
+      removeWorktree(await worktree(branch));
+    }
+
+    const done = await cli(["cleanup", "--worktree", repo], async () => {
+      git(repo, "worktree", "add", "-q", join(tmp, "taken"), "taken");
+      await ok("new", "--worktree", join(tmp, "taken"));
+      // From the interactive view, or the desktop app.
+      await sql('CREATE DATABASE "ckpt_shop_dev_saved_late" TEMPLATE "shop_dev_saved"');
+      await sql(`COMMENT ON DATABASE "ckpt_shop_dev_saved_late" IS '{"checkpointOf":"shop_dev_saved","checkpointName":"late"}'`);
+      await sql('DROP DATABASE "shop_dev_gone"');
+      return true;
+    });
+
+    expect(done.code, done.err).toBe(0);
+    expect(done.out.split("\n")).toEqual([
+      "dropped 1 database",
+      "  shop_dev_still",
+      "",
+      "Left alone:",
+      "  shop_dev_gone   something else dropped it already",
+      "  shop_dev_saved  it changed after it was listed",
+      "  shop_dev_taken  a worktree uses it now",
+    ]);
+    expect(await branchDbs()).toEqual(["ckpt_shop_dev_saved_late", "shop_dev_saved", "shop_dev_taken"]);
+  }, 90_000);
+
+  it("does not disconnect a client that it can't see: Postgres refuses the drop, and it says so", async () => {
+    removeWorktree(await worktree("busy"));
+    // To a role of its own, the connections of another one are hidden.
+    await sql("CREATE ROLE dev LOGIN CREATEDB PASSWORD 'dev'");
+    await sql('ALTER DATABASE "shop_dev_busy" OWNER TO dev');
+    const client = new Client({ connectionString: uriFor("shop_dev_busy") });
+    await client.connect();
+    const url = new URL(uriFor("shop_development"));
+    url.username = "dev";
+    url.password = "dev";
+
+    const { code, out } = await cli(["cleanup", "--yes", "--json", "--worktree", repo, "--url", url.toString()]);
+
+    const result = JSON.parse(out) as Result;
+    expect([code, result.orphans.length, result.dropped, reasons(result.skipped)]).toEqual([0, 1, [], { shop_dev_busy: "in-use" }]);
+    expect((await client.query("SELECT 1")).rows).toHaveLength(1);
+    await client.end();
+  }, 60_000);
+
+  it("goes on after a drop that fails, names it, and exits 1", async () => {
+    for (const branch of ["a", "b", "c"]) {
+      const path = await worktree(branch);
+      await ok("checkpoint", "save", "one", "--worktree", path);
+      removeWorktree(path);
+    }
+    // Postgres refuses to drop a template.
+    await sql('ALTER DATABASE "shop_dev_a" IS_TEMPLATE true');
+    await sql('ALTER DATABASE "ckpt_shop_dev_b_one" IS_TEMPLATE true');
+
+    const result = await cleanup("--yes");
+
+    expect(result.code).toBe(1);
+    expect(result.dropped).toEqual([
+      { checkpoints: [], name: "shop_dev_b" },
+      { checkpoints: ["one"], name: "shop_dev_c" },
+    ]);
+    expect(result.failed).toEqual([
+      { error: "cannot drop a template database", name: "shop_dev_a" },
+      { error: "cannot drop a template database", name: "ckpt_shop_dev_b_one" },
+    ]);
+    // Its checkpoint is kept with it.
+    expect(await branchDbs()).toEqual(["ckpt_shop_dev_a_one", "ckpt_shop_dev_b_one", "shop_dev_a"]);
+  }, 90_000);
+});

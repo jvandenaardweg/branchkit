@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+
+import type { DbMeta } from "./db-meta";
+import { judgeOrphans, type OrphanInput, type WorktreeRecord } from "./orphans";
+import type { DbWithMeta } from "./worktree-link";
+import { defaultNamingForBase } from "./worktree-naming";
+
+const naming = defaultNamingForBase("shop_development");
+const REPO = "repo_aaaaaaaaaaaa";
+const token = (letter: string): string => `wt_${letter.repeat(12)}`;
+
+const main: WorktreeRecord = { branch: "main", folder: "there", isMain: true, path: "/code/shop", token: null };
+const worktree = (branch: string | null, fields: Partial<WorktreeRecord> = {}): WorktreeRecord => ({
+  branch,
+  folder: "there",
+  isMain: false,
+  path: `/code/${branch}`,
+  token: null,
+  ...fields,
+});
+/** A database made by `new` in a worktree on `branch`. */
+const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
+  meta: {
+    clonedAt: "2026-12-01T00:00:00.000Z",
+    clonedFrom: "shop_snapshot",
+    worktreeBranch: branch,
+    worktreePath: `/code/${branch}`,
+    worktreeRepo: REPO,
+    worktreeToken: token(letter),
+    ...meta,
+  },
+  name: `shop_dev_${branch}`,
+});
+
+function judge(dbs: DbWithMeta[], input: Partial<OrphanInput<DbWithMeta>> = {}): { orphans: string[]; skipped: string[] } {
+  const { orphans, skipped } = judgeOrphans({
+    connected: new Set(),
+    dbs,
+    naming,
+    folders: new Map(),
+    repo: REPO,
+    worktrees: [main],
+    ...input,
+  });
+  return {
+    orphans: orphans.map(({ name }) => name),
+    skipped: skipped.map((skip) => `${skip.db.name} ${skip.reason}${skip.detail === null ? "" : ` ${skip.detail}`}`),
+  };
+}
+
+describe("judgeOrphans", () => {
+  it("drops a database whose worktree is gone, and a fork of it only when its own is gone too", () => {
+    const old = db("old", "a");
+    const fork = db("fork", "b", { clonedFrom: old.name });
+
+    expect(judge([old, fork], { worktrees: [main, worktree("fork", { token: token("b") })] })).toEqual({
+      orphans: [old.name],
+      skipped: [],
+    });
+    expect(judge([old, fork])).toEqual({ orphans: [old.name, fork.name], skipped: [] });
+  });
+
+  it("does not mention a database that a worktree has: by its link after a rename or a switch, else by name", () => {
+    const linked = [db("a", "a"), db("b", "a")];
+    expect(judge(linked, { worktrees: [main, worktree("renamed", { token: token("a") })] })).toEqual({ orphans: [], skipped: [] });
+    // A new worktree on the branch, where nothing has run yet.
+    expect(judge([db("a", "a")], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: [] });
+    // Detached, so its name comes from the folder.
+    const detached = { ...db("x", "a"), name: "shop_dev_wt_feat" };
+    expect(judge([detached], { worktrees: [main, worktree(null, { path: "/code/feat" })] })).toEqual({ orphans: [], skipped: [] });
+  });
+
+  it("never takes the base, the snapshot, a backup or a shadow for one", () => {
+    // With this base, the names of its backups start with the prefix of its branches.
+    const own = defaultNamingForBase("shop_dev");
+    const names = ["shop_dev", own.snapshotDbName, "shop_dev_bak_20260101000000"];
+    expect(
+      judge(
+        names.map((name) => ({ ...db("x", "a"), name })),
+        { naming: own }
+      )
+    ).toEqual({ orphans: [], skipped: [] });
+    expect(judge([{ meta: { clonedAt: "x", shadowOf: "shop_dev_old" }, name: "shop_dev_old_shadow" }])).toEqual({
+      orphans: [],
+      skipped: [],
+    });
+  });
+
+  it("skips a database while git has a record of its worktree, although the folder is gone", () => {
+    const old = db("old", "a");
+    const gone = worktree("old", { folder: "gone", token: token("a") });
+
+    expect(judge([old], { worktrees: [main, gone] })).toEqual({ orphans: [], skipped: ["shop_dev_old unpruned /code/old"] });
+    expect(judge([old], { worktrees: [main, { ...gone, token: null }] }).skipped).toEqual(["shop_dev_old unpruned /code/old"]);
+    expect(judge([old], { worktrees: [main, { ...gone, folder: "absent" }] }).skipped).toEqual(["shop_dev_old absent /code/old"]);
+  });
+
+  it("skips one made in another clone, or before that was recorded, and one whose worktree is still there", () => {
+    const old = db("old", "a");
+
+    expect(judge([db("old", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" })]).skipped).toEqual(["shop_dev_old clone /code/old"]);
+    expect(judge([old], { repo: null }).skipped).toEqual(["shop_dev_old clone /code/old"]);
+    expect(judge([db("old", "a", { worktreeRepo: undefined })]).skipped).toEqual(["shop_dev_old older"]);
+    expect(judge([old], { folders: new Map([[old.name, "clone"]]) }).skipped).toEqual(["shop_dev_old clone /code/old"]);
+    expect(judge([old], { folders: new Map([[old.name, "unreadable"]]) }).skipped).toEqual(["shop_dev_old unreadable /code/old"]);
+  });
+
+  it("skips what nothing shows was made for a worktree, like a database made by hand", () => {
+    expect(judge([{ meta: {}, name: "shop_dev_test" }])).toEqual({ orphans: [], skipped: ["shop_dev_test unlinked"] });
+    expect(judge([db("old", "a", { worktreeToken: undefined })]).skipped).toEqual(["shop_dev_old unlinked"]);
+    // A name no base can have does not get in the way.
+    expect(judge([{ meta: {}, name: "shop_dev_my-app" }, db("fork", "b", { clonedFrom: "shop_dev_old" })]).orphans).toEqual([
+      "shop_dev_fork",
+    ]);
+  });
+
+  it("skips the databases of a project whose names start with this one's prefix", () => {
+    const tools = { ...db("x", "a", { clonedFrom: "shop_dev_tools_snapshot" }), name: "shop_dev_tools_dev_x" };
+    const snapshot = { meta: { clonedFrom: "shop_dev_tools", snapshotAt: "2026-12-01T00:00:00.000Z" }, name: "shop_dev_tools_snapshot" };
+
+    expect(judge([{ meta: { promotedFrom: "y" }, name: "shop_dev_tools" }, tools]).skipped).toEqual([
+      "shop_dev_tools unlinked",
+      "shop_dev_tools_dev_x project shop_dev_tools",
+    ]);
+    // Also when only its snapshot is left.
+    expect(judge([snapshot, tools])).toEqual({
+      orphans: [],
+      skipped: ["shop_dev_tools_snapshot unlinked", "shop_dev_tools_dev_x project shop_dev_tools"],
+    });
+    // A branch of this project that is called tools/dev/x.
+    const ours = { ...tools, meta: { ...tools.meta, clonedFrom: "shop_snapshot" } };
+    expect(judge([{ meta: {}, name: "shop_dev_tools" }, ours]).orphans).toEqual(["shop_dev_tools_dev_x"]);
+  });
+
+  it("skips a pinned one and one that is in use", () => {
+    expect(judge([db("a", "a", { protectedAt: "x" }), db("b", "b")], { connected: new Set(["shop_dev_b"]) })).toEqual({
+      orphans: [],
+      skipped: ["shop_dev_a pinned", "shop_dev_b in-use"],
+    });
+  });
+});

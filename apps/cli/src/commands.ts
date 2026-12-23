@@ -161,7 +161,7 @@ function withTarget(globals: Globals, io: Io, fn: (target: Target) => Promise<vo
 }
 
 /** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
-async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
+export async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
   if (globals.yes || (await io.confirm(prompt))) {
     return true;
   }
@@ -173,7 +173,7 @@ async function confirmed(globals: Globals, io: Io, prompt: string): Promise<bool
 const withProgress = <T>(globals: Globals, io: Io, compare: (onProgress: OnProgress) => Promise<T>): Promise<T> =>
   showingProgress((line) => (globals.json ? undefined : io.status?.(line)), compare);
 
-function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
+export function print(globals: Globals, io: Io, result: Record<string, unknown>, human: string): void {
   io.out(globals.json ? JSON.stringify(result) : human);
 }
 

@@ -224,6 +224,16 @@ export function buildProgram(io: Io): Command {
     .description("drop this worktree's database and its checkpoints (destructive)")
     .action(run((cmds, globals) => cmds.runRm(globals, io)));
 
+  program
+    .command("cleanup")
+    .description("list the branch databases whose worktree is gone, and drop them with their checkpoints after a yes (destructive)")
+    .option("--dry-run", "only list them")
+    .action(
+      run<[{ dryRun?: boolean }]>(async (_cmds, globals, opts) => {
+        await (await import("./cleanup")).runCleanup(globals, io, opts);
+      })
+    );
+
   const checkpoint = program
     .command("checkpoint")
     .description("save points of this worktree's database: save, roll back in place")

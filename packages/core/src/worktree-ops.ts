@@ -162,8 +162,8 @@ async function databasesExist(connector: PgConnector, dbNames: string[]): Promis
  * connections atomically, avoiding a terminate -> drop race if a client reconnects
  * in between. Callers must have passed `dbName` through `assertSafeIdentifier`.
  */
-function dropDatabaseSql(dbName: string): string {
-  return `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`;
+function dropDatabaseSql(dbName: string, force = true): string {
+  return `DROP DATABASE IF EXISTS "${dbName}"${force ? " WITH (FORCE)" : ""};`;
 }
 
 function renameDatabaseSql(from: string, to: string): string {
@@ -174,9 +174,9 @@ function disconnectClientsSql(dbName: string): string {
   return `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}' AND pid <> pg_backend_pid();`;
 }
 
-async function dropDatabase(connector: PgConnector, dbName: string): Promise<void> {
+async function dropDatabase(connector: PgConnector, dbName: string, force = true): Promise<void> {
   assertSafeIdentifier("database name", dbName);
-  await connector.withClient("postgres", (client) => client.query(dropDatabaseSql(dbName)));
+  await connector.withClient("postgres", (client) => client.query(dropDatabaseSql(dbName, force)));
 }
 
 /**
@@ -808,11 +808,16 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
 }
 
 /** The worktree link fields of `meta`, or undefined when it carries none. */
-function existingLink({ worktreeBranch, worktreePath, worktreeToken }: DbMeta): WorktreeLink | undefined {
+function existingLink({ worktreeBranch, worktreePath, worktreeRepo, worktreeToken }: DbMeta): WorktreeLink | undefined {
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
-  return worktreeBranch === undefined ? { worktreePath, worktreeToken } : { worktreeBranch, worktreePath, worktreeToken };
+  return {
+    ...(worktreeBranch === undefined ? {} : { worktreeBranch }),
+    worktreePath,
+    ...(worktreeRepo === undefined ? {} : { worktreeRepo }),
+    worktreeToken,
+  };
 }
 
 /** Drop any existing DB of this name and re-create it from the snapshot (fast TEMPLATE copy). Callers hold the snapshot lock. */
@@ -879,11 +884,12 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined) {
     return;
   }
-  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
+  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, worktreeRepo: _repo, ...rest } = meta;
   await setDbComment(ctx.connector, dbName, { ...rest, ...link });
 }
 
-export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
+/** Drop a worktree database, disconnecting its clients; with `force: false` Postgres refuses while it has any. */
+export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertNotProtectedDb(ctx.connector, dbName);
@@ -893,7 +899,7 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): P
   // pinned shadow must survive like any other pinned database.
   const shadowName = shadowDbNameFor(dbName);
   const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
-  await dropDatabase(ctx.connector, dbName);
+  await dropDatabase(ctx.connector, dbName, opts.force);
   if (shadowMeta?.shadowOf === dbName) {
     if (shadowMeta.protectedAt) {
       log(ctx, `keeping ${shadowName} — protected (pinned)`);

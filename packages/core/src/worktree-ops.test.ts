@@ -281,7 +281,7 @@ describe("the snapshot lock", () => {
   });
 });
 
-const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeToken: "wt_aaaaaaaaaaaa" };
+const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeRepo: "repo_aaaaaaaaaaaa", worktreeToken: "wt_aaaaaaaaaaaa" };
 
 describe("createWorktreeDb link", () => {
   it("keeps the worktree link across a re-clone", async () => {
@@ -341,7 +341,7 @@ describe("linkWorktreeDb", () => {
 });
 
 describe("dropWorktreeDb", () => {
-  it("drops with FORCE", async () => {
+  it("drops with FORCE, unless it must not disconnect anybody", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -350,6 +350,10 @@ describe("dropWorktreeDb", () => {
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
     expect(pg.sqlLog.some((s) => s.includes('DROP DATABASE IF EXISTS "app_dev_wt_x" WITH (FORCE)'))).toBe(true);
+
+    pg.dbs.add("app_dev_wt_x");
+    await dropWorktreeDb(ctx, "app_dev_wt_x", { force: false });
+    expect(pg.sqlLog).toContain('DROP DATABASE IF EXISTS "app_dev_wt_x";');
   });
 
   it("refuses to drop the base or snapshot database", async () => {

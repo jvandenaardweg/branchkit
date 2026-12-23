@@ -122,7 +122,13 @@ describe("resolveWorktreeDb", () => {
     git(repo, "worktree", "add", "-q", wt, "-b", "jordy/abc");
     const created = await resolveWorktreeDb({ connector: catalog([]), naming: NAMING, worktreePath: wt });
     expect(created.match).toEqual({ dbName: "app_dev_jordy_abc", kind: "new" });
-    expect(created.link).toEqual({ worktreeBranch: "jordy/abc", worktreePath: wt, worktreeToken: created.identity.token });
+    expect(created.link).toEqual({
+      worktreeBranch: "jordy/abc",
+      worktreePath: wt,
+      worktreeRepo: created.identity.repo,
+      worktreeToken: created.identity.token,
+    });
+    expect(readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8").trim()).toBe(created.identity.repo);
     expect(readFileSync(created.identity.tokenFile, "utf8").trim()).toBe(created.identity.token);
 
     git(wt, "branch", "-m", "jordy/eng-42");
