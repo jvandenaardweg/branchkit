@@ -3,7 +3,6 @@
   color-scheme: dark;
   --ground: #0f0f0e;
   --panel: #151514;
-  --deep: #0b0b0a;          /* inside a database square, once it has its color */
   --raised: #161615;
   --ink: #f1f0ea;
   --quiet: #9c9b94;         /* 6.9:1 on the ground */
@@ -165,7 +164,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .55; }
 .tile, .dot { fill: var(--panel); }
-.deep { fill: var(--deep); }
+.deep { fill: var(--ground); }
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
