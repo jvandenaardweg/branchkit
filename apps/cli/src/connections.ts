@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
-import { sep } from "node:path";
+import { basename, sep } from "node:path";
 
 import type { PgConnector } from "@branchkit/core/pg-ports";
 
@@ -129,12 +129,10 @@ export function linuxClientSockets(serverPort: number, loopback: boolean, proc =
       if (port === undefined) {
         return [];
       }
-      // Without the half of a bracket that the cut leaves.
-      const command = orElse("", () =>
-        readFileSync(`${proc}/${pid}/comm`, "utf8")
-          .trimEnd()
-          .replace(/ \([^)]*$/, "")
-      );
+      const title = orElse("", () => readFileSync(`${proc}/${pid}/comm`, "utf8").trimEnd());
+      // Newer versions of Node call themselves MainThread. The other: without the half of a bracket that the cut leaves.
+      const command =
+        title === "MainThread" ? orElse(title, () => basename(readlinkSync(`${proc}/${pid}/exe`))) : title.replace(/ \([^)]*$/, "");
       return [{ command, cwd: orElse(null, () => readlinkSync(`${proc}/${pid}/cwd`)), pid: Number(pid), port }];
     })
   );

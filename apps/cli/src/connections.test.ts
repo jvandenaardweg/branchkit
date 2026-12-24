@@ -221,7 +221,7 @@ describe("listClientSockets", () => {
         symlinkSync(target, join(dir, path));
       };
       // No tcp6: a kernel without IPv6.
-      const rows = [11, 12, 13, 14].map((inode) => row(`0100007F:CF${inode + 21}`, "0100007F:1538", "01", inode));
+      const rows = [11, 12, 13, 14, 15, 16].map((inode) => row(`0100007F:CF${inode + 21}`, "0100007F:1538", "01", inode));
       file("net/tcp", table(...rows));
       file("502/comm", "next-server (v1\n");
       link("502/cwd", "/code/shop");
@@ -229,6 +229,14 @@ describe("listClientSockets", () => {
       link("502/fd/20", "socket:[11]");
       link("502/fd/21", "socket:[12]");
       link("503/fd/3", "socket:[13]"); // it ended after its links were read
+      for (const [pid, inode] of [
+        [505, 15],
+        [506, 16],
+      ]) {
+        file(`${pid}/comm`, "MainThread\n");
+        link(`${pid}/fd/3`, `socket:[${inode}]`);
+      }
+      link("505/exe", "/usr/local/bin/node");
       link(`${process.pid}/fd/4`, "socket:[14]");
       mkdirSync(join(dir, "504")); // another user's: no `fd` to read
       link("self", String(process.pid));
@@ -237,6 +245,8 @@ describe("listClientSockets", () => {
         { command: "next-server", cwd: "/code/shop", pid: 502, port: 0xcf_32 },
         { command: "next-server", cwd: "/code/shop", pid: 502, port: 0xcf_33 },
         { command: "", cwd: null, pid: 503, port: 0xcf_34 },
+        { command: "node", cwd: null, pid: 505, port: 0xcf_36 },
+        { command: "MainThread", cwd: null, pid: 506, port: 0xcf_37 },
       ]);
       expect(linuxClientSockets(5433, true, dir)).toEqual([]);
     });
