@@ -38,6 +38,8 @@ The **primary checkout** is the folder that was cloned, and the user works in it
   app still runs. `reset` is no undo: it takes the newest data of the base.
 - **Which database an app uses**: `branchkit check` asks Postgres, while an env file only says what the next start gets. When it
   finds no connection, request a page that reads the database (the code says which), and check again.
+- **Before you add rows that have to reach the base later**: `branchkit merge main` on the branch, so that they get ids the base has
+  not used. A row with an id that the base gave out too can't be merged.
 - **What this branch changed**: `branchkit diff` compares its database with the base, `branchkit diff <table>` lists the rows.
 
 ## What the user decides

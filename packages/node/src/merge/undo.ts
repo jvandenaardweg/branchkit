@@ -13,8 +13,8 @@ import { type Change, changeOf, createRows, indexRows } from "./changes";
 import { brokenReferences, duplicates } from "./checks";
 import { NUMBER, type RowCounts } from "./classify";
 import type { TablePlan } from "./plan";
-import { hasRow, queryRows, rowKey, rowText, withClients } from "./session";
-import { pointsOf, writePoints } from "./state";
+import { contentCounts, hashOf, hasRow, queryRows, rowHash, rowKey, rowText, withClients } from "./session";
+import { CREATE_STATE_SQL, type MergeSide, pointsOf, writePoints } from "./state";
 import { copyTable, keepQuiet, lockTables, noteMerge, readNotes, replaceRows, writeRows } from "./write";
 
 /** What an undo has to know, next to the rows. `counts`: what the merge did to `table`, whose rows have this place as their number. */
@@ -34,15 +34,46 @@ const kept = (number: number): Pick<Change, "added" | "after" | "before" | "gone
   gone: `${U}.gone_${number}`,
 });
 
+/** Notes which rows of `table` the branch deleted, and which of those are there again: base can become an older database, which has them. */
+async function noteDeleted(
+  start: Client,
+  table: Table,
+  { after, before }: Pick<Change, "after" | "before">,
+  from: MergeSide
+): Promise<void> {
+  const name = start.escapeLiteral(table.name);
+  const isKeyed = table.key.length > 0;
+  const counts = `${contentCounts(before, table)} b FULL JOIN ${contentCounts(after, table)} a USING (content)`;
+  const content = hashOf("ARRAY[content::text]");
+  if (from === "branch") {
+    await start.query(
+      `INSERT INTO ${S}.known_rows (what, name, id) ${
+        isKeyed
+          ? `SELECT 'deleted', ${name}, ${rowHash("b", table)} FROM ${before} b WHERE NOT ${hasRow(after, "b", table)}`
+          : `SELECT 'deleted', ${name}, ${content} FROM ${counts} WHERE b.rows > coalesce(a.rows, 0)`
+      } ON CONFLICT DO NOTHING`
+    );
+  }
+  await start.query(
+    `DELETE FROM ${S}.known_rows WHERE what = 'deleted' AND name = ${name} AND id IN (${
+      isKeyed ? `SELECT ${rowHash("a", table)} FROM ${after} a` : `SELECT ${content} FROM ${counts} WHERE a.rows > coalesce(b.rows, 0)`
+    })`
+  );
+}
+
+/** What the start remembers and a merge changes. An undo puts it back. */
+const REMEMBERED = ["merged", "known_rows"];
+
 /** Moves the start on to what the source is now, and keeps the rows that the merge replaces, there and in the target. */
 export async function moveStart(
   start: Client,
   target: Client,
   changes: Change[],
-  { tables, ...merge }: Omit<MergeRecord, "counts"> & { tables: TablePlan[] }
+  { from, tables, ...merge }: Omit<MergeRecord, "counts"> & { from: MergeSide; tables: TablePlan[] }
 ): Promise<void> {
   // The one before it can't be undone any more.
-  await start.query(`DROP SCHEMA IF EXISTS ${U} CASCADE; CREATE SCHEMA ${U}; CREATE TABLE ${U}.merged AS TABLE ${S}.merged`);
+  await start.query(`DROP SCHEMA IF EXISTS ${U} CASCADE; CREATE SCHEMA ${U};
+    ${REMEMBERED.map((name) => `CREATE TABLE ${U}.${name} AS TABLE ${S}.${name};`).join(" ")}`);
   const counts = changes.map(({ table: { label, name } }) => {
     const { deleted = 0, inserted = 0, updated = 0 } = tables.find(({ table }) => table === label) ?? {};
     return { deleted, inserted, name, updated };
@@ -56,12 +87,13 @@ export async function moveStart(
     for (const [version, copy] of Object.entries(rows)) {
       await copyTable(target, change[version as keyof typeof rows], start, copy, table);
     }
+    await noteDeleted(start, table, rows, from);
     try {
       await replaceRows(start, table, [rows.before], rows.after);
     } catch (error) {
       const { code, constraint, detail } = error as { code?: string; constraint?: string; detail?: string };
       const reason = {
-        "23505": `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: what that one points at now stays behind. ${detail}`,
+        "23505": `a row of ${table.label} took over a value that has to be unique, from a row that can't give it up: that one, or what it points at now, stays behind. ${detail}`,
         "23514": `a row of ${table.label} breaks ${constraint} without what it points at, which stays behind.`,
       }[String(code)];
       if (reason === undefined) {
@@ -72,11 +104,13 @@ export async function moveStart(
   }
 }
 
-/** The rows of the target that are not as the merge left them, for the change `undo` that takes it back. */
-async function changedSince(target: Client, { added: before, gone: merged, table }: Change): Promise<string[][]> {
+/** The rows of the target that are not as the merge left them, for the change that takes it back. Exported for tests. */
+export async function changedSince(target: Client, { added: before, gone: merged, table }: Change): Promise<string[][]> {
   const contents = (rows: string): string =>
     `SELECT ${rowKey("t", table)} AS key, ${rowText("t", table)} AS content, count(*) FROM ${rows} GROUP BY 1, 2`;
-  const written = `${table.from} t WHERE ${hasRow(before, "t", table)} OR ${hasRow(merged, "t", table)}`;
+  // Apart, so that Postgres can match all rows at once.
+  const written = `(SELECT t.* FROM ${table.from} t WHERE ${hasRow(before, "t", table)}
+    UNION ALL SELECT t.* FROM ${table.from} t WHERE ${hasRow(merged, "t", table)} AND NOT ${hasRow(before, "t", table)}) t`;
   const [now, then] = [contents(written), contents(`${merged} t`)];
   const rows = await queryRows<{ key: string[] }>(
     target,
@@ -193,7 +227,9 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       for (const [{ table }, rows] of copies) {
         await replaceRows(client, table, [rows.after, rows.before], rows.before);
       }
-      await client.query(`TRUNCATE ${S}.merged; INSERT INTO ${S}.merged TABLE ${U}.merged`);
+      // A merge by an earlier Branchkit did not keep all of it.
+      await client.query(`${CREATE_STATE_SQL} CREATE TABLE IF NOT EXISTS ${U}.known_rows (LIKE ${S}.known_rows);
+        ${REMEMBERED.map((name) => `TRUNCATE ${S}.${name}; INSERT INTO ${S}.${name} TABLE ${U}.${name};`).join(" ")}`);
       await writePoints(client, { branch, start: dbName, users: usedBy }, pointsOf(record.start));
       await client.query("COMMIT");
     }

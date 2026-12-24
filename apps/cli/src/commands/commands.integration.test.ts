@@ -858,6 +858,18 @@ suite("the commands when something is off", () => {
       expect(await sql("shop", "SELECT id FROM product")).toEqual([{ id: inBase }]);
     }, 60_000);
 
+    it("says that a row stays as it is in the branch when the base can't take its change, until that is dropped", async () => {
+      await begin("CREATE TABLE product (id int PRIMARY KEY, slug text UNIQUE); INSERT INTO product VALUES (1, 'cup')");
+      await sql(own, "UPDATE product SET slug = 'mug'");
+      await sql("shop", "INSERT INTO product VALUES (2, 'mug')");
+      expect((await merge(project.repo, ["feature", "--take", "base", "--yes"])).code).toBe(0);
+      const { out } = await merge(project.repo, ["feature", "--dry-run"]);
+      expect(out.split("\n")[0]).toBe(`nothing to merge: shop has what changed in ${own}, except for what stays behind`);
+      expect(await ok("rm", "--worktree", project.feature, "--yes")).toMatchObject({
+        err: expect.stringContaining(`warning: 1 row is only in ${own}: the last merge into shop left it behind`),
+      });
+    }, 60_000);
+
     it("warns of an id in a text without a flag to follow it, as no column says what it is", async () => {
       await begin("CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
       await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
@@ -866,6 +878,23 @@ suite("the commands when something is off", () => {
       expect(out).toMatch(
         /warning: note\.body seems to hold the id of a row of topic that stays behind.* In shop that is another row, or none$/m
       );
+    }, 60_000);
+
+    it("warns of numbers that can be ids before it writes them, also with --yes", async () => {
+      await begin(
+        `CREATE TABLE person (id serial PRIMARY KEY, name text); CREATE TABLE team (id serial PRIMARY KEY, name text);
+         CREATE TABLE post (id uuid PRIMARY KEY, author_id int)`
+      );
+      const add = (name: string): string => `INSERT INTO person (name) VALUES ('${name}'); INSERT INTO team (name) VALUES ('${name}')`;
+      await sql("shop", add("base"));
+      await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
+      const warning =
+        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, merge with --ref 'post.author_id=<table>'";
+      const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
+      expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
+      const lines = err.split("\n");
+      expect(lines).toContain(warning);
+      expect(lines.indexOf(warning)).toBeLessThan(lines.indexOf("→ write to shop"));
     }, 60_000);
 
     it("takes another branch's changes through the base, and says how", async () => {

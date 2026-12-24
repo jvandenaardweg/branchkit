@@ -22,6 +22,7 @@ import {
   ensureShadowDb,
   ensureWorktreeDb,
   linkWorktreeDb,
+  noteLeftBehind,
   listManagedDbs,
   listWorktreeDbsWithMeta,
   listWorktreeDbs,
@@ -538,6 +539,25 @@ describe("ensureShadowDb", () => {
 
     expect(pg.sqlLog.some((s) => s.startsWith("CREATE DATABASE"))).toBe(false);
     expect(pg.comments.get("app_dev_wt_x_shadow")).toEqual({ shadowOf: "app_dev_wt_x", clonedAt: "2026-01-01T00:00:00.000Z" });
+  });
+});
+
+describe("noteLeftBehind", () => {
+  it("remembers how many rows a merge left behind, until one leaves none, and keeps the rest", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+    const writes = (): number => pg.sqlLog.filter((sql) => sql.startsWith("COMMENT ON DATABASE")).length;
+
+    await noteLeftBehind(ctx, "app_dev_wt_x", 0);
+    expect(writes()).toBe(0);
+    await noteLeftBehind(ctx, "app_dev_wt_x", 80);
+    await noteLeftBehind(ctx, "app_dev_wt_x", 80);
+    expect(writes()).toBe(1);
+    expect(await readDbMeta(pg, "app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", kind: "branch", leftBehind: "80", ...LINK });
+    await noteLeftBehind(ctx, "app_dev_wt_x", 0);
+    expect(await readDbMeta(pg, "app_dev_wt_x")).toEqual({ clonedFrom: "app_snap", kind: "branch", ...LINK });
   });
 });
 
@@ -1628,7 +1648,7 @@ describe("promoteWorktreeDb — success", () => {
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
-    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z", leftBehind: "2" });
     pg.applied.set("app_dev", ["m1"]);
     pg.applied.set("app_dev_wt_x", ["m1"]);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
@@ -1636,6 +1656,8 @@ describe("promoteWorktreeDb — success", () => {
 
     await promoteWorktreeDb(ctx, paths);
 
+    // Base has all of its rows now.
+    expect(pg.comments.get("app_dev_wt_x")).not.toHaveProperty("leftBehind");
     // The source keeps its clone provenance and gains the durable promoted mark —
     // base's promotedFrom only names the LAST promote, this survives later ones.
     expect(pg.comments.get("app_dev_wt_x")).toMatchObject({

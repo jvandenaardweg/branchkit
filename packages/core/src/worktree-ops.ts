@@ -1450,6 +1450,15 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   await setDbComment(ctx.connector, dbName, "branch", { ...rest, ...recordedLink(meta, link) });
 }
 
+/** Record that a merge into base left `rows` rows of a worktree database behind, for whoever drops it. Runs inside the lock on the branch. */
+export async function noteLeftBehind(ctx: WorktreeOpsContext, dbName: string, rows: number): Promise<void> {
+  const meta = await readDbMeta(ctx.connector, dbName);
+  const leftBehind = rows === 0 ? undefined : String(rows);
+  if (meta.leftBehind !== leftBehind) {
+    await setDbComment(ctx.connector, dbName, "branch", { ...meta, leftBehind });
+  }
+}
+
 /** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
 export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
   assertSafeIdentifier("database name", dbName);
@@ -1595,7 +1604,8 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     try {
       const sourceMeta = await readDbMeta(ctx.connector, source);
       const start = await startAtSnapshot(ctx, startPoint);
-      await setDbComment(ctx.connector, source, "branch", { ...sourceMeta, lastPromotedAt: nowIso(), ...start });
+      // Base has all of its rows now.
+      await setDbComment(ctx.connector, source, "branch", { ...sourceMeta, lastPromotedAt: nowIso(), leftBehind: undefined, ...start });
     } catch (error) {
       warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${messageOf(error)}`);
     }

@@ -6,7 +6,15 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { assertNotProtectedDb, privateStart, readDbMetas, step, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
+import {
+  assertNotProtectedDb,
+  noteLeftBehind,
+  privateStart,
+  readDbMetas,
+  step,
+  withBranchLock,
+  withStartCopies,
+} from "@branchkit/core/worktree-ops";
 import { findBranchDb } from "@branchkit/node/checkout";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
@@ -19,8 +27,8 @@ import { assertCanMerge } from "@branchkit/node/merge/write";
 import { type CliContext, mainBranch } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
-import { changedTables, mergeLines, type MergeResult } from "../output/merge-lines";
-import { formatAge, plural, quoted, tilde } from "../output/text";
+import { aboutStayed, cameOver, changedTables, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
+import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
 import { type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
@@ -85,6 +93,8 @@ interface Place {
   /** The branch's worktree; null when that is gone. */
   branchPath: string | null;
   from: MergeSide;
+  /** The command that brings the base's changes into the branch. */
+  getBase: string;
 }
 
 /** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
@@ -93,26 +103,28 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
   const { baseDbName } = naming;
   const intoBase = (branch: string): Promise<string> => onTheBase(context, `branchkit merge ${quoted(branch)}`);
 
+  const getBase = (branch: string | null): string => `branchkit merge ${quoted(branch ?? baseDbName)}`;
+
   if (checkout.state === "primary") {
     const { dbName, path } = await namedBranchDb(context, name, {
       base: `To bring its changes into a branch, run \`branchkit merge ${quoted(name ?? baseDbName)}\` in that branch's worktree`,
       none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
       verb: "merge",
     });
-    return { branchDb: dbName, branchPath: path, from: "branch" };
+    return { branchDb: dbName, branchPath: path, from: "branch", getBase: getBase(await mainBranch(context)) };
   }
 
   const own = await ownDb(context, "merge");
-  if (name !== undefined && (await isBaseName(context, name))) {
-    return { branchDb: own, branchPath: worktreePath, from: "base" };
-  }
+  const command = getBase((await primaryOnBase(context))?.branch ?? (await mainBranch(context)));
   const branch = checkout.identity.branch ?? own;
-  const baseBranch = (await primaryOnBase(context))?.branch ?? (await mainBranch(context));
-  const fromBase = `\`branchkit merge ${quoted(baseBranch ?? baseDbName)}\``;
+  const fromBase = `\`${command}\``;
   if (name === undefined) {
     throw new RefusalError(
       `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${await intoBase(branch)}`
     );
+  }
+  if (await isBaseName(context, name)) {
+    return { branchDb: own, branchPath: worktreePath, from: "base", getBase: command };
   }
   if (name === branch || name === own) {
     throw new RefusalError(
@@ -135,32 +147,61 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
   }
   const { onlyInBase, onlyInBranch } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
-  // Without `run`, the shell or an env file can lead it to another branch's database.
-  const run = `run \`branchkit run -- ${ctx.migrations.migrateCommand}\``;
+  /** What `database` lacks, and how it gets that. */
+  const describe = async (database: string, other: string, names: string[], how: (run: string) => string): Promise<string[]> => {
+    if (names.length === 0) {
+      return [];
+    }
+    const { migrateCommand } = ctx.migrations;
+    const passed = (await ctx.migrations.listPassedOver?.(ctx.connector, database, names, journals)) ?? [];
+    const commands = [
+      ...(passed.length > 0
+        ? [`psql -1 -v ON_ERROR_STOP=1 ${passed.map(({ file, record }) => `-f ${quoted(file)} -c "${record}"`).join(" ")}`]
+        : []),
+      ...(passed.length < names.length ? [migrateCommand] : []),
+    ];
+    // Without `run`, the shell or an env file can lead it to another branch's database.
+    const run = `run ${commands.map((command) => `\`branchkit run -- ${command}\``).join(" and then ")}`;
+    const skipped = passed.map(({ name }) => name).join(", ");
+    return [
+      `${database} lacks migrations that ${other} has: ${names.join(", ")}`,
+      how(run),
+      ...(passed.length > 0
+        ? [
+            `\`${migrateCommand}\` never runs ${skipped} on ${database}, which already has a newer migration. The psql command runs and records what it leaves out`,
+          ]
+        : []),
+    ];
+  };
   const lines = [
-    ...(onlyInBranch.length > 0
-      ? [
-          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
-        ]
-      : []),
-    ...(onlyInBase.length > 0
-      ? [
-          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
-        ]
-      : []),
+    ...(await describe(
+      naming.baseDbName,
+      branchDb,
+      onlyInBranch,
+      (run) => `Merge the code first and ${run} in ${mainFolder}, then merge the data`
+    )),
+    ...(await describe(
+      branchDb,
+      naming.baseDbName,
+      onlyInBase,
+      (run) => `Merge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`
+    )),
   ];
   throw new RefusalError(lines.join("\n"));
 }
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
-  const said = `${table}.${column} seems to hold the id of a row of ${of} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
-  return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${of}`)}` : said;
+  const said = `${table}.${column} seems to hold the id of a row of ${of.join(" or ")} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
+  const parent = of.length === 1 ? of[0] : "<table>";
+  return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${parent}`)}` : said;
 }
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
-function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merged: boolean): MergeResult {
+function resultOf(plan: MergePlan, { branchDb, from, getBase }: Place, base: string, merged: boolean): MergeResult {
   const target: MergeSide = from === "branch" ? "base" : "branch";
   const into = target === "base" ? base : branchDb;
+  // Of base's own rows, nothing is lost with the branch.
+  const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, getBase) : null;
   return {
     conflicts: plan.conflicts.map((conflict) => ({
       because: conflict.because,
@@ -183,7 +224,7 @@ function resultOf(plan: MergePlan, { branchDb, from }: Place, base: string, merg
     merged,
     stayed: plan.stayed,
     tables: plan.tables,
-    warnings: [...plan.warnings, ...plan.loose.map((loose) => looseText(loose, into))],
+    warnings: [...(about === null ? [] : [about]), ...plan.warnings, ...plan.loose.map((loose) => looseText(loose, into))],
   };
 }
 
@@ -236,18 +277,15 @@ function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): v
   }
   const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
   writeSettings(context.settingsFile, { ...saved, merge });
-  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}`);
+  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\``);
 }
 
 /** What earlier merges remembered. It is said every time: nobody typed it now. */
 function recall(context: CliContext, io: Io): MergeSettings | undefined {
   const merge = readSettings(context.settingsFile)?.merge;
-  const flags = [
-    ...(merge?.skip ?? []).map((table) => `--skip ${quoted(table)}`),
-    ...Object.entries(merge?.refs ?? {}).map(([column, table]) => `--ref ${quoted(`${column}=${table}`)}`),
-  ];
-  if (flags.length > 0) {
-    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(context)}`);
+  if (merge !== undefined) {
+    const forget = "`branchkit config --forget <table or column>` ends that";
+    io.err(`note: with ${mergeFlags(merge).join(" ")}, as remembered in ${shownSettings(context)}. ${forget}`);
   }
   return merge;
 }
@@ -294,10 +332,15 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         const { from: fromDb, into, tables } = planned;
         const title = painter(io.color)("bold", `${fromDb} into ${into}`);
         const isLost = from === "branch" && merge.isReplaced;
-        const nothing = ({ heldBack, stayed }: MergeResult): string =>
-          isLost
-            ? `nothing new to merge: ${fromDb} was merged into ${into} before that was replaced`
-            : `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
+        const nothing = (result: MergeResult): string => {
+          if (isLost) {
+            return `nothing new to merge: ${fromDb} was merged into ${into} before that was replaced`;
+          }
+          const some = cameOver(result);
+          return some === ""
+            ? `nothing to merge: ${into} has what changed in ${fromDb}${result.stayed.length + result.heldBack.length > 0 ? ", except for what stays behind" : ""}`
+            : `nothing merged from ${fromDb} into ${into}${some}`;
+        };
         // Settling a conflict can change no row, and still says what the next merges do.
         const isNothing = ({ conflicts, tables: changed }: MergeResult): boolean => conflicts.length + changed.length === 0;
         await assertChoicesFit(choices, planned, async () => resultOf(await merge.plan(() => null), place, base, false));
@@ -305,7 +348,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           io.err(aboutReplaced(place, base));
         }
         if (opts.dryRun) {
-          show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now`, planned);
+          show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now${cameOver(planned)}`, planned);
           return 0;
         }
         if (planned.conflicts.some(({ taken }) => taken === null)) {
@@ -323,6 +366,11 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
             return 0;
           }
         }
+        if (globals.yes && tables.length > 0) {
+          for (const loose of plan.loose) {
+            io.err(`warning: ${escaped(looseText(loose, into))}`);
+          }
+        }
         const write = (): ReturnType<typeof merge.write> => merge.write(take, plan);
         const { merged, ...written } = await (tables.length > 0 ? step(ctx, "write-changes", `write to ${into}`, write) : write());
         const result = resultOf(written, place, base, merged);
@@ -330,8 +378,11 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
+        if (from === "branch") {
+          await noteLeftBehind(ctx, branch, result.stayed.length);
+        }
         remember(context, { refs, skip }, io);
-        show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}`, result);
+        show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}${cameOver(result)}`, result);
         return 0;
       });
     });

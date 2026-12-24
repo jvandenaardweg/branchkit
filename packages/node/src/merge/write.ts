@@ -24,6 +24,9 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
       near.add(child).add(parent);
     }
   }
+  if (near.size === 0) {
+    return; // Undoing a merge that only settled conflicts writes to no table.
+  }
   const names = [...near].map((name) => (tables.get(name) as Table).from);
   await target.query(`SET LOCAL statement_timeout = ${LOCK_TRY_MS}`);
   await target.query("SAVEPOINT locks");
@@ -51,10 +54,13 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
  */
 export async function replaceRows(client: Client, table: Table, gone: string[], added: string): Promise<{ added: number; gone: number }> {
   const columns = columnList(table.columns);
-  const isGone = gone.map((rows) => hasRow(rows, "t", table)).join(" OR ");
-  const deleted = await client.query(`DELETE FROM ${table.from} t WHERE ${isGone}`);
+  let deleted = 0;
+  // One at a time, so that Postgres can match all rows at once. With an OR it looks for each row on its own.
+  for (const rows of gone) {
+    deleted += Number((await client.query(`DELETE FROM ${table.from} t WHERE ${hasRow(rows, "t", table)}`)).rowCount);
+  }
   const inserted = await client.query(`INSERT INTO ${table.name} (${columns}) OVERRIDING SYSTEM VALUE SELECT ${columns} FROM ${added}`);
-  return { added: Number(inserted.rowCount), gone: Number(deleted.rowCount) };
+  return { added: Number(inserted.rowCount), gone: deleted };
 }
 
 export async function writeRows(target: Client, { added, gone, table }: Change): Promise<void> {
@@ -109,16 +115,28 @@ export async function copyTable(from: Client, rows: string, to: Client, copy: st
 export const assertCanMerge = (connectionString: string, database: string): Promise<void> =>
   withClients(connectionString, [database], keepQuiet);
 
+/** Why `role`, as SQL has it, can't merge, and what lets it. Before Postgres 15 there is nothing to grant. */
+export const cantMerge = (role: string, version: number): string =>
+  `a merge writes with triggers and foreign keys switched off, which ${
+    version >= 150_000
+      ? `${role} may not do. Let a superuser run: GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO ${role}`
+      : "only a superuser may do before Postgres 15"
+  }`;
+
 /** From here on, `clients` write with triggers and foreign keys kept quiet: the source has done their work already. */
 export async function keepQuiet(...clients: Client[]): Promise<void> {
-  try {
-    for (const client of clients) {
+  for (const client of clients) {
+    try {
       await client.query("SET session_replication_role = replica");
       // After this long, Postgres has an autovacuum give way to who waits for it. Its default is longer than one try to lock.
       await client.query(`SET deadlock_timeout = ${LOCK_TRY_MS / 5}`);
+    } catch (error) {
+      const { role, version } = await queryRow<{ role: string; version: number }>(
+        client,
+        "SELECT quote_ident(current_user) AS role, current_setting('server_version_num')::int AS version"
+      );
+      throw new RefusalError(cantMerge(role, version), { cause: error });
     }
-  } catch (error) {
-    throw new RefusalError("a merge writes with triggers and foreign keys switched off, which only a superuser may do", { cause: error });
   }
 }
 

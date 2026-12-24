@@ -7,7 +7,8 @@ import type { Client } from "pg";
 import { queryRow } from "../snapshot-sync";
 import { plain } from "./catalog";
 import { type Change, createRows, indexRows, keyColumns } from "./changes";
-import { columnList, contentCounts, queryRows, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
+import { columnList, contentCounts, hashOf, queryRows, rowHash, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
+import { IS_NEW } from "./stays";
 
 /** Whose version to use: the one of the database the changes come from, or go to. */
 export type Side = "source" | "target";
@@ -27,6 +28,8 @@ export type ConflictKind =
   | "duplicate"
   /** The row points at one that the target does not have. */
   | "missing-parent"
+  /** The target deleted the row and brought that to the source, which is another database since, and has it. */
+  | "replaced-added"
   /** Only the source changed the row, but it is another database than the one that the target was merged into. */
   | "replaced-changed"
   /** The same, and the source does not have the row. */
@@ -76,18 +79,20 @@ export const NUMBER = "branchkit_number";
 const ACTION = "branchkit_action";
 const CLASHES = "branchkit_clashes";
 const KIND = "branchkit_kind";
-/** In `merged` of a table without a key: a content, how many rows of it the target has, and how many it should have. */
+/** In `merged` of a table without a key: a content, whether the source got more rows of it, how many the target has, and how many it should have. */
 const CONTENT = "branchkit_content";
+const MORE = "branchkit_more";
 const THERE = "branchkit_there";
 const WANTED = "branchkit_wanted";
 
 const DELETES = "('deleted-changed', 'replaced-deleted')";
 const CHANGES = "('both-changed', 'replaced-changed')";
-const DATA_CONFLICTS = "('both-added', 'both-changed', 'changed-deleted', 'deleted-changed', 'replaced-changed', 'replaced-deleted')";
+const DATA_CONFLICTS =
+  "('both-added', 'both-changed', 'changed-deleted', 'deleted-changed', 'replaced-added', 'replaced-changed', 'replaced-deleted')";
 
 /** Without a key a row is its content, and what changed is how many there are of it. */
 function countContents(target: Client, { after, before, merged, table }: Change, isReplaced: boolean): Promise<unknown> {
-  return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
+  return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, source > start AS ${MORE}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
       CASE WHEN source = target THEN 'same' WHEN ${isReplaced} AND source < start THEN 'replaced-deleted' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
       CASE WHEN ${isReplaced} AND source < start THEN target WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
         WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
@@ -139,6 +144,17 @@ export async function compareVersions(target: Client, change: Change, isReplaced
   await target.query(`ANALYZE ${merged}`);
 }
 
+/** Makes a conflict of the rows that the target would get back, when it deleted them itself: `ids` are the hashes of their keys. */
+export async function askForDeleted(target: Client, { merged, table }: Change, ids: string[]): Promise<void> {
+  const isKeyed = table.key.length > 0;
+  const isDeleted = `${isKeyed ? rowHash("m", table) : hashOf(`ARRAY[m.${CONTENT}::text]`)} IN (SELECT unnest($1::bigint[]))`;
+  await target.query(
+    `UPDATE ${merged} m SET ${KIND} = 'replaced-added', ${isKeyed ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`}
+      WHERE ${isKeyed ? `${KIND} = 'insert'` : `${KIND} = 'count' AND ${MORE}`} AND ${isDeleted}`,
+    [ids]
+  );
+}
+
 /** The conflicts in a table's own rows, with nothing taken yet. */
 export async function dataConflicts(target: Client, change: Change): Promise<Found[]> {
   const { merged, table } = change;
@@ -164,6 +180,8 @@ export async function dataConflicts(target: Client, change: Change): Promise<Fou
         case "deleted-changed":
         case "replaced-deleted":
           return there !== start;
+        case "replaced-added":
+          return false;
         default:
           return clashes.includes(column);
       }
@@ -222,7 +240,7 @@ export async function settle(target: Client, { after, merged, table }: Change, n
       `${column} = CASE WHEN m.${KIND} NOT IN ${CHANGES} OR ${target.escapeLiteral(column)} = ANY (m.${CLASHES}) THEN a.${column} ELSE m.${column} END`
   );
   await target.query(
-    `UPDATE ${merged} m SET ${ACTION} = CASE m.${KIND} WHEN 'changed-deleted' THEN 'insert' ELSE 'update' END, ${values.join(", ")}
+    `UPDATE ${merged} m SET ${ACTION} = CASE WHEN m.${KIND} IN ('changed-deleted', 'replaced-added') THEN 'insert' ELSE 'update' END, ${values.join(", ")}
       FROM ${after} a WHERE ${chosen} AND m.${KIND} NOT IN ${DELETES} AND ${sameKey("a", "m", key)}`,
     [numbers]
   );
@@ -263,6 +281,41 @@ export async function leaveOut(target: Client, { added, gone, merged, table }: C
     `UPDATE ${merged} SET ${table.key.length > 0 ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`} WHERE ${NUMBER} = ANY ($1)`,
     [numbers]
   );
+}
+
+/** What the source has in a row: hashes of its key and of its values. Without a key, how many there are is its value. */
+export interface OwnRow {
+  /** What the table counts its rows by; null when it has nothing like that. */
+  counted: string | null;
+  id: string;
+  isNew: boolean;
+  version: string;
+}
+
+/**
+ * Those of the rows `numbers` of `merged` that the source added or changed, by number. When the target can't take one, it is
+ * still a change of the source. Not one that it deleted: the target keeps that one, and the source gets it back. And not
+ * what a new base has instead of what the target brought there, which is an older version.
+ */
+export async function ownRows(target: Client, { after, merged, table }: Change, numbers: number[]): Promise<Map<number, OwnRow>> {
+  const rows = await queryRows<OwnRow & { number: number }>(
+    target,
+    table.key.length > 0
+      ? `SELECT m.${NUMBER}::int AS number, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS counted, a.${IS_NEW} AS "isNew", ${rowHash("a", table)}::text AS id, ${hashOf(rowText("a", table))}::text AS version
+          FROM ${merged} m JOIN ${after} a ON ${sameKey("a", "m", table.key)} WHERE m.${NUMBER} = ANY ($1) AND m.${KIND} <> 'replaced-changed'`
+      : `SELECT m.${NUMBER}::int AS number, NULL AS counted, true AS "isNew", ${hashOf(`ARRAY[m.${CONTENT}::text]`)}::text AS id, a.rows::text AS version
+          FROM ${merged} m JOIN ${contentCounts(after, table)} a ON a.content = m.${CONTENT} WHERE m.${NUMBER} = ANY ($1) AND m.${MORE} AND m.${KIND} <> 'replaced-added'`,
+    [numbers]
+  );
+  return new Map(rows.map(({ number, ...row }) => [number, row]));
+}
+
+/** Takes the rows `numbers` of `merged` out of what the source changed, so that the start doesn't get them. */
+export async function forgetRows(target: Client, { after, before, merged, table }: Change, numbers: number[]): Promise<void> {
+  const isSame = table.key.length > 0 ? sameKey("t", "m", table.key) : `m.${CONTENT} = ${rowText("t", table)}`;
+  for (const rows of [before, after]) {
+    await target.query(`DELETE FROM ${rows} t USING ${merged} m WHERE m.${NUMBER} = ANY ($1) AND ${isSame}`, [numbers]);
+  }
 }
 
 export async function countRows(target: Client, { merged, table }: Change): Promise<RowCounts> {

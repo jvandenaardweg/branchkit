@@ -25,10 +25,13 @@ import {
   addIds,
   CREATE_STATE_SQL,
   type MergeSide,
+  type KnownRow,
   noteBase,
+  noteLeftOut,
   type Point,
   pointsOf,
   readIds,
+  readKnownRows,
   readOwnColumns,
   readReplaced,
   writePoints,
@@ -204,6 +207,13 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const { database } = await queryRow<{ database: string }>(from === "base" ? source : target, POINT_SQL);
     const idsOf = { base: database, branch: "branch" };
     const replaced = await readReplaced(start, database);
+    const knownRows = await readKnownRows(start, from);
+    const deleted = from === "base" && replaced.size > 0 ? await readKnownRows(start, "deleted") : [];
+    /** Of these, base can have an older version than the branch brought there. */
+    const older = new Map(
+      from === "base" ? [...replaced].map((name) => [name, deleted.filter(({ table }) => table === name).map(({ id }) => id)]) : []
+    );
+    const looked = [...catalog.tables.keys()].filter((name) => !skipped.has(name));
     const same: string[] = [];
     const loaded = new Map<string, Change>();
     const leftOut = new Map<string, Change>();
@@ -259,18 +269,20 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     await source.query("COMMIT");
 
     /** Everything up to writing, in the target's transaction. */
-    async function work(changes: Map<string, Change>, take: Take): Promise<MergePlan> {
+    async function work(changes: Map<string, Change>, take: Take): Promise<{ left: KnownRow[]; plan: MergePlan }> {
       const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links);
-      const loose = await findLooseIds(target, catalog, changes.values(), links, numbers);
       const doubled = (await findDoubled(target, start, changes.values())).map(
         (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
       );
+      const {
+        left,
+        numbers: others,
+        ...planned
+      } = await planChanges(target, catalog, changes, { known: knownRows, replaced: older, take });
+      const loose = await findLooseIds(target, catalog, changes.values(), links, [...numbers, ...others]);
       return {
-        held,
-        loose,
-        stayed,
-        warnings: [...warnings, ...doubled],
-        ...(await planChanges(target, catalog, changes, from === "base" ? replaced : new Set(), take)),
+        left,
+        plan: { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] },
       };
     }
 
@@ -280,7 +292,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
           await createOwnIds(target, await readIds(start, idsOf[into]));
-          return await work(new Map(loaded), take);
+          return (await work(new Map(loaded), take)).plan;
         } finally {
           await target.query("ROLLBACK");
         }
@@ -288,6 +300,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
       write: async (take, shown) => {
         if (loaded.size === 0) {
+          await noteLeftOut(start, from, looked, []);
           return { ...shown, merged: true };
         }
         const changes = new Map(loaded);
@@ -301,14 +314,15 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
           await addIds(start, idsOf[into], await reserveIds(target, changes, links, given));
-          const plan = await work(changes, take);
+          const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {
             await target.query("ROLLBACK");
             return { ...plan, merged: false };
           }
-          if (changes.size === 0) {
+          if (changes.size === 0 && plan.conflicts.length === 0) {
             await target.query("ROLLBACK"); // So the merge before this one can still be undone.
+            await noteLeftOut(start, from, looked, left);
             return { ...plan, merged: true };
           }
 
@@ -337,7 +351,14 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
               now[into] = null;
             }
           }
-          await moveStart(start, target, [...changes.values()], { into: targetDb, mergedAt, start: mergeStart, tables: plan.tables });
+          await moveStart(start, target, [...changes.values()], {
+            from,
+            into: targetDb,
+            mergedAt,
+            start: mergeStart,
+            tables: plan.tables,
+          });
+          await noteLeftOut(start, from, looked, left);
           await noteBase(start, from, [...(from === "base" ? loaded : changes).keys()], database);
           // Should this stop between the two, the next merge finds the target's rows as they should be, and moves the start.
           await target.query("COMMIT");

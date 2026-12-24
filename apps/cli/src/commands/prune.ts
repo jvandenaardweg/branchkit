@@ -26,6 +26,7 @@ import { type CliContext, withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
+import { leftBehindText } from "./target";
 
 /** A database to drop, as it is shown and as `--json` has it. */
 export interface Orphan {
@@ -36,6 +37,8 @@ export interface Orphan {
   /** Labels of the checkpoints that are dropped with it. */
   checkpoints: string[];
   clonedAt: string | null;
+  /** How many of its rows the last merge into the base left behind: those are nowhere else. */
+  leftBehind: number;
   name: string;
   /** What `branch` was called when the database was linked to it; null when that has not changed. */
   renamedFrom: string | null;
@@ -168,7 +171,7 @@ function branchFact({ branch, branchExists, renamedFrom, worktreePath }: Orphan,
   return `branch ${escaped(branch)} ${state}${renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`}`;
 }
 
-const describeOrphans = (orphans: Orphan[], { switched }: Found, home: string, now: number): string[] =>
+const describeOrphans = (orphans: Orphan[], { switched }: Found, base: string, home: string, now: number): string[] =>
   orphans.flatMap((orphan) => {
     const { checkpoints, clonedAt, name, sizeBytes, worktreePath } = orphan;
     const facts = [
@@ -176,6 +179,7 @@ const describeOrphans = (orphans: Orphan[], { switched }: Found, home: string, n
       clonedAt === null ? null : `created ${formatAge(clonedAt, now)}`,
       branchFact(orphan, switched.has(name)),
     ];
+    const warning = orphan.leftBehind === 0 ? null : leftBehindText(name, { leftBehind: String(orphan.leftBehind) }, base);
     return [
       `  ${escaped(name)}`,
       `    ${facts.filter((fact) => fact !== null).join(" · ")}`,
@@ -185,6 +189,7 @@ const describeOrphans = (orphans: Orphan[], { switched }: Found, home: string, n
             `    ${switched.has(name) ? "its worktree is still there, on another branch:" : "worktree was"} ${escaped(tilde(worktreePath, home))}`,
           ]),
       ...(checkpoints.length === 0 ? [] : [`    with its ${plural(checkpoints.length, "checkpoint")}: ${escaped(checkpoints.join(", "))}`]),
+      ...(warning === null ? [] : [`    warning: ${escaped(warning)}`]),
     ];
   });
 
@@ -210,6 +215,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         ...branchOf(meta, found.localBranches),
         checkpoints: checkpointsOf(found, name).map((checkpoint) => checkpoint.name),
         clonedAt: meta.clonedAt ?? null,
+        leftBehind: Number(meta.leftBehind ?? 0),
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
         // One without a path is never taken for an orphan.
@@ -222,7 +228,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         : [
             `${plural(orphans.length, "database")} whose worktree or branch is gone:`,
             "",
-            ...describeOrphans(orphans, found, homedir(), Date.now()),
+            ...describeOrphans(orphans, found, context.naming.baseDbName, homedir(), Date.now()),
           ]),
       ...describeSkipped(found.skipped),
     ];

@@ -1,13 +1,13 @@
 /**
  * `branchkit config` — the setup every command works with, and where each value comes from.
- * Read-only: `init` is where it changes. It answers without a server and without a saved
+ * `init` is where that changes, and `--forget` what `merge` remembers. It answers without a server and without a saved
  * setup, and never prints the connection string, which carries a password.
  */
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { messageOf } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { tlsOptions } from "@branchkit/node/pg-tls";
@@ -27,11 +27,12 @@ import {
 } from "../context";
 import { envSpot } from "../env-refs";
 import { folderOf, type Globals, type Io } from "../io";
-import { tilde } from "../output/text";
+import { mergeFlags } from "../output/merge-lines";
+import { quoted, tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
-import { type CliSettings, DEFAULT_ENV, readSettings, shownSettingsPath } from "../settings";
+import { type CliSettings, DEFAULT_ENV, type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
 
 interface Value<T, Source extends string = string> {
@@ -62,6 +63,8 @@ export interface Config {
   file: string;
   /** Another database that $DATABASE_URL names, which the source in use overrules; null when there is none. */
   ignoredEnv: string | null;
+  /** What `merge` was told once and still does. */
+  merge: MergeSettings;
   migrations: (Value<string> & { path: string }) | null;
   /** The majors of the installed pg_dump/pg_restore. */
   pgTools: Value<number[], keyof typeof TOOLS_NOTES>;
@@ -143,6 +146,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     envKey: { source: saved ? "saved" : "default", value: spot.key },
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
+    merge: saved?.merge ?? { refs: {}, skip: [] },
     migrations:
       migration.type === "none" ? null : { path: migration.migrationsPath, source: "detected", value: migrationToolName(migration) },
     pgTools: {
@@ -186,6 +190,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
       : []),
   ];
   const width = Math.max(...rows.map((row) => textWidth(row[1])));
+  const remembered = mergeFlags(config.merge);
   const setup = config.problem
     ? paint("red", "the saved setup can't be read")
     : config.saved
@@ -198,6 +203,13 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
       `  ${label.padEnd(18)}${value}${note === "" ? "" : `${" ".repeat(width - textWidth(value))}  ${paint("dim", note)}`}`.trimEnd()
     ),
     "",
+    ...(remembered.length > 0
+      ? [
+          `Every merge has these flags, until ${paint("dim", "branchkit config --forget <table or column>")}:`,
+          ...remembered.map((flag) => `  ${flag}`),
+          "",
+        ]
+      : []),
     ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${reason}`)] : [])),
     ...(config.ignoredEnv && base
       ? [
@@ -208,9 +220,33 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   ];
 }
 
+/** Takes `names`, tables of `--skip` and columns of `--ref`, out of what `merge` remembers. */
+function forget(file: string, names: string[]): void {
+  const saved = readSettings(file);
+  const { refs = {}, skip = [] } = saved?.merge ?? {};
+  const known = [...skip, ...Object.keys(refs)];
+  const unknown = names.filter((name) => !known.includes(name));
+  if (saved === null || unknown.length > 0) {
+    throw new RefusalError(
+      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`
+    );
+  }
+  const merge = {
+    refs: Object.fromEntries(Object.entries(refs).filter(([column]) => !names.includes(column))),
+    skip: skip.filter((table) => !names.includes(table)),
+  };
+  writeSettings(file, { ...saved, merge });
+}
+
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
-export async function runConfig(globals: Globals, io: Io): Promise<void> {
+export async function runConfig(globals: Globals, io: Io, opts: { forget?: string[] } = {}): Promise<void> {
   const place = await locateRepo(folderOf(globals));
+  if (opts.forget !== undefined) {
+    forget(
+      place.settingsFile,
+      opts.forget.flatMap((text) => text.split(","))
+    );
+  }
   const config = await readConfig(globals, place);
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), place.inPrimary).join("\n"));
 }

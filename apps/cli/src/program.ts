@@ -262,12 +262,14 @@ export function buildProgram(io: Io): Command {
       )
     );
 
+  const collect = (value: string, all: string[] = []): string[] => [...all, value];
   program
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
+    .option("--forget <name>", "a table or column that `merge` remembers from --skip or --ref, e.g. audit or products.supplier", collect)
     .action(
-      run(async (globals) => {
-        await (await import("./commands/config")).runConfig(globals, io);
+      run<[{ forget?: string[] }]>(async (globals, opts) => {
+        await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );
 
@@ -281,7 +283,6 @@ export function buildProgram(io: Io): Command {
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
     .action(run(async (globals) => (await import("./commands/tree")).runTree(globals, io)));
 
-  const collect = (value: string, all: string[] = []): string[] => [...all, value];
   program
     .command("merge [name]")
     .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")

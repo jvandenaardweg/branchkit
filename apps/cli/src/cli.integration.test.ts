@@ -6,6 +6,7 @@
  * Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1678,6 +1679,8 @@ suite("standalone CLI against a real Postgres", () => {
   describe("merge", () => {
     const BASE = "e2e_merge";
     const branchDb = `${defaultNamingForBase(BASE).devDbPrefix}prices`;
+    /** What it says when a new row of the branch can't come over. */
+    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet`;
     let main: string;
     let worktree: string;
     const mergeIn = (checkout: string, ...args: string[]): ReturnType<typeof cli> =>
@@ -1797,6 +1800,7 @@ suite("standalone CLI against a real Postgres", () => {
 1 new row stays in ${branchDb}: an id never changes, and ${BASE} gave out the number already
   item 5  its number is taken
 
+warning: ${stayBehind}
 warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, merge with --ref note.item_id=item`);
 
       const asJson = await mergeIn(main, "prices", "--yes");
@@ -1829,7 +1833,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const { code, err, out } = await mergeText(main, true, ...settled);
       expect({ code, out }).toEqual({
         code: 0,
-        out: `merged ${branchDb} into ${BASE}
+        out: `merged ${branchDb} into ${BASE}: 0 of 2 new rows came over
 
   TABLE  ROWS
   item   2 changed · 1 deleted
@@ -1839,14 +1843,33 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
 
 2 new rows stay in ${branchDb}: an id never changes, and ${BASE} gave out the number already
   item 5                                     its number is taken
-  note ${(await sql(branchDb, "SELECT id FROM note"))[0].id}  it points at item`,
+  note ${(await sql(branchDb, "SELECT id FROM note"))[0].id}  it points at item
+
+warning: ${stayBehind}`,
       });
       expect(err).toContain("note: --skip and --ref hold for this merge only.");
       expect(await items(BASE)).toBe("1 a 10, 2 b 10, 3 C 3, 5 base 6");
       expect(await comment(BASE)).toMatchObject({ mergedFrom: branchDb });
 
       const again = await mergeText(main, true, ...settled.filter((arg) => !/take|branch$/.test(arg)));
-      expect(again.out).toContain(`nothing to merge: ${BASE} has what changed in ${branchDb}, except for what stays behind`);
+      expect(again.out).toContain(`nothing merged from ${branchDb} into ${BASE}: 0 of 2 new rows came over\n`);
+
+      // Whoever drops the branch's database is told, also when nobody is asked.
+      const warning = `2 rows are only in ${branchDb}: the last merge into ${BASE} left them behind`;
+      for (const command of ["rm", "reset"]) {
+        const asked: string[] = [];
+        const io: Io = {
+          color: false,
+          confirm: (message) => {
+            asked.push(message);
+            return Promise.resolve(false);
+          },
+          err: (line) => asked.push(line),
+          out: () => {},
+        };
+        await runCli([command, "--worktree", worktree, "--url", uriFor(BASE)], io);
+        expect(asked).toEqual([`warning: ${warning}`, expect.stringMatching(/^This (?:DROP|REPLACE)S database/), "aborted"]);
+      }
 
       expect(await mergeIn(main, "--undo", "--yes")).toMatchObject({
         code: 0,
@@ -1929,10 +1952,14 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
         expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();
         const first = await mergeIn(main, "prices", "--take", "branch", "--ref", "note.item_id=item", "--skip", "item", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
-        expect(first.err).toContain("note: --skip and --ref are remembered in .git/branchkit.json");
+        expect(first.err).toContain(
+          "note: --skip and --ref are remembered in .git/branchkit.json, until `branchkit config --forget <table or column>`"
+        );
         const second = await mergeIn(main, "prices", "--yes");
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
-        expect(second.err).toContain("note: with --skip item --ref note.item_id=item, as remembered in .git/branchkit.json");
+        expect(second.err).toContain(
+          "note: with --skip item --ref note.item_id=item, as remembered in .git/branchkit.json. `branchkit config --forget <table or column>` ends that"
+        );
       } finally {
         rmSync(saved);
       }
@@ -1972,6 +1999,74 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       ]);
     });
 
+    it("says how to run a migration that Drizzle passes over, as the database has a newer one", async () => {
+      const [repo, checkout, base] = [join(tmp, "drizzle"), join(tmp, "drizzle-sale"), "e2e_drizzle"];
+      const branch = `${defaultNamingForBase(base).devDbPrefix}sale`;
+      const statement = (tag: string): string => `CREATE TABLE "${tag}" (id serial PRIMARY KEY)`;
+      const record = (tag: string, when: number): string =>
+        `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('${createHash("sha256").update(statement(tag)).digest("hex")}', ${when})`;
+      const inCode = (path: string, migrations: Array<[string, number]>): void => {
+        mkdirSync(join(path, "drizzle", "meta"), { recursive: true });
+        const entries = migrations.map(([tag, when], idx) => ({ idx, tag, when }));
+        writeFileSync(join(path, "drizzle", "meta", "_journal.json"), JSON.stringify({ entries }));
+        for (const [tag] of migrations) {
+          writeFileSync(join(path, "drizzle", `${tag}.sql`), statement(tag));
+        }
+      };
+      const run = (db: string, tag: string, when: number): Promise<unknown> => sql(db, `${statement(tag)}; ${record(tag, when)}`);
+      const merge = (path: string, name: string): ReturnType<typeof cli> =>
+        cli("merge", name, "--worktree", path, "--url", uriFor(base), "--yes");
+
+      execFileSync("git", ["init", "-qb", "main", repo]);
+      const author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+      execFileSync("git", ["-C", repo, ...author, "commit", "-q", "--allow-empty", "-m", "init"]);
+      execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "sale", checkout]);
+      inCode(repo, [["0000_init", 10]]);
+      inCode(checkout, [["0000_init", 10]]);
+      await sql("postgres", `CREATE DATABASE "${base}"`);
+      await sql(
+        base,
+        "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text, created_at bigint)"
+      );
+      await run(base, "0000_init", 10);
+      expect((await cli("new", "--worktree", checkout, "--url", uriFor(base))).code).toBe(0);
+
+      // Both sides have one that is older than the newest one of the other.
+      const [sale, tax, cart] = [["0001_sale", 20] as const, ["0001_tax", 30] as const, ["0002_cart", 40] as const];
+      await run(branch, ...sale);
+      await run(branch, ...cart);
+      await run(base, ...tax);
+      for (const path of [repo, checkout]) {
+        inCode(path, [["0000_init", 10], [...sale], [...tax], [...cart]]);
+      }
+      const psql = ([tag, when]: readonly [string, number]): string =>
+        `\`branchkit run -- psql -1 -v ON_ERROR_STOP=1 -f drizzle/${tag}.sql -c "${record(tag, when)}"\``;
+      const why = (tag: string, db: string): string =>
+        `\`npx drizzle-kit migrate\` never runs ${tag} on ${db}, which already has a newer migration. The psql command runs and records what it leaves out`;
+      const refused = await merge(repo, "sale");
+      expect(refused.code).toBe(2);
+      expect(refused.err.join("\n")).toContain(
+        [
+          `${base} lacks migrations that ${branch} has: 0001_sale, 0002_cart`,
+          `Merge the code first and run ${psql(sale)} and then \`branchkit run -- npx drizzle-kit migrate\` in ${repo}, then merge the data`,
+          why("0001_sale", base),
+          `${branch} lacks migrations that ${base} has: 0001_tax`,
+          `Merge the main branch into the code of ${checkout} and run ${psql(tax)} there, then merge the data`,
+          why("0001_tax", branch),
+        ].join("\n")
+      );
+
+      await run(base, ...sale);
+      await run(base, ...cart);
+      await run(branch, ...tax);
+      await sql(branch, 'INSERT INTO "0001_sale" DEFAULT VALUES');
+      expect(await merge(repo, "sale")).toMatchObject({ code: 0, json: { tables: [{ inserted: 1, table: "0001_sale" }] } });
+      // Later tests list what is on this server.
+      for (const db of (await dbNames()).filter((name) => name.includes(base))) {
+        await sql("postgres", `DROP DATABASE "${db}"`);
+      }
+    });
+
     it("asks before it settles a conflict, also when that changes no row, and can undo it", async () => {
       const flags = ["prices", "--skip", "note"];
       expect((await mergeIn(main, ...flags, "--take", "base", "--yes")).code).toBe(0);
@@ -1981,7 +2076,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       expect(declined).toMatchObject({ code: 0, out: "" });
       expect(declined.err).toContain("1 conflict settled:\n  item 1  the base wins");
       expect((await mergeText(main, true, ...flags, "--take", "base")).out).toContain(
-        `merged ${branchDb} into ${BASE}\n\n1 conflict settled:`
+        `merged ${branchDb} into ${BASE}: 0 of 1 new row came over\n\n1 conflict settled:`
       );
       expect((await mergeIn(main, ...flags, "--dry-run")).json).toMatchObject({ conflicts: [], tables: [] });
       expect((await mergeIn(main, "--undo", "--yes")).code).toBe(0);

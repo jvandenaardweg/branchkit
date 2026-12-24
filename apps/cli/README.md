@@ -57,7 +57,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. | no |
 
 ### If you know git
 
@@ -75,7 +75,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch`, `git log --graph` | `ls`, `tree` | |
 | `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It only shows the setup. `init` changes it. |
+| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
 the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
@@ -350,20 +350,31 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
   stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
   where it is. Two new rows with the same number and the same values are one row, unless something else that is new
   points at them. Tables with uuids don't have this.
+- **Run `branchkit merge main` on a branch before you add rows there.** Its new rows then get ids after those of the
+  base, so they can come over, as long as the base gets no new rows in the same tables before that.
+- **What stays behind is only in the branch**, and `rm`, `prune` and `reset` warn about that before they drop it. The same
+  goes for a row that you left out with `--take`, because the base has another one with the same email for example. The
+  branch keeps it as it is, also when it gets the base's changes. It comes over by itself once nothing is in its way.
 - **A fork made before its parent was merged** doesn't know that the base has the parent's new rows now. One that is the
   same in both is one row, but one that either side changed since stays behind, as if its number was taken. The same goes
   for a checkpoint of before a merge, once it is restored.
-- **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
-  id of a row that stays behind, a warning says so. `--ref activity.product_id=products` tells `merge` what it is.
+- **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the id of a row
+  that stays behind, a warning says so before anything is written, and the merge goes on. It goes by names: `product_id`,
+  `entity_id` next to an `entity` or `entity_type` that says `product`, or `ownerId` and `created_by`, where it lists each
+  table that the id can be of. `--ref activity.product_id=products` tells `merge` what a column is. New rows that point at
+  one whose number is taken then stay behind with it. For a row that you left out with `--take`, there is only the warning.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
-  `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
+  `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)): `config` shows them, and
+  `config --forget audit` or `config --forget activity.product_id` ends that.
 - **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
   are then run on the data the branch began with as well, so what a migration changed is not taken for a change
   of yours. A row that a migration added is the same row when it got the same number in both databases. Otherwise
   it is new in both, and a warning says when one of them can have it twice.
+- **`drizzle-kit migrate` leaves out a migration that is older than the newest one a database has**, like that of a branch
+  whose code you merge second. It doesn't say so. `merge` does, and gives you a command that runs it, for which you need `psql`.
 - **When the base was replaced** after the branch was merged into it, by a promote of another branch or by a backup,
   `merge main` does not take over just like that what the base lacks or has other values for: that can be work
-  of this branch. Each of those rows is a conflict then.
+  of this branch. Each of those rows is a conflict then, and so is a row that this branch deleted and the base has again.
 - It shows what it will do and asks, and then writes everything in one transaction. Apps stay connected. Until
   it is done, their writes to those tables wait.
 - `--undo` takes back the last merge into this checkout's database, unless its rows were changed since. It
@@ -372,7 +383,9 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
 - A few rules only Postgres itself can check, once the rows are written: a unique index on an expression or on a part
   of the rows, and an exclusion constraint. When the merged rows break one, nothing is changed, and it says which.
 - You can merge as often as you like, in both directions: each merge starts where the last one ended.
-- It needs a superuser, as copying only the changed rows does. Large objects are not merged. A branch
+- It needs a superuser, or from Postgres 15 on a role that got this from one:
+  `GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO <role>`.
+- Large objects are not merged. A branch
   database made by an older Branchkit has no record of the data it began with; `reset` gives it one, and drops
   its changes.
 
@@ -708,15 +721,16 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
   a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out. `kind` and `because`
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
-  it is in the `base` and in the `branch`.
+  it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
+  for one that is in both databases and whose change stayed behind.
   `merge --undo` → `{undone, from, into, tables}`.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
-- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`: `skipped` has what
-  was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
+- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`: `leftBehind` of
+  an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
 - `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
   every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
 - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
@@ -728,7 +742,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
   before the last update, or null when that is not known: `changes` then has the installed version only.
 - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-  `own`, `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+  `own`, `default`), and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 
 ## Agent skill
 
