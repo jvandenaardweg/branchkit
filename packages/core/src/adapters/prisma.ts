@@ -26,17 +26,24 @@ export { DEFAULT_PRISMA_MIGRATIONS_PATH };
 
 // Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
 // optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
-export const PRISMA_MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
+const DATED_MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
+
+/**
+ * Those, and the names that sort before every date: Prisma's guides have people make `0_init` as a
+ * baseline and `000000000000_squashed_migrations`.
+ */
+export const PRISMA_MIGRATION_DIR_PATTERN = /^(\d{14}|0\d*)(_|$)/;
 
 /**
  * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
- * `migrations` holding timestamped entries counts too (lock file gitignored).
+ * `migrations` holding timestamped entries counts too (lock file gitignored). Not one
+ * with only `0_init` or `0001_init`: other tools number theirs like that.
  */
 function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
-  return name === "migrations" && entries.some((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name));
+  return name === "migrations" && entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name));
 }
 
 /**

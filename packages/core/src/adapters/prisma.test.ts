@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PgConnector, SqlClient } from "../pg-ports";
 import { FakePg } from "../testing/fake-pg";
+import { assessMigrationStatus } from "../worktree-migrations";
 import type { MigrationAdapter, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
 
@@ -102,6 +103,23 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["20260101000000_init", "20260201000000_add_users", "20260301000000"]);
   });
 
+  it("knows the names that Prisma's guides give a baseline and squashed migrations, on disk and on a ref", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const names = ["000000000000_squashed_migrations", "0_init", "20260101000000_add_users"];
+    for (const name of names) {
+      await mkdir(join(root, "prisma/migrations", name), { recursive: true });
+      await writeFile(join(root, "prisma/migrations", name, "migration.sql"), `-- ${name}`);
+    }
+    const adapter = new PrismaMigrationAdapter();
+    const onDisk = await adapter.listOnDiskMigrations(root);
+    expect(onDisk).toEqual(names);
+    expect(await adapter.readMigrationSql(root, "0_init")).toBe("-- 0_init");
+    const reader: RefTreeReader = { listTreeDirectories: async () => [...names, "0x_notes"], readTreeFile: async () => null };
+    expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual(names);
+    // Applied and merged, so a promote has nothing to hold back.
+    expect(assessMigrationStatus({ applied: names, mainOnDisk: onDisk, worktreeOnDisk: onDisk }).state).toBe("in_sync");
+  });
+
   it("returns an empty list when the path does not exist", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
@@ -164,6 +182,8 @@ describe("findPrismaMigrationsPath", () => {
     expect(await at("migrations", [["20260101000000_init", false]])).toBeNull();
     expect(await at("migrations", [["x20260101000000_init", true]])).toBeNull();
     expect(await at("history", [["20260101000000_init", true]])).toBeNull();
+    // Only a date tells it from another tool's: `0001_init` is what others number theirs like.
+    expect(await at("migrations", [["0001_init", true]])).toBeNull();
   });
 
   it("finds a nested migrations dir by its migration_lock.toml", async () => {
