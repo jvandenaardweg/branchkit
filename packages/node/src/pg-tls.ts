@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import type { ConnectionOptions } from "node:tls";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { Client } from "pg";
 
 const UNENCRYPTED = ["disable", "allow", "prefer"];
 const MODES = [...UNENCRYPTED, "require", "verify-ca", "verify-full"];
@@ -95,6 +96,14 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
     }
   }
   return options;
+}
+
+/**
+ * Whether a connection has to be encrypted. For a string that says nothing the driver looks at $PGSSLMODE, where it takes
+ * `prefer` for more than it is.
+ */
+export function asksForTls(connectionString: string): boolean {
+  return Boolean(tlsOptions(connectionString) ?? (process.env.PGSSLMODE !== "prefer" && new Client({}).ssl));
 }
 
 /** The same for pg_dump and pg_restore, which get the host and port on their command line. */

@@ -1,31 +1,23 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dropOwnToolsForTls, hasOwnTools, ownToolsDir, setOwnTools, toolsCache } from "./own-tools";
-import { installedToolMajors, localToolsIssue, pgToolsRoot } from "./pg-tools";
+import { hasOwnTools, ownToolsDir, setOwnTools } from "./own-tools";
+import { installedToolMajors, localToolsIssue, pgToolsRoot, type ToolsFor } from "./pg-tools";
+import { fakeTools } from "./testing/fake-tools";
+
+const URL = "postgres://me@localhost/shop";
 
 let root: string;
 
 /** A folder with tools that say to be of version `major`. */
-function tools(name: string, major: number): string {
-  const dir = join(root, name);
-  mkdirSync(dir);
-  for (const tool of ["pg_dump", "pg_restore"]) {
-    writeFileSync(join(dir, tool), `#!/bin/sh\necho "${tool} (PostgreSQL) ${major}.0"\n`);
-    chmodSync(join(dir, tool), 0o755);
-  }
-  return dir;
-}
+const tools = (name: string, major: number): string => fakeTools(join(root, name), major);
 
 /** As the one-file build does it: from files that can be read, but not started. */
 function bring(id: string, major: number): void {
-  const dir = tools(`inside-${id}`, major);
-  for (const tool of ["pg_dump", "pg_restore"]) {
-    chmodSync(join(dir, tool), 0o444);
-  }
+  const dir = fakeTools(join(root, `inside-${id}`), major, 0o444);
   setOwnTools({ id, pg_dump: join(dir, "pg_dump"), pg_restore: join(dir, "pg_restore") });
 }
 
@@ -33,6 +25,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "bk-own-tools-")));
   vi.stubEnv("XDG_CACHE_HOME", join(root, "cache"));
   vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+  vi.stubEnv("PGSSLMODE", undefined);
 });
 
 afterEach(() => {
@@ -40,40 +33,20 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("toolsCache", () => {
-  it("is a folder for this process alone where the cache can't be written", () => {
-    expect(toolsCache()).toBe(join(root, "cache", "branchkit"));
-    expect(readdirSync(toolsCache())).toEqual([]);
-
-    chmodSync(toolsCache(), 0o500);
-    try {
-      bring("a", 98);
-      const other = toolsCache();
-      expect(other).not.toContain(root);
-      expect(toolsCache()).toBe(other);
-      expect(statSync(other).mode & 0o777).toBe(0o700);
-      expect(realpathSync(join(pgToolsRoot(), "98", "bin", "pg_dump"))).toBe(realpathSync(join(other, "own-tools", "a", "pg_dump")));
-      expect(localToolsIssue(98)).toBeNull();
-    } finally {
-      chmodSync(join(root, "cache", "branchkit"), 0o700);
-    }
-  });
-});
-
 describe("ownToolsDir", () => {
   it("is null in a build without tools", () => {
-    expect(hasOwnTools()).toBe(false);
-    expect(ownToolsDir()).toBeNull();
+    expect(hasOwnTools(URL)).toBe(false);
+    expect(ownToolsDir(URL)).toBeNull();
     expect(readdirSync(root)).toEqual([]);
   });
 
   it("writes them once, where they can be started, and leaves nothing else behind", () => {
     bring("a", 19);
-    const dir = ownToolsDir() as string;
+    const dir = ownToolsDir(URL) as string;
     const written = statSync(join(dir, "pg_dump")).ino;
 
     expect(dir).toBe(join(root, "cache", "branchkit", "own-tools", "a"));
-    expect(ownToolsDir()).toBe(dir);
+    expect(ownToolsDir(URL)).toBe(dir);
     expect(readdirSync(dir).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(statSync(join(dir, "pg_dump"))).toMatchObject({ ino: written });
     expect(statSync(join(dir, "pg_restore")).mode & 0o777).toBe(0o755);
@@ -81,11 +54,11 @@ describe("ownToolsDir", () => {
 
   it("puts one back that was removed, and keeps those of another version", () => {
     bring("a", 19);
-    const old = ownToolsDir() as string;
+    const old = ownToolsDir(URL) as string;
     rmSync(join(old, "pg_restore"));
-    ownToolsDir();
+    ownToolsDir(URL);
     bring("b", 20);
-    const next = ownToolsDir() as string;
+    const next = ownToolsDir(URL) as string;
 
     expect(readdirSync(old).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(readFileSync(join(old, "pg_dump"), "utf8")).toContain("19.0");
@@ -97,22 +70,44 @@ describe("ownToolsDir", () => {
     vi.stubEnv("HOME", root);
     bring("a", 19);
 
-    expect(ownToolsDir()).toBe(join(root, ".cache", "branchkit", "own-tools", "a"));
+    expect(ownToolsDir(URL)).toBe(join(root, ".cache", "branchkit", "own-tools", "a"));
+  });
+
+  // Root can write anywhere. The folder of an earlier `sudo branchkit` is closed like this too.
+  it.skipIf(process.getuid?.() === 0)("is a folder for this process alone where they can't be written", () => {
+    bring("a", 98);
+    const closed = join(root, "cache", "branchkit", "own-tools");
+    mkdirSync(closed, { recursive: true });
+    chmodSync(closed, 0o500);
+    const dir = ownToolsDir(URL) as string;
+
+    expect(dir).not.toContain(root);
+    expect(ownToolsDir(URL)).toBe(dir);
+    expect(statSync(join(dir, "..", "..")).mode & 0o777).toBe(0o700);
+    expect(localToolsIssue({ serverMajor: 98, url: URL })).toBeNull();
+
+    chmodSync(closed, 0o700);
+    const cached = ownToolsDir(URL);
+    chmodSync(closed, 0o500);
+    expect(ownToolsDir(URL)).toBe(cached);
+    chmodSync(closed, 0o700);
   });
 });
 
 // Versions that nobody has installed, so the machine that runs this makes no difference.
 describe("the tools a command gets", () => {
-  const target = (major: number, extraDir?: string): string => realpathSync(join(pgToolsRoot(extraDir), String(major), "bin", "pg_dump"));
+  const forServer = (serverMajor: number | null, dir?: string): ToolsFor => ({ dir, serverMajor, url: URL });
+  const target = (major: number, use: ToolsFor): string => realpathSync(join(pgToolsRoot(use), String(major), "bin", "pg_dump"));
 
-  it("are our own, whatever older ones the machine has", () => {
-    vi.stubEnv("PATH", `${tools("machine", 97)}:/usr/bin:/bin`);
+  it("are our own, whatever other ones the machine has", () => {
+    vi.stubEnv("PATH", `${tools("machine", 97)}:${tools("newer", 99)}:/usr/bin:/bin`);
     bring("a", 98);
 
-    expect(installedToolMajors()).toEqual([98]);
-    expect(target(98)).toBe(join(root, "cache", "branchkit", "own-tools", "a", "pg_dump"));
-    expect(localToolsIssue(13)).toBeNull();
-    expect(localToolsIssue(98)).toBeNull();
+    for (const major of [13, 97, 98, null]) {
+      expect(installedToolMajors(forServer(major))).toEqual([98]);
+      expect(target(98, forServer(major))).toBe(join(root, "cache", "branchkit", "own-tools", "a", "pg_dump"));
+      expect(localToolsIssue(forServer(major))).toBeNull();
+    }
   });
 
   it("are the machine's for a server that is newer than ours", () => {
@@ -120,10 +115,12 @@ describe("the tools a command gets", () => {
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     bring("a", 98);
 
-    expect(installedToolMajors()).toEqual([98, 99]);
-    expect(target(99)).toBe(join(machine, "pg_dump"));
-    expect(localToolsIssue(99)).toBeNull();
-    expect(localToolsIssue(100)?.message).toContain("Postgres 100 client tools (pg_dump/pg_restore) missing — only 98, 99 found");
+    expect(installedToolMajors(forServer(99))).toEqual(expect.arrayContaining([98, 99]));
+    expect(target(99, forServer(99))).toBe(join(machine, "pg_dump"));
+    expect(localToolsIssue(forServer(99))).toBeNull();
+    expect(localToolsIssue(forServer(100))?.message).toMatch(
+      /^Postgres 100 client tools \(pg_dump\/pg_restore\) missing — only .*98, 99 found\. A copy/
+    );
   });
 
   it("are those of the folder that the user chose, before ours", () => {
@@ -132,9 +129,9 @@ describe("the tools a command gets", () => {
     const same = tools("same", 98);
     bring("a", 98);
 
-    expect(installedToolMajors(older)).toEqual([97, 98]);
-    expect(target(97, older)).toBe(join(older, "pg_dump"));
-    expect(target(98, same)).toBe(join(same, "pg_dump"));
+    expect(installedToolMajors(forServer(97, older))).toEqual([97, 98]);
+    expect(target(97, forServer(97, older))).toBe(join(older, "pg_dump"));
+    expect(target(98, forServer(98, same))).toBe(join(same, "pg_dump"));
   });
 
   it.each([
@@ -151,16 +148,14 @@ describe("the tools a command gets", () => {
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     vi.stubEnv("PGSSLMODE", mode);
     bring("a", 98);
-    const forOthers = pgToolsRoot();
-    dropOwnToolsForTls(url);
 
-    expect(hasOwnTools()).toBe(false);
-    expect(target(98)).toBe(join(machine, "pg_dump"));
-    // Another process at the same time keeps the ones it prepared.
-    expect(realpathSync(join(forOthers, "98", "bin", "pg_dump"))).toContain("own-tools");
-    expect(localToolsIssue(99)?.message).toContain(
-      "missing (the ones inside Branchkit can't encrypt, which this connection asks for) — only"
-    );
+    expect(hasOwnTools(url)).toBe(false);
+    expect(target(98, { serverMajor: 98, url })).toBe(join(machine, "pg_dump"));
+    const issue = localToolsIssue({ serverMajor: 99, url });
+    expect(issue?.found).toMatch(/98 found, and the ones inside Branchkit can't encrypt, which this connection asks for$/);
+    expect(issue?.message).toContain(issue?.found);
+    // For the next connection they are there again.
+    expect(target(98, { serverMajor: 98, url: "postgres://me@localhost/shop?sslmode=disable" })).toContain("own-tools");
   });
 
   it.each([
@@ -173,19 +168,17 @@ describe("the tools a command gets", () => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("PGSSLMODE", mode);
     bring("a", 98);
-    dropOwnToolsForTls(url);
 
-    expect(target(98)).toContain("own-tools");
-    expect(localToolsIssue(100)?.message).toContain("missing — only 98 found");
+    expect(target(98, { serverMajor: 98, url })).toContain("own-tools");
+    expect(localToolsIssue({ serverMajor: 100, url })?.found).toMatch(/98 found$/);
   });
 
   it("are only those of BRANCHKIT_PG_DIR when it is set", () => {
     bring("a", 98);
-    mkdirSync(join(root, "97"));
     tools(join("97", "bin"), 97);
     vi.stubEnv("BRANCHKIT_PG_DIR", root);
 
-    expect(pgToolsRoot()).toBe(root);
-    expect(installedToolMajors()).toEqual([97]);
+    expect(pgToolsRoot(forServer(98))).toBe(root);
+    expect(installedToolMajors(forServer(98))).toEqual([97]);
   });
 });

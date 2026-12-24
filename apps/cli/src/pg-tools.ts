@@ -1,8 +1,9 @@
 /**
  * Locate pg_dump/pg_restore for the standalone CLI: `$BRANCHKIT_PG_DIR` (a directory
- * of `<major>/bin` bundles) wins, else those inside Branchkit itself where it has them
- * (own-tools.ts), else every client-tools install it can find — the pg_dump/pg_restore on
- * PATH plus versioned installs (Homebrew `postgresql@N`, Postgres.app, Debian/RHEL layouts).
+ * of `<major>/bin` bundles) wins, else the folder saved by `init` and those inside Branchkit
+ * itself where it has them (own-tools.ts). Without those, or for a server that is newer than
+ * them, also every client-tools install it can find — the pg_dump/pg_restore on PATH plus
+ * versioned installs (Homebrew `postgresql@N`, Postgres.app, Debian/RHEL layouts).
  *
  * Collecting every major matters: the shared runner picks the smallest tools major
  * >= the server's, because pg_dump refuses servers newer than itself. A `pg_dump` 16 on
@@ -13,15 +14,16 @@
  * one where that can't be written (never a shared tmp dir: the links are executed).
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { pickPgMajor } from "@branchkit/node/pg-major";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
-import { hasOwnTools, ownToolsDir, toolsCache, withoutOwnTools } from "./own-tools";
+import { ownToolsDir, ownToolsLackTls } from "./own-tools";
+import { inToolsCache, putInPlace } from "./tools-cache";
 
 function onPath(tool: string): string | null {
   try {
@@ -82,69 +84,73 @@ export function majorOfTool(pgDump: string): number | null {
   }
 }
 
-/** The directory of each major's tools: `extraDir` first, then our own, then PATH, then the usual versioned installs. */
-function installedToolDirs(extraDir?: string): Map<number, string> {
-  const own = ownToolsDir();
-  const byMajor = toolDirsByMajor(
-    [extraDir, own].filter((dir) => dir != null),
-    majorOfTool
-  );
-  // Ours copy every server up to their own version: of the machine's, only newer ones add something.
-  const covered = own === null ? 0 : Math.max(0, ...byMajor.keys());
+/** What the tools are for. */
+export interface ToolsFor {
+  /** The folder saved by `branchkit init`. */
+  dir?: string;
+  /** Null when it is not known. */
+  serverMajor: number | null;
+  /** The connection string, null when it is not known. */
+  url: string | null;
+}
+
+/** The directory of each major's tools: `dir` first, then our own, then PATH, then the usual versioned installs. */
+function installedToolDirs({ dir, serverMajor, url }: ToolsFor): Map<number, string> {
+  const own = ownToolsDir(url);
+  const first = [dir, own].filter((candidate) => candidate != null);
+  if (own !== null) {
+    const byMajor = toolDirsByMajor(first, majorOfTool);
+    // Ours copy every server up to their own version: the machine's are only for a newer one.
+    if (Math.max(...byMajor.keys()) >= (serverMajor ?? 0)) {
+      return byMajor;
+    }
+  }
   const found = onPath("pg_dump");
   // Debian's wrapper says the version of the default cluster but runs the newest tools: its versioned folders are found anyway.
   const pathDump = found !== null && basename(realpathSync(found)) !== "pg_wrapper" ? found : null;
-  for (const [major, dir] of toolDirsByMajor([...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool)) {
-    if (major > covered && !byMajor.has(major)) {
-      byMajor.set(major, dir);
-    }
-  }
-  return byMajor;
+  return toolDirsByMajor([...first, ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
 }
 
 /** The majors of the client tools the commands would find, without preparing them for use. */
-export function installedToolMajors(extraDir?: string, env: Record<string, string | undefined> = process.env): number[] {
-  const majors = env.BRANCHKIT_PG_DIR ? availablePgMajorsAt(env.BRANCHKIT_PG_DIR) : [...installedToolDirs(extraDir).keys()];
+export function installedToolMajors(tools: ToolsFor, env: Record<string, string | undefined> = process.env): number[] {
+  const majors = env.BRANCHKIT_PG_DIR ? availablePgMajorsAt(env.BRANCHKIT_PG_DIR) : [...installedToolDirs(tools).keys()];
   return majors.toSorted((a, b) => a - b);
 }
 
-/** `extraDir`: a tools directory saved by `branchkit init`, preferred over the ones found. */
-export function pgToolsRoot(extraDir?: string, env: Record<string, string | undefined> = process.env): string {
+export function pgToolsRoot(tools: ToolsFor, env: Record<string, string | undefined> = process.env): string {
   if (env.BRANCHKIT_PG_DIR) {
     return env.BRANCHKIT_PG_DIR;
   }
-  const byMajor = installedToolDirs(extraDir);
+  const byMajor = installedToolDirs(tools);
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }
-  // Links to our own are kept apart: another process may need tools that can encrypt, at the same time.
-  const links = hasOwnTools() ? "pg-tools-own" : "pg-tools";
-  const root = join(toolsCache(env), links);
-  // Re-link every run so an upgraded, removed or relocated install is picked up. Links
-  // are replaced one by one (never the whole root) so another branchkit process that is
-  // mid-restore keeps its tools.
-  for (const stale of entriesOf(root, /^\d+$/, "").filter((dir) => !byMajor.has(Number(basename(dir))))) {
-    rmSync(stale, { force: true, recursive: true });
-  }
-  for (const [major, dir] of byMajor) {
-    const binDir = join(root, String(major), "bin");
-    mkdirSync(binDir, { recursive: true });
-    for (const name of ["pg_dump", "pg_restore"]) {
-      // Swapped in: another branchkit process never finds the tool missing, or trips over a link made meanwhile.
-      const staging = join(binDir, `${name}.${process.pid}.tmp`);
-      rmSync(staging, { force: true });
-      symlinkSync(join(dir, name), staging);
-      renameSync(staging, join(binDir, name));
+  // A folder for each set of tools: another branchkit process can need others at the same time.
+  const id = createHash("sha256")
+    .update(JSON.stringify([...byMajor]))
+    .digest("hex")
+    .slice(0, 12);
+  return inToolsCache((cache) => {
+    const root = join(cache, `pg-tools-${id}`);
+    for (const [major, dir] of byMajor) {
+      const binDir = join(root, String(major), "bin");
+      mkdirSync(binDir, { recursive: true });
+      for (const name of ["pg_dump", "pg_restore"]) {
+        if (!existsSync(join(binDir, name))) {
+          putInPlace(join(binDir, name), (staging) => symlinkSync(join(dir, name), staging));
+        }
+      }
     }
-  }
-  return root;
+    return root;
+  }, env);
 }
 
 /** Installed client tools that can't serve the server, and how to fix it. */
 export interface ToolsIssue {
   /** The shell command that installs matching tools (Homebrew), or null when there is no known one. */
   install: string | null;
-  installed: number[];
+  /** What there is instead, as in "only 14, 16 found". */
+  found: string;
   message: string;
   serverMajor: number;
 }
@@ -154,31 +160,30 @@ export interface ToolsIssue {
  * pg_dump refuses servers newer than itself.
  * Null when they can, or when the server's major is unknown.
  */
-export function toolsIssue(installed: number[], serverMajor: number | null, hasBrew: boolean): ToolsIssue | null {
-  if (serverMajor === null) {
-    return null;
-  }
-  const picked = pickPgMajor(installed, serverMajor);
-  if (picked !== null && picked >= serverMajor) {
+export function toolsIssue(installed: number[], serverMajor: number | null, hasBrew: boolean, lacksTls = false): ToolsIssue | null {
+  if (serverMajor === null || installed.some((major) => major >= serverMajor)) {
     return null;
   }
   const install = hasBrew ? `brew install postgresql@${serverMajor}` : null;
-  const found = installed.length > 0 ? `only ${installed.join(", ")} found` : "none found";
+  const found = [
+    installed.length > 0 ? `only ${installed.join(", ")} found` : "none found",
+    ...(lacksTls ? ["and the ones inside Branchkit can't encrypt, which this connection asks for"] : []),
+  ].join(", ");
   return {
+    found,
     install,
-    installed,
-    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing${withoutOwnTools()} — ${found}, and a copy needs that version or a newer one. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
+    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}. A copy needs that version or a newer one. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
     serverMajor,
   };
 }
 
-/** The tools issue on this machine for a server of `serverMajor` (see {@link toolsIssue}). */
-export function localToolsIssue(serverMajor: number | null, extraDir?: string): ToolsIssue | null {
-  if (serverMajor === null || process.env.BRANCHKIT_PG_DIR) {
+/** The tools issue on this machine (see {@link toolsIssue}). */
+export function localToolsIssue(tools: ToolsFor): ToolsIssue | null {
+  if (tools.serverMajor === null || process.env.BRANCHKIT_PG_DIR) {
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
-  return toolsIssue(installedToolMajors(extraDir), serverMajor, onPath("brew") !== null);
+  return toolsIssue(installedToolMajors(tools), tools.serverMajor, onPath("brew") !== null, ownToolsLackTls(tools.url));
 }
 
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */

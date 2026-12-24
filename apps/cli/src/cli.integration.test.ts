@@ -863,14 +863,14 @@ suite("standalone CLI against a real Postgres", () => {
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
     // Stands in for a Homebrew install: the "tools" exist once the command has run.
-    const missing = { install: `touch ${marker}`, installed: [18], message: "tools missing", serverMajor: 16 };
+    const missing = { found: "only 14 found", install: `touch ${marker}`, message: "tools missing", serverMajor: 16 };
     try {
       await interact({ ...context, toolsIssue: () => (existsSync(marker) ? null : missing) }, terminal);
     } finally {
       await context.dispose();
     }
 
-    expect(frames[0]).toContain("Postgres 16 client tools missing (only 18 installed)");
+    expect(frames[0]).toContain("Postgres 16 client tools missing (only 14 found)");
     expect(frames[0]).toContain("install pg 16 tools");
     expect(frames.some((frame) => frame.includes(`Install the Postgres 16 client tools now? This runs: touch ${marker}`))).toBe(true);
     expect(frames.at(-1)).toContain("installed the Postgres client tools");

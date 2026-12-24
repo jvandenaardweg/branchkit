@@ -27,8 +27,7 @@ import {
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
 import type { Globals } from "../../io";
 import { tilde } from "../../output/text";
-import { dropOwnToolsForTls } from "../../own-tools";
-import { localToolsIssue, type ToolsIssue } from "../../pg-tools";
+import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, shownSettingsPath, writeSettings } from "../../settings";
 import type { InitOptions } from "./init";
@@ -209,11 +208,14 @@ export class Setup {
     return tilde(shownSettingsPath(this.path, this.mainWorktreeRoot, this.inPrimary), homedir());
   }
 
+  /** With the tools in `dir`, for the base as it is now. */
+  toolsFrom(dir?: string): ToolsFor {
+    const { base } = this.draft;
+    return { dir, serverMajor: base?.server?.major ?? null, url: base?.server ? base.url : null };
+  }
+
   toolsIssue(): ToolsIssue | null {
-    if (this.draft.base?.server) {
-      dropOwnToolsForTls(this.draft.base.url);
-    }
-    return localToolsIssue(this.draft.base?.server?.major ?? null, this.draft.pgBinDir);
+    return localToolsIssue(this.toolsFrom(this.draft.pgBinDir));
   }
 
   snapshotName(): string {

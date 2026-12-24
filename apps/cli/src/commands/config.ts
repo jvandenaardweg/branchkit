@@ -11,6 +11,7 @@ import { messageOf } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
+import { tlsOptions } from "@branchkit/node/pg-tls";
 
 import { envFileFor } from "../actions/env-files";
 import {
@@ -28,7 +29,7 @@ import { envSpot } from "../env-refs";
 import type { Globals, Io } from "../io";
 import { tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
-import { dropOwnToolsForTls, hasOwnTools } from "../own-tools";
+import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
 import { type CliSettings, readSettings, shownSettingsPath } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
@@ -110,14 +111,18 @@ export async function readConfig(globals: Globals): Promise<Config> {
   const allowSaved = Boolean(candidate?.source === "saved" && saved?.allowRemote);
   // The guard every command applies: a host it refuses is never contacted, not even for its version.
   let refused: string | null = null;
+  let url: string | null = null;
   try {
     if (candidate) {
       assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
-      dropOwnToolsForTls(candidate.url);
+      // Refuses what can't be done as asked.
+      tlsOptions(candidate.url);
+      ({ url } = candidate);
     }
   } catch (error) {
     refused = messageOf(error);
   }
+  const version = url === null ? null : await serverMajor(url);
   return {
     allowRemote: {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
@@ -133,17 +138,14 @@ export async function readConfig(globals: Globals): Promise<Config> {
     migrations:
       migration.type === "none" ? null : { path: migration.migrationsPath ?? "", source: "detected", value: migrationToolName(migration) },
     pgTools: {
-      source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : hasOwnTools() ? "own" : "found",
-      value: installedToolMajors(saved?.pgBinDir),
+      source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : hasOwnTools(url) ? "own" : "found",
+      value: installedToolMajors({ dir: saved?.pgBinDir, serverMajor: version, url }),
     },
     problem,
     project: basename(mainWorktreeRoot),
     refused,
     saved: saved !== null,
-    server:
-      candidate && address
-        ? { source: candidate.source, value: address, version: refused === null ? await serverMajor(candidate.url) : null }
-        : null,
+    server: candidate && address ? { source: candidate.source, value: address, version } : null,
   };
 }
 

@@ -484,13 +484,13 @@ describe("defaultCheckpointName", () => {
 
 describe("toolsIssueText", () => {
   it("names the missing major and the fix", () => {
-    const issue = { install: "brew install postgresql@16", installed: [14, 15], message: "", serverMajor: 16 };
+    const issue = { install: "brew install postgresql@16", found: "only 14, 15 found", message: "", serverMajor: 16 };
 
     expect(toolsIssueText(issue)).toBe(
-      "Postgres 16 client tools missing (only 14, 15 installed) — refresh, backup and promote can't run. Press i to install them with Homebrew."
+      "Postgres 16 client tools missing (only 14, 15 found) — refresh, backup and promote can't run. Press i to install them with Homebrew."
     );
-    expect(toolsIssueText({ ...issue, install: null, installed: [] })).toBe(
-      "Postgres 16 client tools missing (none installed) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
+    expect(toolsIssueText({ ...issue, install: null, found: "none found" })).toBe(
+      "Postgres 16 client tools missing (none found) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
   });
 });
