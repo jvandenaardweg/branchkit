@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { AGENT_NOTE } from "./agents";
+import { buildProgram, defaultIo } from "./program";
 import { installSkill, skillMarkdown } from "./skill";
 
 describe("the agent skill", () => {
@@ -16,6 +18,19 @@ describe("the agent skill", () => {
 
   it("is a model-invoked skill named after the command", () => {
     expect(skillMarkdown()).toMatch(/^---\nname: branchkit\ndescription: .+\n---\n/);
+  });
+
+  it("names only commands and options that exist, and so does the note for a project", () => {
+    const program = buildProgram(defaultIo());
+    const named = [...`${skillMarkdown()}${AGENT_NOTE}`.matchAll(/`branchkit ([a-z][^`]*)`/g)].map(([, words]) => words.split(" "));
+    expect(named.length).toBeGreaterThan(10);
+    for (const words of named) {
+      const verb = program.commands.find((command) => command.name() === words[0]);
+      const command = verb?.commands.find((sub) => sub.name() === words[1]) ?? verb;
+      expect(command, words.join(" ")).toBeDefined();
+      const options = [...program.options, ...(command?.options ?? [])].map(({ long }) => long);
+      expect(options, words.join(" ")).toEqual(expect.arrayContaining(words.filter((word) => /^--\w/.test(word))));
+    }
   });
 
   it("installs for Claude Code and the shared ~/.agents folder when no other agent is present", () => {

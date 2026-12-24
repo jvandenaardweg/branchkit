@@ -8,7 +8,7 @@ so both derive the same database names.
 Your dev database, the one your main branch uses, is called **the base** here. Every copy starts from it.
 
 [Setup](#setup) • [Interactive view](#interactive-view) • [Env files and `run`](#fitting-your-setup) •
-[Without worktrees](#branches-without-worktrees) • [Install, update, uninstall](#install) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
+[Without worktrees](#branches-without-worktrees) • [Install, update, uninstall](#install) • [JSON output](#json-output) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
 [Migrations](#migrations) • [Compared with other tools](#compared-with-other-tools) •
 [Known limits](#known-limits)
 
@@ -435,9 +435,7 @@ Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `-
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
 codes: 0 ok, 1 failed, 2 usage error or guard refusal.
 
-With `--json`, stdout is one JSON object, except of `run`, `skill`, `--help` and `--version`. `database` is the name of the database the
-command is about, and a command that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed
-(exit 1). The keys of each command, and where `database` can be null, are in [the agent skill](skill/SKILL.md#reading-the-result).
+With `--json`, stdout is [one JSON object](#json-output).
 
 ```text
 shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
@@ -661,12 +659,55 @@ The programs for the Mac are not signed by Apple, which only matters for a file 
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
+## JSON output
+
+With `--json`, stdout is exactly one JSON object, and what goes on meanwhile is on stderr. Only `run`, `skill`, `--help` and
+`--version` print text. `database` is the name of the database the command is about, or null where it says so below. A command
+that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed (exit 1).
+
+- `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
+  already there; `left` has the settings in files that could not be changed, and the file that overrides each.
+- `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
+- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, checkpoints: [{name, savedAt}], settings, apps}`:
+  `state` is `own`, `base` (the user chose the shared one), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
+  checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+- `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
+  worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
+- `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
+- `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}}`: `added` is
+  only in this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted).
+  `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
+  `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
+- `merge` → `{merged, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
+  `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
+  what `--take <take>=<side>` needs, its `take` and the sides in `choices`, with `kind` and `because` for what clashes, and in
+  `values` what the row was (`start`), and is in the `base` and the `branch`.
+  `merge --undo` → `{undone, from, into, tables}`.
+- `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
+  the backup; `diff` is null when the comparison failed.
+- `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
+  `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
+- `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
+- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`.
+- `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
+  every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
+- `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
+  `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
+  gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+- `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
+  that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
+  `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
+  before the last update, or null when that is not known: `changes` then has the installed version only.
+- `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
+  `own`, `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+
 ## Agent skill
 
 `branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
 "a branched database, or the shared one?" once the work turns out to touch the database, take
-a branched one when nobody can answer, checkpoint before a risky change, restore when it goes wrong, and what each refusal
-means. An agent decides by itself when to load a skill, so it can miss the question; `run`
+a branched one when nobody can answer, start everything on that database with `run`, checkpoint before a risky change, and show
+you what a merge, a promote or a drop would do before it passes `--yes`. It is short on purpose: for the rest it relies on
+`--help` and on what each message says. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
 run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and
 `update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
@@ -818,7 +859,8 @@ to `dist/`.
 - **Local development only**, on macOS and Linux, with PostgreSQL 13 or newer and a role that can
   `CREATE DATABASE`. It is not for production.
 - **Checkpoints and forks disconnect the source database's clients** for the instant of
-  the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
+  the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). An app that doesn't handle a dropped connection
+  stops then, such as one with a `pg.Pool` without an `error` listener. A client that
   reconnects mid-copy makes Postgres refuse; nothing changes, retry.
 - **A failed restore can leave the database missing.** Restore drops the database, then
   copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is

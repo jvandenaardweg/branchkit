@@ -2506,7 +2506,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     rmSync(settingsFile());
   }, 60_000);
 
-  it("has run every command that the skill gives the JSON of", () => {
+  it("has run every command that the README gives the JSON of", () => {
     // These have a test file of their own.
     expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune", "update", "changelog"]);
   });
