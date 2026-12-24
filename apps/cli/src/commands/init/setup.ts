@@ -319,6 +319,7 @@ export class Setup {
       injection: injectionFor(envFile, envKey),
       merge: this.saved?.merge,
       pgBinDir,
+      sharedIds: this.saved?.sharedIds,
       url: base.url,
     });
   }

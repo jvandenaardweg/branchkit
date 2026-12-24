@@ -30,6 +30,8 @@ export interface CliSettings {
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;
+  /** False when new branch databases have to give out ids by themselves, instead of taking them from the base's counters. */
+  sharedIds?: false;
   /** The base database's connection string. */
   url: string;
 }
@@ -40,7 +42,11 @@ const SETTINGS_FILENAME = "branchkit.json";
  * The settings file as a person is shown it: `.git/branchkit.json` in the main checkout, where that
  * path leads to it. A linked worktree's `.git` is a file, so there it is the whole path.
  */
-export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrimary: boolean): string {
+export function shownSettingsPath(
+  path: string,
+  mainWorktreeRoot: string,
+  inPrimary: boolean,
+): string {
   const inside = relative(mainWorktreeRoot, path);
   return !inPrimary || inside.startsWith("..") || isAbsolute(inside) ? path : inside;
 }
@@ -49,7 +55,9 @@ export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrim
 export const settingsIn = (commonDir: string): string => join(commonDir, SETTINGS_FILENAME);
 
 export const notInRepoError = (dir: string): RefusalError =>
-  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`);
+  new RefusalError(
+    `${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`,
+  );
 
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
@@ -73,7 +81,9 @@ export function readSettings(path: string): CliSettings | null {
     return null;
   }
   const invalid = (reason: string): RefusalError =>
-    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`);
+    new RefusalError(
+      `the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`,
+    );
   let parsed: Partial<CliSettings>;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CliSettings>;
@@ -87,13 +97,16 @@ export function readSettings(path: string): CliSettings | null {
   const injection = injectionSchema.safeParse(parsed.injection);
   // Only file injection is ever saved here: command mode would run a shell string from this file.
   if (!injection.success || injection.data.mode !== "file") {
-    throw invalid(injection.success ? "unsupported env settings" : injection.error.issues[0].message);
+    throw invalid(
+      injection.success ? "unsupported env settings" : injection.error.issues[0].message,
+    );
   }
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
     injection: injection.data as EnvSettings,
     merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
+    sharedIds: parsed.sharedIds === false ? false : undefined,
     url: url.data,
   };
 }

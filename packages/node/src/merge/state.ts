@@ -72,14 +72,19 @@ export function pointsOf({ basePoint, branchPoint }: MergeStart): Points {
  */
 export async function writePoints(
   client: Client,
-  { branch: branchDb, start, users = [branchDb] }: { branch: string; start: string; users?: string[] },
-  { base, branch }: Points
+  {
+    branch: branchDb,
+    start,
+    users = [branchDb],
+  }: { branch: string; start: string; users?: string[] },
+  { base, branch }: Points,
 ): Promise<void> {
-  const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
+  const text = (point: Point | null): string | undefined =>
+    point === null ? undefined : `${point.database}/${point.xid}`;
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
     "SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
-    [[start, ...users]]
+    [[start, ...users]],
   );
   const statements = comments.map(({ comment, name }) => {
     const meta = parseDbMeta(comment);
@@ -88,39 +93,52 @@ export async function writePoints(
     }
     // A checkpoint of the branch began with it too.
     const kind = kindOf(meta) === "checkpoint" ? "checkpoint" : "branch";
-    return dbCommentSql(name, kind, { ...meta, startPoint: name === branchDb ? text(branch) : undefined });
+    return dbCommentSql(name, kind, {
+      ...meta,
+      startPoint: name === branchDb ? text(branch) : undefined,
+    });
   });
   await client.query(statements.join("\n"));
 }
 
 /** The tables that the branch was merged into when base was another database than `base`. */
 export async function readReplaced(client: Client, base: string): Promise<Set<string>> {
-  const rows = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.merged WHERE base <> $1`, [base]);
+  const rows = await queryRows<{ name: string }>(
+    client,
+    `SELECT name FROM ${S}.merged WHERE base <> $1`,
+    [base],
+  );
   return new Set(rows.map(({ name }) => name));
 }
 
 /** Notes that the start has what `from` has in `tables`. Only base can lose what the branch brought there. */
-export async function noteBase(client: Client, from: MergeSide, tables: string[], base: string): Promise<void> {
+export async function noteBase(
+  client: Client,
+  from: MergeSide,
+  tables: string[],
+  base: string,
+): Promise<void> {
   await client.query(
     from === "branch"
       ? `INSERT INTO ${S}.merged SELECT unnest($1::text[]), $2 ON CONFLICT DO NOTHING`
       : `UPDATE ${S}.merged SET base = $2 WHERE name = ANY ($1)`,
-    [tables, base]
+    [tables, base],
   );
 }
 
 /** `side`: the branch, or which database is base. */
 export function readIds(client: Client, side: string): Promise<RowId[]> {
-  return queryRows(client, `SELECT name AS "table", id::text AS id FROM ${S}.ids WHERE side = $1`, [side]);
+  return queryRows(client, `SELECT name AS "table", id::text AS id FROM ${S}.ids WHERE side = $1`, [
+    side,
+  ]);
 }
 
 export async function addIds(client: Client, side: string, ids: RowId[]): Promise<void> {
   if (ids.length > 0) {
-    await client.query(`INSERT INTO ${S}.ids SELECT $1, * FROM unnest($2::text[], $3::bigint[]) ON CONFLICT DO NOTHING`, [
-      side,
-      ids.map(({ table }) => table),
-      ids.map(({ id }) => id),
-    ]);
+    await client.query(
+      `INSERT INTO ${S}.ids SELECT $1, * FROM unnest($2::text[], $3::bigint[]) ON CONFLICT DO NOTHING`,
+      [side, ids.map(({ table }) => table), ids.map(({ id }) => id)],
+    );
   }
 }
 
@@ -133,17 +151,32 @@ export interface KnownRow {
 
 /** `what`: the side that has them, while the other could not take them, or the rows that the branch `deleted`. */
 export function readKnownRows(client: Client, what: MergeSide | "deleted"): Promise<KnownRow[]> {
-  return queryRows(client, `SELECT name AS "table", id::text AS id, version::text AS version FROM ${S}.known_rows WHERE what = $1`, [what]);
+  return queryRows(
+    client,
+    `SELECT name AS "table", id::text AS id, version::text AS version FROM ${S}.known_rows WHERE what = $1`,
+    [what],
+  );
 }
 
 /** Notes which rows of `side` the other could not take, in `tables`: all that a merge looked at. */
-export async function noteLeftOut(client: Client, side: MergeSide, tables: string[], rows: KnownRow[]): Promise<void> {
+export async function noteLeftOut(
+  client: Client,
+  side: MergeSide,
+  tables: string[],
+  rows: KnownRow[],
+): Promise<void> {
   // One statement, so that it needs no transaction.
   await client.query(
     `WITH old AS (DELETE FROM ${S}.known_rows WHERE what = $1 AND name = ANY ($2) AND NOT (name, id) IN (SELECT * FROM unnest($3::text[], $4::bigint[])))
       INSERT INTO ${S}.known_rows SELECT $1, * FROM unnest($3::text[], $4::bigint[], $5::bigint[])
         ON CONFLICT (what, name, id) DO UPDATE SET version = EXCLUDED.version`,
-    [side, tables, rows.map(({ table }) => table), rows.map(({ id }) => id), rows.map(({ version }) => version)]
+    [
+      side,
+      tables,
+      rows.map(({ table }) => table),
+      rows.map(({ id }) => id),
+      rows.map(({ version }) => version),
+    ],
   );
 }
 
@@ -163,7 +196,7 @@ export async function readAddedColumns(client: Client): Promise<AddedColumn[]> {
     client,
     `SELECT o.table_id::text AS "tableId", o.number, o.own, a.attname AS column, c.relname AS name, n.nspname AS schema FROM ${S}.added_columns o
       JOIN pg_attribute a ON a.attrelid = o.table_id AND a.attnum = o.number AND NOT a.attisdropped
-      JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace`
+      JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace`,
   );
   return rows.map(({ column, name, number, own, schema, tableId }) => ({
     column: quoteIdent(column),

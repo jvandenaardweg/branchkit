@@ -15,7 +15,15 @@ import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
 import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
-import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import {
+  type BeforeRows,
+  FEW_ROWS,
+  followNumbers,
+  keepOldRows,
+  noteRows,
+  readBeforeRows,
+  sortOutRows,
+} from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -30,7 +38,11 @@ export interface StartMigrations {
 }
 
 /** Runs `fn` on a new connection, with the settings that an app has: a migration means `public` when it says no schema. */
-function withApp<T>(connectionString: string, database: string, fn: (client: Client) => Promise<T>): Promise<T> {
+function withApp<T>(
+  connectionString: string,
+  database: string,
+  fn: (client: Client) => Promise<T>,
+): Promise<T> {
   return withClients(connectionString, [database], async (client) => {
     await client.query("RESET ALL");
     return fn(client);
@@ -85,7 +97,9 @@ async function runMigration(client: Client, name: string, sql: string): Promise<
   const before = await readBefore(client);
   // Without CONCURRENTLY, which can't be in a transaction: nobody else uses this copy.
   const script = sql.replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
-  const hasOwnTransactions = splitSqlStatements(script).some((statement) => /^(BEGIN|START\s+TRANSACTION|COMMIT|END)\b/i.test(statement));
+  const hasOwnTransactions = splitSqlStatements(script).some((statement) =>
+    /^(BEGIN|START\s+TRANSACTION|COMMIT|END)\b/i.test(statement),
+  );
   let isOpen = !hasOwnTransactions;
   try {
     await client.query(isOpen ? `BEGIN;\n${script}` : script);
@@ -107,7 +121,10 @@ async function runMigration(client: Client, name: string, sql: string): Promise<
 }
 
 /** The SQL of `migrations`, in their order; null when the tool has none, and its own command must run them. */
-async function readScripts({ adapter, dirs }: StartMigrations, migrations: string[]): Promise<{ name: string; sql: string }[] | null> {
+async function readScripts(
+  { adapter, dirs }: StartMigrations,
+  migrations: string[],
+): Promise<{ name: string; sql: string }[] | null> {
   if (adapter.migrationsDir(dirs[0]) === null) {
     return null;
   }
@@ -119,7 +136,7 @@ async function readScripts({ adapter, dirs }: StartMigrations, migrations: strin
     }
     if (sql === null) {
       throw new RefusalError(
-        `the migration ${name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`
+        `the migration ${name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`,
       );
     }
     scripts.push({ name, sql });
@@ -131,7 +148,7 @@ async function readScripts({ adapter, dirs }: StartMigrations, migrations: strin
 export async function migrateStart(
   migrations: StartMigrations,
   start: MergeStart,
-  databases: { base: string; branch: string }
+  databases: { base: string; branch: string },
 ): Promise<MergeStart> {
   const { adapter, connectionString, connector, dirs, onEvent } = migrations;
   const listApplied = async (database: string): Promise<string[]> => {
@@ -142,81 +159,102 @@ export async function migrateStart(
     return applied;
   };
   const applied = adapter.guardsPromote ? await listApplied(databases.branch) : [];
-  const listMissing = async (): Promise<string[]> => missingFrom(await listApplied(start.dbName), applied);
+  const listMissing = async (): Promise<string[]> =>
+    missingFrom(await listApplied(start.dbName), applied);
 
   const migrated = await withApp(connectionString, start.dbName, async (client) => {
     // Not something for an event trigger of the project to see. The migrations are.
-    await client.query(`SET session_replication_role = replica; ${CREATE_STATE_SQL} RESET session_replication_role`);
+    await client.query(
+      `SET session_replication_role = replica; ${CREATE_STATE_SQL} RESET session_replication_role`,
+    );
     if (applied.length === 0) {
       return start;
     }
-    const [halfway] = await queryRows<{ before: Before }>(client, `SELECT before FROM ${S}.halfway`);
+    const [halfway] = await queryRows<{ before: Before }>(
+      client,
+      `SELECT before FROM ${S}.halfway`,
+    );
     if (halfway) {
       await noteCommand(client, halfway.before, true);
     }
     const known = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
     const missing = missingFrom(
       known.map(({ name }) => name),
-      await listMissing()
+      await listMissing(),
     );
     if (missing.length === 0) {
       return start;
     }
-    return step({ onEvent }, "migrate-start", `run ${missing.join(", ")} on the data the branch began with`, async () => {
-      const scripts = await readScripts(migrations, missing);
-      if (scripts === null) {
-        const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
-        if (ahead.length > 0) {
+    return step(
+      { onEvent },
+      "migrate-start",
+      `run ${missing.join(", ")} on the data the branch began with`,
+      async () => {
+        const scripts = await readScripts(migrations, missing);
+        if (scripts === null) {
+          const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
+          if (ahead.length > 0) {
+            throw new RefusalError(
+              `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`,
+            );
+          }
+        }
+        await withClients(
+          connectionString,
+          [start.dbName, databases.base, databases.branch],
+          (inStart, ...others) => followNumbers(inStart, others),
+        );
+        // Its rows are of before this migration.
+        await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
+        // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
+        await writePoints(
+          client,
+          { branch: databases.branch, start: start.dbName },
+          { base: null, branch: null },
+        );
+        await keepOldRows(client);
+        try {
+          if (scripts !== null) {
+            for (const { name, sql } of scripts) {
+              // Each on its own connection: what one sets there is not for the next.
+              await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
+            }
+            return { dbName: start.dbName };
+          }
+          const before = await readBefore(client);
+          await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
+          await runMigrateCommand({
+            command: adapter.migrateCommand as string,
+            connectionString: connectionStringForDb(connectionString, start.dbName),
+            cwd: dirs[0],
+            onEvent,
+          });
+          await noteCommand(client, before, missing.length > 1);
+        } catch (error) {
           throw new RefusalError(
-            `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`
+            `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
+            { cause: error },
           );
         }
-      }
-      await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
-        followNumbers(inStart, others)
-      );
-      // Its rows are of before this migration.
-      await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
-      // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
-      await writePoints(client, { branch: databases.branch, start: start.dbName }, { base: null, branch: null });
-      await keepOldRows(client);
-      try {
-        if (scripts !== null) {
-          for (const { name, sql } of scripts) {
-            // Each on its own connection: what one sets there is not for the next.
-            await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
-          }
-          return { dbName: start.dbName };
+        const left = await listMissing();
+        if (left.length > 0) {
+          throw new RefusalError(
+            `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`,
+          );
         }
-        const before = await readBefore(client);
-        await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
-        await runMigrateCommand({
-          command: adapter.migrateCommand as string,
-          connectionString: connectionStringForDb(connectionString, start.dbName),
-          cwd: dirs[0],
-          onEvent,
-        });
-        await noteCommand(client, before, missing.length > 1);
-      } catch (error) {
-        throw new RefusalError(
-          `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
-          { cause: error }
-        );
-      }
-      const left = await listMissing();
-      if (left.length > 0) {
-        throw new RefusalError(
-          `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`
-        );
-      }
-      return { dbName: start.dbName };
-    });
+        return { dbName: start.dbName };
+      },
+    );
   });
-  await withClients(connectionString, [start.dbName, databases.base, databases.branch], async (inStart, inBase, inBranch) => {
-    await keepQuiet(inStart);
-    await findOwnColumns(inStart, inBase, inBranch);
-    await sortOutRows(inStart, inBase, inBranch, await readOwnColumns(inStart));
-  });
+  await withClients(
+    connectionString,
+    [start.dbName, databases.base, databases.branch],
+    async (inStart, inBase, inBranch) => {
+      await keepQuiet(inStart);
+      await findOwnColumns(inStart, inBase, inBranch);
+      await sortOutRows(inStart, inBase, inBranch, await readOwnColumns(inStart));
+    },
+  );
   return migrated;
 }
 
@@ -232,16 +270,31 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
   if (added.length === 0) {
     return;
   }
-  const [{ tables }, ...others] = [await readCatalog(inStart), await readCatalog(inBase), await readCatalog(inBranch)];
+  const [{ tables }, ...others] = [
+    await readCatalog(inStart),
+    await readCatalog(inBase),
+    await readCatalog(inBranch),
+  ];
   for (const { column, number, table: name, tableId } of added) {
     const table = tables.get(name);
-    const isEverywhere = table !== undefined && others.every((other) => other.tables.get(name)?.types.has(column));
-    const own = isEverywhere && table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
-    await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, tableId, number]);
+    const isEverywhere =
+      table !== undefined && others.every((other) => other.tables.get(name)?.types.has(column));
+    const own =
+      isEverywhere &&
+      table.key.length > 0 &&
+      !keyColumns(table).includes(column) &&
+      (await isOwn(table, column));
+    await inStart.query(
+      `UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`,
+      [own, tableId, number],
+    );
   }
 
   async function isOwn(table: Table, column: string): Promise<boolean> {
-    const { rows } = await queryRow<{ rows: number }>(inStart, `SELECT count(*)::float8 AS rows FROM ${table.from}`);
+    const { rows } = await queryRow<{ rows: number }>(
+      inStart,
+      `SELECT count(*)::float8 AS rows FROM ${table.from}`,
+    );
     const isSampled = inGroups(groupSql(keyColumns(table), rows), SAMPLE);
     const read = { ...table, columns: [...keyColumns(table), column], generated: [] };
     const copies = ["pg_temp.in_base", "pg_temp.in_branch"];
@@ -250,7 +303,12 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
       [copies[0], inBase],
       [copies[1], inBranch],
     ] as const) {
-      await copyRows(database, `SELECT ${columnList(read.columns)} FROM ${table.from} t WHERE ${isSampled}`, inStart, copy);
+      await copyRows(
+        database,
+        `SELECT ${columnList(read.columns)} FROM ${table.from} t WHERE ${isSampled}`,
+        inStart,
+        copy,
+      );
     }
     const differ = (one: string, other: string): string =>
       `count(*) FILTER (WHERE NOT (${sameValue(`${one}.${column}`, `${other}.${column}`)}))::float8`;
@@ -259,9 +317,12 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
       inStart,
       `SELECT count(*)::float8 AS rows, ${differ("t", "a")} AS base, ${differ("t", "b")} AS branch, ${differ("a", "b")} AS both
           FROM ${table.from} t JOIN ${copies[0]} a ON ${sameKey("a", "t", table.key)} JOIN ${copies[1]} b ON ${sameKey("b", "t", table.key)}
-          WHERE t.${column} IS NOT NULL`
+          WHERE t.${column} IS NOT NULL`,
     );
     await inStart.query(`DROP TABLE ${copies.join(", ")}`);
-    return counts.rows >= FEW_ROWS && [counts.base, counts.branch, counts.both].every((different) => different * 2 > counts.rows);
+    return (
+      counts.rows >= FEW_ROWS &&
+      [counts.base, counts.branch, counts.both].every((different) => different * 2 > counts.rows)
+    );
   }
 }

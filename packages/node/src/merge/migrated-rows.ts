@@ -7,7 +7,16 @@ import { quoteIdent } from "@branchkit/core/data-diff";
 import type { Client } from "pg";
 
 import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, type Counted, plain, qualified, readCatalog, STATE_SCHEMA as S, type Table } from "./catalog";
+import {
+  type Catalog,
+  catalogDifferences,
+  type Counted,
+  plain,
+  qualified,
+  readCatalog,
+  STATE_SCHEMA as S,
+  type Table,
+} from "./catalog";
 import { type Change, keyColumns } from "./changes";
 import { columnList, hasRow, queryRows, rowKey, rowOrder, sameKey, sameValue } from "./session";
 import { type Counter, IS_NEW, pointsAt, readCounters } from "./stays";
@@ -21,16 +30,32 @@ export interface BeforeRows {
 
 export async function readBeforeRows(client: Client): Promise<BeforeRows> {
   const counters = await readCounters(client);
-  return { counters, ...(await queryRow<{ since: string }>(client, "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since")) };
+  return {
+    counters,
+    ...(await queryRow<{ since: string }>(
+      client,
+      "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since",
+    )),
+  };
 }
 
 /** Notes what was added since `before`, by one migration or by `several`. */
-export async function noteRows(client: Client, before: BeforeRows, several: boolean): Promise<void> {
+export async function noteRows(
+  client: Client,
+  before: BeforeRows,
+  several: boolean,
+): Promise<void> {
   await client.query(`INSERT INTO ${S}.migrated VALUES ($1)`, [before.since]);
   for (const { last, oid } of await readCounters(client)) {
     const known = before.counters.find((counter) => counter.oid === oid);
     if (last !== (known?.last ?? null)) {
-      await client.query(`INSERT INTO ${S}.numbers VALUES ($1, $2, $3, $4, $5)`, [oid, known?.last, last, known === undefined, several]);
+      await client.query(`INSERT INTO ${S}.numbers VALUES ($1, $2, $3, $4, $5)`, [
+        oid,
+        known?.last,
+        last,
+        known === undefined,
+        several,
+      ]);
     }
   }
 }
@@ -39,7 +64,10 @@ export async function noteRows(client: Client, before: BeforeRows, several: bool
 const OLD_ROWS_SQL = `pg_class k WHERE k.relnamespace = to_regnamespace('${S}') AND k.relname ~ '^old_[0-9]+$'`;
 
 async function dropOldRows(client: Client): Promise<void> {
-  for (const { copy } of await queryRows<{ copy: string }>(client, `SELECT k.oid::regclass::text AS copy FROM ${OLD_ROWS_SQL}`)) {
+  for (const { copy } of await queryRows<{ copy: string }>(
+    client,
+    `SELECT k.oid::regclass::text AS copy FROM ${OLD_ROWS_SQL}`,
+  )) {
     await client.query(`DROP TABLE ${copy}`);
   }
 }
@@ -66,7 +94,7 @@ export async function keepOldRows(client: Client): Promise<void> {
         client,
         `SELECT 'old_' || attrelid AS copy, string_agg(format('t.%I AS c%s', attname, attnum), ', ') AS kept
           FROM pg_attribute WHERE attrelid = $1::regclass AND attname = ANY ($2) GROUP BY attrelid`,
-        [table.name, [...keys, ...columns].map(plain)]
+        [table.name, [...keys, ...columns].map(plain)],
       );
       await client.query(`CREATE TABLE ${S}.${copy} AS SELECT ${kept} FROM ${table.from} t`);
       await client.query(`ANALYZE ${S}.${copy}`);
@@ -76,18 +104,29 @@ export async function keepOldRows(client: Client): Promise<void> {
 }
 
 /** Per table, the copy of its old rows, and the name in there of each column that it has. */
-async function readOldRows(client: Client): Promise<Map<string, { columns: Map<string, string>; copy: string }>> {
-  const rows = await queryRows<{ column: string; copy: string; kept: string; name: string; schema: string }>(
+async function readOldRows(
+  client: Client,
+): Promise<Map<string, { columns: Map<string, string>; copy: string }>> {
+  const rows = await queryRows<{
+    column: string;
+    copy: string;
+    kept: string;
+    name: string;
+    schema: string;
+  }>(
     client,
     `SELECT n.nspname AS schema, c.relname AS name, a.attname AS column, ka.attname AS kept, k.oid::regclass::text AS copy
       FROM (SELECT k.oid, k.relname FROM ${OLD_ROWS_SQL}) k JOIN pg_attribute ka ON ka.attrelid = k.oid AND ka.attnum > 0
       JOIN pg_class c ON 'old_' || c.oid = k.relname JOIN pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_attribute a ON a.attrelid = c.oid AND 'c' || a.attnum = ka.attname AND NOT a.attisdropped`
+      JOIN pg_attribute a ON a.attrelid = c.oid AND 'c' || a.attnum = ka.attname AND NOT a.attisdropped`,
   );
   const old = new Map<string, { columns: Map<string, string>; copy: string }>();
   for (const { column, copy, kept, name, schema } of rows) {
     const table = qualified(schema, name);
-    old.set(table, { columns: (old.get(table)?.columns ?? new Map<string, string>()).set(quoteIdent(column), kept), copy });
+    old.set(table, {
+      columns: (old.get(table)?.columns ?? new Map<string, string>()).set(quoteIdent(column), kept),
+      copy,
+    });
   }
   return old;
 }
@@ -96,7 +135,9 @@ async function readOldRows(client: Client): Promise<Map<string, { columns: Map<s
 export async function followNumbers(start: Client, others: Client[]): Promise<void> {
   const counters = (await Promise.all(others.map(readCounters))).flat();
   for (const { counted, from } of (await readCatalog(start)).tables.values()) {
-    const given = counters.flatMap(({ last, name }) => (name === counted?.sequence ? (last ?? []) : []));
+    const given = counters.flatMap(({ last, name }) =>
+      name === counted?.sequence ? (last ?? []) : [],
+    );
     if (counted === null || given.length < others.length) {
       continue;
     }
@@ -106,7 +147,7 @@ export async function followNumbers(start: Client, others: Client[]): Promise<vo
     await start.query(
       `SELECT setval(${start.escapeLiteral(sequence)}::regclass, f.id) FROM ${sequence} s,
         (SELECT ${last}(t.${column}) AS id FROM ${from} t WHERE ${given.map((id) => `NOT t.${column} ${beyond} ${id}`).join(" AND ")}) f
-        WHERE f.id ${beyond} s.last_value OR (f.id = s.last_value AND NOT s.is_called)`
+        WHERE f.id ${beyond} s.last_value OR (f.id = s.last_value AND NOT s.is_called)`,
     );
   }
 }
@@ -137,9 +178,17 @@ const VARYING_SQL = `SELECT n.nspname AS schema, c.relname AS name, a.attname AS
     OR a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype, 'time'::regtype, 'timetz'::regtype))`;
 
 /** Per table, those columns, and whether it is by default. What points at a random id varies along with it. */
-async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Promise<Map<string, Map<string, boolean>>> {
+async function readVarying(
+  client: Client,
+  { foreignKeys, tables }: Catalog,
+): Promise<Map<string, Map<string, boolean>>> {
   const varying = new Map([...tables.keys()].map((name) => [name, new Map<string, boolean>()]));
-  const rows = await queryRows<{ byDefault: boolean; column: string; name: string; schema: string }>(client, VARYING_SQL);
+  const rows = await queryRows<{
+    byDefault: boolean;
+    column: string;
+    name: string;
+    schema: string;
+  }>(client, VARYING_SQL);
   for (const { byDefault, column, name, schema } of rows) {
     varying.get(qualified(schema, name))?.set(quoteIdent(column), byDefault);
   }
@@ -147,7 +196,8 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
     more = false;
     for (const { child, childColumns, parent, parentColumns } of foreignKeys) {
       for (const [i, column] of parentColumns.entries()) {
-        const isRandom = column !== tables.get(parent)?.counted?.column && varying.get(parent)?.has(column);
+        const isRandom =
+          column !== tables.get(parent)?.counted?.column && varying.get(parent)?.has(column);
         if (isRandom && !varying.get(child)?.has(childColumns[i])) {
           varying.get(child)?.set(childColumns[i], true);
           more = true;
@@ -162,7 +212,10 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
 function varyingValues(table: Table, varying: Map<string, Map<string, boolean>>): string[] {
   const { compared, counted, name } = table;
   const keys = keyColumns(table);
-  return compared.filter((column) => varying.get(name)?.has(column) && column !== counted?.column && !keys.includes(column));
+  return compared.filter(
+    (column) =>
+      varying.get(name)?.has(column) && column !== counted?.column && !keys.includes(column),
+  );
 }
 
 const AGE = "branchkit_age";
@@ -173,17 +226,30 @@ export const FEW_ROWS = 5;
 const [IN_BASE, IN_BRANCH] = ["pg_temp.in_base", "pg_temp.in_branch"];
 
 /** Takes the rows that migrations added out of the start, but for those that are the same row in base and in the branch. */
-export async function sortOutRows(start: Client, base: Client, branch: Client, own: Map<string, string[]>): Promise<void> {
+export async function sortOutRows(
+  start: Client,
+  base: Client,
+  branch: Client,
+  own: Map<string, string[]>,
+): Promise<void> {
   const ranges = await queryRows<Range>(
     start,
     `SELECT format('%I.%I', n.nspname, c.relname) AS sequence, above::text, upto::text, is_new AS "isNew", several FROM ${S}.numbers
-      JOIN pg_class c ON c.oid = sequence JOIN pg_namespace n ON n.oid = c.relnamespace`
+      JOIN pg_class c ON c.oid = sequence JOIN pg_namespace n ON n.oid = c.relnamespace`,
   );
   if ((await queryRows(start, `SELECT FROM ${S}.migrated LIMIT 1`)).length === 0) {
     return;
   }
-  const [catalog, ...others] = [await readCatalog(start, own), await readCatalog(base), await readCatalog(branch)];
-  if (others.some((other) => catalogDifferences({ catalog, name: "" }, { catalog: other, name: "" }).length > 0)) {
+  const [catalog, ...others] = [
+    await readCatalog(start, own),
+    await readCatalog(base),
+    await readCatalog(branch),
+  ];
+  if (
+    others.some(
+      (other) => catalogDifferences({ catalog, name: "" }, { catalog: other, name: "" }).length > 0,
+    )
+  ) {
     return; // Then a merge is refused.
   }
   const varying = await readVarying(start, catalog);
@@ -193,10 +259,13 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   /** The tables that rows were taken out of. */
   const out = new Set<string>();
   const takeOut = async ({ counted, from, name }: Table, where: string): Promise<boolean> => {
-    const ignored = [...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
+    const ignored = [
+      ...(varying.get(name) as Map<string, boolean>).keys(),
+      ...(counted ? [counted.column] : []),
+    ].map(plain);
     const { rowCount } = await start.query(
       `WITH gone AS (DELETE FROM ${from} t WHERE ${where} RETURNING t.*) INSERT INTO ${S}.added_rows SELECT $1, to_jsonb(gone) - $2::text[] FROM gone`,
-      [name, ignored]
+      [name, ignored],
     );
     if (rowCount) {
       out.add(name);
@@ -209,8 +278,15 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       [IN_BASE, base],
       [IN_BRANCH, branch],
     ] as const) {
-      await start.query(`CREATE TABLE ${copy} AS SELECT ${columnList(columns)}, 0 AS ${AGE} FROM ${table.name} LIMIT 0`);
-      await copyRows(database, `SELECT ${columnList(columns, "t")}, age(t.xmin) FROM ${table.from} t WHERE ${wanted}`, start, copy);
+      await start.query(
+        `CREATE TABLE ${copy} AS SELECT ${columnList(columns)}, 0 AS ${AGE} FROM ${table.name} LIMIT 0`,
+      );
+      await copyRows(
+        database,
+        `SELECT ${columnList(columns, "t")}, age(t.xmin) FROM ${table.from} t WHERE ${wanted}`,
+        start,
+        copy,
+      );
     }
   };
 
@@ -240,12 +316,14 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
                 FROM (SELECT * FROM ${from} t WHERE ${isIn(counted, range)} LIMIT ${ENOUGH}) t JOIN ${copy} o ON ${isAlike} GROUP BY 1) r))
             AND NOT EXISTS (SELECT FROM (SELECT same, age, max(age) FILTER (WHERE same) OVER () AS oldest
               FROM (SELECT ${isSame} AS same, o.${AGE} AS age FROM ${from} t JOIN ${copy} o ON ${hasNumber} WHERE ${isIn(counted, range)}) r) r
-              WHERE NOT same AND (${range.several} OR age >= oldest)) AS yes`
+              WHERE NOT same AND (${range.several} OR age >= oldest)) AS yes`,
         );
         return yes;
       };
       if (!((await linesUp(IN_BASE)) && (await linesUp(IN_BRANCH)))) {
-        const isInBoth = [IN_BASE, IN_BRANCH].map((copy) => `EXISTS (SELECT FROM ${copy} o WHERE ${isSame})`).join(" AND ");
+        const isInBoth = [IN_BASE, IN_BRANCH]
+          .map((copy) => `EXISTS (SELECT FROM ${copy} o WHERE ${isSame})`)
+          .join(" AND ");
         await takeOut(table, `${isIn(counted, range)} AND NOT (${isInBoth})`);
       }
     }
@@ -266,35 +344,49 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     if (key.length === 0 || columns.length === 0) {
       return;
     }
-    const { rows } = await queryRow<{ rows: number }>(start, `SELECT count(*)::float8 AS rows FROM ${from}`);
+    const { rows } = await queryRow<{ rows: number }>(
+      start,
+      `SELECT count(*)::float8 AS rows FROM ${from}`,
+    );
     const group = groupSql(keys, rows);
     // One transaction wrote either such values or the same everywhere, so that is asked of some of its rows.
     const groups = new Map<string, string[]>();
     for (const { bucket, xmin } of await queryRows<{ bucket: string; xmin: string }>(
       start,
-      `SELECT DISTINCT ${group}::text AS bucket, t.xmin::text AS xmin FROM ${from} t WHERE ${isWritten}`
+      `SELECT DISTINCT ${group}::text AS bucket, t.xmin::text AS xmin FROM ${from} t WHERE ${isWritten}`,
     )) {
       groups.set(xmin, [...(groups.get(xmin) ?? []), bucket]);
     }
     if (groups.size === 0) {
       return;
     }
-    await load(table, [...keys, ...columns], inGroups(group, [...new Set([...groups.values()].flatMap((all) => all.slice(0, ENOUGH)))]));
+    await load(
+      table,
+      [...keys, ...columns],
+      inGroups(group, [...new Set([...groups.values()].flatMap((all) => all.slice(0, ENOUGH)))]),
+    );
     // A table that the migrations made has no old rows, and neither has one that got another key.
     const old = oldRows.get(name);
     const known = old && keys.every((column) => old.columns.has(column)) ? old : null;
     // As text, as a migration can change a type.
-    const isOld = keys.map((column) => `w.${known?.columns.get(column)}::text COLLATE "C" = t.${column}::text COLLATE "C"`).join(" AND ");
+    const isOld = keys
+      .map(
+        (column) =>
+          `w.${known?.columns.get(column)}::text COLLATE "C" = t.${column}::text COLLATE "C"`,
+      )
+      .join(" AND ");
     const inAll = `${from} t JOIN ${IN_BASE} b ON ${sameKey("b", "t", key)} JOIN ${IN_BRANCH} o ON ${sameKey("o", "t", key)}
       ${known ? `LEFT JOIN ${known.copy} w ON ${isOld}` : ""} WHERE ${isWritten}`;
     /** Whether the row was there before the migrations, with a value of its own in `column`. */
-    const wasThere = (column: string): string => (known?.columns.has(column) ? "w.ctid IS NOT NULL" : "false");
+    const wasThere = (column: string): string =>
+      known?.columns.has(column) ? "w.ctid IS NOT NULL" : "false";
     /** Whether a migration gave the row its value in `column`. */
     const isGiven = (column: string): string => {
       const before = known?.columns.get(column);
       return `(t.${column} IS NOT NULL${before ? ` AND NOT (${wasThere(column)} AND ${sameValue(`w.${before}`, `t.${column}`)})` : ""})`;
     };
-    const isSame = (column: string): string => `(${sameValue(`t.${column}`, `b.${column}`)} OR ${sameValue(`t.${column}`, `o.${column}`)})`;
+    const isSame = (column: string): string =>
+      `(${sameValue(`t.${column}`, `b.${column}`)} OR ${sameValue(`t.${column}`, `o.${column}`)})`;
     const isVaried = columns.map((column) => {
       const inGiven = `FILTER (WHERE ${isGiven(column)})`;
       const isNew = varies.get(column) ? `NOT bool_or(${wasThere(column)}) ${inGiven}` : "false";
@@ -302,25 +394,28 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     });
     const varied = await queryRows<{ columns: boolean[]; xmin: string }>(
       start,
-      `SELECT t.xmin::text AS xmin, ARRAY[${isVaried.join(", ")}] AS columns FROM ${inAll} GROUP BY 1`
+      `SELECT t.xmin::text AS xmin, ARRAY[${isVaried.join(", ")}] AS columns FROM ${inAll} GROUP BY 1`,
     );
     const values = columns.flatMap((column, i) => {
       const by = varied.filter((written) => written.columns[i]).map(({ xmin }) => xmin);
-      return by.length === 0 ? [] : [{ by: `t.xmin::text = ANY ('{${by.join(",")}}') AND ${isGiven(column)}`, column }];
+      return by.length === 0
+        ? []
+        : [{ by: `t.xmin::text = ANY ('{${by.join(",")}}') AND ${isGiven(column)}`, column }];
     });
     if (values.length > 0) {
       if ([...groups.values()].some((all) => all.length > ENOUGH)) {
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
         await load(table, [...keys, ...values.map(({ column }) => column)], "true");
       }
-      const isChanged = (copy: string): string => `${copy}.${AGE} < max(${copy}.${AGE}) OVER (PARTITION BY t.xmin::text)`;
+      const isChanged = (copy: string): string =>
+        `${copy}.${AGE} < max(${copy}.${AGE}) OVER (PARTITION BY t.xmin::text)`;
       const news = values.map(
         ({ by, column }) =>
-          `CASE WHEN ${isSame(column)} OR NOT (${by}) THEN t.${column} WHEN ${isChanged("o")} AND NOT ${isChanged("b")} THEN b.${column} ELSE o.${column} END AS ${column}`
+          `CASE WHEN ${isSame(column)} OR NOT (${by}) THEN t.${column} WHEN ${isChanged("o")} AND NOT ${isChanged("b")} THEN b.${column} ELSE o.${column} END AS ${column}`,
       );
       await start.query(
         `UPDATE ${from} t SET ${values.map(({ column }) => `${column} = n.${column}`).join(", ")}
-          FROM (SELECT ${[columnList(keys, "t"), ...news].join(", ")} FROM ${inAll}) n WHERE ${sameKey("n", "t", key)}`
+          FROM (SELECT ${[columnList(keys, "t"), ...news].join(", ")} FROM ${inAll}) n WHERE ${sameKey("n", "t", key)}`,
       );
     }
     await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
@@ -349,9 +444,16 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   for (let more = true; more;) {
     more = false;
     for (const foreignKey of catalog.foreignKeys) {
-      const [child, parent] = [foreignKey.child, foreignKey.parent].map((name) => catalog.tables.get(name) as Table);
-      if (out.has(parent.name) && keyColumns(child).some((column) => foreignKey.childColumns.includes(column))) {
-        const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
+      const [child, parent] = [foreignKey.child, foreignKey.parent].map(
+        (name) => catalog.tables.get(name) as Table,
+      );
+      if (
+        out.has(parent.name) &&
+        keyColumns(child).some((column) => foreignKey.childColumns.includes(column))
+      ) {
+        const isSet = foreignKey.childColumns
+          .map((column) => `t.${column} IS NOT NULL`)
+          .join(" AND ");
         const isLeft = `${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
         more = (await takeOut(child, isLeft)) || more;
       }
@@ -363,11 +465,15 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
 }
 
 /** The new rows that come over although the target has them already, under another number: a migration added them. */
-export async function findDoubled(target: Client, start: Client, changes: Iterable<Change>): Promise<string[]> {
+export async function findDoubled(
+  target: Client,
+  start: Client,
+  changes: Iterable<Change>,
+): Promise<string[]> {
   const added = new Map<string, string[]>();
   for (const { name, row } of await queryRows<{ name: string; row: string }>(
     start,
-    `SELECT name, row::text AS row FROM ${S}.added_rows WHERE row <> '{}'`
+    `SELECT name, row::text AS row FROM ${S}.added_rows WHERE row <> '{}'`,
   )) {
     added.set(name, [...(added.get(name) ?? []), row]);
   }
@@ -377,7 +483,7 @@ export async function findDoubled(target: Client, start: Client, changes: Iterab
       const rows = await queryRows<{ key: string[] }>(
         target,
         `SELECT ${rowKey("a", table)} AS key FROM ${after} a WHERE a.${IS_NEW} AND to_jsonb(a) @> ANY ($1::jsonb[]) ORDER BY ${rowOrder("a", table)}`,
-        [added.get(table.name)]
+        [added.get(table.name)],
       );
       doubled.push(rows.map(({ key }) => `${table.label} ${key.join("/")}`));
     }

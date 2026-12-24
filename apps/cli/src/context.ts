@@ -8,18 +8,39 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import {
+  type DirEntry,
+  type ListDirEntries,
+  memoizeListDirEntries,
+  readDirEntries,
+} from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
-import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import {
+  dbNameFromConnectionString,
+  defaultNamingForBase,
+  type NamingConfig,
+} from "@branchkit/core/worktree-naming";
+import {
+  type DbMeta,
+  hasRecord,
+  kindOf,
+  readDbMeta,
+  readDbMetas,
+  type WorktreeOpsContext,
+} from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
-import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
+import {
+  connectionStringForDb,
+  createConnector,
+  serverMajorVersion,
+} from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
+import { keepCounters, shareCounters } from "@branchkit/node/shared-counters";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
@@ -28,7 +49,14 @@ import { parse } from "pg-connection-string";
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSettings, settingsIn } from "./settings";
+import {
+  type CliSettings,
+  DEFAULT_ENV,
+  type EnvSettings,
+  notInRepoError,
+  readSettings,
+  settingsIn,
+} from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -52,12 +80,17 @@ export interface CliContext {
 }
 
 /** The branch whose work the base has, as far as git can tell. */
-export async function mainBranch({ mainWorktreeRoot }: Pick<CliContext, "mainWorktreeRoot">): Promise<string | null> {
+export async function mainBranch({
+  mainWorktreeRoot,
+}: Pick<CliContext, "mainWorktreeRoot">): Promise<string | null> {
   return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
 }
 
 /** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
-export type EnvContext = Pick<CliContext, "connectionStringForDb" | "injection" | "mainWorktreeRoot" | "naming" | "worktreePath"> &
+export type EnvContext = Pick<
+  CliContext,
+  "connectionStringForDb" | "injection" | "mainWorktreeRoot" | "naming" | "worktreePath"
+> &
   Partial<Pick<CliContext, "ctx">>;
 
 export interface ConnectionTargets {
@@ -77,7 +110,7 @@ export interface ConnectionTargets {
  */
 export function connectionTargets(
   connectionString: string,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
 ): ConnectionTargets | null {
   try {
     // Only host and port matter here. For the rest, the parser would read certificate files and print warnings.
@@ -91,7 +124,8 @@ export function connectionTargets(
     const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
     return {
       hosts: [driverHost, tools.host, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
-      sameServer: driverHost.toLowerCase() === tools.host.toLowerCase() && driverPort === tools.port,
+      sameServer:
+        driverHost.toLowerCase() === tools.host.toLowerCase() && driverPort === tools.port,
     };
   } catch {
     return null;
@@ -109,7 +143,9 @@ export function serverAddress(url: string): string | null {
 
 /** True when every host is this machine (TCP loopback or a unix socket). */
 export function isLocalTargets(targets: ConnectionTargets): boolean {
-  return targets.hosts.every((host) => host.startsWith("/") || LOOPBACK_HOSTS.has(host.toLowerCase()));
+  return targets.hosts.every(
+    (host) => host.startsWith("/") || LOOPBACK_HOSTS.has(host.toLowerCase()),
+  );
 }
 
 export interface RepoPlace {
@@ -153,7 +189,11 @@ export async function locateRepo(dir: string): Promise<RepoPlace> {
 export const savedBaseName = (url: string): string => dbNameFromConnectionString(url) as string;
 
 /** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
-export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
+export function savedEnvContext({
+  mainWorktreeRoot,
+  settingsFile,
+  worktreePath,
+}: RepoPlace): EnvContext | null {
   const saved = readSettings(settingsFile);
   return (
     saved && {
@@ -167,7 +207,9 @@ export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }
 }
 
 /** The migration tool of a repo, with the folder that gave it away. */
-export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
+export type FoundMigrations =
+  | { type: "none" }
+  | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
 /** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
 const DATABASE_OF: Record<string, RegExp> = {
@@ -180,9 +222,13 @@ const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
 
 /** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
 async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
-  for (const { name } of entries.filter((entry) => !entry.isDirectory && Object.hasOwn(DATABASE_OF, entry.name))) {
+  for (const { name } of entries.filter(
+    (entry) => !entry.isDirectory && Object.hasOwn(DATABASE_OF, entry.name),
+  )) {
     // One that can't be read says nothing.
-    const database = DATABASE_OF[name].exec(await readFile(join(path, name), "utf8").catch(() => ""))?.[1];
+    const database = DATABASE_OF[name].exec(
+      await readFile(join(path, name), "utf8").catch(() => ""),
+    )?.[1];
     if (database !== undefined && !POSTGRES.has(database)) {
       return true;
     }
@@ -206,7 +252,12 @@ export async function detectMigration(repoDir: string): Promise<FoundMigrations>
     findDrizzleMigrationsPath(repoDir, memo),
   ]);
   if (prisma8) {
-    return { migrationsPath: prisma8, prisma7MigrationsPath: prisma ?? undefined, type: "prisma", version: 8 };
+    return {
+      migrationsPath: prisma8,
+      prisma7MigrationsPath: prisma ?? undefined,
+      type: "prisma",
+      version: 8,
+    };
   }
   if (prisma) {
     return { migrationsPath: prisma, type: "prisma" };
@@ -229,13 +280,19 @@ export interface ConnectionCandidate {
 }
 
 /** The primary checkout's env files that can name the base, in order. */
-const BASE_ENV_FILES = [".env", ".env.local", ".env.development.local", ".env.development", ".envrc"];
+const BASE_ENV_FILES = [
+  ".env",
+  ".env.local",
+  ".env.development.local",
+  ".env.development",
+  ".envrc",
+];
 
 /** Every connection string on offer, in precedence order. */
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
-  saved: CliSettings | null
+  saved: CliSettings | null,
 ): ConnectionCandidate[] {
   const all: Array<{ source: ConnectionCandidate["source"]; url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
@@ -262,22 +319,26 @@ export function namingFor(name: string): NamingConfig | null {
 export function assertBaseUrl(connectionString: string, allowRemote: boolean): string {
   const baseDbName = dbNameFromConnectionString(connectionString);
   if (!baseDbName) {
-    throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
+    throw new RefusalError(
+      "connection string must be a postgres:// URL that includes a database name (used as the base database)",
+    );
   }
   const targets = connectionTargets(connectionString);
   if (targets === null) {
-    throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25");
+    throw new RefusalError(
+      "the connection string can't be read — write a % in its user, password or parameters as %25",
+    );
   }
   if (!targets.sameServer) {
     throw new RefusalError(
-      "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database"
+      "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database",
     );
   }
   // Every verb here creates databases and disconnects clients, which is only ever
   // expected on a developer's own machine.
   if (!(allowRemote || isLocalTargets(targets))) {
     throw new RefusalError(
-      "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)"
+      "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)",
     );
   }
   // A name the branch databases can't be derived from is refused here too, before anything relies on it.
@@ -286,7 +347,8 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 }
 
 /** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
-export const isDerivedDb = (meta: DbMeta): boolean => hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
+export const isDerivedDb = (meta: DbMeta): boolean =>
+  hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
 
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {
@@ -300,7 +362,10 @@ export function isBranchNameOf(name: string, baseUrl: string): boolean {
  * (direnv), or a command started by `run`, hands its own branch back this way. Also
  * after `rm`: a database that is gone has no provenance, but its name is one of the next base's branches.
  */
-async function leaksBranch(candidates: ConnectionCandidate[], allowRemote: boolean): Promise<boolean> {
+async function leaksBranch(
+  candidates: ConnectionCandidate[],
+  allowRemote: boolean,
+): Promise<boolean> {
   const [first, next] = candidates;
   if (first?.source !== "env" || next === undefined) {
     return false;
@@ -312,7 +377,10 @@ async function leaksBranch(candidates: ConnectionCandidate[], allowRemote: boole
 }
 
 /** The connection string every command uses: the first on offer, unless that one is a leaked branch URL. */
-export async function pickConnection(candidates: ConnectionCandidate[], allowRemote: boolean): Promise<ConnectionCandidate | undefined> {
+export async function pickConnection(
+  candidates: ConnectionCandidate[],
+  allowRemote: boolean,
+): Promise<ConnectionCandidate | undefined> {
   return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
 }
 
@@ -320,7 +388,7 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
 export async function withContext<T>(
   opts: Parameters<typeof buildContext>[0],
   onEvent: OnEvent,
-  fn: (context: CliContext) => Promise<T>
+  fn: (context: CliContext) => Promise<T>,
 ): Promise<T> {
   const context = await buildContext(opts, onEvent);
   try {
@@ -333,7 +401,7 @@ export async function withContext<T>(
 /** `place`: where `worktree` is, when the caller knows. */
 export async function buildContext(
   opts: { allowRemote?: boolean; place?: RepoPlace; url?: string; worktree?: string },
-  onEvent: OnEvent
+  onEvent: OnEvent,
 ): Promise<CliContext> {
   const place = opts.place ?? (await locateRepo(folderOf(opts)));
   const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
@@ -343,11 +411,13 @@ export async function buildContext(
   const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
   if (!candidate) {
     throw new RefusalError(
-      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`
+      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`,
     );
   }
   const connectionString = candidate.url;
-  const allowRemote = Boolean(opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote));
+  const allowRemote = Boolean(
+    opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote),
+  );
   const baseDbName = assertBaseUrl(connectionString, allowRemote);
   const naming = defaultNamingForBase(baseDbName);
   // The server is probed once the connector exists, below; tools are only resolved after that.
@@ -367,6 +437,18 @@ export async function buildContext(
       },
     },
   });
+  ctx.keepCounters = (from, to) => keepCounters(connectionString, from, to);
+  if (saved?.sharedIds !== false) {
+    ctx.shareCounters = async (dbName) => {
+      const reason = await shareCounters(connectionString, baseDbName, dbName);
+      if (reason !== null) {
+        onEvent({
+          data: `note: this database gives out ids by itself, so new rows can get an id that a row elsewhere has too: ${reason}`,
+          type: "log",
+        });
+      }
+    };
+  }
   // `new` writes a BRANCH database's URL into .env.local, and whatever loads that file
   // into the shell (direnv, an agent harness) hands it back here as $DATABASE_URL.
   // Taking it as base would grow a nested family (a snapshot of the branch, then
@@ -375,7 +457,7 @@ export async function buildContext(
   if (isDerivedDb(baseMeta)) {
     await connector.end();
     throw new RefusalError(
-      `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`
+      `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`,
     );
   }
   tools.serverMajor = await serverMajorVersion(connector);
