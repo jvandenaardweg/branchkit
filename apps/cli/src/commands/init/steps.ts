@@ -189,7 +189,7 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
   const found = installedToolMajors();
   const picked = await screen.choose<"folder" | "found">(
     "Which pg_dump and pg_restore?",
-    serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's.`],
+    serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's, or a newer one.`],
     [
       { label: "The ones on this machine", note: found.length > 0 ? `version ${found.join(", ")}` : "none found", value: "found" },
       { label: "Tools from another folder", note: setup.draft.pgBinDir, value: "folder" },
@@ -299,7 +299,7 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
     const { install, installed, serverMajor } = issue;
     const found = installed.length > 0 ? `Only version ${installed.join(", ")} found` : "None found";
     const picked: "folder" | "install" | "skip" | null = await screen.choose<"folder" | "install" | "skip">(
-      `Snapshots need pg_dump and pg_restore ${serverMajor}`,
+      `Snapshots need pg_dump and pg_restore ${serverMajor} or newer`,
       [`${found}, the server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
       [
         ...(install ? [{ label: "Install it now", note: install, value: "install" as const }] : []),

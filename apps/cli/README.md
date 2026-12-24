@@ -554,9 +554,8 @@ it at its end.
 ### pg_dump and pg_restore
 
 Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`
-on your machine, also when Postgres itself runs in Docker. The server's own major version always
-works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
-versions can be installed side by side; Branchkit picks the right one.
+on your machine, also when Postgres itself runs in Docker. They have to be of the server's major
+version or a newer one. Several versions can be installed side by side; Branchkit picks the right one.
 
 `new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
 snapshot. Without the tools they still work, with a warning that the data can be older.
@@ -743,7 +742,7 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
 - **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
-  matching the server's major. Snapshot builds, refreshes, backups and promotes need them.
+  of the server's major, or else the next newer one. Snapshot builds, refreshes, backups and promotes need them.
 
 ## Run it
 
@@ -768,9 +767,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
-- **The server's client tools must be installed.** Newer tools can't restore into an older
-  server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
-  without tools of the server's major the commands that dump refuse up front with the fix.
+- **Client tools for the server must be installed**, of its major version or a newer one.
+  Without them the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
 - **`check` sees open connections only**, so a quick migration command can slip past it;
   start those with `run`. On macOS it needs `lsof`. It can't trace unix sockets or apps

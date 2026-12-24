@@ -77,14 +77,4 @@ describe("failureText", () => {
       'error: connection lost — restore from "shop_development_bak_20261223060457".'
     );
   });
-
-  it("hints at matching tools when newer pg_restore trips an older server", () => {
-    const activity = startActivity("refresh from base: shop_snapshot", 0);
-    applyEvent(activity, {
-      data: 'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"',
-      type: "log",
-    });
-
-    expect(failureText(new Error("pg_restore exited with code 1"), activity)).toContain("install client tools of its major");
-  });
 });

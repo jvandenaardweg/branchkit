@@ -44,16 +44,16 @@ describe("toolDirsByMajor", () => {
 });
 
 describe("toolsIssue", () => {
-  it("accepts tools of the server's major, or newer ones from 17 on", () => {
+  it("accepts tools of the server's major, or newer ones", () => {
     expect(toolsIssue([16, 18], 16, true)).toBeNull();
-    expect(toolsIssue([18, 19], 18, true)).toBeNull();
+    expect(toolsIssue([18, 19], 16, true)).toBeNull();
     expect(toolsIssue([19], 17, true)).toBeNull();
     expect(toolsIssue([18], null, true)).toBeNull();
   });
 
-  it("flags newer-than-16 tools on an older server, and tools older than the server", () => {
-    expect(toolsIssue([18, 19], 16, true)).toMatchObject({ install: "brew install postgresql@16", installed: [18, 19], serverMajor: 16 });
-    expect(toolsIssue([18, 19], 16, true)?.message).toMatch(/only 18, 19 found, and newer tools can't restore into a Postgres 16 server/);
+  it("flags tools older than the server", () => {
+    expect(toolsIssue([14, 16], 18, true)).toMatchObject({ install: "brew install postgresql@18", installed: [14, 16], serverMajor: 18 });
+    expect(toolsIssue([14, 16], 18, true)?.message).toContain("only 14, 16 found, and a copy needs that version or a newer one");
     expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
     expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
   });

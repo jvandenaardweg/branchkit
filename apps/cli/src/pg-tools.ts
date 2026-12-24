@@ -6,10 +6,8 @@
  * Postgres.app, Debian/RHEL layouts).
  *
  * Collecting every major matters: the shared runner picks the smallest tools major
- * >= the server's, because newer tools break restores into older servers (pg_restore
- * 17+ emits `SET transaction_timeout`, which a v16 server rejects, so the restore
- * exits 1). A Homebrew `postgresql@18` on PATH next to a keg-only `postgresql@16`
- * must therefore still restore into a v16 server with the v16 tools.
+ * >= the server's, because pg_dump refuses servers newer than itself. A `pg_dump` 16 on
+ * PATH next to a keg-only `postgresql@18` must therefore still copy a v18 server.
  *
  * The runner (in the node package) addresses tools as `<root>/<major>/bin/<tool>`, so the
  * found tools are bridged with symlinks in a per-user cache directory (never a shared
@@ -139,8 +137,7 @@ export interface ToolsIssue {
 
 /**
  * Whether the installed tools majors can dump and restore a server of `serverMajor`:
- * pg_dump refuses servers newer than itself, and pg_restore 17+ writes
- * `SET transaction_timeout`, which servers before 17 reject (the restore then exits 1).
+ * pg_dump refuses servers newer than itself.
  * Null when they can, or when the server's major is unknown.
  */
 export function toolsIssue(installed: number[], serverMajor: number | null, hasBrew: boolean): ToolsIssue | null {
@@ -148,19 +145,15 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
     return null;
   }
   const picked = pickPgMajor(installed, serverMajor);
-  if (picked !== null && picked >= serverMajor && !(serverMajor < 17 && picked >= 17)) {
+  if (picked !== null && picked >= serverMajor) {
     return null;
   }
   const install = hasBrew ? `brew install postgresql@${serverMajor}` : null;
   const found = installed.length > 0 ? `only ${installed.join(", ")} found` : "none found";
-  const why =
-    picked !== null && picked > serverMajor
-      ? `newer tools can't restore into a Postgres ${serverMajor} server`
-      : "dump and restore need them";
   return {
     install,
     installed,
-    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and ${why}. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
+    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and a copy needs that version or a newer one. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
     serverMajor,
   };
 }

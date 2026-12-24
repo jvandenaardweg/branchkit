@@ -3,8 +3,7 @@
 `pg_dump` / `pg_restore` (+ their non-system shared libraries, made relocatable) used by
 the `refresh` / `backup` / `promote` actions. One bundle per Postgres major; at runtime the
 app queries the server's version and picks the matching bundle (smallest bundled major >=
-the server's — pg_dump refuses newer servers, and pg_restore >= 17 emits
-`SET transaction_timeout`, which servers < 17 reject). Layout:
+the server's — pg_dump refuses newer servers). Layout:
 
 ```
 resources/pg/<platform>-<arch>/<major>/{bin,lib}/   # platform ∈ {darwin,linux}, arch ∈ {arm64,x64}

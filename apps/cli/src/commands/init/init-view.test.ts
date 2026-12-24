@@ -60,7 +60,7 @@ describe("the summary", () => {
   });
 
   it("announces missing pg tools before the step that fixes them", () => {
-    const toolsIssue = { install: null, installed: [18], message: "", serverMajor: 16 };
+    const toolsIssue = { install: null, installed: [15], message: "", serverMajor: 16 };
     expect(text({ toolsIssue })).toContain("! needs pg_dump 16, fixed in the next step");
   });
 });
