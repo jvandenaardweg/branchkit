@@ -29,6 +29,20 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(connector, "db")).toEqual(["m1", "m2"]);
   });
 
+  it("reads the table of the schema that the connection names, quoted, also to detect Prisma", async () => {
+    const asked: string[] = [];
+    const connector = fakeConnector((text) => {
+      asked.push(text);
+      return Promise.resolve({ rows: [] });
+    });
+    await new PrismaMigrationAdapter(undefined, undefined, 'my "app"').listAppliedMigrations(connector, "db");
+    await detectPrismaMigrations(connector, "db", "app");
+    expect(asked).toEqual([
+      expect.stringContaining('FROM "my ""app"""."_prisma_migrations" '),
+      expect.stringContaining('FROM "app"."_prisma_migrations" '),
+    ]);
+  });
+
   it("treats a missing _prisma_migrations table (42P01) as no migrations applied", async () => {
     const adapter = new PrismaMigrationAdapter();
     const connector = fakeConnector(() => {
