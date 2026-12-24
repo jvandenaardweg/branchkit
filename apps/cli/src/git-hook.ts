@@ -21,7 +21,10 @@ const commandWith = (more = ""): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.l
 const SHARED_COMMAND = commandWith();
 
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
-/** `branchkit` is started by the Node on PATH. Where version managers and Homebrew put it, only a shell's PATH leads. */
+/**
+ * `branchkit` is started by the Node on PATH. Where version managers and Homebrew put it, only a shell's PATH leads. In a
+ * one-file build this is the folder of that file.
+ */
 const ownCommand = (): string => commandWith(shellQuoted(`:${dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin`));
 /** Whether `text` is a hook file that `installHook` wrote, for any Node. */
 const isOwnFile = (text: string): boolean =>

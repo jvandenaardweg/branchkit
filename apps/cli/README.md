@@ -12,19 +12,19 @@ so both derive the same database names.
 
 ```bash
 branchkit init                   # optional: guided setup, once per repo
-cd ~/code/shop-payments          # any git worktree of your repo
+cd ~/code/shop-new-prices        # any git worktree of your repo
 branchkit new                    # when it needs one: its own database, and its env files point to it
 branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
-branchkit new --from feature/payments   # in another worktree: fork that branch's data
+branchkit new --from feature/new-prices   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
-branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
-branchkit diff feature/payments  # in the primary checkout: the same for that branch
+branchkit diff                   # which tables differ from the base; then: diff products, diff products 1042
+branchkit diff feature/new-prices  # in the primary checkout: the same for that branch
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
-branchkit merge feature/payments # in the primary checkout: bring what that branch changed into the base
+branchkit merge feature/new-prices # in the primary checkout: bring what that branch changed into the base
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -260,41 +260,41 @@ feature/coupons compared with base
   customers    same       2 only in base
   events       same       5,006 instead of 5,000
   order_items  same       3 new · 2 only in base
-  orders       3 changed  2 new · 3 changed · 1 only in base
+  products     3 changed  2 new · 3 changed · 1 only in base
 
   Migration  20261220140000_add_coupons is new
-  Enum       order_status: refunded is new
+  Enum       product_status: archived is new
 
-$ branchkit diff orders
-orders compared with base
+$ branchkit diff products
+products compared with base
 
   COLUMN      BASE         THIS BRANCH
-  note        varchar(80)  text
+  summary     varchar(80)  text
   coupon_id   –            integer, references coupons(id)
-  legacy_ref  text         –
+  legacy_sku  text         –
 
   ROW                 COLUMNS THAT DIFFER
-  1042  changed       status, total, coupon_id
-  1043  changed       total
+  1042  changed       status, price, coupon_id
+  1043  changed       price
   1045  changed       status
   1047  new
   1048  new
   1031  only in base
 
-$ branchkit diff orders 1042
-orders 1042 compared with base
+$ branchkit diff products 1042
+products 1042 compared with base
 
-  COLUMN      BASE     THIS BRANCH
-  status      pending  paid
-  total       49.00    44.10
-  coupon_id   –        1
-  legacy_ref  L-1042   –
+  COLUMN      BASE    THIS BRANCH
+  status      draft   active
+  price       12.00   15.00
+  coupon_id   –       1
+  legacy_sku  L-1042  –
 
   The other 3 columns are the same.
 ```
 
 - In the primary checkout, which works on the base itself, name the branch first, as with `merge`:
-  `branchkit diff feature/coupons orders`. That also works when the branch's worktree is gone. In a worktree,
+  `branchkit diff feature/coupons products`. That also works when the branch's worktree is gone. In a worktree,
   `branchkit diff main` is the same as `branchkit diff`.
 - It reads every table of both databases, which can take a minute when they are large. On a terminal it
   shows which table it is at.
@@ -318,21 +318,21 @@ databases with the data the branch began with, so it knows which side changed a 
 $ branchkit merge feature/coupons
 shop_dev_feature_coupons into shop_development: nothing is merged yet
 
-  TABLE    ROWS
-  coupons  3 new
-  orders   1 new · 2 changed
+  TABLE     ROWS
+  coupons   3 new
+  products  1 new · 2 changed
 
 1 conflict. Merge again and say which side wins:
 
-  orders 1042: both changed it
-    COLUMN  BEFORE   BASE       BRANCH
-    status  pending  cancelled  paid
-    --take orders:1042=base  or  --take orders:1042=branch
+  products 1042: both changed it
+    COLUMN  BEFORE  BASE   BRANCH
+    price   12.00   13.00  15.00
+    --take products:1042=base  or  --take products:1042=branch
 
-  For a whole table: --take orders=base. For everything: --take base, or --take branch
+  For a whole table: --take products=base. For everything: --take base, or --take branch
 
 1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave out the number already
-  orders 1047  its number is taken
+  products 1047  its number is taken
 ```
 
 - **Two changes to one row go together** when they are in different columns. In the same column they are
@@ -346,7 +346,7 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   same in both is one row, but one that either side changed since stays behind, as if its number was taken. The same goes
   for a checkpoint of before a merge, once it is restored.
 - **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
-  id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
+  id of a row that stays behind, a warning says so. `--ref activity.product_id=products` tells `merge` what it is.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
   `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
 - **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
@@ -373,7 +373,7 @@ rows that only the base has are gone from it afterwards, and so are its versions
 shows the tables that differ first, what is lost, and asks:
 
 ```text
-Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
+Data: 5 tables differ · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
 This REPLACES shop_development with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 
@@ -443,10 +443,10 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 ● shop_development                        412 MB  base · main · ~/code/shop
 ├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago
 └─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago
-   ├─ ● shop_dev_feature_payments         428 MB  feature/payments · ~/code/shop-payments  ✓ in sync
+   ├─ ● shop_dev_feature_new_prices       428 MB  feature/new-prices · ~/code/shop-new-prices  ✓ in sync
    │  ├─ ◆ before_migration               428 MB  checkpoint · 14m ago
-   │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix              ▲ 1 not on main  ← here
-   └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago            orphan
+   │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix                  ▲ 1 not on main  ← here
+   └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago                orphan
 ```
 
 `tree` uses the same migration verdicts as the desktop app. A fork whose source was
@@ -509,8 +509,8 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
   have, works while Postgres is down, and never makes a switch fail.
 - With git 2.54 or newer it goes into the git config of your clone and runs beside other hooks, such as Husky's.
   An older git has one file for it: `hook install` adds that when there is none, and otherwise prints the line to add to yours.
-- The hook also works in Git apps that don't have your shell's `PATH`: it remembers which Node it was installed with. When you
-  removed that one, run `hook install` again.
+- The hook also works in Git apps that don't have your shell's `PATH`: it remembers where the program is, or for
+  [the version for Node](#the-version-for-node) which Node it was installed with. When you removed that one, run `hook install` again.
 - **A running app has to start again** after a switch. Many apps read the env file again and still keep their connections
   to the old database. `run` stops the app and starts it again; without `run`, do that yourself.
 - Without the hook, `run` still starts a command on the right database, and `check` and `status` name the
@@ -530,12 +530,16 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. [The script](install.sh) downloads one file,
-verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
+Needs macOS 13 or newer, or Linux, with git. [The script](install.sh) downloads the program for your system (34 to 46 MB),
+verifies its sha256, puts it at `~/.local/share/branchkit/branchkit` and links
 `~/.local/bin/branchkit` to it. It also installs the agent skill and adds `~/.local/bin` to
 `PATH`; with `| sh -s -- --cli-only` it leaves those two steps to you. It never uses sudo, and
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
+
+[Bun](https://bun.com), which runs Branchkit, and Postgres' `pg_dump` and `pg_restore` are inside the program, so you need no
+Node and no client tools. Alpine Linux and other systems without glibc have no program. There the script installs
+[the version for Node](#the-version-for-node).
 
 To read exactly what you run, download it first:
 
@@ -553,30 +557,31 @@ any account, can check that the installed file was built on GitHub from this rep
 changed since:
 
 ```bash
-gh attestation verify ~/.local/share/branchkit/branchkit.cjs --repo jvandenaardweg/branchkit
+gh attestation verify ~/.local/share/branchkit/branchkit --repo jvandenaardweg/branchkit
 ```
 
 It proves where the file came from, not that the code in it is safe.
 
-To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
+The licenses of what is in the program are beside it, in `LICENSES.txt`.
+
+To install what is in a checkout instead: `node apps/cli/scripts/one-file.mjs` and
+`pnpm --filter=@branchkit/cli bundle`, then
 `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
-
-The command runs on the Node that is active in the current folder. Where a project uses one
-older than 20, it says so and stops: use a newer one for that command, e.g.
-`nvm exec 22 branchkit new`.
-
-The installed file names its version's source at its start and has the licenses of the packages in
-it at its end.
 
 ### pg_dump and pg_restore
 
-Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`
-on your machine, also when Postgres itself runs in Docker. The server's own major version always
-works. Older tools never do, and those from 17 on can't restore into a server before 17. Several
-versions can be installed side by side; Branchkit picks the right one.
+Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`,
+also when Postgres itself runs in Docker. `new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed
+since the snapshot. Without the tools those two still work, with a warning that the data can be older.
 
-`new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
-snapshot. Without the tools they still work, with a warning that the data can be older.
+The program has its own, which work with Postgres 13 to 19. It writes them to `~/.cache/branchkit/own-tools` when it first
+needs them, or to a temporary folder where a sandbox keeps that one closed. It uses the tools on your computer in two cases: for a newer Postgres, and for
+a connection that can have to be encrypted, which its own can't do. That is when the connection string or `$PGSSLMODE` asks
+for it, or when neither says anything and the server is on another machine: add `sslmode=disable` to the connection string
+when plain text is fine there. The version for Node always uses the tools on your computer.
+
+They have to be of the server's major version or a newer one. Several versions can be installed side by side;
+Branchkit picks the right one.
 
 - **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
 - **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
@@ -588,7 +593,19 @@ snapshot. Without the tools they still work, with a warning that the data can be
   ```
 
 - **Anywhere else**: name the folder with the tools in `init`, or set `BRANCHKIT_PG_DIR` to a
-  folder that holds them as `16/bin/pg_dump`.
+  folder that holds them as `16/bin/pg_dump`. Such a folder goes before the program's own tools.
+
+### The version for Node
+
+The same Branchkit as one JavaScript file, `~/.local/share/branchkit/branchkit.cjs`. It is what 0.2.0 and older were, and what
+systems without a program get. It needs Node 22 or newer, and [`pg_dump` and `pg_restore`](#pg_dump-and-pg_restore).
+
+`branchkit update` puts the program in its place where there is one. From 0.2.0 or older that takes two updates: the first
+one brings the newest version for Node, the second one the program. Running the install script again does it at once.
+
+It runs on the Node that is active in the current folder. Where a project uses one
+older than 20, it says so and stops: use a newer one for that command, e.g.
+`nvm exec 22 branchkit new`. The licenses of the packages in the file are at its end.
 
 ### Updating
 
@@ -599,7 +616,7 @@ view, `v` does the same when there is a newer one: it shows the changes and alwa
 `branchkit changelog` shows again what the last update brought, and `branchkit changelog 0.1.1` everything since 0.1.1.
 
 The download has to match its checksum and start once before it replaces the installed
-file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
+file, in one step; the old one stays beside it as `branchkit.previous` (`branchkit.previous.cjs` for Node). The agent skill
 is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
 left to whatever did.
 
@@ -634,9 +651,11 @@ the installer put in your shell's startup file.
 ### Releasing
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
-attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum, its notes and the changelog). The bundle script writes the version and checksum into
-`install.sh`. `https://branchkit.dev/install.sh` redirects to the
+attaches seven files to that GitHub Release: a program for each of the four systems (`branchkit-<system>.tar.gz`), `branchkit.cjs`,
+`install.sh` and `latest.json` (the version, the checksums, its notes and the changelog). `branchkit.cjs` has to stay:
+`branchkit update` in 0.2.0 and older knows no other file. The bundle script writes the version and checksums into
+`install.sh`. `build-cli.yml` builds it all, and does that for every change to the CLI, with the tests on each system.
+The programs for the Mac are not signed by Apple, which only matters for a file that a browser downloads. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
@@ -768,9 +787,9 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
   names a branch database is passed over.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
-- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init`, those inside the program, and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
-  matching the server's major. Snapshot builds, refreshes, backups and promotes need them.
+  of the server's major, or else the next newer one. Snapshot builds, refreshes, backups and promotes need them.
 
 ## Run it
 
@@ -779,6 +798,18 @@ pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>
 pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + real git worktrees
 pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
 ```
+
+### Build the program
+
+```bash
+node apps/cli/scripts/one-file.mjs       # apps/cli/out/<system>/branchkit, for this computer
+BRANCHKIT_BIN="$PWD/apps/cli/out/darwin-arm64/branchkit" BRANCHKIT_TEST_PG=16 \
+  pnpm --filter=@branchkit/cli exec vitest run integration     # the tests on a real Postgres, with that program
+```
+
+The first build also makes `pg_dump` and `pg_restore`, from PostgreSQL's source ([pg-tools.sh](scripts/pg-tools.sh)): that takes
+half a minute and needs Xcode's command line tools on a Mac, or Docker for Linux. `bundle` adds every program that is in `out/`
+to `dist/`.
 
 ## Known limits
 
@@ -795,9 +826,8 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
-- **The server's client tools must be installed.** Newer tools can't restore into an older
-  server (pg_restore 17+ writes `SET transaction_timeout`, which Postgres 16 rejects), so
-  without tools of the server's major the commands that dump refuse up front with the fix.
+- **An encrypted connection, a Postgres after 19 and [the version for Node](#the-version-for-node) need client tools** on
+  the computer, of the server's major version or a newer one. Without them the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
 - **`check` sees open connections only**, so a quick migration command can slip past it;
   start those with `run`. On macOS it needs `lsof`. It can't trace unix sockets or apps

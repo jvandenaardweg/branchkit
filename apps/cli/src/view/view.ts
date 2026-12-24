@@ -71,7 +71,11 @@ export interface Updates {
   latest(): Promise<Release>;
 }
 
-const UPDATES: Updates = { available: availableUpdate, install: installRelease, latest: fetchLatest };
+const UPDATES: Updates = {
+  available: () => availableUpdate(),
+  install: async (release) => (await installRelease(release)).notes,
+  latest: () => fetchLatest(),
+};
 
 /** The interactive loop over an open context; returns when the user quits, with the actions still running. Exported for tests. */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {

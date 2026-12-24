@@ -15,6 +15,7 @@ import { buildContext, type CliContext } from "../context";
 import { clear, key, type } from "../testing/guided";
 import { programsIn } from "../testing/on-path";
 import { interrupted, useProject } from "../testing/project";
+import { cliFile, startReleases } from "../testing/releases";
 import { systemPgMajor } from "../testing/system-pg";
 import { early, press, type Pressed } from "../testing/view-keys";
 
@@ -23,6 +24,8 @@ vi.mock("node:fs", async (original) => {
   const { withoutInstalls } = await import("../testing/on-path");
   return withoutInstalls(await original(), () => !machine.hasTools);
 });
+
+vi.mock("../version", () => ({ VERSION: "0.3.1" }));
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
@@ -405,13 +408,13 @@ suite("the interactive view against a real Postgres", () => {
   }, 60_000);
 
   describe("when the tools that copy a database are missing", () => {
-    const issue = { install: null, installed: [12], message: "client tools missing", serverMajor: 18 } as const;
+    const issue = { found: "only 12 found", install: null, message: "client tools missing", serverMajor: 18 };
 
     it("says so at once, and refuses only what needs them", async () => {
       const { frames, last } = await view(project.feature, [at("shop "), ...key("b"), at("feature"), ...key("p", "i")], {
-        change: (context) => ({ ...context, toolsIssue: () => ({ ...issue, installed: [12] }) }),
+        change: (context) => ({ ...context, toolsIssue: () => issue }),
       });
-      const refusal = /Postgres 18 client tools missing \(only 12 installed\)/;
+      const refusal = /Postgres 18 client tools missing \(only 12 found\)/;
       expect(frames[0]).toMatch(refusal);
       expect(frames.filter((frame) => refusal.test(frame)).length).toBeGreaterThan(1);
       expect(last).toContain("pinned shop_dev_feature");
@@ -422,7 +425,7 @@ suite("the interactive view against a real Postgres", () => {
       const ran = join(project.tmp, "ran");
       const install = `echo x >> ${ran}; sleep 0.3`;
       const { frames, last } = await view(project.feature, [...key("i", "n", "i", "y"), ...early(key("i"))], {
-        change: (context) => ({ ...context, toolsIssue: () => ({ ...issue, install, installed: [12] }) }),
+        change: (context) => ({ ...context, toolsIssue: () => ({ ...issue, install }) }),
       });
       expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
       expect(frames.some((frame) => frame.includes("already installing"))).toBe(true);
@@ -441,7 +444,7 @@ suite("the interactive view against a real Postgres", () => {
         };
         const { frames, last } = await view(project.feature, [goMissing, at("shop "), ...key("b")]);
         expect(frames[0]).not.toContain("client tools missing");
-        expect(last).toContain(`Postgres ${major} client tools missing (only 12 installed)`);
+        expect(last).toContain(`Postgres ${major} client tools missing (only 12 found)`);
         expect((await dbNames()).filter((name) => name.startsWith("shop_bak_"))).toEqual([]);
       } finally {
         await app.end();
@@ -449,8 +452,25 @@ suite("the interactive view against a real Postgres", () => {
     }, 60_000);
   });
 
+  it("finds an update where branchkit update does, and installs it", async () => {
+    const releases = await startReleases("0.3.1");
+    try {
+      releases.publish("0.4.0", "## 0.4.0\n### Features\n* one new thing");
+      const { frames, last } = await view(project.feature, [
+        (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("update to 0.4.0")),
+        ...key("v", "y"),
+        (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("updated to 0.4.0")),
+      ]);
+      expect(frames.some((frame) => frame.includes("- one new thing"))).toBe(true);
+      expect(last).toContain("updated to 0.4.0 — quit and start branchkit again to use it");
+      expect(readFileSync(releases.installed, "utf8")).toBe(cliFile("0.4.0"));
+    } finally {
+      await releases.close();
+    }
+  }, 60_000);
+
   it("looks up an update without holding anything up, and says why it can't be had", async () => {
-    const release = { changelog: "", sha256: "", version: "9.0.0" };
+    const release = { changelog: "", programs: {}, sha256: "", version: "9.0.0" };
     const offline = () => Promise.reject(new Error("could not reach github.com"));
     const failed = await view(
       project.feature,

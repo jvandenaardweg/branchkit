@@ -45,7 +45,8 @@ export function buildIssue(message: string, postgres: number | null): Issue {
   const title = cut(message.split("\n", 1)[0].trim(), 72);
   const versions = [
     `- Branchkit ${VERSION}`,
-    `- Node ${process.versions.node}`,
+    // The one-file builds run on Bun, which says to be a Node too.
+    process.versions.bun ? `- Bun ${process.versions.bun}` : `- Node ${process.versions.node}`,
     `- ${type()} ${release()}`,
     ...(postgres === null ? [] : [`- Postgres ${postgres}`]),
   ].join("\n");

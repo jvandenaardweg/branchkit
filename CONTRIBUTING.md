@@ -47,7 +47,7 @@ disagree on a database name or a migration verdict. The two never import each ot
 - Node ≥ 24 (`nvm use` reads `.nvmrc`)
 - pnpm
 - A local PostgreSQL server
-- Docker, for the integration tests that start a real Postgres
+- Docker, for the integration tests that start a real Postgres, and to build the CLI for Linux
 
 ## Develop
 
@@ -79,6 +79,7 @@ pnpm --filter=@branchkit/desktop exec vitest run src/main/actions.test.ts
 
 ## Build the CLI
 
+`node apps/cli/scripts/one-file.mjs` makes the program for your computer, and
 `pnpm --filter=@branchkit/cli bundle` writes `apps/cli/dist`, laid out like a release. To
 install from it, see the [CLI README](apps/cli/README.md#install).
 

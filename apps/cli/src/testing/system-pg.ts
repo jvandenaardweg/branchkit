@@ -3,9 +3,14 @@ import { execFileSync } from "node:child_process";
 import { hasDocker } from "@branchkit/core/testing/postgres-container";
 
 import { parsePgMajor } from "../pg-tools";
+import { PROGRAM, SERVER_MAJOR, bringToolsOfProgram } from "./one-file";
 
-/** The major version of this machine's Postgres tools; null without them or without Docker, which the integration tests need. */
+/** The version of the server for the integration tests: that of this machine's Postgres tools, or null without them or without Docker. */
 export function systemPgMajor(): number | null {
+  if (PROGRAM !== null) {
+    bringToolsOfProgram();
+    return SERVER_MAJOR;
+  }
   if (!hasDocker()) {
     return null;
   }

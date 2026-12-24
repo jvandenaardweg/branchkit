@@ -11,6 +11,7 @@ import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl } from "../../context";
 import { plural, tilde } from "../../output/text";
+import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
 import { injectionProblem } from "../../settings";
 import { isEnter, type Terminal } from "../../terminal";
@@ -181,13 +182,18 @@ async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
 
 /** Which pg_dump/pg_restore: the ones found, or a folder of the user's. False when the user backed out. */
 async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
-  const serverMajor = setup.draft.base?.server?.major ?? null;
-  const found = installedToolMajors();
+  const anywhere = setup.toolsFrom();
+  const { serverMajor } = anywhere;
+  const found = installedToolMajors(anywhere);
   const picked = await screen.choose<"folder" | "found">(
     "Which pg_dump and pg_restore?",
-    serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's.`],
+    serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's, or a newer one.`],
     [
-      { label: "The ones on this machine", note: found.length > 0 ? `version ${found.join(", ")}` : "none found", value: "found" },
+      {
+        label: hasOwnTools(anywhere.url) ? "The ones inside Branchkit" : "The ones on this machine",
+        note: found.length > 0 ? `version ${found.join(", ")}` : "none found",
+        value: "found",
+      },
       { label: "Tools from another folder", note: setup.draft.pgBinDir, value: "folder" },
     ],
     setup.draft.pgBinDir ? 1 : 0
@@ -198,9 +204,7 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
   }
   const dir =
     picked &&
-    (await screen.input("Folder with pg_dump and pg_restore", setup.draft.pgBinDir ?? "", (value) =>
-      toolsFolderProblem(value, serverMajor)
-    ));
+    (await screen.input("Folder with pg_dump and pg_restore", setup.draft.pgBinDir ?? "", (value) => toolsFolderProblem(value, setup)));
   if (dir) {
     setup.draft.pgBinDir = toolsFolder(dir);
   }
@@ -230,7 +234,7 @@ async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
   for (;;) {
     const { base, envFile, envKey, pgBinDir } = setup.draft;
     const steps = [pickBase, chooseEnvFile, chooseEnvKey, chooseTools, chooseRemote];
-    const found = installedToolMajors(pgBinDir);
+    const found = installedToolMajors(setup.toolsFrom(pgBinDir));
     const tools = process.env.BRANCHKIT_PG_DIR
       ? "from $BRANCHKIT_PG_DIR"
       : `${found.length > 0 ? `version ${found.join(", ")}` : "none found"}${pgBinDir ? `, with ${tilde(pgBinDir, homedir())}` : ""}`;
@@ -291,11 +295,10 @@ export async function confirmSummary(setup: Setup, terminal: Terminal, screen: S
 export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen): Promise<boolean> {
   let failed: string | null = null;
   for (let issue = setup.toolsIssue(); issue !== null; issue = setup.toolsIssue()) {
-    const { install, installed, serverMajor } = issue;
-    const found = installed.length > 0 ? `Only version ${installed.join(", ")} found` : "None found";
+    const { found, install, serverMajor } = issue;
     const picked: "folder" | "install" | "skip" | null = await screen.choose<"folder" | "install" | "skip">(
-      `Snapshots need pg_dump and pg_restore ${serverMajor}`,
-      [`${found}, the server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
+      `Snapshots need pg_dump and pg_restore ${serverMajor} or newer`,
+      [`${found[0].toUpperCase()}${found.slice(1)}. The server is ${serverMajor}.`, ...(failed === null ? [] : [failed])],
       [
         ...(install ? [{ label: "Install it now", note: install, value: "install" as const }] : []),
         { label: "Use tools from another folder", value: "folder" },
@@ -314,7 +317,7 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
         terminal.enter();
       }
     } else if (picked === "folder") {
-      const dir = await screen.input("Folder with pg_dump and pg_restore", "", (value) => toolsFolderProblem(value, serverMajor));
+      const dir = await screen.input("Folder with pg_dump and pg_restore", "", (value) => toolsFolderProblem(value, setup));
       if (dir !== null) {
         setup.draft.pgBinDir = toolsFolder(dir);
         setup.save();
@@ -330,11 +333,11 @@ export async function fixTools(setup: Setup, terminal: Terminal, screen: Screen)
 const toolsFolder = (dir: string): string | undefined =>
   [...toolDirsByMajor([resolve(dir), join(resolve(dir), "bin")], majorOfTool).values()].at(0);
 
-function toolsFolderProblem(dir: string, serverMajor: number | null): string | null {
+function toolsFolderProblem(dir: string, setup: Setup): string | null {
   const found = toolsFolder(dir);
   if (found === undefined) {
     return "There is no working pg_dump and pg_restore in that folder.";
   }
-  const issue = localToolsIssue(serverMajor, found);
-  return issue === null ? null : `Those are version ${majorOfTool(join(found, "pg_dump"))}, and the server is ${serverMajor}.`;
+  const issue = localToolsIssue(setup.toolsFrom(found));
+  return issue && `Those are version ${majorOfTool(join(found, "pg_dump"))}, and the server is ${issue.serverMajor}.`;
 }

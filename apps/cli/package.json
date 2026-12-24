@@ -14,7 +14,7 @@
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",
-    "clean": "rm -rf .turbo node_modules coverage dist"
+    "clean": "rm -rf .turbo node_modules coverage dist out"
   },
   "dependencies": {
     "@branchkit/core": "workspace:*",

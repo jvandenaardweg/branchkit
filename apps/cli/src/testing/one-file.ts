@@ -1,0 +1,44 @@
+/**
+ * The integration tests against a one-file build instead of this source: BRANCHKIT_BIN is the program that
+ * scripts/one-file.mjs made, and BRANCHKIT_TEST_PG the version of the server, 18 without one.
+ */
+import { spawn } from "node:child_process";
+import { basename, dirname, join, resolve } from "node:path";
+
+import type { Io } from "../io";
+import { setOwnTools } from "../own-tools";
+
+export const PROGRAM = process.env.BRANCHKIT_BIN ? resolve(process.env.BRANCHKIT_BIN) : null;
+
+/** The system it is for: a Mac with Rosetta runs the one for Intel too. */
+export const PROGRAM_SYSTEM = PROGRAM === null ? null : basename(dirname(PROGRAM));
+
+/** The version of the server to test it on. */
+export const SERVER_MAJOR = Number(process.env.BRANCHKIT_TEST_PG || 18);
+
+/** Give what still runs from this source the program's tools: only calls with --json go to the program. */
+export function bringToolsOfProgram(): void {
+  const tools = join(import.meta.dirname, "..", "..", "out", "pg-tools", `${process.platform}-${process.arch}`);
+  setOwnTools({ id: "test", pg_dump: join(tools, "pg_dump"), pg_restore: join(tools, "pg_restore") });
+}
+
+/** One call of the program, with this process's environment and folder. */
+export function runProgram(program: string, argv: string[], io: Pick<Io, "err" | "out">): Promise<number> {
+  return new Promise((done, fail) => {
+    // Or it could say that there is a newer Branchkit.
+    const env = { BRANCHKIT_NO_UPDATE_CHECK: "1", ...process.env };
+    const child = spawn(program, argv, { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
+    const text = { err: "", out: "" };
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
+    child.on("error", fail);
+    child.on("close", (code) => {
+      for (const to of ["out", "err"] as const) {
+        for (const line of text[to].split("\n").slice(0, -1)) {
+          io[to](line);
+        }
+      }
+      done(code ?? -1);
+    });
+  });
+}

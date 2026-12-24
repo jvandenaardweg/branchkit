@@ -95,11 +95,6 @@ export function busyLines(activities: Activity[], now: number): string[] {
 export function failureText(error: unknown, activity: Activity = startActivity("", 0)): string {
   const message = messageOf(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
-  // pg_restore 17+ writes `SET transaction_timeout`, which older servers reject: only
-  // client tools of the server's own major (or one matching it more closely) avoid it.
-  const hint = /transaction_timeout/.test(activity.toolError ?? "")
-    ? " (pg tools newer than the server: install client tools of its major, e.g. Homebrew postgresql@<major>)"
-    : "";
   const recovery = activity.failure === null ? "" : ` — ${activity.failure}`;
-  return `error: ${message}${reason}${hint}${recovery}`;
+  return `error: ${message}${reason}${recovery}`;
 }

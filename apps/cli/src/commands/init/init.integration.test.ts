@@ -13,8 +13,10 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setOwnTools } from "../../own-tools";
 import { majorOfTool, toolDirsByMajor, versionedBinDirs } from "../../pg-tools";
 import { defaultIo, runCli } from "../../program";
+import { fakeTools } from "../../testing/fake-tools";
 import { type FakeTty, fakeTty } from "../../testing/fake-tty";
 import { clear, guided, key, type } from "../../testing/guided";
 import { programsIn } from "../../testing/on-path";
@@ -285,8 +287,8 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       });
 
       const drawn = frames.join("");
-      expect(drawn).toContain(`Snapshots need pg_dump and pg_restore ${major}`);
-      expect(drawn).toContain(`None found, the server is ${major}.`);
+      expect(drawn).toContain(`Snapshots need pg_dump and pg_restore ${major} or newer`);
+      expect(drawn).toContain(`None found. The server is ${major}.`);
       expect(drawn).toContain(`brew install postgresql@${major} exited with code 1`);
       expect(saved).toBe(true);
       expect(out.join("\n")).toContain("Built the first snapshot, shop_snapshot");
@@ -314,7 +316,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       );
 
       const drawn = frames.join("");
-      expect(drawn).toContain(`Only version 12 found, the server is ${major}.`);
+      expect(drawn).toContain(`Only 12 found. The server is ${major}.`);
       // Without Homebrew there is nothing that could install them.
       expect(drawn).not.toContain("Install it now");
       expect(drawn).toContain("There is no working pg_dump and pg_restore in that folder.");
@@ -341,6 +343,22 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       expect(await dbNames()).not.toContain("shop_snapshot");
     });
 
+    it("names the ones inside Branchkit in the menu, where it has them", async () => {
+      const inside = fakeTools(join(tmp, "inside"), 98);
+      setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
+      vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
+      try {
+        const { frames } = await guided(key("e", "down", "down", "down", "return", "escape", "escape", "q"), {
+          url: uriFor("shop"),
+          worktree: feature,
+        });
+        expect(frames.join("")).toMatch(/The ones inside Branchkit +version 98/);
+        expect(frames.join("")).not.toContain("The ones on this machine");
+      } finally {
+        setOwnTools(null);
+      }
+    });
+
     it("changes which ones are used from the menu, and back", async () => {
       onlyToolsIn(programsIn(join(tmp, "old"), versionTool(12)));
       const tools = realTools();
@@ -359,7 +377,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const menus = first.frames.filter((frame) => frame.includes("What do you want to change?"));
       expect(menus[0]).toMatch(/pg tools +version 12\r?\n/);
       expect(menus.at(-1)).toMatch(new RegExp(`pg tools +version 12, ${major}, with `));
-      expect(first.frames.join("")).toContain(`Snapshots need version ${major}, the server's.`);
+      expect(first.frames.join("")).toContain(`Snapshots need version ${major}, the server's, or a newer one.`);
       expect(settings()).toMatchObject({ pgBinDir: tools });
 
       // It starts on the one in use.

@@ -82,6 +82,15 @@ function streamStderr(onEvent: OnEvent, chunk: Buffer): void {
   }
 }
 
+/**
+ * Whether a pg_restore that exited with 1 refused nothing but its own `SET transaction_timeout = 0`. Versions from 17 on
+ * send that, servers before 17 don't know it, and the copy is complete without it. Both lines are recognised by what is the
+ * same in every language: the statement, and the number of errors that the last line ends with.
+ */
+function onlyTimeoutRefused(stderr: string): boolean {
+  return /: SET transaction_timeout = 0;$/m.test(stderr) && /^pg_restore: .*\D1$/.test(stderr.trimEnd().replace(/^.*\n/s, ""));
+}
+
 /** Human-readable byte count (1 decimal, binary-ish 1000 steps to match pg_size_pretty's ballpark). */
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) {
@@ -224,7 +233,11 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         dump.stdout.on("error", fail);
         restore.stdin.on("error", fail);
         dump.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
-        restore.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
+        let restoreErrors = "";
+        restore.stderr.on("data", (chunk: Buffer) => {
+          restoreErrors += chunk.toString();
+          streamStderr(onEvent, chunk);
+        });
 
         // Byte-based progress: this process owns the dump→restore pipe, so bytes
         // through it against the source's pg_database_size give a fair estimate.
@@ -245,7 +258,8 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         // input, whichever of the two ends first: it takes a 0 of both.
         const running = new Set<PgTool>(["pg_dump", "pg_restore"]);
         const ended = (tool: PgTool, other: ChildProcess) => (code: number | null) => {
-          if (code !== 0) {
+          const isComplete = code === 0 || (tool === "pg_restore" && code === 1 && onlyTimeoutRefused(restoreErrors));
+          if (!isComplete) {
             other.kill();
             fail(new Error(`${tool} exited with code ${code}`));
             return;

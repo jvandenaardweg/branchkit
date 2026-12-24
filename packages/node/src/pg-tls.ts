@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import type { ConnectionOptions } from "node:tls";
 
 import { RefusalError } from "@branchkit/core/errors";
+import { Client } from "pg";
 
 const UNENCRYPTED = ["disable", "allow", "prefer"];
 const MODES = [...UNENCRYPTED, "require", "verify-ca", "verify-full"];
@@ -85,6 +86,10 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
   }
   if (rootCert !== null && rootCert !== "system") {
     options.ca = read("sslrootcert", rootCert);
+    // For an empty file the driver would trust every usual CA instead.
+    if (!options.ca.includes("CERTIFICATE-----")) {
+      throw new RefusalError(`${resolve(rootCert)}, the sslrootcert to trust, has no certificate in it`);
+    }
   }
   if (mode !== "verify-full") {
     if (rootCert === null) {
@@ -95,6 +100,17 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
     }
   }
   return options;
+}
+
+/** Whether a connection has to be encrypted; null when neither the string nor $PGSSLMODE says anything about it. */
+export function asksForTls(connectionString: string): boolean | null {
+  const options = tlsOptions(connectionString);
+  const mode = process.env.PGSSLMODE;
+  if (options === undefined && !mode) {
+    return null;
+  }
+  // The driver takes `prefer` in $PGSSLMODE for more than it is.
+  return Boolean(options ?? (mode !== "prefer" && new Client({}).ssl));
 }
 
 /** The same for pg_dump and pg_restore, which get the host and port on their command line. */

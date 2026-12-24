@@ -50,14 +50,7 @@ jobs:
       - name: Type-check
         run: pnpm turbo run type-check --cache-dir=.turbo
 
-      - name: Bundle the CLI and install it
-        env:
-          BRANCHKIT_INSTALL_URL: file://${{ github.workspace }}/apps/cli/dist
-        run: |
-          pnpm --filter=@branchkit/cli bundle
-          HOME="$RUNNER_TEMP/home" sh apps/cli/dist/latest/download/install.sh
-
-      # The lowest version install.sh accepts. The bundle script starts the CLI it built.
+      # The lowest version install.sh accepts. The bundle script starts the CLI it built, and build-cli.yml installs it.
       - uses: actions/setup-node@v7
         with:
           node-version: 22

@@ -207,7 +207,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
     before the last update, or null when that is not known: `changes` then has the installed version only.
   - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-    `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+    `own`, `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.
@@ -239,7 +239,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
 - **The first `new` in a project is slow**: it builds the clone template with
-  `pg_dump | pg_restore`, which must be the same major version as the server. Later ones
+  `pg_dump | pg_restore`, of the server's major version or a newer one. Later ones
   copy only what changed.
 - **A new or reset database has the base's schema and rows as of that moment.** `new` and
   `reset` first copy what changed in the base into the clone template. "full copy: …"

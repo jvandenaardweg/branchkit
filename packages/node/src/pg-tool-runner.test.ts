@@ -201,6 +201,60 @@ describe("createPgToolRunnerAt", () => {
     await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
   });
 
+  // What pg_restore 18 printed about a Postgres 16 server.
+  const timeoutRefused = [
+    'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"',
+    "Command was: SET transaction_timeout = 0;",
+  ];
+  it.each([
+    ["in English", [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 1"]],
+    [
+      "in German",
+      [
+        "pg_restore: Fehler: could not execute query: FEHLER:  unbekannter Konfigurationsparameter »transaction_timeout«",
+        "Die Anweisung war: SET transaction_timeout = 0;",
+        "pg_restore: Warnung: bei Wiederherstellung ignorierte Fehler: 1",
+      ],
+    ],
+  ])("takes the copy when a server before 17 refused nothing but transaction_timeout, %s", async (_language, lines) => {
+    writeFileSync(join(root, "said"), `${lines.join("\n")}\n`);
+    // In two pieces, as a pipe can deliver it.
+    bundleMajor(18, { restore: `cat > $0.in; head -c 130 ${root}/said >&2; sleep 0.1; tail -c +131 ${root}/said >&2; exit 1` });
+    await copy({ serverMajor: 16 });
+    expect(written("pg_restore.in", 18)).toBe("data\n");
+  });
+
+  it.each([
+    [
+      "another statement failed too",
+      1,
+      [
+        ...timeoutRefused,
+        'pg_restore: error: could not execute query: ERROR:  type "public.vector" does not exist',
+        "Command was: CREATE TABLE public.item (embedding public.vector);",
+        "pg_restore: warning: errors ignored on restore: 2",
+      ],
+    ],
+    ["eleven did", 1, [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 11"]],
+    ["it stopped halfway", 1, [...timeoutRefused, "pg_restore: error: could not read from input file: end of file"]],
+    [
+      "the one error was another",
+      1,
+      ['pg_restore: error: COPY failed for table "t": ERROR:  x', "pg_restore: warning: errors ignored on restore: 1"],
+    ],
+    ["it exited with another code", 2, [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 1"]],
+  ])("rejects when transaction_timeout was refused but %s", async (_why, code, lines) => {
+    writeFileSync(join(root, "said"), `${lines.join("\n")}\n`);
+    bundleMajor(18, { restore: `cat > /dev/null; cat ${root}/said >&2; exit ${code}` });
+    await expect(copy({ serverMajor: 16 })).rejects.toThrow(`pg_restore exited with code ${code}`);
+  });
+
+  it("rejects when pg_dump fails after a restore that was fine but for transaction_timeout", async () => {
+    writeFileSync(join(root, "said"), `${timeoutRefused.join("\n")}\npg_restore: warning: errors ignored on restore: 1\n`);
+    bundleMajor(18, { dump: "exec >&-; sleep 0.3; exit 1", restore: `cat > /dev/null; cat ${root}/said >&2; exit 1` });
+    await expect(copy({ serverMajor: 16 })).rejects.toThrow("pg_dump exited with code 1");
+  });
+
   it("stops the one that still runs when the other fails", async () => {
     // Not before the other one can be told to stop.
     const failing = 'until [ -e "$(dirname "$0")/pg_dump.started" ]; do sleep 0.01; done; exit 2';

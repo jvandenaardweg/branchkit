@@ -5,8 +5,10 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { setOwnTools } from "../own-tools";
 import { runCli } from "../program";
 import { injectionFor, writeSettings } from "../settings";
+import { fakeTools } from "../testing/fake-tools";
 import { type Config, configLines } from "./config";
 
 const config: Config = {
@@ -68,6 +70,9 @@ describe("configLines", () => {
     expect(lines).toContain("  Migrations        none found");
     expect(lines).toContain("  pg tools          none found         found on this machine");
     expect(lines).toContain("  Remote hosts      allowed            from --allow-remote");
+    expect(configLines({ ...config, pgTools: { source: "own", value: [19] } }, false, "/Users/me")).toContain(
+      "  pg tools          19                 inside Branchkit"
+    );
     expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
     // The source that wins is named as the table names it.
     const byFlag = configLines({ ...config, base: { source: "flag", value: "shop" }, ignoredEnv: "shop_test" }, false, "/Users/me");
@@ -137,6 +142,24 @@ describe("config", () => {
     } finally {
       rmSync(file);
       vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+    }
+  });
+
+  it("says that the Postgres tools are the ones inside Branchkit, unless others were chosen", async () => {
+    const pgTools = async (url: string): Promise<unknown> =>
+      (JSON.parse((await run("config", "--json", "--url", url)).out) as Config).pgTools;
+    vi.stubEnv("XDG_CACHE_HOME", join(repo, "cache"));
+    const inside = fakeTools(join(repo, "inside"), 98);
+    setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
+    try {
+      expect(await pgTools("postgres://localhost:1/shop")).toEqual({ source: "own", value: [98] });
+      // Those can't encrypt.
+      expect(await pgTools("postgres://localhost:1/shop?sslmode=require")).toMatchObject({ source: "found" });
+      vi.stubEnv("BRANCHKIT_PG_DIR", "/opt/pg");
+      expect(await pgTools("postgres://localhost:1/shop")).toMatchObject({ source: "env" });
+    } finally {
+      setOwnTools(null);
+      vi.unstubAllEnvs();
     }
   });
 

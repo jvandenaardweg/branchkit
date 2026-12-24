@@ -282,11 +282,11 @@ export function buildProgram(io: Io): Command {
     .command("merge [name]")
     .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")
     .helpGroup("Everyday:")
-    .option("--take <side>", "who wins a conflict, base or branch: for everything, or as orders=base or orders:1=branch", collect)
+    .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")
     .option("--undo", "take the last merge into this checkout's database back")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
-    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. orders.customer=customers", collect)
+    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. products.supplier=suppliers", collect)
     .action(
       run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
         (await import("./commands/merge")).runMerge(globals, io, name, opts)

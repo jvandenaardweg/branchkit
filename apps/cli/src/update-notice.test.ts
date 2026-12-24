@@ -239,6 +239,22 @@ describe("a newer version", () => {
     expect(releases.requests).toEqual([LATEST]);
   });
 
+  it("is also there as a program for who has it as the file for Node, which is all that 0.2.0 could install", async () => {
+    releases.addProgram("");
+    running.version = "0.4.0";
+    const text =
+      "Branchkit 0.4.0 is also a program that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
+    const terminal = { color: true, interactive: true, loading: () => undefined };
+    expect((await invoke(["skill"], terminal)).err).toBe(`\n\u001B[32m${text}\u001B[39m`);
+    expect((await person("skill")).err).toBe("");
+    expect((await agent("a", "skill")).err).toBe(`\n${text}`);
+    expect((await agent("b", "skill")).err).toBe("");
+
+    later(25);
+    process.argv[1] = import.meta.filename;
+    expect((await person("skill")).err).toBe("");
+  });
+
   it("is offered by the interactive view, which looks once a day too", async () => {
     expect((await availableUpdate())?.version).toBe("0.4.0");
     expect((await availableUpdate())?.version).toBe("0.4.0");
