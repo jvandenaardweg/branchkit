@@ -256,7 +256,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.startsWith("CREATE DATABASE")) {
-      const name = text.match(/^CREATE DATABASE "([^"]+)"(?: TEMPLATE template0(?: [A-Z_]+ E'[^']+')+)?;$/)?.[1];
+      const name = text.match(/^CREATE DATABASE "([^"]+)"(?: TEMPLATE template0(?: [A-Z_]+ E'[^']+')+ ALLOW_CONNECTIONS false)?;$/)?.[1];
       if (!name) {
         throw new Error(`fake: unparseable CREATE DATABASE statement: ${text}`);
       }
@@ -347,6 +347,17 @@ export class FakePg implements PgConnector, PgToolRunner {
       }
       const name = String(values?.[0]);
       return { rows: this.dbs.has(name) ? [this.collations.get(name) ?? { actual: null, recorded: null }] : [] };
+    }
+
+    if (
+      /^(?:(?:GRANT|REVOKE) CONNECT, TEMPORARY ON|ALTER) DATABASE "[^"]+" (?:TO PUBLIC|FROM PUBLIC|ALLOW_CONNECTIONS true);$/.test(text)
+    ) {
+      return { rows: [] };
+    }
+
+    // db-grants.ts: nothing in these databases has an owner or privileges.
+    if (/^(?:SET (?:search_path|session_replication_role) = |WITH mine AS |SELECT 'DATABASE')/.test(text)) {
+      return { rows: [] };
     }
 
     // copyDbSettings: these databases have none.

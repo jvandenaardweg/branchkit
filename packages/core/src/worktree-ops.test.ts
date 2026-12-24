@@ -292,6 +292,27 @@ describe("the snapshot lock", () => {
 
 const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeRepo: "repo_aaaaaaaaaaaa", worktreeToken: "wt_aaaaaaaaaaaa" };
 
+describe("a database for a dump", () => {
+  it("lets nobody connect before it is closed to all but its owner, and opens when the dump is in", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new NoneAdapter());
+    const statements = () => pg.sqlLog.filter((sql) => /^(CREATE|ALTER|REVOKE|GRANT) .*(CONNECT|PUBLIC)/.test(sql));
+    const dumpRestore = async (from: string, to: string) => {
+      expect(statements()).toEqual([
+        expect.stringMatching(/^CREATE DATABASE "app_snap_next" .* ALLOW_CONNECTIONS false;$/),
+        'REVOKE CONNECT, TEMPORARY ON DATABASE "app_snap_next" FROM PUBLIC;',
+        'ALTER DATABASE "app_snap_next" ALLOW_CONNECTIONS true;',
+      ]);
+      await pg.dumpRestore(from, to);
+    };
+
+    await refreshSnapshot({ ...ctx, tools: { dumpRestore } });
+
+    expect(statements().slice(3)).toEqual(['GRANT CONNECT, TEMPORARY ON DATABASE "app_snap_next" TO PUBLIC;']);
+  });
+});
+
 describe("ensureWorktreeDb link", () => {
   const OTHER = { ...LINK, worktreeBranch: "fe/at", worktreePath: "/w/other", worktreeToken: "wt_bbbbbbbbbbbb" };
 
@@ -1503,7 +1524,7 @@ describe("promoteWorktreeDb — success", () => {
     };
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/pending migration/);
-    expect(pg.sqlLog.join("\n")).not.toMatch(/ALTER DATABASE|pg_stat_activity WHERE datname = 'app_dev'/);
+    expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = 'app_dev'/);
     // The copies would otherwise stay behind, as large as base.
     expect([...pg.dbs]).toEqual(["app_dev", "app_snap", "app_dev_wt_x"]);
   });
@@ -1565,7 +1586,9 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.dbs).toContain(backup);
     expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_snap_next" }]);
     // Base's clients are disconnected only once nothing is left to copy.
-    expect(pg.sqlLog.filter((sql) => /^(ALTER|CREATE DATABASE .* TEMPLATE ")|datname = 'app_dev'/.test(sql))).toEqual([
+    expect(
+      pg.sqlLog.filter((sql) => /^(ALTER DATABASE \S+ (?!ALLOW_)|CREATE DATABASE .* TEMPLATE ")|datname = 'app_dev'/.test(sql))
+    ).toEqual([
       'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next" STRATEGY FILE_COPY;',
       expect.stringContaining("pg_terminate_backend"),
       `ALTER DATABASE "app_dev" RENAME TO "${backup}";`,

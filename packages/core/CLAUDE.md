@@ -41,6 +41,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.
+- `db-grants.ts` — what a promote keeps of the base it replaces: owners and privileges, also those of the database itself.
+  What the branch was granted beyond what it began with stays. What the role may not set becomes one warning. `cloneViaDump` uses it too.
 - `db-settings.ts` — `copyDbSettings`, what `ALTER DATABASE … SET` put on a database. Neither TEMPLATE nor a dump copies
   it, so whatever makes a branch, checkpoint, backup or new base in `worktree-ops.ts` calls it too.
 - `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:

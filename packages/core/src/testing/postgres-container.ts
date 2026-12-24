@@ -29,15 +29,22 @@ export function hasDocker(): boolean {
   }
 }
 
-/** What worktree-ops needs of the server in `container`. */
-export function serverIn(container: StartedPostgreSqlContainer): {
+/** What worktree-ops needs of the server in `container`, as its superuser or as `role`, which is none. */
+export function serverIn(
+  container: StartedPostgreSqlContainer,
+  role?: { name: string; password: string }
+): {
   connector: PgConnector;
   tools: PgToolRunner;
   uriFor(db: string): string;
 } {
+  const user = role?.name ?? container.getUsername();
+  const pass = role?.password ?? container.getPassword();
   const uriFor = (db: string): string => {
     const url = new URL(container.getConnectionUri());
     url.pathname = `/${db}`;
+    url.username = user;
+    url.password = pass;
     return url.toString();
   };
   return {
@@ -58,9 +65,7 @@ export function serverIn(container: StartedPostgreSqlContainer): {
     tools: {
       async dumpRestore(fromDb, toDb, onEvent) {
         onEvent({ data: `pg_dump ${fromDb} | pg_restore ${toDb}`, type: "log" });
-        const user = container.getUsername();
-        const pass = container.getPassword();
-        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc --no-owner --no-privileges -d ${fromDb}`;
+        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc -d ${fromDb}`;
         const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
         const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
         if (result.exitCode !== 0) {

@@ -395,6 +395,10 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
   before that changes nothing. What they write while the copy is made is in the backup only. Once the
   base is being replaced, `ctrl+c` first waits for the snapshot to match it; pressing it again quits
   at once.
+- What is in both keeps the owner and the permissions (`GRANT`) it has in the base, and what this branch granted since it was
+  made is added. So does the database itself. What only a superuser can set is named in a warning, and the promote goes on.
+  A `REVOKE` or a change of owner that you made in the branch does not come along: run it again on the base afterwards.
+  Foreign servers, languages and large objects belong to the role that promotes, without the permissions they had.
 - This worktree keeps its database, and the snapshot is replaced too, so the next `new` starts from the
   new base. Other branch databases stay as they are.
 - The `Data` line names the tables whose rows were not counted, and every column that only the base

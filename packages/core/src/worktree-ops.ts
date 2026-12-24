@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
+import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
   type DbKind,
   type DbMeta,
@@ -304,17 +305,25 @@ async function createDatabaseLike(connector: PgConnector, sourceDb: string, dbNa
       ICU_RULES: db.daticurules,
     };
     const given = Object.entries(options).flatMap(([name, value]) => (value ? [` ${name} ${quoteLiteral(value)}`] : []));
-    await client.query(`CREATE DATABASE "${dbName}" TEMPLATE template0${given.join("")};`);
+    await client.query(`CREATE DATABASE "${dbName}" TEMPLATE template0${given.join("")} ALLOW_CONNECTIONS false;`);
+    // Until cloneViaDump is done: its functions belong to the role that restores them, and run with the rights of that one.
+    await client.query(`REVOKE CONNECT, TEMPORARY ON DATABASE "${dbName}" FROM PUBLIC;`);
+    await client.query(`ALTER DATABASE "${dbName}" ALLOW_CONNECTIONS true;`);
   });
 }
 
-/** Replace `toDb` with a full (schema + data + migration history) copy of `fromDb` via dump/restore. */
+/**
+ * Replace `toDb` with a full (schema + data + migration history) copy of `fromDb` via dump/restore, with the owners and
+ * privileges that a TEMPLATE copy has: `tools` leaves them out, as a restore would set them before all that needs them is there.
+ */
 async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> {
   assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await createDatabaseLike(ctx.connector, fromDb, toDb);
   await ctx.tools.dumpRestore(fromDb, toDb, ctx.onEvent);
+  await keepGrants(ctx.connector, { fromDb, startDb: null, toDb }, (message) => warn(ctx, message));
+  await ctx.connector.withClient("postgres", (client) => client.query(`GRANT CONNECT, TEMPORARY ON DATABASE "${toDb}" TO PUBLIC;`));
 }
 
 /**
@@ -1058,11 +1067,20 @@ async function replaceBaseAndSnapshot(
   await assertSnapshotReplaceable(ctx);
   await assertBaseCanBeBackup(ctx, opts.opLabel);
 
+  const onLost = (message: string): void => warn(ctx, `${message}, and the backup still has them`);
   let backup: string | null = null;
   try {
     await step(ctx, "copy-source", `copy ${source} (${opts.copy === "dump" ? "pg_dump | pg_restore" : "TEMPLATE"})`, () =>
       opts.copy === "dump" ? cloneViaDump(ctx, source, next.snapshot) : cloneViaTemplate(ctx, source, next.snapshot)
     );
+    const hasBase = await databaseExists(ctx.connector, baseDbName);
+    if (opts.opLabel === "promote" && hasBase) {
+      const startDb = await findStart(ctx, source, await readDbMeta(ctx.connector, source)).then(
+        (start) => start.dbName,
+        () => null // Not on record: made by the app, or by an earlier version.
+      );
+      await keepGrants(ctx.connector, { fromDb: baseDbName, startDb, toDb: next.snapshot }, onLost);
+    }
     // Copying base itself, once it is replaced, would keep its clients out all that time.
     await step(ctx, "copy-base", `copy it once more for ${snapshotDbName} (TEMPLATE)`, () =>
       cloneViaTemplate(ctx, next.snapshot, next.base)
@@ -1079,8 +1097,9 @@ async function replaceBaseAndSnapshot(
     // Base keeps the settings it has, also when `source` is from before branches had them, and gets those of `source`.
     await copySettings(ctx, baseDbName, next.base);
     await copySettings(ctx, source, next.base);
+    await keepDatabaseGrants(ctx.connector, baseDbName, next.base, onLost);
 
-    if (await databaseExists(ctx.connector, baseDbName)) {
+    if (hasBase) {
       backup = await freeBackupDbName(ctx);
     } else {
       log(ctx, `${baseDbName} does not exist — creating it from ${source} (no preservation backup needed).`);
