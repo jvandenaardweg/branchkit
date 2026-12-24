@@ -71,10 +71,10 @@ afterEach(async () => {
 
 describe("the copy buttons", () => {
   it.each([
-    ["header", PROMPT, "Copied. Paste this into your coding agent."],
-    ["hero", PROMPT, "Copied. Paste this into your coding agent."],
-    ["skill", PROMPT, "Copied. Paste this into your coding agent."],
-    ["end", INSTALL, "Copied. Run this in your terminal, then branchkit init in your project."],
+    ["header", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["hero", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["skill", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["end", INSTALL, "Command copied, ready to run in your terminal."],
   ])("copies the text of the one in the %s, shows it, and says so", async (place, text, said) => {
     await open();
     if (place === "header") {

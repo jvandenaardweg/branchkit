@@ -3,8 +3,8 @@ import { $ } from "./stage";
 import type { Stage } from "./stage";
 
 const COPIES = {
-  prompt: { text: PROMPT, next: "Paste this into your coding agent." },
-  install: { text: INSTALL, next: "Run this in your terminal, then <code>branchkit init</code> in your project." },
+  prompt: { text: PROMPT, next: "Prompt copied, ready to paste into your coding agent." },
+  install: { text: INSTALL, next: "Command copied, ready to run in your terminal." },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -143,8 +143,8 @@ export function startCopy({ reduced, signal }: Stage) {
     panel = said;
     opener = button;
     said.className = ok ? "said" : "said failed";
-    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
-      ok ? "m5 12.500 4.500 4.500L19 7.500" : "M12 6v7M12 17.500v.01"
+    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 2.500a9.500 9.500 0 1 1 0 19 9.500 9.500 0 1 1 0-19"/><path pathLength="1" d="${
+      ok ? "m7.800 12.400 2.900 2.900 5.500-6" : "M12 7.200v5.800M12 16.500v.01"
     }"/></svg><span>${title}</span></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
     const code = $(".said-text", said);
     code.append(breakable(text));
@@ -161,7 +161,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = `${ok ? "Copied. " : ""}${title.replaceAll(/<\/?code>/g, "")}`;
+      live.textContent = title;
     }, 60);
     linger();
   };

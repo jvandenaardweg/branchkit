@@ -268,9 +268,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes bare { from { border-color: transparent; } }
 @keyframes surface { from { background-color: transparent; box-shadow: none; } }
 .said:has(.trace) .said-head { animation: bare .3s .7s ease-out backwards; }
-.said:has(.trace) :is(.said-head > *, .said-x, .said-body) { animation: fade .3s .7s ease-out backwards; }
+.said:has(.trace) :is(.said-head span, .said-x, .said-body) { animation: fade .3s .7s ease-out backwards; }
+/* The circle, and then the check mark in it. */
+.said:has(.trace) .said-head path { stroke-dasharray: 1; animation: draw .4s .7s ease-in-out backwards; } .said:has(.trace) .said-head path + path { animation: draw .25s 1.05s ease-out backwards; }
 .said-head { display: flex; gap: 10px; padding: 12px 55px 12px 20px; border-bottom: 1px solid var(--edge); }
-.said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--leaf); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.said-head svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--leaf); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-text::selection, .said-text *::selection { background: var(--green); color: #fff; }
