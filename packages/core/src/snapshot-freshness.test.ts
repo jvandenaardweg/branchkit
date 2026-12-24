@@ -35,7 +35,9 @@ describe("snapshotDataFreshness", () => {
   it("is unknown for a snapshot taken before write tracking, or without base statistics", () => {
     expect(snapshotDataFreshness({ snapshotAt: AT }, "3")).toEqual({ changedRows: null, snapshotAt: AT, state: "unknown" });
     expect(snapshotDataFreshness({ baseWrites: "3" }, null).state).toBe("unknown");
-    expect(snapshotDataFreshness({ baseWrites: "abc" }, "3").state).toBe("unknown");
+    for (const written of ["abc", "3x", "x3", "", "-1"]) {
+      expect(snapshotDataFreshness({ baseWrites: written }, "3").state, written).toBe("unknown");
+    }
   });
 });
 

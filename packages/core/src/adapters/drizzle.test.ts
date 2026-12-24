@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PgConnector, SqlClient } from "../pg-ports";
 import { FakePg } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
-import type { RefTreeReader } from "./adapter";
+import type { DirEntry, RefTreeReader } from "./adapter";
 import {
   clearDrizzleAdapterCaches,
   detectDrizzleMigrations,
@@ -109,6 +109,35 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     expect(await adapter.listAppliedMigrations(fake, "db", [dirA, dirB])).toEqual(["0000_from_a"]);
   });
 
+  it("takes no notice of a checkout without a journal", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1 }]);
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [{ created_at: "1", hash: "x" }]);
+    expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", ["/no/such/worktree", root])).toEqual(["0000_init"]);
+  });
+
+  it("reads the migrations themselves only when a row is not in a journal", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [
+      { idx: 0, tag: "0000_init", when: 1 },
+      { idx: 1, tag: "0001_same", when: 2 },
+      { idx: 2, tag: "0002_twin", when: 3 },
+    ]);
+    // Two migrations with one text: the first one gets the row, in the order of the journal.
+    for (const tag of ["0001_same", "0002_twin"]) {
+      await writeSql(root, "drizzle", tag, "SELECT 1;");
+    }
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [
+      { created_at: "1", hash: "edited" },
+      { created_at: "9", hash: sha256("SELECT 1;") },
+    ]);
+    expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init", "0001_same"]);
+  });
+
   it("returns raw hashes when no journalDirs are passed", async () => {
     const fake = new FakePg();
     fake.dbs.add("db");
@@ -178,6 +207,23 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     await writeFile(join(root, "drizzle", "meta", "_journal.json"), "{not json");
     const adapter = new DrizzleMigrationAdapter();
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
+  });
+
+  it("reads what it can of a journal that somebody edited", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new DrizzleMigrationAdapter();
+    await mkdir(join(root, "drizzle", "meta"), { recursive: true });
+    const read = async (journal: unknown): Promise<string[]> => {
+      clearDrizzleAdapterCaches();
+      await writeFile(join(root, "drizzle", "meta", "_journal.json"), JSON.stringify(journal));
+      return adapter.listOnDiskMigrations(root);
+    };
+    for (const journal of [null, 12, "entries", [], {}, { entries: {} }, { entries: null }]) {
+      expect(await read(journal), JSON.stringify(journal)).toEqual([]);
+    }
+    const good = { idx: 0, tag: "0000_ok", when: 1 };
+    const bad = [null, 7, "0001_x", {}, { ...good, tag: 1 }, { ...good, when: "1" }, { ...good, idx: "0" }, { tag: "0002_x" }];
+    expect(await read({ entries: [...bad, good, ...bad] })).toEqual(["0000_ok"]);
   });
 
   it("drops journal tags that fail the shared traversal defense", async () => {
@@ -255,6 +301,19 @@ describe("drizzle adapter module caches", () => {
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
     await utimes(journalPath(root), EPOCH, EPOCH);
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+  });
+
+  it("re-parses the journal when only its size changes, and forgets it when it is gone", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new DrizzleMigrationAdapter();
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_longer", when: 1 }]);
+    await utimes(journalPath(root), EPOCH, EPOCH);
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_longer"]);
+    await rm(journalPath(root));
+    expect(await adapter.hasMigrationsSource(root)).toBe(false);
   });
 
   it("does not negative-cache a missing journal", async () => {
@@ -340,6 +399,18 @@ describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
     expect(await adapter.readMigrationSql(root, "0000_init")).toBeNull();
   });
 
+  it("does not read a file that is there under a name that is no migration's", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new DrizzleMigrationAdapter();
+    await writeFile(join(root, "0000_secret.sql"), "secret");
+    for (const name of ["notes", "x0000_init", "000_init", "../0000_secret"]) {
+      await writeSql(root, "drizzle/x/..", name.replace("../", ""), "secret");
+      expect(await adapter.readMigrationSql(root, name), name).toBeNull();
+    }
+    await mkdir(join(root, "drizzle", "0000_dir"));
+    expect(await adapter.readMigrationSql(root, "0000_dir/../0000_secret")).toBeNull();
+  });
+
   it("rejects unsafe, non-tag, or raw-hash names without reading", async () => {
     const adapter = new DrizzleMigrationAdapter();
     const rawHash = sha256("some migration content");
@@ -398,6 +469,25 @@ describe("findDrizzleMigrationsPath", () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
     expect(await findDrizzleMigrationsPath(root)).toBeNull();
+  });
+
+  it("wants a directory `meta` with a file `_journal.json` in it", async () => {
+    const at = (meta: DirEntry[], inMeta: DirEntry[]) =>
+      findDrizzleMigrationsPath("/root", (path) => {
+        const dirs: Record<string, DirEntry[]> = {
+          "/root": [{ isDirectory: true, name: "db" }],
+          "/root/db": meta,
+          "/root/db/meta": inMeta,
+        };
+        return dirs[path] ?? [];
+      });
+    const [journal, sql] = ["_journal.json", "0000_init.sql"].map((name) => ({ isDirectory: false, name }));
+    const meta = { isDirectory: true, name: "meta" };
+    expect(await at([sql, meta], [sql, journal])).toBe("db");
+    expect(await at([sql, { ...meta, isDirectory: false }], [journal])).toBeNull();
+    expect(await at([{ ...meta, name: "other" }], [journal])).toBeNull();
+    expect(await at([meta], [sql])).toBeNull();
+    expect(await at([meta], [{ ...journal, isDirectory: true }])).toBeNull();
   });
 
   it("probes the conventional location first, skipping the repo walk entirely", async () => {

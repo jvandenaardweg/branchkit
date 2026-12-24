@@ -171,6 +171,29 @@ describe("injectConnection", () => {
     expect(outcome).toEqual({ connectionString: "postgres://x/db" });
   });
 
+  it("does only what its mode says, whatever else is filled in", async () => {
+    const dir = await tmp();
+    const all = { command: "touch ran", key: "DATABASE_URL", targetFile: ".env.local" };
+    expect(await injectConnection({ ...all, mode: "display" }, dir, "postgres://x/db")).toEqual({ connectionString: "postgres://x/db" });
+    expect(await readdir(dir)).toEqual([]);
+    expect(await injectConnection({ ...all, command: "  ", mode: "command" }, dir, "postgres://x/db")).toEqual({
+      connectionString: "postgres://x/db",
+    });
+    expect(await injectConnection({ mode: "command" }, dir, "postgres://x/db")).toEqual({ connectionString: "postgres://x/db" });
+    expect(await injectConnection({ ...all, key: undefined, mode: "file" }, dir, "postgres://x/db")).toEqual({
+      connectionString: "postgres://x/db",
+    });
+    expect(await readdir(dir)).toEqual([]);
+    await injectConnection({ ...all, mode: "file" }, dir, "postgres://x/db");
+    expect(await readdir(dir)).toEqual([".env.local"]);
+  });
+
+  it("file mode writes export lines when it is told to", async () => {
+    const dir = await tmp();
+    await injectConnection({ format: "shell", key: "DATABASE_URL", mode: "file", targetFile: "env.sh" }, dir, "postgres://x/db");
+    expect(await readFile(join(dir, "env.sh"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
+  });
+
   it("file mode writes the target file and reports it", async () => {
     const dir = await tmp();
     const outcome = await injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
@@ -264,6 +287,16 @@ describe("injectConnection", () => {
     expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("postgres://x/branch|DATABASE_URL|postgres://x/branch_shadow");
   });
 
+  it("command mode names the variable it was set up with, else DATABASE_URL, and gives the command no input to wait for", async () => {
+    const dir = await tmp();
+    const command = 'cat > in.txt; printf "%s" "$BRANCHKIT_ENV_KEY" > out.txt';
+    await injectConnection({ command, key: "PG_URL", mode: "command" }, dir, "postgres://x/db");
+    expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("PG_URL");
+    expect(await readFile(join(dir, "in.txt"), "utf8")).toBe("");
+    await injectConnection({ command, mode: "command" }, dir, "postgres://x/db");
+    expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("DATABASE_URL");
+  });
+
   it("command mode surfaces a non-zero exit as a throw", async () => {
     await expect(injectConnection({ mode: "command", command: "exit 3" }, "/tmp", "postgres://x/db")).rejects.toThrow(/exited with code 3/);
   });
@@ -283,7 +316,7 @@ describe("injectConnection", () => {
     // exercising the 'error' path rather than a non-zero exit.
     await expect(
       injectConnection({ mode: "command", command: "echo hi" }, "/nonexistent-branchkit-worktree", "postgres://x/db")
-    ).rejects.toThrow();
+    ).rejects.toThrow(/ENOENT/);
   });
 
   it("command mode kills the whole process tree on timeout, not just sh", async () => {

@@ -13,6 +13,7 @@ import {
   quoteIdent,
   rollupTotals,
   rowPageSql,
+  sameKey,
   sharedColumns,
   type TableDataDiff,
   tableKey,
@@ -251,9 +252,23 @@ describe("rollupTotals", () => {
       table({ counts: { added: 5, changed: 2, removed: 3 }, mode: "rows", status: "differs" }),
       table({ counts: { added: 7, changed: 0, removed: 0 }, status: "new" }),
       table({ rowCount: { base: 40, worktree: null }, status: "dropped" }),
+      table({ rowCount: { base: null, worktree: null }, status: "dropped" }),
+      // Not compared row by row, so nothing says that they are lost.
+      table({ mode: "too-large", rowCount: { base: 1000, worktree: 900 }, status: "differs" }),
       table({}),
     ]);
-    expect(totals).toEqual({ addedRows: 12, baseRowsLost: 43, changedRows: 2, removedRows: 3, tablesDiffering: 3 });
+    expect(totals).toEqual({ addedRows: 12, baseRowsLost: 43, changedRows: 2, removedRows: 3, tablesDiffering: 5 });
+  });
+});
+
+describe("sameKey", () => {
+  it("wants the same columns in the same order, and at least one", () => {
+    expect(sameKey(["org", "user"], ["org", "user"])).toBe(true);
+    expect(sameKey(["org", "user"], ["org", "id"])).toBe(false);
+    expect(sameKey(["org", "user"], ["user", "org"])).toBe(false);
+    expect(sameKey(["org"], ["org", "user"])).toBe(false);
+    expect(sameKey(["org", "user"], ["org"])).toBe(false);
+    expect(sameKey([], [])).toBe(false);
   });
 });
 
@@ -456,6 +471,26 @@ describe("computeDataDiff", () => {
     const { detail, summary } = await computeDataDiff(pg, "base", "wt", { rowDiffCap: 1 });
     expect(summary.tables[0]).toMatchObject({ counts: null, mode: "too-large", status: "differs" });
     expect(detail).toEqual({});
+    // Whichever side is the larger one, and not at the cap itself.
+    expect((await computeDataDiff(pg, "wt", "base", { rowDiffCap: 1 })).summary.tables[0].mode).toBe("too-large");
+    expect((await computeDataDiff(pg, "base", "wt", { rowDiffCap: 2 })).summary.tables[0].mode).toBe("rows");
+    expect((await computeDataDiff(pg, "wt", "base", { rowDiffCap: 2 })).summary.tables[0].mode).toBe("rows");
+  });
+
+  it("never calls tables without a common column identical, or matches their rows", async () => {
+    const pg = new FakeDataPg();
+    pg.addTable("base", { columns: ["a"], pk: [], ref: REF, rows: [{ a: "1" }] });
+    pg.addTable("wt", { columns: ["b"], pk: [], ref: REF, rows: [{ b: "1" }] });
+    // Postgres also has tables without any column.
+    const bare = { ...REF, table: "zz_bare" };
+    pg.addTable("base", { columns: [], pk: [], ref: bare, rows: [{}] });
+    pg.addTable("wt", { columns: [], pk: [], ref: bare, rows: [{}] });
+    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+    expect(summary.tables).toMatchObject([
+      { columnsOnlyInBase: ["a"], columnsOnlyInWorktree: ["b"], mode: "counts-only", ref: REF, status: "differs" },
+      { columnsOnlyInBase: [], columnsOnlyInWorktree: [], mode: "counts-only", ref: bare, status: "differs" },
+    ]);
+    expect(detail).toEqual({});
   });
 
   it("caps drill-down PK lists and flags truncation while counts stay exact", async () => {
@@ -466,6 +501,14 @@ describe("computeDataDiff", () => {
     const { detail, summary } = await computeDataDiff(pg, "base", "wt", { pkListCap: 2 });
     expect(summary.tables[0]).toMatchObject({ counts: { added: 3, changed: 0, removed: 0 }, truncated: true });
     expect(detail[tableKey(REF)]?.added).toEqual([["1"], ["2"]]);
+    // A list that just fits is whole, and each of the three can be cut.
+    expect((await computeDataDiff(pg, "base", "wt", { pkListCap: 3 })).summary.tables[0].truncated).toBe(false);
+    expect((await computeDataDiff(pg, "wt", "base", { pkListCap: 2 })).summary.tables[0].truncated).toBe(true);
+    expect((await computeDataDiff(pg, "wt", "base", { pkListCap: 3 })).summary.tables[0].truncated).toBe(false);
+    const [table] = pg.dbs.get("wt") as FakeTable[];
+    pg.addTable("renamed", { ...table, rows: table.rows.map((row) => ({ ...row, name: "Z" })) });
+    expect((await computeDataDiff(pg, "wt", "renamed", { pkListCap: 2 })).summary.tables[0].truncated).toBe(true);
+    expect((await computeDataDiff(pg, "wt", "renamed", { pkListCap: 3 })).summary.tables[0].truncated).toBe(false);
   });
 
   it("paginates the row-hash scan across keyset batches", async () => {
@@ -488,6 +531,71 @@ describe("computeDataDiff", () => {
     controller.abort();
 
     await expect(computeDataDiff(pg, "base", "wt", { signal: controller.signal })).rejects.toThrow(DATA_DIFF_CANCELLED);
+  });
+
+  it("stops at the next table or page once it is aborted", async () => {
+    const run = async (abortAt: (sql: string) => boolean): Promise<string[]> => {
+      const pg = new FakeDataPg();
+      const rows = ["1", "2", "3"].map((id) => userRow(id, "a@x.com", "A"));
+      pg.addTable("base", usersTable(rows));
+      pg.addTable("wt", usersTable(rows.map((row) => ({ ...row, name: "B" }))));
+      for (const table of ["new_1", "new_2"]) {
+        pg.addTable("wt", { columns: ["id"], pk: ["id"], ref: { schema: "public", table }, rows: [] });
+      }
+      const controller = new AbortController();
+      const connector = interceptQueries(pg, async (query, text, values) => {
+        const result = await query(text, values);
+        if (abortAt(text)) {
+          controller.abort();
+        }
+        return result;
+      });
+      await expect(computeDataDiff(connector, "base", "wt", { batchSize: 1, signal: controller.signal })).rejects.toThrow(
+        DATA_DIFF_CANCELLED
+      );
+      return pg.sqlLog.map(({ sql }) => sql).filter((sql) => !sql.startsWith("SET ") && !sql.includes("pg_class"));
+    };
+    expect(await run((sql) => sql.includes('"new_1"'))).toHaveLength(1);
+    expect((await run((sql) => sql.includes('"new_2"'))).some((sql) => sql.includes('"users"'))).toBe(false);
+    // Of the three pages of each side only the first is read.
+    expect((await run((sql) => sql.includes(" AS h FROM "))).filter((sql) => sql.includes(" AS h FROM ")).length).toBeLessThanOrEqual(3);
+  });
+
+  it("counts the tables as it goes, and lists the ones that differ first, by name", async () => {
+    const pg = new FakeDataPg();
+    const table = (name: string, rows: string[], schema = "public"): FakeTable => ({
+      columns: ["id"],
+      pk: [],
+      ref: { schema, table: name },
+      rows: rows.map((id) => ({ id })),
+    });
+    pg.addTable("base", table("zebra", ["1"]));
+    pg.addTable("base", table("lost", ["1"]));
+    pg.addTable("base", table("apple", ["1"]));
+    pg.addTable("base", table("same", ["1"], "audit"));
+    pg.addTable("wt", table("zebra", ["1"]));
+    pg.addTable("wt", table("added", ["1"], "sales"));
+    pg.addTable("wt", table("apple", ["2"]));
+    pg.addTable("wt", table("same", ["1"], "audit"));
+    const progress: DataDiffProgress[] = [];
+    const { summary } = await computeDataDiff(pg, "base", "wt", { onProgress: (event) => progress.push(event) });
+    expect(progress).toEqual([
+      { phase: "enumerate", tablesDone: 0, tablesTotal: 0 },
+      ...["added", "lost", "zebra", "apple", "same"].map((name, i) => ({
+        phase: "fingerprint",
+        table: name,
+        tablesDone: i,
+        tablesTotal: 5,
+      })),
+    ]);
+    expect(summary.tables.map(({ ref, status }) => `${ref.schema}.${ref.table} ${status}`)).toEqual([
+      "public.apple differs",
+      "public.lost dropped",
+      "sales.added new",
+      "audit.same identical",
+      "public.zebra identical",
+    ]);
+    expect(summary.tables.map(({ truncated }) => truncated)).toEqual([false, false, false, false, false]);
   });
 
   it("rejects unsafe database names before touching the server", async () => {
@@ -573,6 +681,10 @@ describe("listDifferingRows", () => {
   it("lists the rows of a table only one side has, when it has a key to tell them by", async () => {
     expect(await list(seededRows(), 1, AVATARS)).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
     expect(await list(seededRows(), 1, AUDIT)).toEqual([]);
+
+    const pg = new FakeDataPg();
+    pg.addTable("base", { columns: ["id"], pk: ["id"], ref: AUDIT, rows: [{ id: "1" }] });
+    expect(await list(pg, 5, AUDIT)).toEqual([{ change: "removed", columns: [], pk: { id: "1" } }]);
   });
 
   it("lists none of a table whose rows could not be matched", async () => {
@@ -580,6 +692,27 @@ describe("listDifferingRows", () => {
     pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")], { pk: [] }));
     pg.addTable("wt", usersTable([]));
     expect(await list(pg, 10)).toEqual([]);
+
+    // Too large to compare by row: its key says which rows there are, not which differ.
+    const large = seededRows();
+    const { detail, summary } = await computeDataDiff(large, "base", "wt", { rowDiffCap: 1 });
+    const users = summary.tables.find(({ ref }) => ref.table === "users") as TableDataDiff;
+    expect(await listDifferingRows(large, "base", "wt", users, { detail, limit: 10 })).toEqual([]);
+  });
+
+  it("refuses unsafe database names, as reading a row does", async () => {
+    const pg = seededRows();
+    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+    for (const [base, worktree, label] of [
+      ['bad"db', "wt", "baseDbName"],
+      ["base", "wt;drop", "worktreeDbName"],
+    ]) {
+      expect(() => listDifferingRows(pg, base, worktree, summary.tables[0], { detail, limit: 1 })).toThrow(`invalid ${label}`);
+      expect(() => readRow(pg, base, worktree, REF, ["1"])).toThrow(`invalid ${label}`);
+      await expect(
+        fetchRowDiffPage(pg, base, worktree, { bucket: "added", pkColumns: ["id"], pks: [["1"]], ref: REF, sharedColumns: ["id"] })
+      ).rejects.toThrow(`invalid ${label}`);
+    }
   });
 
   it("leaves out a row that was deleted since the comparison", async () => {
@@ -610,6 +743,11 @@ describe("listDifferingRows", () => {
     expect(await listDifferingRows(counting, "base", "wt", summary.tables[0], { detail, limit: 1000 })).toHaveLength(250);
     expect(opened).toEqual(["base", "wt"]);
     expect(pg.sqlLog.filter(({ sql }) => sql.includes(" IN ("))).toHaveLength(6);
+    pg.sqlLog = [];
+    expect(await listDifferingRows(pg, "base", "wt", summary.tables[0], { detail, limit: 200 })).toHaveLength(200);
+    expect(pg.sqlLog.filter(({ sql }) => sql.includes(" IN ("))).toHaveLength(4);
+    pg.sqlLog = [];
+    await listDifferingRows(pg, "base", "wt", summary.tables[0], { detail, limit: 1 });
     // The values have to read the same as in every other comparison.
     expect(pg.sqlLog[0].sql).toContain("SET TimeZone = 'UTC'");
   });
@@ -632,6 +770,7 @@ describe("readRow", () => {
       pk: { id: "9" },
       worktree: { email: "9@x.com", name: null, status: "open" },
     });
+    expect((await read(["3"])).row).toEqual({ base: { email: "3@x.com", name: "A" }, pk: { id: "3" }, worktree: null });
     expect((await read(["2"], AVATARS)).row).toEqual({ base: null, pk: { id: "2" }, worktree: { url: "u2" } });
   });
 
@@ -686,8 +825,10 @@ describe("fetchRowDiffPage", () => {
   });
 
   it("returns nothing for an empty page and skips vanished rows, still reporting the PKs consumed", async () => {
-    const empty = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [] });
+    const idle = seeded();
+    const empty = await fetchRowDiffPage(idle, "base", "wt", { ...request, bucket: "added", pks: [] });
     expect(empty).toEqual({ pksInPage: 0, rows: [] });
+    expect(idle.sqlLog).toEqual([]);
     // A vanished row shrinks `rows` but NOT pksInPage — pagination advances by PKs,
     // so a short page never masks the rest of the bucket.
     const vanished = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [["99"], ["2"]] });

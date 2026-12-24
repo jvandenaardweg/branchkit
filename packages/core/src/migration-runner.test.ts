@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { runMigrateCommand } from "./migration-runner";
 import type { WorktreeOpEvent } from "./pg-ports";
@@ -61,6 +64,26 @@ describe("runMigrateCommand", () => {
     await expect(
       runMigrateCommand({ command: "echo should-not-run", connectionString: CONN, cwd: process.cwd(), onEvent, signal })
     ).rejects.toThrow(/cancelled/);
+    const dir = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await expect(runMigrateCommand({ command: "touch ran", connectionString: CONN, cwd: dir, onEvent, signal })).rejects.toThrow(
+      /cancelled/
+    );
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("gives the command no input to wait for, and keeps no hold on what called it", async () => {
+    const { events, onEvent } = recorder();
+    const controller = new AbortController();
+    const timers = vi.spyOn(globalThis, "clearTimeout");
+    await runMigrateCommand({ command: "cat; echo read", connectionString: CONN, cwd: process.cwd(), onEvent, signal: controller.signal });
+    expect(events).toEqual([{ type: "log", data: "read" }]);
+    // A timer that is left would keep the process alive for five minutes, and a listener would kill whatever got its pid.
+    expect(timers).toHaveBeenCalled();
+    timers.mockRestore();
+    const kill = vi.spyOn(process, "kill");
+    controller.abort();
+    expect(kill).not.toHaveBeenCalled();
+    kill.mockRestore();
   });
 
   it("kills the process and rejects with 'cancelled' when aborted mid-flight", async () => {

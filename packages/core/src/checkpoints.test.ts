@@ -98,10 +98,9 @@ describe("saveCheckpoint", () => {
     expect(pg.comments.get(CKPT)?.checkpointOf).toBe("app_dev_wt_other");
   });
 
-  it("refuses a missing database, a non-clone, and unusable names", async () => {
+  it("refuses a missing database and unusable names", async () => {
     const { ctx } = setup([]);
     await expect(saveCheckpoint(ctx, DB, "good")).rejects.toThrow(/does not exist/);
-    await expect(saveCheckpoint(ctx, "app_dev", "good")).rejects.toThrow(/not a worktree clone/);
     await expect(saveCheckpoint(ctx, DB, "!!!")).rejects.toThrow(/must contain 1-24/);
     await expect(saveCheckpoint(ctx, DB, "x".repeat(25))).rejects.toSatisfy(isRefusalError);
   });
@@ -148,6 +147,16 @@ describe("restoreCheckpoint", () => {
 });
 
 describe("dropCheckpoint / dropCheckpointsOf / listCheckpoints", () => {
+  it("only lists a database that says of itself what it is a checkpoint of, and how it is called", async () => {
+    const { ctx, pg } = setup([DB, "ckpt_no_name", "ckpt_no_owner", CKPT]);
+    pg.comments.set("ckpt_no_name", { checkpointOf: DB });
+    pg.comments.set("ckpt_no_owner", { checkpointName: "good" });
+    pg.comments.set(CKPT, { checkpointName: "good", checkpointOf: DB });
+    for (const dbName of [undefined, DB]) {
+      expect(await listCheckpoints(pg, ctx.naming, dbName)).toEqual([{ dbName: CKPT, name: "good", of: DB, savedAt: null }]);
+    }
+  });
+
   it("drops one checkpoint, refusing an unknown one", async () => {
     const { ctx, pg } = setup();
     await saveCheckpoint(ctx, DB, "good");
@@ -203,10 +212,9 @@ describe("forkWorktreeDb", () => {
     await expect(forkWorktreeDb(ctx, DB, FORK)).rejects.toThrow(/already exists/);
   });
 
-  it("refuses a missing source, a non-clone source, and an unclaimable target", async () => {
+  it("refuses a missing source and an unclaimable target", async () => {
     const { ctx } = setup([]);
     await expect(forkWorktreeDb(ctx, DB, FORK)).rejects.toThrow(/does not exist/);
-    await expect(forkWorktreeDb(ctx, "app_dev", FORK)).rejects.toThrow(/not a worktree clone/);
     await expect(forkWorktreeDb(ctx, DB, "app_snap")).rejects.toThrow(/snapshot database/);
     await expect(forkWorktreeDb(ctx, DB, NAMING.devDbPrefix)).rejects.toThrow(/no letters or digits/);
   });

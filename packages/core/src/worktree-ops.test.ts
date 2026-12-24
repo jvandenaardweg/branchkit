@@ -883,7 +883,7 @@ describe("refreshSnapshot", () => {
     ctx.onSnapshotRebuildStart = () => {
       started = true;
     };
-    await expect(refreshSnapshot(ctx)).rejects.toThrow();
+    await expect(refreshSnapshot(ctx)).rejects.toThrow(/does not exist/);
     expect(started).toBe(false);
   });
 
@@ -1330,6 +1330,9 @@ describe("promoteWorktreeDb — guard", () => {
     const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m2"] };
 
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/already on origin\/main.*Pull main first/s);
+    // Not knowing which branch the main checkout is on, it is the checkout that has to pull.
+    const pulled = { ...opts, mainBranch: { migrations: ["m1"], name: "trunk" } };
+    await expect(promoteWorktreeDb(ctx, pulled)).rejects.toThrow(/already on origin\/main/);
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
   });
 

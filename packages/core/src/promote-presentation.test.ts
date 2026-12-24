@@ -130,6 +130,13 @@ describe("severityTone", () => {
 describe("migrationSqlSummary", () => {
   it("is muted + unknown for null counts", () => {
     expect(migrationSqlSummary(null)).toMatchObject({ known: false, tone: "muted" });
+    for (const counts of [
+      { destructive: 0, total: 3, warn: 0 },
+      { destructive: 0, total: 4, warn: 1 },
+      { destructive: 2, total: 5, warn: 1 },
+    ]) {
+      expect(migrationSqlSummary(counts).known).toBe(true);
+    }
   });
 
   it("is muted + known for zero statements", () => {
@@ -205,6 +212,7 @@ describe("snapshotDriftStatus", () => {
   });
 
   it("lets schema drift outrank newer data, and ignores fresh or unknown data", () => {
+    expect(snapshotDriftStatus(null, { ...stale, changedRows: 1 }).summary).toContain("(~1 row written since");
     expect(snapshotDriftStatus({ ahead: 0, behind: 2 }, stale).short).toBe("2 behind base");
     expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, { changedRows: null, snapshotAt: null, state: "fresh" }).inSync).toBe(true);
     expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, { changedRows: null, snapshotAt: null, state: "unknown" }).inSync).toBe(true);
@@ -222,6 +230,13 @@ describe("snapshotDriftStatus", () => {
     expect(snapshotDriftStatus({ ahead: 2, behind: 1 }).short).toBe("diverged");
     expect(snapshotDriftStatus({ ahead: 0, behind: 3 }).short).toBe("3 behind base");
     expect(snapshotDriftStatus({ ahead: 2, behind: 0 }).short).toBe("2 ahead · stale");
+    for (const drift of [
+      { ahead: 2, behind: 1 },
+      { ahead: 0, behind: 3 },
+      { ahead: 2, behind: 0 },
+    ]) {
+      expect(snapshotDriftStatus(drift)).toMatchObject({ inSync: false, known: true, tone: "amber" });
+    }
   });
 });
 
@@ -443,7 +458,7 @@ describe("migrationPillLabel/summary extra branches", () => {
   });
 
   it("includes the behind set in the summary line", () => {
-    expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] })).text).toBe("2 missing");
+    expect(migrationSummaryLine(status({ state: "behind", behind: ["a", "b"] }))).toEqual({ text: "2 missing", tone: "red" });
   });
 });
 
@@ -489,6 +504,11 @@ describe("fetchAgeLabel", () => {
 
   it("formats minutes, hours, and days", () => {
     expect(fetchAgeLabel(now - 30_000, now)).toBe("last fetch just now");
+    expect(fetchAgeLabel(now + 30_000, now)).toBe("last fetch just now");
+    expect(fetchAgeLabel(now - 59_999, now)).toBe("last fetch just now");
+    expect(fetchAgeLabel(now - 60_000, now)).toBe("last fetch 1m ago");
+    expect(fetchAgeLabel(now - 60 * 60_000, now)).toBe("last fetch 1h ago");
+    expect(fetchAgeLabel(now - 24 * 3_600_000, now)).toBe("last fetch 1d ago");
     expect(fetchAgeLabel(now - 5 * 60_000, now)).toBe("last fetch 5m ago");
     expect(fetchAgeLabel(now - 3 * 3_600_000, now)).toBe("last fetch 3h ago");
     expect(fetchAgeLabel(now - 49 * 3_600_000, now)).toBe("last fetch 2d ago");
