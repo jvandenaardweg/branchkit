@@ -263,11 +263,12 @@ function assertOwnSnapshot({ baseDbName, snapshotDbName }: NamingConfig, meta: D
   }
 }
 
-/** Refuse to drop or replace a database that is pinned, or that is not one of the `expected` kinds. */
-async function assertExpendable(connector: PgConnector, dbName: string, expected: readonly DbKind[]): Promise<void> {
+/** Refuse to drop or replace a database that is pinned, or that is not one of the `expected` kinds. Returns what is recorded on it. */
+async function assertExpendable(connector: PgConnector, dbName: string, expected: readonly DbKind[]): Promise<DbMeta> {
   const meta = await readDbMeta(connector, dbName);
   assertKind(dbName, meta, expected);
   assertNotPinned(dbName, meta);
+  return meta;
 }
 
 function assertNotPinned(dbName: string, { protectedAt }: DbMeta): void {
@@ -1358,11 +1359,10 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   assertClaimableWorktreeName(ctx.naming, dbName);
-  await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
+  const meta = await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
   const { snapshotDbName } = ctx.naming;
   // A re-clone (reset) replaces the database and its comment: keep its worktree link
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
-  const meta = await readDbMeta(ctx.connector, dbName);
   const newLink = link === undefined ? existingLink(meta) : recordedLink(meta, link);
   await syncSnapshotBeforeClone(ctx);
   const clone = () =>
