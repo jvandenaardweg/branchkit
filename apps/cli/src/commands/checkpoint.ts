@@ -2,8 +2,8 @@
  * `branchkit checkpoint`: save points of this checkout's database.
  */
 import { RefusalError } from "@branchkit/core/errors";
-import { checkpointDbName, type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
-import { dropCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
+import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
+import { dropCheckpoint, existingCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
 
 import { type Globals, type Io, print } from "../io";
 import { formatAge } from "../output/text";
@@ -41,7 +41,8 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
     const prompt = `This ROLLS BACK database "${dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
-    const ask = await askAbout(target, globals, io, [dbName, checkpointDbName(dbName, checkpoint)]);
+    const checkpointDb = await existingCheckpoint(target.ctx, dbName, name);
+    const ask = await askAbout(target, globals, io, [dbName, checkpointDb]);
     if (!(await ask(prompt))) {
       return;
     }
@@ -73,7 +74,7 @@ export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise
   return withTarget(globals, io, async (target) => {
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
-    const ask = await askAbout(target, globals, io, [checkpointDbName(dbName, checkpoint)]);
+    const ask = await askAbout(target, globals, io, [await existingCheckpoint(target.ctx, dbName, name)]);
     if (!(await ask(`This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
       return;
     }

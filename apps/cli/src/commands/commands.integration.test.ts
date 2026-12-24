@@ -78,6 +78,16 @@ suite("the commands when something is off", () => {
     expect((await ok("checkpoint", "ls", "--worktree", project.feature)).out).toBe(`no checkpoints of ${own}`);
   });
 
+  it("checkpoint restore and rm: ask nothing about one that is not there", async () => {
+    for (const verb of ["restore", "rm"]) {
+      expect(await inFeature(["checkpoint", verb, "nosuch"], true), verb).toEqual({
+        code: 2,
+        err: `error: "${own}" has no checkpoint "nosuch"`,
+        out: "",
+      });
+    }
+  }, 60_000);
+
   it("changes nothing on a no", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql(own, "DELETE FROM item");
