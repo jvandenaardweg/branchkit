@@ -13,8 +13,6 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 - macOS 13 or newer, or Linux, with git
 - A local PostgreSQL 13 or newer, also when it runs in Docker
 
-Node, `pg_dump` and `pg_restore` are not needed: Branchkit is one program with its own copy of those tools. An encrypted connection and a Postgres after 19 still need `pg_dump` and `pg_restore` on your machine. Alpine Linux and other systems without glibc need those and Node 22 or newer.
-
 ## Install
 
 ```bash
