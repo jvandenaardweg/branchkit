@@ -296,6 +296,17 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     expect(existsSync(join(home, FILE))).toBe(false);
   });
 
+  // Root can write anywhere.
+  it.skipIf(process.getuid?.() === 0)("downloads nothing when the command's folder can't be written", () => {
+    const bin = join(home, "bin");
+    mkdirSync(bin, { mode: 0o555 });
+    expect(install({ env: { BRANCHKIT_BIN_DIR: bin } })).toEqual({
+      code: 1,
+      err: `branchkit install: ${bin} can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR.\n`,
+      out: "",
+    });
+  });
+
   it("runs nothing of a script that was cut off", () => {
     const { code, out } = install({ script: SCRIPT.slice(0, SCRIPT.lastIndexOf("main ")) });
     expect({ code, home: inHome(), out }).toEqual({ code: 0, home: [], out: "" });

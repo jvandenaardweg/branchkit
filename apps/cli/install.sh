@@ -66,6 +66,7 @@ download() {
 
 install_command() {
   mkdir -p "$DIR" "$BIN_DIR"
+  [ -w "$BIN_DIR" ] || fail "$BIN_DIR can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR."
   # In the same folder, so that the last step is a rename: a Branchkit that runs now is not disturbed.
   tmp=$(mktemp -d "$DIR/new.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
