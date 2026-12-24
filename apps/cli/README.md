@@ -159,7 +159,8 @@ branch needs one, so nothing creates it in advance, and `branchkit new` works at
 Until you choose, `run` asks on a terminal: its own database, the shared base from now on, or
 "Not now", where the cursor starts: the base this once, and the same question next time.
 Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
-which is what an agent sees. `branchkit use-base` is the
+which is what an agent sees. An agent that works while you are away is told to run `branchkit new`, not to
+pick the shared database for you, and to say so in its report. `branchkit use-base` is the
 other answer: the worktree stays on the shared base, its settings lead there, and nothing
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.
@@ -642,8 +643,8 @@ the desktop app, its UI package or the website release nothing.
 ## Agent skill
 
 `branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
-"a branched database, or the shared one?" once the work turns out to touch the database,
-checkpoint before a risky change, restore when it goes wrong, and what each refusal
+"a branched database, or the shared one?" once the work turns out to touch the database, take
+a branched one when nobody can answer, checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
 run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and

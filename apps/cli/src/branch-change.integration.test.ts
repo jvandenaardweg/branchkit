@@ -261,7 +261,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(path, "switch", "-q", "-c", "feature/b");
 
       const question =
-        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development";
+        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development. When nobody can answer, take the branched one";
       const refused = {
         code: 2,
         err: `error: you're on feature/b, but ${TO_A}\nthis worktree has no database of its own. ${question}`,
