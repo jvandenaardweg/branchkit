@@ -259,26 +259,25 @@ export function RunPicture() {
 
 /* ---------- Check, diff, merge: a picture for each. On wide screens they play one after the other. ---------- */
 
-/** The running app turns out to be on the branch's database, not on the dev database. */
+/** The running app turns out to be on the branch's database, not on the dev database. The line goes around the place of the check mark, which comes last. */
 export function CheckPicture() {
   return (
     <Picture size={[412, 250]}>
       <Dash d="M0 118H26M98 0V60M98 176V250M330 0V24M366 60H412M366 176H412" />
-      <Wire d="M170 118C234 118 230 60 294 60" ink="g" at={0.3} takes={140 / PACE} />
+      <Wire d="M170 118C193.8 118 208.2 110 220.2 99.9" ink="g" at={0.3} takes={0.17} />
+      <Wire d="M220.2 99.9A16 16 0 0 1 243.8 78.1" ink="g" at={0.47} takes={0.16} />
+      <Wire d="M220.2 99.9A16 16 0 0 0 243.8 78.1" ink="g" at={0.47} takes={0.16} />
+      <Wire d="M243.8 78.1C255.8 68 270.2 60 294 60" ink="g" at={0.63} takes={0.17} />
       <AppWindow app="pricing" x={98} y={118} width={144} height={116} />
-      <DatabaseTile x={330} y={60} size={72} ink="g" at={0.7} />
+      <DatabaseTile x={330} y={60} size={72} ink="g" at={0.8} />
       <DatabaseTile x={330} y={176} size={72} ink="q" />
       <Dot x={170} y={118} ink="g" at={0.2} />
-      <Dot x={294} y={60} ink="g" at={0.7} />
-      <Appear at={1.1}>
-        <circle className="patch" cx={232} cy={89} r={17} />
-        <circle className="g halo" cx={232} cy={89} r={17} />
-        <Icon name="check" x={232} y={89} size={26} ink="g" />
-      </Appear>
+      <Dot x={294} y={60} ink="g" at={0.8} />
+      <Line d="M225 89.5l5 5 9-10" ink="g" at={1.05} takes={0.35} />
       <Label x={98} y={204} ink="w">
         your app
       </Label>
-      <Label x={330} y={118} ink="w" at={0.8}>
+      <Label x={330} y={118} ink="w" at={0.9}>
         pricing
       </Label>
       <Label x={330} y={234}>
