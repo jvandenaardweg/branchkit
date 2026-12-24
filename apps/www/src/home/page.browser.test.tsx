@@ -71,10 +71,10 @@ afterEach(async () => {
 
 describe("the copy buttons", () => {
   it.each([
-    ["header", PROMPT, "Prompt copied. Paste it into your coding agent."],
-    ["hero", PROMPT, "Prompt copied. Paste it into your coding agent."],
-    ["skill", PROMPT, "Prompt copied. Paste it into your coding agent."],
-    ["end", INSTALL, "Install command copied. Run it in your terminal, then branchkit init in your project."],
+    ["header", PROMPT, "Copied. Paste this into your coding agent."],
+    ["hero", PROMPT, "Copied. Paste this into your coding agent."],
+    ["skill", PROMPT, "Copied. Paste this into your coding agent."],
+    ["end", INSTALL, "Copied. Run this in your terminal, then branchkit init in your project."],
   ])("copies the text of the one in the %s, shows it, and says so", async (place, text, said) => {
     await open();
     if (place === "header") {
@@ -143,7 +143,7 @@ describe("the copy buttons", () => {
     expect(said.classList).toContain("failed");
     expect(button("hero").textContent).toBe("Copy failed");
     expect(getSelection()?.toString()).toBe(PROMPT);
-    await expect.poll(() => $("#live").textContent).toBe("Copying did not work. Select this text and copy it.");
+    await expect.poll(() => $("#live").textContent).toBe("Copying did not work, so copy this text yourself.");
     expect(document.querySelector("textarea")).toBeNull();
   });
 
@@ -152,17 +152,13 @@ describe("the copy buttons", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const said = await copy();
     expect(said.querySelector("canvas")).toBeNull();
-    // The bar behind the title would be invisible.
-    expect($(".said-head", said).classList).not.toContain("printing");
   });
 
   it("draws the panel in, and leaves no canvas behind", async () => {
     await open();
     const said = await copy();
-    expect(said.querySelectorAll("canvas")).toHaveLength(2);
-    expect($(".said-head", said).classList).toContain("printing");
+    expect(said.querySelectorAll("canvas")).toHaveLength(1);
     await expect.poll(() => said.querySelectorAll("canvas").length, { timeout: 5000 }).toBe(0);
-    expect($(".said-head", said).classList).not.toContain("printing");
   });
 
   it("shows the panel at once to who asked for less motion", async () => {

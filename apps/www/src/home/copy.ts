@@ -3,12 +3,8 @@ import { $ } from "./stage";
 import type { Stage } from "./stage";
 
 const COPIES = {
-  prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
-  install: {
-    text: INSTALL,
-    title: "Install command copied.",
-    next: "Run it in your terminal, then <code>branchkit init</code> in your project.",
-  },
+  prompt: { text: PROMPT, next: "Paste this into your coding agent." },
+  install: { text: INSTALL, next: "Run this in your terminal, then <code>branchkit init</code> in your project." },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -65,13 +61,11 @@ function play(
   [w, h]: [number, number],
   length: number,
   at: (x: number, y: number, order: number) => number,
-  colour: (t: number, at: number) => string | null,
-  done?: () => void
+  colour: (t: number, at: number) => string | null
 ) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) {
-    done?.();
     return;
   }
   const dpr = Math.min(3, devicePixelRatio);
@@ -104,7 +98,6 @@ function play(
       requestAnimationFrame(frame);
     } else {
       canvas.remove();
-      done?.();
     }
   };
   frame(begin);
@@ -120,21 +113,6 @@ function uncover(el: HTMLElement, from: number) {
     840,
     (x, y, order) => ((Math.abs(x - from) + y) / far) * 420 + order * 300,
     (t, at) => (t >= at + 110 ? null : t < at ? "#0f0f0e" : "#2fbf7d")
-  );
-}
-
-/** The bar behind the title is printed in the same dots, starting at the check mark, once the words can be read. */
-function printBar(head: HTMLElement, ok: boolean) {
-  const [w, h] = [head.offsetWidth + 2, head.offsetHeight + 2];
-  const [fresh, dry] = ok ? ["#2fbf7d", "#007d48"] : ["#ffb3a8", "#ef6a5a"];
-  head.classList.add("printing");
-  play(
-    head,
-    [w, h],
-    1320,
-    (x, _y, order) => 550 + (Math.abs(x - 32) / w) * 380 + order * 260,
-    (t, at) => (t <= at ? null : t < at + 110 ? fresh : dry),
-    () => head.classList.remove("printing")
   );
 }
 
@@ -197,12 +175,12 @@ export function startCopy({ reduced, signal }: Stage) {
 
   const copy = async (button: HTMLElement, host: HTMLElement) => {
     const kind = button.dataset.copy as CopyKind;
-    const { text, title: done, next: then } = COPIES[kind];
+    const { text, next } = COPIES[kind];
     const ok = await copyText(text);
     if (signal.aborted) {
       return;
     }
-    const [title, next] = ok ? [done, then] : ["Copying did not work.", "Select this text and copy it."];
+    const title = ok ? next : "Copying did not work, so copy this text yourself.";
     button.focus({ preventScroll: true });
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
@@ -221,9 +199,9 @@ export function startCopy({ reduced, signal }: Stage) {
     panel = said;
     opener = button;
     said.className = ok ? "said" : "said failed";
-    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="${
+    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
       ok ? "m5 12.500 4.500 4.500L19 7.500" : "M12 6v7M12 17.500v.01"
-    }"/></svg><b>${title}</b><span>${next}</span></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
+    }"/></svg><span>${title}</span></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
@@ -234,14 +212,13 @@ export function startCopy({ reduced, signal }: Stage) {
     if (!reduced) {
       const at = button.getBoundingClientRect();
       uncover(said, at.left + at.width / 2 - said.getBoundingClientRect().left);
-      printBar($(".said-head", said), ok);
     }
     if (!ok) {
       getSelection()?.selectAllChildren(code);
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = `${title} ${next.replaceAll(/<\/?code>/g, "")}`;
+      live.textContent = `${ok ? "Copied. " : ""}${title.replaceAll(/<\/?code>/g, "")}`;
     }, 60);
     linger();
   };
