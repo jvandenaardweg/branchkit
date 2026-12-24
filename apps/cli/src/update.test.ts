@@ -134,6 +134,13 @@ describe("installRelease", () => {
     expect(files()).toEqual(["branchkit.cjs"]);
   });
 
+  it("says that the connection was lost during a download, and changes nothing", async () => {
+    const release = await fetchLatest();
+    releases.cutOff();
+    await expect(installRelease(release)).rejects.toThrow(/^lost the connection to 127\.0\.0\.1:\d+ — nothing was changed$/);
+    expect(files()).toEqual(["branchkit.cjs"]);
+  });
+
   it("leaves a branchkit it did not install to whatever did", async () => {
     process.argv[1] = import.meta.filename;
     await expect(installRelease(await fetchLatest())).rejects.toThrow("was not installed by install.sh");

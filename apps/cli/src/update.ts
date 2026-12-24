@@ -85,16 +85,17 @@ export function parseRelease(json: string): Release {
 }
 
 async function download(url: string, timeoutMs: number): Promise<Buffer> {
-  let response: Response;
+  let response: Response | undefined;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (response.ok) {
+      return Buffer.from(await response.arrayBuffer());
+    }
   } catch (error) {
-    throw new Error(`could not reach ${new URL(url).host} — nothing was changed`, { cause: error });
+    const problem = response ? "lost the connection to" : "could not reach";
+    throw new Error(`${problem} ${new URL(url).host} — nothing was changed`, { cause: error });
   }
-  if (!response.ok) {
-    throw new Error(`${url} answered ${response.status} — nothing was changed`);
-  }
-  return Buffer.from(await response.arrayBuffer());
+  throw new Error(`${url} answered ${response.status} — nothing was changed`);
 }
 
 /** The current release, asked for now. */
