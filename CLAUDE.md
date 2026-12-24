@@ -128,7 +128,8 @@ Everything else has one home, and the other places link to it:
   command, then say what happens. Use "you", short sentences and everyday words, and leave out how it
   works inside. Join sentences with a full stop or a comma where you would put a dash. Read it aloud: when
   it sounds like an advertisement or a manual, rewrite it.
-- **Run every command you show**, in a throwaway repo and Postgres, and paste its real output.
+- **Run every command you show**, in a throwaway repo and Postgres. Paste its real output, and leave out
+  lines that don't help the reader.
 - **Keep the headings of `apps/cli/README.md` that others link to.** The website, `docs/` and every released
   `install.sh` (`#uninstall`) do. Search for the anchor before you rename one.
 
