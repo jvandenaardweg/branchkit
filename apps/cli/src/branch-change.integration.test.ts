@@ -4,22 +4,17 @@
  * pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { clearGitCaches } from "@branchkit/node/git";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildContext } from "./context";
 import type { Io } from "./io";
 import { readSettings } from "./settings";
 import type { Key } from "./terminal";
-import { runCli } from "./testing/documented-cli";
+import { useShop } from "./testing/shop";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact } from "./view/view";
 
@@ -30,47 +25,18 @@ const A_DB = "shop_dev_feature_a";
 const B_DB = "shop_dev_feature_b";
 
 suite("a branch that is renamed or switched, against a real Postgres", () => {
-  let container: StartedPostgreSqlContainer;
+  const shop = useShop(major as number);
+  const { cli, git, removeWorktree, sql, uriFor } = shop;
   let tmp: string;
   let repo: string;
+  beforeEach(() => {
+    ({ repo, tmp } = shop);
+  });
 
   /** What `env` gives for a database that only DATABASE_URL leads to. */
   function envTo(db: string): Record<string, string> {
     const { hostname, password, port, username } = new URL(uriFor(db));
     return { DATABASE_URL: uriFor(db), PGDATABASE: db, PGHOST: hostname, PGPASSWORD: password, PGPORT: port, PGUSER: username };
-  }
-
-  function uriFor(db: string): string {
-    const url = new URL(container.getConnectionUri());
-    url.pathname = `/${db}`;
-    return url.toString();
-  }
-
-  async function sql(text: string, db = "postgres"): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor(db) });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
-
-  const git = (cwd: string, ...args: string[]): string =>
-    execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-
-  async function cli(argv: string[], terminal: Partial<Io> = {}): Promise<{ code: number; err: string; out: string }> {
-    const out: string[] = [];
-    const err: string[] = [];
-    clearGitCaches();
-    const code = await runCli(argv, {
-      color: false,
-      confirm: () => Promise.reject(new RefusalError("pass --yes")),
-      err: (line) => err.push(line),
-      out: (line) => out.push(line),
-      ...terminal,
-    });
-    return { code, err: err.join("\n"), out: out.join("\n") };
   }
 
   async function json(...argv: string[]): Promise<Record<string, unknown>> {
@@ -104,7 +70,6 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     git(repo, "worktree", "add", "-q", ...(isThere ? [path, branch] : ["-b", branch, path]));
     return path;
   }
-  const removeWorktree = (path: string): string => git(repo, "worktree", "remove", "--force", path);
 
   /** A worktree on feature/a with a database of its own. */
   async function featureA(): Promise<string> {
@@ -113,37 +78,6 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     await sql("CREATE TABLE made_on_a (id int)", A_DB);
     return path;
   }
-
-  beforeAll(async () => {
-    container = await startPostgres(major as number);
-    vi.stubEnv("DATABASE_URL", "");
-    vi.stubEnv("BRANCHKIT_PG_DIR", "");
-  }, 180_000);
-
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await container?.stop();
-  });
-
-  beforeEach(async () => {
-    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-change-")));
-    vi.stubEnv("HOME", join(tmp, "home"));
-    vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
-    repo = join(tmp, "repo");
-    execFileSync("git", ["init", "-q", "-b", "main", repo]);
-    writeFileSync(join(repo, ".gitignore"), ".env*\n");
-    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
-    git(repo, "add", "-A");
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-    await sql('CREATE DATABASE "shop_development"');
-  });
-
-  afterEach(async () => {
-    rmSync(tmp, { force: true, recursive: true });
-    for (const { datname } of await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop%' OR datname LIKE 'ckpt%'")) {
-      await sql(`DROP DATABASE "${String(datname)}" WITH (FORCE)`);
-    }
-  });
 
   describe("a rename", () => {
     it("that no command saw, of a worktree that is removed: the database is still the branch's", async () => {

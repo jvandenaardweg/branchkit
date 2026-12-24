@@ -3,20 +3,17 @@
  * git worktrees. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { clearGitCaches } from "@branchkit/node/git";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Io } from "../io";
 import type { TreeDb } from "../project-tree";
 import { runCli } from "../testing/documented-cli";
+import { useShop } from "../testing/shop";
 import { systemPgMajor } from "../testing/system-pg";
 import type { Orphan, Skipped } from "./prune";
 
@@ -31,50 +28,19 @@ const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
 suite("prune against a real Postgres", () => {
-  let container: StartedPostgreSqlContainer;
+  const shop = useShop(major as number);
+  const { cli, git, removeWorktree, sql, uriFor } = shop;
   let tmp: string;
   let repo: string;
+  beforeEach(() => {
+    ({ repo, tmp } = shop);
+  });
 
-  function uriFor(db: string): string {
-    const url = new URL(container.getConnectionUri());
-    url.pathname = `/${db}`;
-    return url.toString();
-  }
-
-  async function sql(text: string): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor("postgres") });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
-
-  const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
   /** This project's branch databases and checkpoints. */
   const branchDbs = async (): Promise<string[]> =>
     (await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop\\_dev\\_%' OR datname LIKE 'ckpt\\_%' ORDER BY datname")).map(
       (row) => String(row.datname)
     );
-
-  /** Run the CLI; `confirm` answers its question, and without one there is no terminal to ask on. */
-  async function cli(argv: string[], confirm?: () => Promise<boolean>): Promise<{ code: number; err: string; out: string }> {
-    const out: string[] = [];
-    const err: string[] = [];
-    const io: Io = {
-      color: false,
-      confirm: (prompt) => {
-        err.push(prompt);
-        return confirm === undefined ? Promise.reject(new RefusalError("pass --yes")) : confirm();
-      },
-      err: (line) => err.push(line),
-      out: (line) => out.push(line),
-    };
-    clearGitCaches();
-    const code = await runCli(argv, io);
-    return { code, err: err.join("\n"), out: out.join("\n") };
-  }
 
   async function prune(...flags: string[]): Promise<Result & { code: number }> {
     const { code, err, out } = await cli(["prune", "--json", "--worktree", repo, ...flags]);
@@ -103,40 +69,6 @@ suite("prune against a real Postgres", () => {
     const meta = JSON.stringify({ ...(JSON.parse(String(comment)) as object), ...fields });
     await sql(`COMMENT ON DATABASE "${name}" IS '${meta}'`);
   }
-
-  const removeWorktree = (path: string): string => git(repo, "worktree", "remove", "--force", path);
-
-  beforeAll(async () => {
-    container = await startPostgres(major as number);
-    vi.stubEnv("DATABASE_URL", "");
-    vi.stubEnv("BRANCHKIT_PG_DIR", "");
-  }, 180_000);
-
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await container?.stop();
-  });
-
-  beforeEach(async () => {
-    tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-prune-")));
-    vi.stubEnv("HOME", join(tmp, "home"));
-    vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
-    repo = join(tmp, "repo");
-    execFileSync("git", ["init", "-q", "-b", "main", repo]);
-    writeFileSync(join(repo, ".gitignore"), ".env*\n");
-    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
-    git(repo, "add", "-A");
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-    await sql('CREATE DATABASE "shop_development"');
-  });
-
-  afterEach(async () => {
-    rmSync(tmp, { force: true, recursive: true });
-    for (const { datname } of await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop%' OR datname LIKE 'ckpt%'")) {
-      await sql(`ALTER DATABASE "${String(datname)}" IS_TEMPLATE false`);
-      await sql(`DROP DATABASE "${String(datname)}" WITH (FORCE)`);
-    }
-  });
 
   it("lists what is left over, and drops that and its checkpoints only on a yes", async () => {
     const old = await worktree("old");
@@ -167,13 +99,13 @@ suite("prune against a real Postgres", () => {
     expect(refused.err).toMatch(
       /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
     );
-    const asJson = await cli(["prune", "--json", "--worktree", repo], () => Promise.resolve(true));
+    const asJson = await cli(["prune", "--json", "--worktree", repo], { confirm: () => Promise.resolve(true) });
     expect(asJson.code).toBe(2);
     expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringContaining("pass --yes"), refused: true });
-    expect(await cli(["prune", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
+    expect(await cli(["prune", "--worktree", repo], { confirm: () => Promise.resolve(false) })).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 
-    const done = await cli(["prune", "--worktree", repo], () => Promise.resolve(true));
+    const done = await cli(["prune", "--worktree", repo], { confirm: () => Promise.resolve(true) });
     expect(done).toMatchObject({ code: 0, out: "dropped 1 database and 1 checkpoint\n  shop_dev_old with checkpoints: before" });
     expect(done.err).toMatch(/\n→ drop 1 database and 1 checkpoint$/);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
@@ -377,14 +309,16 @@ suite("prune against a real Postgres", () => {
       removeWorktree(await worktree(branch));
     }
 
-    const done = await cli(["prune", "--worktree", repo], async () => {
-      git(repo, "worktree", "add", "-q", join(tmp, "taken"), "taken");
-      await ok("new", "--worktree", join(tmp, "taken"));
-      // From the interactive view, or the desktop app.
-      await sql('CREATE DATABASE "ckpt_shop_dev_saved_late" TEMPLATE "shop_dev_saved"');
-      await sql(`COMMENT ON DATABASE "ckpt_shop_dev_saved_late" IS '{"checkpointOf":"shop_dev_saved","checkpointName":"late"}'`);
-      await sql('DROP DATABASE "shop_dev_gone"');
-      return true;
+    const done = await cli(["prune", "--worktree", repo], {
+      confirm: async () => {
+        git(repo, "worktree", "add", "-q", join(tmp, "taken"), "taken");
+        await ok("new", "--worktree", join(tmp, "taken"));
+        // From the interactive view, or the desktop app.
+        await sql('CREATE DATABASE "ckpt_shop_dev_saved_late" TEMPLATE "shop_dev_saved"');
+        await sql(`COMMENT ON DATABASE "ckpt_shop_dev_saved_late" IS '{"checkpointOf":"shop_dev_saved","checkpointName":"late"}'`);
+        await sql('DROP DATABASE "shop_dev_gone"');
+        return true;
+      },
     });
 
     expect(done.code, done.err).toBe(0);
