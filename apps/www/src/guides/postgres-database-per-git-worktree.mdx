@@ -32,7 +32,15 @@ The fix is to give every worktree its own copy of the database. You can do that 
 
 <h2 id="problem">What goes wrong when worktrees share a database</h2>
 
-Say you have two worktrees: one for the branch `new-prices` and one for the branch `search`. In `new-prices` you add a column to the `products` table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
+Say your project is a shop, and you have two worktrees. In the branch `add-sale` you lower some prices. In the branch `fix-tax` you rename the column `price` to `net_price`, and run the migration.
+
+That renames the column in the one database that both branches use. The app in `add-sale` still asks for `price`, so it breaks:
+
+```ansi
+\e[31merror:\e[0m column "price" does not exist
+```
+
+You did nothing wrong in `add-sale`. But if you now run a migration there, for example with Prisma, it gets worse:
 
 ```ansi
 \e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
@@ -41,29 +49,29 @@ You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-You did nothing wrong in `search`. Prisma found a column that this branch knows nothing about, because `new-prices` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
+Prisma found a change that this branch knows nothing about, and its advice is to start over. If you or your coding agent follow it, you lose the data of both branches.
 
 <h2 id="by-hand">The old way: copy the database by hand</h2>
 
-Say you start a new branch called `new-prices`. Your project is called `shop`, and its database `shop_dev`. You create the worktree, and copy your `.env` to it:
+Say you’re about to start on `add-sale`. The folder of your project is `shop`, and its database is `shop_dev`. You create the worktree, and copy your `.env` to it:
 
 ```sh
-git worktree add -b new-prices ../shop_new_prices
-cp .env ../shop_new_prices/.env
+git worktree add -b add-sale ../shop_add_sale
+cp .env ../shop_add_sale/.env
 ```
 
 Now it needs its own database. By hand, that takes four steps:
 
 1. Stop your app. Postgres can’t copy a database while something is connected to it.
-2. Run `createdb --template=shop_dev shop_new_prices` to make the copy.
-3. Open the new `.env`, and change `shop_dev` to `shop_new_prices`.
+2. Run `createdb --template=shop_dev shop_add_sale` to make the copy.
+3. Open the new `.env`, and change `shop_dev` to `shop_add_sale`.
 4. Start your app again.
 
 You do this again for every branch. And it leaves you with more to think about:
 
 - If you forget to change `.env` once, that branch still changes `shop_dev`.
 - If a script ruins your copy, there is no way back. You make a new copy and start over.
-- When you merge the branch, git brings over your code. The data you added stays behind in the copy.
+- When you merge the branch, git brings over your code. The data you changed stays behind in the copy.
 - Old copies stay on your disk until you remember to delete them.
 
 <h2 id="branchkit">The new way: let Branchkit do it</h2>
@@ -95,9 +103,9 @@ It finds your database by itself and shows you what it found. Press Enter if it�
 Create the worktree in the same way as before, and go to its folder:
 
 ```sh
-git worktree add -b new-prices ../shop_new_prices
-cp .env ../shop_new_prices/.env
-cd ../shop_new_prices
+git worktree add -b add-sale ../shop_add_sale
+cp .env ../shop_add_sale/.env
+cd ../shop_add_sale
 ```
 
 The four steps by hand are now one command:
@@ -107,14 +115,14 @@ branchkit new
 ```
 
 ```ansi
-.env: DATABASE_URL → shop_dev_new_prices
-\e[32mcreated shop_dev_new_prices\e[0m
+.env: DATABASE_URL → shop_dev_add_sale
+\e[32mcreated shop_dev_add_sale\e[0m
   a copy of shop_dev as of just now
 ```
 
 The branch has a full copy of your database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
 
-Start the app in the new folder, and it uses its own database. Whatever happens there, `shop_dev` stays the same.
+Start the app in the new folder, and it uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working.
 
 <h3 id="undo">
   <b>3.</b> Undo a mistake
@@ -126,7 +134,7 @@ Save a checkpoint before you or your agent try something risky:
 branchkit checkpoint save before-sale
 ```
 
-Say you want to put 12 products on sale, but your script does it for all 1,000. Go back to the checkpoint:
+Say you want to lower the price of 12 products, but your script does it for all 1,000. Go back to the checkpoint:
 
 ```sh
 branchkit checkpoint restore before-sale
@@ -138,22 +146,21 @@ It asks if you’re sure, and then your data is back to how it was. You can do t
   <b>4.</b> Merge your code and your data
 </h3>
 
-When the branch is done, go back to the folder of your project. Merge the code and run the migrations, here with Prisma. Then let Branchkit merge the data:
+When the branch is done, go back to the folder of your project. Git merges the code, and Branchkit merges the data:
 
 ```sh
-git merge new-prices
-npx prisma migrate dev
-branchkit merge new-prices
+git merge add-sale
+branchkit merge add-sale
 ```
 
 ```ansi
-shop_dev_new_prices into shop_dev
+shop_dev_add_sale into shop_dev
 
   TABLE     ROWS
   products  \e[33m12 changed\e[0m
 ```
 
-It first shows you what will change, and asks if you want to go on. After that, the 12 products are on sale in `shop_dev` too.
+It first shows you what will change, and asks if you want to go on. After that, the 12 products have their new price in `shop_dev` too. If your branch has new migrations, run them between the two merges.
 
 Branchkit only brings over the rows you changed on the branch. If someone added a product to `shop_dev` in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
 
@@ -164,7 +171,7 @@ Branchkit only brings over the rows you changed on the branch. If someone added 
 Stop the app in the worktree, and remove the worktree. Branchkit then finds the database that nobody needs any more:
 
 ```sh
-git worktree remove ../shop_new_prices
+git worktree remove ../shop_add_sale
 branchkit prune
 ```
 

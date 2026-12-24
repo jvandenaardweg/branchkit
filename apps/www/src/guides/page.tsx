@@ -120,7 +120,7 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
   );
 }
 
-/** A name in the text, such as new-prices, stays on one line. A command may go on at the next word. */
+/** A name in the text, such as add-sale, stays on one line. A command may go on at the next word. */
 const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => (
   <code className={typeof children === "string" && !children.includes(" ") ? "whole" : undefined} {...code}>
     {children}

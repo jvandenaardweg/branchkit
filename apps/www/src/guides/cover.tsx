@@ -8,7 +8,7 @@ export function WorktreeCover() {
       <Line d="M164 150C222 150 222 75 279 75H470" ink="g" />
       <Line d="M164 150C222 150 222 225 279 225H470" ink="g" />
       <AppWindow app="new-prices" x={540} y={75} width={140} height={98} />
-      <AppWindow app="search" x={540} y={225} width={140} height={98} />
+      <AppWindow app="invoices" x={540} y={225} width={140} height={98} />
       <DatabaseTile x={110} y={150} size={108} ink="w" />
       <DatabaseTile x={328} y={75} size={98} ink="g" />
       <DatabaseTile x={328} y={225} size={98} ink="g" />
@@ -18,10 +18,10 @@ export function WorktreeCover() {
         shop_dev
       </Label>
       <Label x={328} y={146} ink="w">
-        new-prices
+        add-sale
       </Label>
       <Label x={328} y={296} ink="w">
-        search
+        fix-tax
       </Label>
     </Picture>
   );
