@@ -70,6 +70,11 @@ describe("which settings lead to the project", () => {
     }
   });
 
+  it("finds the server in a folder with a percent sign in its name", () => {
+    const url = "postgres://me@%2Ftmp%2F100%25/shop";
+    expect(databaseOf("URL", url, new Map([["URL", url]]), familyOf(url, defaultNamingForBase("shop")))).toBe("shop");
+  });
+
   it.each([
     ["TEST_URL", "postgres://localhost:5432/shop_test"],
     ["SNAPSHOT", "postgres://localhost:5432/shop_snapshot"],

@@ -45,7 +45,7 @@ export interface Family {
 
 export function familyOf(connectionString: string, naming: NamingConfig): Family {
   const { host, port } = pgConnectionParams(connectionString);
-  return { host: normalHost(decodeURIComponent(host)), naming, port };
+  return { host: normalHost(host), naming, port };
 }
 
 export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);

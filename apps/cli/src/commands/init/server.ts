@@ -154,7 +154,7 @@ export async function findLocalServer(): Promise<{ server: Server; url: string }
 /** The server of a usable connection string, however this machine is called in it. */
 export function serverKey(url: string): string {
   const { host, port } = pgConnectionParams(url);
-  return `${normalHost(decodeURIComponent(host))}:${port}`;
+  return `${normalHost(host)}:${port}`;
 }
 
 /** Server and database of a connection string: two that share it name the same family of databases. */

@@ -25,7 +25,7 @@ export function setOwnTools(tools: OwnTools | null): void {
 }
 
 function isThisMachine(url: string): boolean {
-  const host = normalHost(decodeURIComponent(pgConnectionParams(url).host));
+  const host = normalHost(pgConnectionParams(url).host);
   return host === "localhost" || host.startsWith("/");
 }
 

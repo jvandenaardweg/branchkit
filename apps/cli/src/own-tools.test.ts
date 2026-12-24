@@ -185,6 +185,7 @@ describe("the tools a command gets", () => {
     ["postgres://me@localhost/shop?sslmode=allow", undefined],
     ["postgres://me@localhost/shop", "prefer"],
     ["postgres://me@%2Ftmp/shop", undefined],
+    ["postgres://me@%2Ftmp%2F100%25/shop", undefined],
     ["postgres://me@[::1]:5433/shop", undefined],
     ["postgres://me@db/shop?sslmode=disable", undefined],
     ["postgres://me@db/shop", "disable"],
