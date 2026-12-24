@@ -83,7 +83,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .card .pic { border-bottom: 1px solid var(--line); }
 .card > div { container-type: inline-size; padding: 28px 30px 32px; }
 .card h3 { font-size: clamp(14px, 5.8cqi, 18px); font-weight: 400; line-height: 1.3; }   /* the longest command fits on one line */
-.card code { letter-spacing: -.03em; }
+.card code { letter-spacing: -.03em; } .card p code { font-size: .92em; line-height: 1; }
 .card p { margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
 /* Only in the stylesheet, so a title is just the command. The second one has no words for screen readers. */
 .card h3 code::before { content: "$ "; content: "$ " / ""; color: var(--faint); }
@@ -116,7 +116,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .beside .more { margin-top: auto; padding-top: 32px; } .beside .panel { justify-content: center; margin-left: -1px; padding: 0; }
 .beside .term { padding: 30px 44px 26px; font: 17px/1.5 var(--mono); letter-spacing: -.03em; }
 .term p { padding-bottom: 20px; } .term span { color: var(--quiet); }
-.term li { display: grid; grid-template-columns: 1fr 1.3fr 7em; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
+.term li { display: grid; grid-template-columns: 1fr 1.3fr 13ch; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
 .term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
 
 /* ---------- The demo: a terminal, and five steps to pick from ---------- */
@@ -201,13 +201,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   /* Before it plays, a picture is complete, and all of it is gray. What has no time of its own gets its color as soon as the picture starts. */
   .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
   .plays .pic:not(.in) :is(.q, .w, .g, .r, .a):not(.dash, text) { color: var(--wait); } .plays .pic:not(.in) text { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .5; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
-  .plays .pic:not(.in) .move { transform: var(--from); } .plays .pic:not(.in) .gone { opacity: 1; }
-  .pic.in :is(.d, .f, .lit, .wake, .move, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
+  .plays .pic:not(.in) .gone { opacity: 1; }
+  .pic.in :is(.d, .f, .lit, .wake, .gone, .tip) { animation: fade .45s calc(var(--t) + var(--o, 0s)) both; }
   .pic.in :is(.q, .w, .g, .r, .a):not(.dash, .d, .f, .lit, text) { animation: lit .45s var(--o, 0s) both; } .pic.in text:not(.lit) { animation: lit-text .45s var(--o, 0s) both; }
   .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
   .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
   .pic.in .lit { animation-name: lit; } .pic.in text.lit { animation-name: lit-text; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
-  .pic.in .move { animation-name: move; animation-duration: .7s; animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
   @media (scripting: enabled) { .pic.in.waits * { animation-play-state: paused !important; } }
   .term.in li { animation: row .4s calc(.3s + var(--i, 0) * .25s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
@@ -235,7 +234,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes row { from { opacity: .35; filter: grayscale(1); } }
 @keyframes lit { from { color: var(--wait); } }
 @keyframes lit-text { from { color: var(--wire); } }
-@keyframes move { from { transform: var(--from); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
 .answered .card:first-child { --o: -1.2s; }

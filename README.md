@@ -44,11 +44,11 @@ Run `branchkit` to see every database, where it came from, and whether its Prism
 migrations match your main branch:
 
 ```text
-● shop_development                   412 MB  base · main
-└─ ◌ shop_snapshot                   412 MB  snapshot · refreshed 2h ago
-   └─ ● shop_dev_feature_new_prices  428 MB  feature/new-prices  ✓ in sync         ← here
-      ├─ ◆ before_seed               428 MB  checkpoint · 14m ago
-      └─ ● shop_dev_hotfix           428 MB  hotfix              ▲ 1 not on main
+● shop_development          412 MB  base · main
+└─ ◌ shop_snapshot          412 MB  snapshot · refreshed 2h ago
+   └─ ● shop_dev_add_sale   428 MB  add-sale  ✓ in sync         ← here
+      ├─ ◆ before_seed      428 MB  checkpoint · 14m ago
+      └─ ● shop_dev_hotfix  428 MB  hotfix    ▲ 1 not on main
 ```
 
 A few more commands you will use:

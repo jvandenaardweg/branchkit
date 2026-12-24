@@ -154,7 +154,7 @@ main() {
 
 Get started, in your project:
   branchkit init                set it up, once per project
-  git checkout -b new-prices    start a branch, or a worktree
+  git checkout -b add-sale      start a branch, or a worktree
   branchkit new                 give it its own database
 EOT
 }

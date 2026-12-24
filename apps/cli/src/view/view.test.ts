@@ -170,7 +170,7 @@ describe("layoutFrame", () => {
       naming,
       worktrees: [
         { branch: "main", isMain: true, path: "/code/shop" },
-        { branch: "new-prices", isMain: false, path: "/code/pay" },
+        { branch: "add-sale", isMain: false, path: "/code/pay" },
       ],
     });
     expect(emptyHint(dbs, primary)).toEqual([]);
@@ -263,13 +263,13 @@ describe("layoutFrame on a narrow terminal", () => {
     color: false,
     columns: "DATABASE",
     details: [
-      { label: "", value: "shop_dev_feature_new_prices  ·  branch" },
-      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_new_prices" },
-      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-new-prices  (feature/new-prices)" },
+      { label: "", value: "shop_dev_feature_add_sale  ·  branch" },
+      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_add_sale" },
+      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-add-sale  (feature/add-sale)" },
     ],
     header: ["shop", "localhost:5432", "PostgreSQL 18", "6 databases, 3 checkpoints", "84.1 MB"],
     here: 0,
-    prompt: { kind: "confirm", question: "Replace shop_dev_feature_new_prices with a fresh clone of the snapshot? Its data is lost." },
+    prompt: { kind: "confirm", question: "Replace shop_dev_feature_add_sale with a fresh clone of the snapshot? Its data is lost." },
     rows: Array.from({ length: 12 }, (_, index) => `row ${index}`),
     selected: 5,
     top: 0,
@@ -292,11 +292,11 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(text).toContain(
       " ACTIONS  [c] copy URL\n          [w] write to env file\n          [s] save checkpoint\n          [r] reset  [p] pin  [d] drop"
     );
-    expect(lines.at(-1)).toBe("data is lost. [y/N]");
+    expect(lines.at(-1)).toBe("is lost. [y/N]");
     // The row position survives a header that is cut.
     expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
     // A long value keeps its start and its end.
-    expect(text).toMatch(/URL {7}postgres:\/\/me…ure_new_prices\n/);
+    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_add_sale\n/);
   });
 
   it("sets the header closer, then drops whole facts that do not fit, and keeps the position", () => {
@@ -338,7 +338,7 @@ describe("layoutFrame on a narrow terminal", () => {
 
     expect(tall.join("\n")).toContain("Worktree");
     expect(short.join("\n")).not.toContain("Worktree");
-    expect(short.join("\n")).toContain(" shop_dev_feature_new_prices  ·  branch");
+    expect(short.join("\n")).toContain(" shop_dev_feature_add_sale  ·  branch");
     expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
   });
 

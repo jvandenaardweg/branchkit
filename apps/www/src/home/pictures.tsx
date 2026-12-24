@@ -14,7 +14,6 @@ import {
   Label,
   Line,
   Lit,
-  Move,
   PACE,
   Picture,
   Tile,
@@ -26,10 +25,10 @@ import {
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
 
 const SPOTS = [
-  { app: "new-prices", x: 330, y: 122, side: -1, at: 0.4 },
-  { app: "emails", x: 910, y: 122, side: 1, at: 0.7 },
-  { app: "search", x: 330, y: 348, side: -1, at: 1 },
-  { app: "invoices", x: 910, y: 348, side: 1, at: 1.3 },
+  { app: "add-sale", x: 330, y: 122, side: -1, at: 0.4 },
+  { app: "new-cart", x: 910, y: 122, side: 1, at: 0.7 },
+  { app: "fix-tax", x: 330, y: 348, side: -1, at: 1 },
+  { app: "add-login", x: 910, y: 348, side: 1, at: 1.3 },
 ] as const;
 
 function OverviewWide() {
@@ -73,10 +72,10 @@ function OverviewNarrow() {
       <Dash d="M179 0V30M0 92H117M328 92H358" />
       {(
         [
-          { app: "new-prices", x: 90, at: 0.4 },
-          { app: "emails", x: 268, at: 0.8 },
+          { app: "add-sale", x: 90, at: 0.4, labelX: 77, anchor: "end" },
+          { app: "new-cart", x: 268, at: 0.8, labelX: 281, anchor: "start" },
         ] as const
-      ).map(({ app, x, at }) => (
+      ).map(({ app, x, at, labelX, anchor }) => (
         <g key={app}>
           <Wire d={`M179 154C179 204 ${x} 170 ${x} 220V372`} ink="g" at={at} takes={277 / PACE} />
           <AppWindow app={app} x={x} y={440} width={150} height={136} at={at + 0.85} />
@@ -84,7 +83,7 @@ function OverviewNarrow() {
           <Dot x={x} y={220} ink="g" at={at + 0.4} />
           <Dot x={x} y={312} ink="g" at={at + 0.7} />
           <Dot x={x} y={372} ink="g" at={at + 0.85} />
-          <Label x={x + 13} y={346} ink="w" at={at + 0.5} anchor="start">
+          <Label x={labelX} y={346} ink="w" at={at + 0.5} anchor={anchor}>
             {app}
           </Label>
         </g>
@@ -108,12 +107,12 @@ export const Overview = () => (
   </>
 );
 
-/* ---------- The problem and the solution: the same three branches, and what is under them ---------- */
+/* ---------- The problem and the solution: the same three branches, and what is under them. They all use the price of a product. ---------- */
 
 const BRANCHES = [
-  { name: "new-prices", x: 82 },
-  { name: "search", x: 206 },
-  { name: "emails", x: 330 },
+  { name: "fix-tax", x: 82, column: "net_price" },
+  { name: "add-sale", x: 206, column: "price" },
+  { name: "new-cart", x: 330, column: "price" },
 ];
 
 /** A branch: its name over a square with the branch icon. */
@@ -154,7 +153,7 @@ export function CodePerBranch() {
   );
 }
 
-/** The branch new-prices changes something in the database, and that breaks the other two. */
+/** The branch fix-tax renames a column in the database, and that breaks the other two. */
 export function SharedDatabase() {
   return (
     <Picture size={[412, 280]}>
@@ -183,9 +182,15 @@ export function SharedDatabase() {
       })}
       <Gone at={2}>
         <Database x={206} y={204} width={42} ink="w" at={0.6} />
+        <Label x={206} y={250} ink="w" at={0.6}>
+          price
+        </Label>
       </Gone>
       <Appear at={1.55}>
         <Database x={206} y={204} width={42} ink="r" />
+        <Label x={206} y={250} ink="r">
+          net_price
+        </Label>
       </Appear>
     </Picture>
   );
@@ -194,16 +199,26 @@ export function SharedDatabase() {
 export function DatabasePerBranch() {
   return (
     <Picture size={[412, 280]}>
-      {BRANCHES.map(({ name, x }, i) => (
+      {BRANCHES.map(({ name, x, column }, i) => (
         <g key={name}>
           <Branch name={name} x={x} />
           <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
           <Database x={x} y={204} width={42} ink="w" at={0.6 + i * 0.15} />
+          <Label x={x} y={250} ink="w" at={0.6 + i * 0.15}>
+            {column}
+          </Label>
         </g>
       ))}
     </Picture>
   );
 }
+
+/** The branch that the pictures below are about. The word after it tells it from the table. */
+const BranchName = ({ x, y, at }: { x: number; y: number; at?: number }) => (
+  <Label x={x} y={y} at={at}>
+    <tspan className="w">add-sale</tspan> branch
+  </Label>
+);
 
 /* ---------- init, new, run. On wide screens one line runs through all three. ---------- */
 
@@ -236,9 +251,7 @@ export function NewPicture() {
       <DatabaseTile x={206} y={92} size={84} ink="g" at={0.5} />
       <Dot x={164} y={92} ink="g" at={0.5} />
       <Dot x={248} y={92} ink="g" at={0.75} />
-      <Label x={206} y={158} ink="w" at={0.6}>
-        new-prices
-      </Label>
+      <BranchName x={206} y={158} at={0.6} />
     </Picture>
   );
 }
@@ -248,7 +261,7 @@ export function RunPicture() {
     <Picture size={[412, 206]}>
       <Dash d="M314 92H412" />
       <Wire d="M0 92H106" ink="g" takes={106 / PACE} />
-      <AppWindow app="new-prices" x={210} y={92} width={208} height={136} at={0.3} />
+      <AppWindow app="add-sale" x={210} y={92} width={208} height={136} at={0.3} />
       <Dot x={106} y={92} ink="g" at={0.3} />
       <Label x={210} y={184} ink="w" at={0.4}>
         your app
@@ -268,7 +281,7 @@ export function CheckPicture() {
       <Wire d="M220.2 99.9A16 16 0 0 1 243.8 78.1" ink="g" at={0.47} takes={0.16} />
       <Wire d="M220.2 99.9A16 16 0 0 0 243.8 78.1" ink="g" at={0.47} takes={0.16} />
       <Wire d="M243.8 78.1C255.8 68 270.2 60 294 60" ink="g" at={0.63} takes={0.17} />
-      <AppWindow app="new-prices" x={98} y={118} width={144} height={116} />
+      <AppWindow app="add-sale" x={98} y={118} width={144} height={116} />
       <DatabaseTile x={330} y={60} size={72} ink="g" at={0.8} />
       <DatabaseTile x={330} y={176} size={72} ink="q" />
       <Dot x={170} y={118} ink="g" at={0.2} />
@@ -277,9 +290,7 @@ export function CheckPicture() {
       <Label x={98} y={204} ink="w">
         your app
       </Label>
-      <Label x={330} y={118} ink="w" at={0.9}>
-        new-prices
-      </Label>
+      <BranchName x={330} y={118} at={0.9} />
       <Label x={330} y={234}>
         dev database
       </Label>
@@ -287,34 +298,13 @@ export function CheckPicture() {
   );
 }
 
-const PRODUCTS: { name: string; price: string; mark?: { sign: "-" | "+"; ink: "r" | "g"; at: number } }[] = [
+/** The branch puts two products on sale. */
+const PRODUCTS = [
   { name: "Pencil", price: "3.00" },
-  { name: "Notebook", price: "12.00", mark: { sign: "-", ink: "r", at: 0.4 } },
-  { name: "Notebook", price: "15.00", mark: { sign: "+", ink: "g", at: 1.1 } },
-  { name: "Stapler", price: "8.00", mark: { sign: "+", ink: "g", at: 1.3 } },
+  { name: "Notebook", price: "15.00", sale: "12.00" },
+  { name: "Stapler", price: "8.00", sale: "6.00" },
+  { name: "Tape", price: "2.00" },
 ];
-const LAST = { name: "Tape", price: "2.00" };
-
-interface ProductProps {
-  name: string;
-  price: string;
-  y: number;
-  ink?: "w" | "r" | "g";
-  left?: number;
-  right?: number;
-}
-function Product({ name, price, y, ink, left = 76, right = 360 }: ProductProps) {
-  return (
-    <>
-      <Label x={left} y={y} ink={ink} anchor="start">
-        {name}
-      </Label>
-      <Label x={right} y={y} ink={ink} anchor="end">
-        {price}
-      </Label>
-    </>
-  );
-}
 
 /** What's in the table's first line. It says that this is a table, because the other names in these pictures are branches. */
 const TableName = ({ x, y }: { x: number; y: number }) => (
@@ -323,57 +313,72 @@ const TableName = ({ x, y }: { x: number; y: number }) => (
   </text>
 );
 
-/** A table in the branch's database, with the rows that the branch changed marked the way git does it. It gets longer for the new ones: the last row moves down. */
+/** A table in the branch's database. A new price is on the same row as the old one, which is crossed out, the way a shop shows a sale. */
 export function DiffPicture() {
   return (
     <Picture size={[412, 250]}>
       <Dash d="M0 125H36M376 125H412M206 0V20" />
-      <path className="g tile" d="M36 172V28A8 8 0 0 1 44 20H368A8 8 0 0 1 376 28V172" />
-      <path className="q" d="M37 52h338M37 82h338M37 112h338M37 142h338" />
+      <rect className="g tile" x={36} y={20} width={340} height={182} rx={8} />
+      <path className="q" d="M37 54h338M37 91h338M37 128h338M37 165h338" />
       <g className="bare">
-        <TableName x={52} y={41} />
-        {PRODUCTS.map(({ name, price, mark }, i) => {
-          const top = 52 + 30 * i;
-          const product = { name, price, y: top + 20 };
-          if (!mark) {
-            return <Product key={price} {...product} />;
-          }
-          const { sign, ink, at } = mark;
+        <TableName x={52} y={42} />
+        {PRODUCTS.map(({ name, price, sale }, i) => {
+          const y = 78 + 37 * i;
+          const at = 0.5 + (i - 1) * 0.7;
           return (
-            <g key={price}>
-              {sign === "-" && (
-                <Gone at={at}>
-                  <Product {...product} />
-                </Gone>
+            <g key={name}>
+              {sale && (
+                <Appear at={at}>
+                  <rect className="g band" x={37} y={y - 24} width={338} height={36} />
+                </Appear>
               )}
-              <Appear at={at}>
-                <rect className={`${ink} band`} x={37} y={top} width={338} height={30} />
-                <Label x={52} y={product.y} ink={ink} anchor="start">
-                  {sign}
+              <Label x={52} y={y} ink={sale ? "w" : undefined} anchor="start">
+                {name}
+              </Label>
+              {sale ? (
+                <>
+                  <Gone at={at}>
+                    <Label x={360} y={y} anchor="end">
+                      {price}
+                    </Label>
+                  </Gone>
+                  <Appear at={at}>
+                    <Label x={298} y={y} ink="r" anchor="end">
+                      {price}
+                    </Label>
+                    <path className="r" d={`M${296 - price.length * 8.6} ${y - 5}H300`} />
+                    <Label x={360} y={y} ink="g" anchor="end">
+                      {sale}
+                    </Label>
+                  </Appear>
+                </>
+              ) : (
+                <Label x={360} y={y} anchor="end">
+                  {price}
                 </Label>
-                <Product {...product} ink={ink} />
-              </Appear>
+              )}
             </g>
           );
         })}
-        <Move at={0.8} from={[0, -60]}>
-          <rect className="patch" x={34} y={172} width={344} height={100} />
-          <Dash d="M206 202V312" />
-          <path className="g" d="M36 172V194A8 8 0 0 0 44 202H368A8 8 0 0 0 376 194V172" />
-          <path className="q" d="M37 172H375" />
-          <Product {...LAST} y={192} />
-        </Move>
       </g>
-      <Label x={206} y={234} ink="w">
-        new-prices
-      </Label>
+      <BranchName x={206} y={234} />
     </Picture>
   );
 }
 
-/** The two rows that diff shows in green go into the dev database. Its other rows, in white, stay. It gets longer for the new one, like in diff. */
+const Product = ({ name, price, y, ink }: { name: string; price: string; y: number; ink: "w" | "g" }) => (
+  <>
+    <Label x={188} y={y} ink={ink} anchor="start">
+      {name}
+    </Label>
+    <Label x={376} y={y} ink={ink} anchor="end">
+      {price}
+    </Label>
+  </>
+);
+
+/** The two new prices go into the dev database. Its other rows, in white, stay. */
 export function MergePicture() {
-  const place = { left: 188, right: 376 };
   return (
     <Picture size={[412, 250]}>
       <Dash d="M0 126H30M66 0V90M66 162V250M392 126H412M282 0V28" />
@@ -381,33 +386,34 @@ export function MergePicture() {
       <Wire d="M102 126C140 126 134 142 172 142" ink="g" at={1.1} takes={73 / PACE} />
       <DatabaseTile x={66} y={126} size={72} ink="g" />
       <Dot x={102} y={126} ink="g" />
-      <path className="w tile" d="M172 158V36A8 8 0 0 1 180 28H384A8 8 0 0 1 392 36V158" />
-      <path className="q" d="M172 62h220M172 94h220M172 126h220" />
+      <rect className="w tile" x={172} y={28} width={220} height={162} rx={8} />
+      <path className="q" d="M173 62h218M173 94h218M173 126h218M173 158h218" />
       <g className="bare">
         <TableName x={188} y={50} />
-        <Product {...place} name="Pencil" price="3.00" y={83} ink="w" />
-        <Gone at={0.55}>
-          <Product {...place} name="Notebook" price="12.00" y={115} ink="w" />
-        </Gone>
-        <Appear at={0.55}>
-          <rect className="g band" x={173} y={94} width={218} height={32} />
-          <Product {...place} name="Notebook" price="15.00" y={115} ink="g" />
-        </Appear>
-        <Appear at={1.35}>
-          <rect className="g band" x={173} y={126} width={218} height={32} />
-          <Product {...place} name="Stapler" price="8.00" y={147} ink="g" />
-        </Appear>
-        <Move at={0.6} from={[0, -32]}>
-          <rect className="patch" x={170} y={158} width={224} height={34} />
-          <path className="w" d="M172 158V182A8 8 0 0 0 180 190H384A8 8 0 0 0 392 182V158" />
-          <path className="q" d="M172 158H392" />
-          <Product {...place} {...LAST} y={179} ink="w" />
-        </Move>
+        {PRODUCTS.map(({ name, price, sale }, i) => {
+          const y = 83 + 32 * i;
+          const at = 0.55 + (i - 1) * 0.8;
+          const before = <Product name={name} price={price} y={y} ink="w" />;
+          return sale ? (
+            <g key={name}>
+              <Gone at={at}>{before}</Gone>
+              <Appear at={at}>
+                <rect className="g band" x={173} y={y - 21} width={218} height={32} />
+                <Product name={name} price={sale} y={y} ink="g" />
+              </Appear>
+            </g>
+          ) : (
+            <g key={name}>{before}</g>
+          );
+        })}
       </g>
       <Dot x={172} y={110} ink="g" at={0.55} />
       <Dot x={172} y={142} ink="g" at={1.35} />
       <Label x={66} y={186} ink="w">
-        new-prices
+        add-sale
+      </Label>
+      <Label x={66} y={206}>
+        branch
       </Label>
       <Label x={282} y={224} ink="w">
         dev database
@@ -419,9 +425,9 @@ export function MergePicture() {
 /* ---------- Three agents: one line that runs through three cards. The answer to the agent's question decides which line. ---------- */
 
 const TASKS = [
-  { name: "new-prices", y: 60 },
-  { name: "search", y: 140 },
-  { name: "emails", y: 220 },
+  { name: "add-sale", y: 60 },
+  { name: "fix-tax", y: 140 },
+  { name: "new-cart", y: 220 },
 ];
 const Answer = ({ own, shared }: { own: ReactNode; shared: ReactNode }) => (
   <>
@@ -536,7 +542,7 @@ export const OneFailsPicture = () => (
       own={
         <>
           {TASKS.map(({ name, y }) =>
-            name === "search" ? (
+            name === "fix-tax" ? (
               <g key={name}>
                 <Wire d="M0 140H96" ink="g" takes={96 / PACE} />
                 <Wire d="M96 140H206" ink="r" at={96 / PACE} takes={110 / PACE} />
@@ -557,7 +563,7 @@ export const OneFailsPicture = () => (
             checkpoint
           </Label>
           {TASKS.map(({ name, y }) => (
-            <End key={name} y={y} ink="g" at={name === "search" ? 2.05 : 0.95} />
+            <End key={name} y={y} ink="g" at={name === "fix-tax" ? 2.05 : 0.95} />
           ))}
         </>
       }

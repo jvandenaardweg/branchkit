@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { type Status, statusLines } from "./status";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
-const DB = "shop_dev_feature_new_prices";
+const DB = "shop_dev_feature_add_sale";
 
 const own: Status = {
   apps: { clients: [{ command: "node", connections: 2, databases: [DB], pid: 49_807 }], state: "ok", wrong: [] },
   base: "shop_development",
-  branch: "feature/new-prices",
+  branch: "feature/add-sale",
   checkpoints: [{ name: "before_migration", savedAt: "2026-12-23T11:46:00Z" }],
   clonedAt: "2026-12-23T10:00:00Z",
   database: DB,
@@ -26,7 +26,7 @@ const own: Status = {
   },
   settings: [],
   state: "own",
-  worktree: "/code/shop-new-prices",
+  worktree: "/code/shop-add-sale",
 };
 /** A worktree without a database of its own has nothing to say about one. */
 const none: Status = {
@@ -59,12 +59,12 @@ const app = (apps: Status["apps"]): string | undefined =>
 describe("statusLines", () => {
   it("says what this worktree's own database is and how it is doing", () => {
     expect(lines(own)).toEqual([
-      "This worktree has its own database: shop_dev_feature_new_prices",
+      "This worktree has its own database: shop_dev_feature_add_sale",
       "",
-      "  Branch       feature/new-prices",
+      "  Branch       feature/add-sale",
       "  Copied from  shop_development, 2h ago",
       "  Migrations   ▲ 1 not on main",
-      "  App          ✓ node (pid 49807) uses shop_dev_feature_new_prices",
+      "  App          ✓ node (pid 49807) uses shop_dev_feature_add_sale",
       "  Checkpoints  before_migration (14m ago)",
       "",
       "See what changed: branchkit diff",
@@ -76,7 +76,7 @@ describe("statusLines", () => {
     const setting = { branch: "feature/search", database: "shop_dev_feature_search", file: ".env.local", key: "DATABASE_URL" };
     const settings = [setting, { ...setting, key: "DIRECT_URL" }, { ...setting, file: "apps/web/.env" }];
     const line =
-      "you're on feature/new-prices, but DATABASE_URL and DIRECT_URL in .env.local and DATABASE_URL in apps/web/.env lead to shop_dev_feature_search, the database of feature/search";
+      "you're on feature/add-sale, but DATABASE_URL and DIRECT_URL in .env.local and DATABASE_URL in apps/web/.env lead to shop_dev_feature_search, the database of feature/search";
     expect(lines({ ...own, settings }).slice(-4)).toEqual([
       "",
       `! ${line} — \`branchkit new\` points this worktree to ${DB}`,
@@ -87,7 +87,7 @@ describe("statusLines", () => {
       "leads to shop_dev_feature_search, the database of feature/search — `branchkit use-base` points this worktree to shop_development"
     );
     expect(lines({ ...none, settings: [setting] })).toContain(
-      "! you're on feature/new-prices, but DATABASE_URL in .env.local leads to shop_dev_feature_search, the database of feature/search"
+      "! you're on feature/add-sale, but DATABASE_URL in .env.local leads to shop_dev_feature_search, the database of feature/search"
     );
     // One that leads to the base only counts when nothing overrides it.
     const onBase = [{ ...setting, branch: null, database: "shop_development" }];
@@ -134,7 +134,7 @@ describe("statusLines", () => {
   });
 
   it("speaks of the branch in the primary checkout, where the database goes with that", () => {
-    expect(lines(own, 1, true)[0]).toBe("This branch has its own database: shop_dev_feature_new_prices");
+    expect(lines(own, 1, true)[0]).toBe("This branch has its own database: shop_dev_feature_add_sale");
     expect(lines(none, 1, true)[0]).toBe("This branch has no database of its own yet");
   });
 
