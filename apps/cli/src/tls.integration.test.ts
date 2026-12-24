@@ -92,7 +92,8 @@ suite("sslmode, against real servers", () => {
     for (const name of ["ca.crt", "server.crt", "server.key"]) {
       await put(name, readFileSync(file(name), "utf8"));
     }
-    await put("pg_hba.conf", "hostssl all cert_user all cert\nhostssl all all all scram-sha-256");
+    // With `md5` it takes both kinds of passwords: Postgres 13 still makes those by itself.
+    await put("pg_hba.conf", "hostssl all cert_user all cert\nhostssl all all all md5");
     await client.query("CREATE ROLE cert_user LOGIN");
     await client.query("CREATE DATABASE shop_development");
     await client.query("ALTER SYSTEM SET ssl_ca_file = 'ca.crt'");

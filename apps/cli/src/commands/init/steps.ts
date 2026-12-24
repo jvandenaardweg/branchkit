@@ -160,21 +160,18 @@ async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
     ],
     initial
   );
-  if (picked === null) {
-    return false;
-  }
-  const file =
-    picked ??
-    (await screen.input(
-      "Env file, relative to the worktree",
-      setup.draft.envFile ?? "",
-      async (value) => injectionProblem(value, setup.draft.envKey) ?? (await checkEnvFile(setup.worktreePath, value)).problem
-    ));
-  if (file !== null) {
-    setup.draft.envFile = file === "" ? null : file;
-  }
+  const file = picked === undefined ? await typeEnvFile(setup, screen) : picked;
+  // Backed out: as it was. Nothing typed: find it in each worktree.
+  setup.draft.envFile = file === null ? setup.draft.envFile : file || null;
   return file !== null;
 }
+
+const typeEnvFile = (setup: Setup, screen: Screen): Promise<string | null> =>
+  screen.input(
+    "Env file, relative to the worktree",
+    setup.draft.envFile ?? "",
+    async (value) => injectionProblem(value, setup.draft.envKey) ?? (await checkEnvFile(setup.worktreePath, value)).problem
+  );
 
 async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   const key = await screen.input("Variable name", setup.draft.envKey, (value) => injectionProblem(null, value));

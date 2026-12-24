@@ -37,6 +37,11 @@ describe("the git hook", () => {
     expect(versions.map(hasConfigHooks)).toEqual([false, false, true, true, false, false]);
   });
 
+  it("is there when git's config has it, also for a git that does not run it from there", async () => {
+    git("config", "hook.branchkit.command", "of another Node");
+    expect(await hasHook(repo)).toBe(true);
+  });
+
   // Every git runs hook files, so what an older one gets is also tried with this one.
   it.each([undefined, "2.47.3"])("is added once, runs after a switch, and is taken out again (git %s)", async (version) => {
     if (version !== undefined) {

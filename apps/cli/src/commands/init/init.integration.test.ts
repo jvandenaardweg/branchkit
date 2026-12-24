@@ -13,6 +13,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { majorOfTool, toolDirsByMajor, versionedBinDirs } from "../../pg-tools";
 import { defaultIo, runCli } from "../../program";
 import { type FakeTty, fakeTty } from "../../testing/fake-tty";
 import { clear, guided, key, type } from "../../testing/guided";
@@ -91,7 +92,9 @@ suite("the setup against a real Postgres", () => {
     pg_dump: `echo "pg_dump (PostgreSQL) ${version}.1"`,
     pg_restore: "cat > /dev/null",
   });
-  const installed = dirname(realpathSync(execFileSync("sh", ["-c", "command -v pg_dump"], { encoding: "utf8" }).trim()));
+  const onPath = dirname(realpathSync(execFileSync("sh", ["-c", "command -v pg_dump"], { encoding: "utf8" }).trim()));
+  // On Debian and Ubuntu that is where their wrapper is, and not the tools.
+  const installed = toolDirsByMajor([onPath, ...versionedBinDirs()], majorOfTool).get(major as number) as string;
   /** The real tools, in a folder where nothing looks by itself. */
   const realTools = (): string => {
     const bin = join(tmp, "pg", "bin");

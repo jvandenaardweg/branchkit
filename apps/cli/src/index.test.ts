@@ -6,8 +6,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { fakeTty } from "./testing/fake-tty";
 
-/** An unknown verb of 200 KB: with --json the error on stdout names it. */
-const LONG = "x".repeat(200_000);
+/**
+ * An unknown verb, which the error on stdout names with --json. Linux takes no longer argument than 128 KB, and a pipe with
+ * its reader holds as much: as JSON this is twice as long.
+ */
+const LONG = '"'.repeat(120_000);
 
 afterEach(() => {
   vi.restoreAllMocks();

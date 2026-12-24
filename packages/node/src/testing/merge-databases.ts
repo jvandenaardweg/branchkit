@@ -15,7 +15,7 @@ const OWN_SERVER = process.env.MERGE_TEST_URL;
 
 export const hasServer = (): boolean => Boolean(OWN_SERVER) || hasDocker();
 
-export async function startServer(major = 18): Promise<{ stop(): Promise<unknown>; url: string }> {
+export async function startServer(major = Number(process.env.TEST_POSTGRES ?? 18)): Promise<{ stop(): Promise<unknown>; url: string }> {
   if (OWN_SERVER) {
     return { stop: () => Promise.resolve(), url: OWN_SERVER };
   }
