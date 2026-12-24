@@ -26,7 +26,7 @@ The script downloads one file, checks its sha256, and puts `branchkit` in `~/.lo
 
 ```bash
 branchkit init                  # once per repo: finds the dev database, makes an idle copy to clone from
-branchkit new                   # in a git worktree or on a branch: gives it its own database, writes DATABASE_URL to .env.local
+branchkit new                   # in a git worktree or on a branch: gives it its own database, points its env files to it
 branchkit run -- npm run dev    # starts the app on that database
 ```
 

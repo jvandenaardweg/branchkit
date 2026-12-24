@@ -13,7 +13,7 @@ so both derive the same database names.
 ```bash
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
-branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit new                    # when it needs one: its own database, and its env files point to it
 branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
@@ -32,7 +32,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
