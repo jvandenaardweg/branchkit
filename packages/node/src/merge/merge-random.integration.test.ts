@@ -298,10 +298,12 @@ suite("random work, merged", () => {
       for (const row of done.free) {
         own[into].add(row);
       }
-      // Should one that is only left in the target come back, it is the same row. A new base may never have had it.
+      // Should one that is only left in the target come back, it is the same row. A new base may never have had it, and of a
+      // table that was left alone nothing is noted.
       const [inSource, inTarget] = [numbersOf(now.source), numbersOf(done.result)];
       for (const row of numbersOf(now.start).difference(inSource).intersection(inTarget)) {
-        if (from === "branch" || !replaced.has(row.split(" ")[0])) {
+        const [table] = row.split(" ");
+        if (!skip.includes(table) && (from === "branch" || !replaced.has(table))) {
           own[from].add(row);
         }
       }
