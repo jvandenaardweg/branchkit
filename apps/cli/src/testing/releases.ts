@@ -1,5 +1,6 @@
 /**
- * A server that hands out releases the way GitHub does, and a home folder with a Branchkit that install.sh put there.
+ * A server that hands out releases the way GitHub does, and a home folder with a Branchkit that install.sh put there. The
+ * environment of this process leads to both, and to nothing else that can say something about updates.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -8,34 +9,38 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { vi } from "vitest";
+
 import { managedFile } from "../update";
+import { AGENT_VARIABLES } from "../update-notice";
 
 /** A stand-in for the CLI: it prints its version, and accepts `skill install`. */
 export const cliFile = (version: string): string => `if (process.argv[2] !== "skill") console.log("${version}");`;
 
 export interface Releases {
   close(): Promise<void>;
+  /** Leave every request without an answer, or no longer. */
+  hang(hangs: boolean): void;
   home: string;
   /** The installed file. */
   installed: string;
-  /** Hand out `version` as the newest one. */
-  publish(version: string, changelog: string): void;
+  /** Hand out `version` as the newest one, with `body` as its file. */
+  publish(version: string, changelog: string, body?: string): void;
   /** What was asked for. */
   requests: string[];
-  url: string;
 }
 
-/** With `version` installed, and nothing published. */
+/** With `version` installed and running, and nothing published. */
 export async function startReleases(version: string): Promise<Releases> {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-releases-")));
-  const installed = managedFile({}, home);
-  mkdirSync(dirname(installed), { recursive: true });
-  writeFileSync(installed, cliFile(version));
-
   const files = new Map<string | undefined, string>();
   const requests: string[] = [];
+  let hangs = false;
   const server = createServer((request, response) => {
     requests.push(String(request.url));
+    if (hangs) {
+      return;
+    }
     const body = files.get(request.url);
     response.writeHead(body === undefined ? 404 : 200).end(body);
   });
@@ -43,23 +48,37 @@ export async function startReleases(version: string): Promise<Releases> {
     server.listen(0, "127.0.0.1", resolve);
   });
 
+  for (const name of ["BRANCHKIT_NO_UPDATE_CHECK", "CI", "XDG_CACHE_HOME", "XDG_DATA_HOME", ...AGENT_VARIABLES]) {
+    vi.stubEnv(name, undefined);
+  }
+  vi.stubEnv("BRANCHKIT_INSTALL_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  vi.stubEnv("HOME", home);
+  const installed = managedFile();
+  mkdirSync(dirname(installed), { recursive: true });
+  writeFileSync(installed, cliFile(version));
+  const [, running] = process.argv;
+  process.argv[1] = installed;
+
   return {
     async close() {
+      process.argv[1] = running;
+      vi.unstubAllEnvs();
       server.closeAllConnections();
       await new Promise((resolve) => {
         server.close(resolve);
       });
       rmSync(home, { force: true, recursive: true });
     },
+    hang(value) {
+      hangs = value;
+    },
     home,
     installed,
-    publish(newest, changelog) {
-      const body = cliFile(newest);
+    publish(newest, changelog, body = cliFile(newest)) {
       const sha256 = createHash("sha256").update(body).digest("hex");
       files.set("/latest/download/latest.json", JSON.stringify({ version: newest, sha256, notes: "for older versions", changelog }));
       files.set(`/download/v${newest}/branchkit.cjs`, body);
     },
     requests,
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
   };
 }

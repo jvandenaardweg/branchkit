@@ -18,21 +18,12 @@ const feature = { version: "0.3.0", date: "2026-12-25", breaking: [], sections: 
 const breaking = { version: "0.4.0", date: "2026-12-26", breaking: ["`ls` is now `list`"], sections: { Features: ["rename ls"] } };
 
 let releases: Releases;
-const argv1 = process.argv[1];
 
 beforeEach(async () => {
   releases = await startReleases("0.2.0");
-  vi.stubEnv("BRANCHKIT_INSTALL_URL", releases.url);
-  vi.stubEnv("HOME", releases.home);
-  vi.stubEnv("XDG_DATA_HOME", "");
-  process.argv[1] = releases.installed;
 });
 
-afterEach(async () => {
-  process.argv[1] = argv1;
-  vi.unstubAllEnvs();
-  await releases.close();
-});
+afterEach(() => releases.close());
 
 /** Run the CLI; `answer` is what the user says to a question, and without one there is nobody to ask. */
 async function cli(argv: string[], answer?: boolean): Promise<{ asked: string[]; code: number; err: string; out: string }> {
@@ -112,6 +103,11 @@ Bug Fixes:
       notes: [],
     });
     expect(releases.requests).not.toContain("/download/v0.2.0/branchkit.cjs");
+  });
+
+  it("has the new version keep its news for a command that can show it", async () => {
+    releases.publish("0.3.0", FEATURE, `console.log(process.env.BRANCHKIT_NO_UPDATE_CHECK === "1" ? "0.3.0" : "loud");`);
+    expect(await cli(["update"])).toMatchObject({ code: 0 });
   });
 
   it("updates without a list when the release has none", async () => {

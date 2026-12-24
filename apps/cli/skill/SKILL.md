@@ -137,17 +137,20 @@ migration state.
 
 ## Updating Branchkit
 
-Only when the user asks for it: every project and agent on this machine shares one Branchkit.
+Every project and agent on this machine shares one Branchkit, so updating it is the user's choice. stderr can say:
+
+- **"Branchkit … is available"**: finish your task first, then tell the user once, with what it brings.
+- **"Branchkit was updated from …, with … breaking changes"**: somebody did that while you worked, and what you read here can
+  be out of date. Read this skill again with `branchkit skill`, and the changes with the command in that line.
+
+When the user wants the update:
 
 1. **Look**: `branchkit update --check --json` installs nothing. `changes` has every version since the installed one,
    newest first, and `breaking` in it is what no longer works as it did.
 2. **Ask**: tell the user what they get, what breaks first, and ask whether to install it.
-3. **Update**: on a yes, `branchkit update --yes --json`. Then read this skill again with `branchkit skill`: what is here
-   is about the old version.
+3. **Update**: on a yes, `branchkit update --yes --json`. Then read this skill again with `branchkit skill`.
 4. **Fix what broke**: look for what `breaking` names in the scripts, CI and agent instructions of this repo, and show the
    user what to change.
-
-`branchkit changelog <version> --json` gives the changes since a version later on, without a connection.
 
 ## Feedback about Branchkit
 
@@ -190,7 +193,8 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
   - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
     that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
-    `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, or null.
+    `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
+    before the last update, or null when that is not known: `changes` then has the installed version only.
   - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
     `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a

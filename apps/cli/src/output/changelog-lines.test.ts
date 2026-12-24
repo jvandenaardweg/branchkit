@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { VersionChanges } from "../changelog";
-import { changeLines } from "./changelog-lines";
+import { changeLines, summaryOf } from "./changelog-lines";
 
 const third: VersionChanges = {
   version: "0.3.0",
@@ -21,6 +21,15 @@ const first: VersionChanges = {
   breaking: [],
   sections: { Notes: ["The first release, in two lines."], Commands: ["`new` gives a copy.", "`rm` drops it."] },
 };
+
+describe("summaryOf", () => {
+  it("adds the versions up, what breaks first", () => {
+    expect(summaryOf([third, second, first])).toBe("1 breaking change, 2 new features, 2 fixes, 3 other changes");
+    expect(summaryOf([second])).toBe("1 fix");
+    expect(summaryOf([{ ...second, sections: { "Performance Improvements": ["one", "two"] } }])).toBe("2 speed-ups");
+    expect(summaryOf([])).toBe("");
+  });
+});
 
 describe("changeLines", () => {
   it("starts with what breaks, also in an older version", () => {

@@ -132,7 +132,9 @@ const scratch = mkdtempSync(join(tmpdir(), "branchkit-smoke-"));
 try {
   const copy = join(scratch, "branchkit.cjs");
   copyFileSync(outfile, copy);
-  const run = (...args) => execFileSync(process.execPath, [copy, ...args], { encoding: "utf8" });
+  // Or the Branchkit you use would take this one for its own update.
+  const env = { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" };
+  const run = (...args) => execFileSync(process.execPath, [copy, ...args], { encoding: "utf8", env });
   if (run("--version").trim() !== pkg.version) {
     throw new Error("smoke: --version did not print the package version");
   }
@@ -144,6 +146,7 @@ try {
   }
   const refused = spawnSync(process.execPath, [copy, "ls", "--worktree", root, "--url", "postgres://db.invalid:5432/app"], {
     encoding: "utf8",
+    env,
   });
   if (refused.status !== 2 || !refused.stderr.includes("remote host")) {
     throw new Error(`smoke: expected a guard refusal (exit 2), got ${refused.status}: ${refused.stderr}`);
