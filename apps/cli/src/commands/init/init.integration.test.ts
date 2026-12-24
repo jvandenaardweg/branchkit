@@ -166,6 +166,19 @@ suite("the setup against a real Postgres", () => {
       expect(settings()).toMatchObject({ url: "postgres://postgres@localhost:5432/shop" });
     });
 
+    it("lists the databases with Postgres' own functions, also when the server's database has another with the same name", async () => {
+      machine.port = new URL(container.getConnectionUri()).port;
+      vi.stubEnv("PGPASSWORD", container.getPassword());
+      const other = "public.shobj_description(oid, text)";
+      await sql("postgres", `CREATE FUNCTION ${other} RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'not of Postgres'; END $$`);
+      try {
+        const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
+        expect(frames.join("")).toContain("Which database do your branches start from?");
+      } finally {
+        await sql("postgres", `DROP FUNCTION ${other}`);
+      }
+    });
+
     it("asks for a URL when that server has no database to pick yet", async () => {
       machine.port = new URL(container.getConnectionUri()).port;
       vi.stubEnv("PGPASSWORD", container.getPassword());

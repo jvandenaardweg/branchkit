@@ -11,12 +11,22 @@
  */
 import type { Socket } from "node:net";
 
+import { listManagedDbs, listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
+import { readDbMeta, readDbMetas } from "@branchkit/core/db-meta";
 import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-naming";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createConnector, createDbLock, createPooledConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
+import {
+  createConnector,
+  createDbLock,
+  createPooledConnector,
+  databaseSizeBytes,
+  listDatabases,
+  serverMajorVersion,
+  testConnection,
+} from "./pg-client";
 
 const TIMEOUT = 60_000;
 // Distinctive names so the namespace filter is meaningfully exercised.
@@ -309,6 +319,71 @@ suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (m
       } finally {
         await pooled.end();
         await connector.withClient("branchkit_base", (client) => client.query(`ALTER ROLE "${role}" RESET ALL`));
+      }
+    },
+    TIMEOUT
+  );
+
+  it(
+    "uses the functions of Postgres itself, also when the maintenance database has others with the same name",
+    async () => {
+      const url = new URL(baseUri);
+      url.pathname = `/${NAMING.baseDbName}`;
+      const connector = createConnector(url.toString());
+      const pooled = createPooledConnector(url.toString());
+      const others = {
+        "hashtextextended(text, integer)": "bigint",
+        "pg_database_size(text)": "bigint",
+        "shobj_description(oid, text)": "text",
+      };
+      const inPostgres = createConnector(baseUri.replace(/\/\w+$/, "/postgres"));
+      try {
+        for (const [name, type] of Object.entries(others)) {
+          await inPostgres.withClient("postgres", (client) =>
+            client.query(
+              `CREATE FUNCTION public.${name} RETURNS ${type} LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'not of Postgres'; END $$`
+            )
+          );
+        }
+        // The last one keeps the search_path of the role: the project itself is in that database.
+        for (const each of [connector, pooled, inPostgres]) {
+          expect((await readDbMetas(each, [NAMING.baseDbName])).get(NAMING.baseDbName)).toEqual({});
+          expect(await readDbMeta(each, NAMING.baseDbName)).toEqual({});
+          await expect(listWorktreeDbsWithMeta(each, NAMING)).resolves.toBeInstanceOf(Array);
+          await expect(listManagedDbs(each, NAMING)).resolves.toBeInstanceOf(Array);
+          expect(await listDatabases(each, NAMING)).not.toEqual([]);
+          expect(await databaseSizeBytes(each, NAMING.baseDbName)).toBeGreaterThan(0);
+        }
+        const locked = createDbLock(url.toString())(
+          "snapshot",
+          () => Promise.resolve("done"),
+          () => expect.fail("nobody else has it")
+        );
+        await expect(locked).resolves.toBe("done");
+      } finally {
+        await pooled.end();
+        await inPostgres.withClient("postgres", (client) =>
+          client.query(
+            `DROP FUNCTION IF EXISTS ${Object.keys(others)
+              .map((name) => `public.${name}`)
+              .join(", ")}`
+          )
+        );
+      }
+    },
+    TIMEOUT
+  );
+
+  it(
+    "finds the tables of an app that has them in the database called postgres",
+    async () => {
+      const uri = baseUri.replace(/\/\w+$/, "/postgres");
+      const run = (sql: string): Promise<unknown> => createConnector(uri).withClient("postgres", (client) => client.query(sql));
+      await run("CREATE TABLE public._prisma_migrations (id int)");
+      try {
+        expect(await testConnection(uri)).toMatchObject({ detectedMigration: "prisma", ok: true });
+      } finally {
+        await run("DROP TABLE public._prisma_migrations");
       }
     },
     TIMEOUT

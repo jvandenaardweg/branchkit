@@ -59,7 +59,7 @@ function setup(dbs: string[], naming: Partial<NamingConfig> = {}) {
   };
   return {
     /** The statements that change something. */
-    changes: () => pg.sqlLog.filter((sql) => !/^(SELECT (?!pg_)|SHOW|SET)/.test(sql)),
+    changes: () => pg.sqlLog.filter((sql) => !/^(SELECT (?!pg_(?!catalog\.shobj))|SHOW|SET)/.test(sql)),
     ctx,
     events,
     messages: () => events.map((event) => event.data).join("\n"),

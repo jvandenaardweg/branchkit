@@ -75,7 +75,7 @@ export async function writePoints(
   const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
-    "SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
+    "SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
     [[start, ...users]]
   );
   const statements = comments.map(({ comment, name }) => {

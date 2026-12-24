@@ -129,11 +129,20 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string, da
  * Readies a connection to the maintenance database, once it is there: not every server takes settings while connecting.
  * The timeouts of the role or the server are meant for an app. Here they would cut off a copy or the wait for a lock, or
  * end the idle connection that holds one. Older versions of Postgres don't have all of these.
+ *
+ * `ownFunctions`: only what is Postgres' own is found without its schema, as others can have put a function of theirs
+ * there under the same name.
  */
-async function prepareMaintenance(client: ClientBase): Promise<void> {
-  await client.query(`SELECT set_config(name, '0', false) FROM pg_settings
+async function prepareMaintenance(client: ClientBase, ownFunctions: boolean): Promise<void> {
+  if (ownFunctions) {
+    await client.query("SET search_path = pg_catalog");
+  }
+  await client.query(`SELECT pg_catalog.set_config(name, '0', false) FROM pg_settings
     WHERE name IN ('statement_timeout', 'lock_timeout', 'idle_session_timeout', 'transaction_timeout')`);
 }
+
+/** False when an app keeps its tables in the maintenance database: they are read over the same connection, and found by name. */
+const isOnlyMaintenance = (connectionString: string): boolean => dbNameFromConnectionString(connectionString) !== "postgres";
 
 /**
  * A {@link PgConnector} over the `pg` client. Each call opens a fresh connection to
@@ -150,7 +159,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       try {
         await client.connect();
         if (database === "postgres") {
-          await prepareMaintenance(client);
+          await prepareMaintenance(client, isOnlyMaintenance(connectionString));
         }
         return await fn(client as unknown as SqlClient);
       } catch (error) {
@@ -175,7 +184,7 @@ export function createDbLock(connectionString: string): DbLock {
     try {
       try {
         await client.connect();
-        await prepareMaintenance(client);
+        await prepareMaintenance(client, true);
         const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
         if (!rows[0].locked) {
           onWait();
@@ -228,7 +237,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
     max: 1,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
     allowExitOnIdle: options.allowExitOnIdle ?? false,
-    onConnect: prepareMaintenance,
+    onConnect: (client) => prepareMaintenance(client, isOnlyMaintenance(connectionString)),
   });
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.
@@ -294,7 +303,7 @@ export async function serverMajorVersion(connector: PgConnector): Promise<number
 export async function databaseSizeBytes(connector: PgConnector, dbName: string): Promise<number | null> {
   try {
     return await connector.withClient("postgres", async (client) => {
-      const { rows } = await client.query<{ size: string }>("SELECT pg_database_size($1) AS size;", [dbName]);
+      const { rows } = await client.query<{ size: string }>("SELECT pg_catalog.pg_database_size($1) AS size;", [dbName]);
       return rows[0] ? Number(rows[0].size) : null;
     });
   } catch {
@@ -338,7 +347,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     }
     const collationColumns =
       versionNum >= 150_000
-        ? "d.datcollversion AS recorded_collversion,\n         pg_database_collation_actual_version(d.oid) AS actual_collversion,"
+        ? "d.datcollversion AS recorded_collversion,\n         pg_catalog.pg_database_collation_actual_version(d.oid) AS actual_collversion,"
         : "NULL AS recorded_collversion,\n         NULL AS actual_collversion,";
     const { rows } = await client.query<{
       actual_collversion: string | null;
@@ -351,8 +360,8 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     }>(
       `SELECT
          d.datname AS name,
-         pg_database_size(d.datname) AS size_bytes,
-         shobj_description(d.oid, 'pg_database') AS comment,
+         pg_catalog.pg_database_size(d.datname) AS size_bytes,
+         pg_catalog.shobj_description(d.oid, 'pg_database') AS comment,
          ${collationColumns}
          (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections,
          (SELECT (s.tup_inserted + s.tup_updated + s.tup_deleted)::text FROM pg_stat_database s WHERE s.datid = d.oid) AS writes

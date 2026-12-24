@@ -197,7 +197,7 @@ export function dbCommentSql<K extends DbKind>(dbName: string, kind: K, meta: Me
 export async function readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta> {
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null }>(
-      "SELECT shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
+      "SELECT pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
       [dbName]
     );
     return parseDbMeta(rows[0]?.comment ?? null);
@@ -211,7 +211,7 @@ export async function readDbMetas(connector: PgConnector, dbNames: string[]): Pr
   }
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string }>(
-      "SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
+      "SELECT d.datname AS name, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
       [dbNames]
     );
     return new Map(rows.map((row) => [row.name, parseDbMeta(row.comment)]));

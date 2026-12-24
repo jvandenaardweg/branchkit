@@ -122,7 +122,7 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     // readDbMetas (batch of names) / listWorktreeDbsWithMeta (dev prefix):
     // comments for many databases in one query.
-    if (text.startsWith("SELECT d.datname AS name, shobj_description")) {
+    if (text.startsWith("SELECT d.datname AS name, pg_catalog.shobj_description")) {
       const names = text.includes("LIKE $1")
         ? [...this.dbs].filter((n) => n.startsWith(unescapeLikePrefix(String(values?.[0])))).sort()
         : ((values?.[0] as string[]) ?? []).filter((n) => this.dbs.has(n));
@@ -134,7 +134,7 @@ export class FakePg implements PgConnector, PgToolRunner {
       };
     }
 
-    if (text.startsWith("SELECT shobj_description")) {
+    if (text.startsWith("SELECT pg_catalog.shobj_description")) {
       const name = String(values?.[0]);
       if (!this.dbs.has(name)) {
         return { rows: [] };
@@ -150,7 +150,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     // listManagedDbs: everything but base — snapshot, dev-prefix clones, backups.
-    if (text.startsWith("SELECT datname, shobj_description")) {
+    if (text.startsWith("SELECT datname, pg_catalog.shobj_description")) {
       const [base, snapshots] = [String(values?.[0]), (values?.[1] as string[]) ?? []];
       const devPrefix = unescapeLikePrefix(String(values?.[2]));
       const backupPrefix = unescapeLikePrefix(String(values?.[3]));

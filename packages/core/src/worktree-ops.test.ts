@@ -456,7 +456,7 @@ describe("dropWorktreeDb", () => {
     expect(pg.dbs.has(dbName)).toBe(false);
     // Exactly one provenance read (assertNotProtectedDb's check on dbName itself) —
     // the shadow-provenance lookup was skipped because shadowName === dbName.
-    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT shobj_description")).length).toBe(1);
+    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT pg_catalog.shobj_description")).length).toBe(1);
   });
 });
 
@@ -804,7 +804,7 @@ describe("purgeProjectDbs", () => {
       withClient: <T>(_db: string, fn: (client: SqlClient) => Promise<T>) =>
         fn({
           query: <R extends Record<string, unknown>>(text: string) => {
-            if (text.startsWith("SELECT datname, shobj_description")) {
+            if (text.startsWith("SELECT datname, pg_catalog.shobj_description")) {
               return Promise.resolve({ rows: [{ comment: null, datname: "app_dev" }] as unknown as R[] });
             }
             if (text.startsWith("SELECT d.datname AS name")) {
@@ -832,7 +832,7 @@ describe("purgeProjectDbs", () => {
       withClient: <T>(_db: string, fn: (client: SqlClient) => Promise<T>) =>
         fn({
           query: <R extends Record<string, unknown>>(text: string) => {
-            if (text.startsWith("SELECT datname, shobj_description")) {
+            if (text.startsWith("SELECT datname, pg_catalog.shobj_description")) {
               return Promise.resolve({ rows: [{ comment: null, datname: 'app_dev_wt_evil"; DROP' }] as unknown as R[] });
             }
             if (text.startsWith("DROP DATABASE")) {
