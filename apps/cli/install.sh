@@ -115,9 +115,10 @@ add_to_path() {
     */zsh) startup_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     */bash)
       startup_file="$HOME/.bashrc"
-      # On macOS, bash reads .bash_profile instead, or .profile when there is none.
+      # On macOS, bash reads the first one of these that there is instead.
       if [ "$(uname -s)" = Darwin ]; then
         startup_file="$HOME/.bash_profile"
+        [ -f "$startup_file" ] || startup_file="$HOME/.bash_login"
         [ -f "$startup_file" ] || startup_file="$HOME/.profile"
       fi
       ;;

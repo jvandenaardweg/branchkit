@@ -357,6 +357,14 @@ describe("the startup file that install.sh adds its folder to", () => {
     expect(existsSync(join(home, ".profile"))).toBe(false);
   });
 
+  it("is .bash_login on a Mac that has that one, as bash then reads no .profile either", () => {
+    writeFileSync(join(home, ".bash_login"), "");
+    writeFileSync(join(home, ".profile"), "");
+    install({ env: { SHELL: "/bin/bash" }, programs: { uname: "echo Darwin" } });
+    expect(read(".bash_login")).toContain(line());
+    expect(read(".profile")).toBe("");
+  });
+
   it("is fish's own file, in fish's own words", () => {
     install({ env: { SHELL: "/usr/bin/fish" } });
     expect(read(".config/fish/config.fish")).toBe(`\n# branchkit\nfish_add_path "${home}/.local/bin"\n`);
