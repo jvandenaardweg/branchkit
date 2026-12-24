@@ -168,6 +168,22 @@ describe("config", () => {
     }
   });
 
+  it("names the database of a $DATABASE_URL that the saved setup overrules, only when that is another one", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const ignored = async (database: string): Promise<unknown> => {
+      vi.stubEnv("DATABASE_URL", `postgres://localhost:1/${database}`);
+      return (JSON.parse((await run("config", "--json")).out) as Config).ignoredEnv;
+    };
+    try {
+      writeSettings(file, { injection: injectionFor(".env", "DATABASE_URL"), url: "postgres://localhost:1/shop_development" });
+      expect([await ignored("other"), await ignored("shop_development")]).toEqual(["other", null]);
+      expect((await run("config")).out).toContain("  setup saved in .git/branchkit.json\n");
+    } finally {
+      rmSync(file);
+      vi.stubEnv("DATABASE_URL", "");
+    }
+  });
+
   it("says why a saved setup can't be read, and what is used without it", async () => {
     const file = join(repo, ".git", "branchkit.json");
     writeFileSync(file, "{");

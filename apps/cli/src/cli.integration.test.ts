@@ -420,13 +420,14 @@ suite("standalone CLI against a real Postgres", () => {
     it("run on a terminal: asks until an answer is given, and remembers only that", async () => {
       const asked = join(tmp, "asked");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "asked", asked]);
-      const answers = [null, "later", "base", "own"];
+      const answers = ["", "Not now", "The shared e2e_app", "Its own database"];
       const prompts: Array<{ initial: string; title: string }> = [];
       const errors: string[] = [];
       const io: Io = {
         choose: (title, _notes, choices, initial = 0) => {
-          prompts.push({ initial: String(choices[initial].value), title });
-          return Promise.resolve((answers.shift() ?? null) as never);
+          prompts.push({ initial: choices[initial].label, title });
+          const answer = answers.shift();
+          return Promise.resolve(choices.find(({ label }) => label === answer)?.value ?? null);
         },
         color: false,
         confirm: () => Promise.reject(new Error("not asked this way")),
@@ -443,7 +444,7 @@ suite("standalone CLI against a real Postgres", () => {
       // Backing out runs nothing. "Not now" runs on the base and settles nothing, so the next run asks
       // again. "Shared" is remembered: the last run asks nothing.
       expect([await run(), await run(), await run(), await run()]).toEqual([2, 0, 0, 0]);
-      expect(prompts).toEqual(Array.from({ length: 3 }, () => ({ initial: "later", title: "Which database should this worktree use?" })));
+      expect(prompts).toEqual(Array.from({ length: 3 }, () => ({ initial: "Not now", title: "Which database should this worktree use?" })));
       expect(errors.filter((line) => line.includes("remembered for this worktree"))).toHaveLength(1);
       expect(errors.join("\n")).toContain("no database chosen");
       expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}asked`);
@@ -508,6 +509,8 @@ suite("standalone CLI against a real Postgres", () => {
     const result = await cli("new", "--from", "feature", "--worktree", hotfix);
 
     expect(result.code, result.err.join("\n")).toBe(0);
+    // It has nothing to do with how old the copy of the base is.
+    expect(result.json).toMatchObject({ created: true, from: FEATURE_DB, snapshot: null });
     expect(await widgets(HOTFIX_DB)).toBe(4);
     expect(await comment(HOTFIX_DB)).toMatchObject({ clonedFrom: FEATURE_DB });
     expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(uriFor(HOTFIX_DB));
