@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
@@ -97,15 +97,10 @@ export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
  * `"prisma/migrations"`) — the desktop app points this at any repo's migrations dir.
  */
 export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
-  try {
-    const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory() && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    return [];
-  }
+  return (await readDirEntries(join(worktreePath, migrationsRelativePath)))
+    .filter((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
 }
 
 export class PrismaMigrationAdapter implements MigrationAdapter {
