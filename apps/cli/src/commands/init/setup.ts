@@ -19,6 +19,7 @@ import {
   connectionCandidates,
   detectMigration,
   locateRepo,
+  mainBranch,
   migrationToolName,
   namingFor,
   type RepoPlace,
@@ -81,18 +82,20 @@ export class Setup {
   /** What the change menu answered about remote hosts; null while it was not asked. */
   private allowRemoteChosen: boolean | null = null;
   private readonly globals: Globals;
+  private readonly identity: RepoPlace["identity"];
   private readonly inPrimary: boolean;
   /** The setup as saved before this run; null when nothing was. */
   private readonly saved: CliSettings | null;
 
   constructor(
     globals: Globals,
-    { inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
+    { identity, inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
     saved: CliSettings | null,
     draft: Draft
   ) {
     this.draft = draft;
     this.globals = globals;
+    this.identity = identity;
     this.inPrimary = inPrimary;
     this.mainWorktreeRoot = mainWorktreeRoot;
     this.path = settingsFile;
@@ -232,6 +235,15 @@ export class Setup {
 
   toolsIssue(): ToolsIssue | null {
     return localToolsIssue(this.toolsFrom(this.draft.pgBinDir));
+  }
+
+  /** What `branchkit new` would give a database here; null on the main branch, and on one that has its own already. */
+  async newTarget(): Promise<string | null> {
+    const { branch, branchDb } = this.identity;
+    if (!this.inPrimary) {
+      return "this worktree";
+    }
+    return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
   }
 
   snapshotName(): string {

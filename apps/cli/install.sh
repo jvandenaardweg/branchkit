@@ -150,7 +150,13 @@ main() {
     "$FILE" skill install
     add_to_path
   fi
-  echo "Next, in your project: branchkit init"
+  cat <<'EOT'
+
+Get started, in your project:
+  branchkit init                set it up, once per project
+  git checkout -b new-prices    start a branch, or a worktree
+  branchkit new                 give it its own database
+EOT
 }
 
 # On the last line, so a download that stops halfway runs nothing.

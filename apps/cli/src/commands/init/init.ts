@@ -11,7 +11,7 @@ import { folderOf, type Globals, type Io, progress } from "../../io";
 import { plural } from "../../output/text";
 import { readSettings, settingsPath } from "../../settings";
 import { processTerminal, type Terminal } from "../../terminal";
-import { movedText, summaryLines } from "./init-view";
+import { movedText, nextStep, summaryLines } from "./init-view";
 import { type AgentSetup, offerAgentSetup, offerIgnore, offerMove } from "./offers";
 import { Screen, withProgress } from "./screen";
 import { Setup } from "./setup";
@@ -147,7 +147,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
     ...(moved && moved.moved > 0 ? [`Moved the database URL of ${plural(moved.moved, "worktree")} to ${moved.to}`] : []),
     ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
-    "Next: run `branchkit new` in a worktree that needs its own database",
+    nextStep(await setup.newTarget()),
   ];
   io.out(globals.json ? JSON.stringify(result) : lines.join("\n"));
   return "saved";

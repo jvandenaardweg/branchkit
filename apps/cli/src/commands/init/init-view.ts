@@ -101,8 +101,8 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
       ? `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`
       : `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
   const intro = [
-    "Branchkit gives each git worktree its own copy of your dev database.",
-    "A worktree gets its copy when you run `branchkit new` in it. This setup only prepares a snapshot to copy from.",
+    "Branchkit gives any git branch or worktree its own copy of your dev database.",
+    "It gets its copy when you run `branchkit new` there. This setup only prepares a snapshot to copy from.",
   ].flatMap((text, index) => wrap(text, Math.max(20, width - 3)).map((line) => `  ${index === 0 ? line : paint("dim", line)}`));
   const heading = summary.firstTime
     ? "first-time setup"
@@ -190,6 +190,12 @@ export function inputLines(
     keyLine(color, ["Enter", "use it"], ["ctrl+u", "clear"], ["Esc", "back"]),
   ];
 }
+
+/** The last line of the setup. `target`: what `new` would give a database here; null where the work stays on the base. */
+export const nextStep = (target: string | null): string =>
+  target === null
+    ? "Next: start a branch (`git checkout -b <branch>`) or a worktree, then run `branchkit new` there to give it its own database"
+    : `Next: run \`branchkit new\` to give ${target} its own database`;
 
 interface LeftBehind {
   backups: number;

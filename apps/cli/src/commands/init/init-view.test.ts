@@ -113,9 +113,9 @@ describe("a first run, a saved setup and an accepted one", () => {
     expect(lines.slice(1, 6)).toEqual([
       "shop  first-time setup",
       "",
-      "  Branchkit gives each git worktree its own copy of your dev database.",
-      "  A worktree gets its copy when you run `branchkit new` in it. This setup only prepares a snapshot",
-      "  to copy from.",
+      "  Branchkit gives any git branch or worktree its own copy of your dev database.",
+      "  It gets its copy when you run `branchkit new` there. This setup only prepares a snapshot to copy",
+      "  from.",
     ]);
   });
 
@@ -125,7 +125,7 @@ describe("a first run, a saved setup and an accepted one", () => {
     expect(shown).toContain("shop  current setup, saved in ~/code/shop/.git/branchkit.json");
     expect(shown).toContain("? Keep this setup?");
     expect(text({ currentIn: ".git/branchkit.json", savedIn: ".git/branchkit.json" })).toContain("✓ Keep this setup?  yes");
-    expect(shown).not.toContain("Branchkit gives each git worktree");
+    expect(shown).not.toContain("Branchkit gives any git branch");
   });
 
   it("keeps the answer and where it was saved on screen once accepted", () => {
