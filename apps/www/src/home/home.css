@@ -194,9 +194,10 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .either { display: grid; } .either > * { grid-area: 1 / 1; }
 .either .if-shared, #agents:has([value=shared]:checked) .either .if-own { visibility: hidden; } #agents:has([value=shared]:checked) .either .if-shared { visibility: visible; }
 
-/* ---------- Motion: a picture plays once, then stands still. Without a script it is simply finished. ---------- */
+/* ---------- Motion: a picture plays once, then stands still until somebody taps it. Without a script it is simply finished. ---------- */
 .tip { stroke: #eafff4; stroke-width: 3; stroke-dasharray: var(--tip) 2; opacity: 0; } .gone { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
+  .plays :is(.pic, .term, .ask legend, .demo:not(.auto) .window) { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   /* Before it plays, a picture is complete, and all of it is gray. What has no time of its own gets its color as soon as the picture starts. */
   .plays .pic:not(.in) :is(.d, .f) { opacity: 0; }
   .plays .pic:not(.in) :is(.q, .w, .g, .r, .a):not(.dash, text) { color: var(--wait); } .plays .pic:not(.in) text { color: var(--wire); } .plays .pic:not(.in) .wake { opacity: .5; } .plays .term:not(.in) li { opacity: .35; filter: grayscale(1); }
