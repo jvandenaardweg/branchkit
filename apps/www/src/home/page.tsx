@@ -330,12 +330,10 @@ function Install() {
           Copy install command
         </CopyButton>
       </div>
-      <p className="needs safe">
-        No sudo, and it stays in your home folder. <External href={`${REPO}/blob/main/apps/cli/install.sh`}>Read the script</External>{" "}
-        first, or <External href={`${REPO}/tree/main/apps/cli#uninstall`}>undo it</External> later.
-      </p>
       <p className="needs">
-        macOS and Linux. Your local Postgres, in Docker too. Free and open source, Apache-2.0. No account, no telemetry.
+        Works on macOS and Linux with the Postgres you already run, in Docker too.
+        <br />
+        Free and open source (Apache-2.0), with no account and no telemetry.
       </p>
     </section>
   );

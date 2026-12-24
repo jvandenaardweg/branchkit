@@ -152,7 +152,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; }
 .close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
-.close .needs + .needs { margin-top: 10px; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
