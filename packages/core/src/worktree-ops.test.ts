@@ -755,12 +755,13 @@ describe("listManagedDbs", () => {
     expect(managed.find((d) => d.name === "app_snap")?.pinned).toBe(false);
   });
 
-  it("includes a staging copy an interrupted snapshot refresh left behind", async () => {
+  it("includes the staging copies that an interrupted refresh, promote or backup left behind", async () => {
     const pg = new FakePg();
-    for (const n of ["app_dev", "app_snap", "app_snap_next", "app_snap_next_base"]) {
+    const names = ["app_snap", "app_snap_next", "app_snap_next_bak", "app_snap_next_base"];
+    for (const n of ["app_dev", ...names]) {
       pg.dbs.add(n);
     }
-    expect((await listManagedDbs(pg, NAMING)).map((d) => d.name)).toEqual(["app_snap", "app_snap_next", "app_snap_next_base"]);
+    expect((await listManagedDbs(pg, NAMING)).map((d) => d.name)).toEqual(names);
   });
 });
 
@@ -1006,8 +1007,47 @@ describe("backupBase", () => {
     const name = await backupBase(ctx);
 
     expect(name).toMatch(/^app_dev_bak_\d{14}$/);
-    expect(pg.dbs.has(name)).toBe(true);
-    expect(pg.dumps).toContainEqual({ from: "app_dev", to: name });
+    expect([...pg.dbs]).toEqual(["app_dev", name]);
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next_bak" }]);
+  });
+
+  it("leaves nothing that looks like a backup when the copy fails, or while it is made", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    let during: string[] = [];
+    pg.dumpRestore = () => {
+      during = [...pg.dbs];
+      return Promise.reject(new Error("pg_dump exited with code 1"));
+    };
+    await expect(backupBase(ctx)).rejects.toThrow(/^pg_dump exited with code 1$/);
+    expect(during).toEqual(["app_dev", "app_snap_next_bak"]);
+    expect([...pg.dbs]).toEqual(["app_dev"]);
+  });
+
+  it("says why the copy failed, also when what there was of it can't be dropped", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    pg.dumpRestore = () => {
+      vi.spyOn(pg, "withClient").mockRejectedValue(new Error("connect ECONNREFUSED"));
+      return Promise.reject(new Error("pg_dump exited with code 1"));
+    };
+    await expect(backupBase(ctx)).rejects.toThrow(/^pg_dump exited with code 1$/);
+    expect([...pg.dbs]).toEqual(["app_dev", "app_snap_next_bak"]);
+  });
+
+  it("makes one backup of a base at a time, and lets the snapshot be used meanwhile", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    const locks: string[] = [];
+    ctx.withLock = (lock, fn) => {
+      locks.push(lock);
+      return fn();
+    };
+    await backupBase(ctx);
+    expect(locks).toEqual(["branchkit:app_snap_next_bak"]);
   });
 
   it("throws when base does not exist", async () => {
