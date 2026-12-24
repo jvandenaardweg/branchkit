@@ -1,8 +1,8 @@
 name: Deploy www
 
 # Deploys the website (apps/www) to https://branchkit.dev on Cloudflare Workers, with
-# Cloudflare's `cf` CLI. Requires two repository secrets: CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID.
+# Cloudflare's `cf` CLI. Requires two secrets in the `production` environment, which
+# only main can use: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 #
 # By hand only until the launch: every deploy is public, and the homepage isn't ready. After
 # that, add a `push` trigger on main for apps/www/**.
@@ -23,6 +23,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

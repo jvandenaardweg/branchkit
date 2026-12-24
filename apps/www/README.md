@@ -76,7 +76,8 @@ pnpm run deploy                 # build and put it live (`pnpm deploy` is a diff
 ### GitHub Actions
 
 [`deploy-www.yml`](../../.github/workflows/deploy-www.yml) runs the same deploy. Until the launch
-it only runs by hand, from the Actions tab. It needs two repository secrets:
+it only runs by hand, from the Actions tab. It needs two secrets in the `production`
+environment, which only `main` can use:
 
 | Secret | Where to get it |
 |---|---|
