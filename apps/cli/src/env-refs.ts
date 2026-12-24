@@ -123,7 +123,7 @@ function parseEntries(text: string): Entry[] {
     if (head) {
       const rest = content.slice(head[0].length);
       const quoted = rest.match(/^(["'`])(.*?)\1/);
-      const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/, "").trimEnd();
+      const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/s, "").trimEnd();
       const start = head[0].length + (quoted ? 1 : 0);
       entries.push({ end: start + value.length, key: head[1], line, start, value });
     }

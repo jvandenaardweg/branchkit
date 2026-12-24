@@ -62,6 +62,7 @@ describe("which settings lead to the project", () => {
     ["OTHER_PORT", "postgres://localhost:6543/shop"],
     ["REMOTE", "postgres://db.example.com:5432/shop"],
     ["SOCKET", "postgres://localhost/shop?host=/tmp"],
+    ["TWO_SERVERS", "postgres://localhost:5432,db.example.com:5432/shop"],
     ["REDIS_URL", "redis://localhost:5432/shop"],
     ["APP_NAME", "shop"],
     ["EXPANDED", "postgres://localhost:5432/$DB_NAME"],
@@ -73,7 +74,7 @@ describe("which settings lead to the project", () => {
     expect(of("DB_NAME", "shop", { DB_HOST: "localhost", DB_PORT: "5432" })).toBe("shop");
     expect(of("DB_NAME", "shop", { DB_HOST: "db.example.com" })).toBeNull();
     expect(of("DB_NAME", "shop", { DB_PORT: "6543" })).toBeNull();
-    expect(of("DB_NAME", "shop", { CACHE_DB_HOST: "elsewhere" })).toBe("shop");
+    expect(of("DB_NAME", "shop", { CACHE_DB_HOST: "elsewhere", DB_HOST_SUFFIX: ".example.com" })).toBe("shop");
   });
 
   it("changes only the database, keeping credentials and parameters", () => {
@@ -95,10 +96,11 @@ describe("which settings lead to the project", () => {
   });
 
   it("finds env files in packages, not templates, dependencies or checkouts inside this one", () => {
-    const files = ["apps/web/.env", ".env", ".env.example", "node_modules/x/.env", ".envrc", "nested/.env", ".environment"];
-    const root = checkout(Object.fromEntries(files.map((file) => [file, ""])));
+    const files = ["apps/web/.env", ".env", ".env.default", "app.env", ".envrc", "nested/.env", ".environment", "a/b/c/d/.env"];
+    const passedOver = [".env.example", "node_modules/x/.env", ".next/standalone/.env", "a/b/c/d/e/.env"];
+    const root = checkout(Object.fromEntries([...files, ...passedOver].map((file) => [file, ""])));
     writeFileSync(join(root, "nested", ".git"), "gitdir: elsewhere\n");
-    expect(envFiles(root)).toEqual([".env", ".envrc", "apps/web/.env"]);
+    expect(envFiles(root)).toEqual([".env", ".envrc", "apps/web/.env", "a/b/c/d/.env"]);
   });
 });
 
@@ -116,12 +118,31 @@ describe("redirecting a worktree's env files", () => {
   });
 
   it("keeps quotes, comments, CRLF and other lines, and is idempotent", () => {
-    const root = checkout({ ".env": `# ${BASE}\r\nexport A='${BASE}' # note\r\nB=${BASE}\r\nC=1\r\n` });
-    const url = BASE.replace(/shop$/, BRANCH);
+    const text = (database: string): string => {
+      const url = BASE.replace(/shop$/, database);
+      return `# A=${BASE}\r\nexport A='${url}' # note\r\nB=${url} # "B"\r\nC=1\r\nD=${BASE.replace(/shop$/, BRANCH)}\r\n`;
+    };
+    const root = checkout({ ".env": text("shop") });
 
     expect(redirect(root).changed).toEqual([{ file: ".env", keys: ["A", "B"] }]);
-    expect(read(root, ".env")).toBe(`# ${BASE}\r\nexport A='${url}' # note\r\nB=${url}\r\nC=1\r\n`);
+    expect(read(root, ".env")).toBe(text(BRANCH));
     expect(redirect(root)).toEqual({ changed: [], left: [] });
+  });
+
+  it("overrides in the package what only the primary checkout has a file for, unless the worktree sets that itself", () => {
+    const main = checkout({ "apps/api/.env": `URL=${BASE}\n`, "apps/web/.env": `URL=${BASE}\n`, "gone/.env": `URL=${BASE}\n` });
+    const own = "URL=postgres://localhost:5432/analytics\n";
+    const root = checkout({ "apps/api/index.js": "", "apps/web/.env": own, ".env": "URL=1\n" });
+
+    expect(redirect(root, main)).toEqual({ changed: [{ file: "apps/api/.env.local", keys: ["URL"] }], left: [] });
+    expect(envFiles(root)).toEqual([".env", "apps/api/.env.local", "apps/web/.env"]);
+    expect(read(root, "apps/web/.env")).toBe(own);
+  });
+
+  it("writes the file at the root, where the setup already said whether git ignores it", () => {
+    const main = checkout({ ".env": `URL=${BASE}\n` });
+    const root = checkout({ ".gitignore": "" });
+    expect(redirect(root, main)).toEqual({ changed: [{ file: ".env.local", keys: ["URL"] }], left: [] });
   });
 
   it("never writes a tracked file: overrides it beside, and says so every time", () => {
@@ -195,6 +216,7 @@ describe("redirecting a worktree's env files", () => {
   it("leaves a test run's settings to the test run", () => {
     const main = checkout({ ".env.test": `URL=${BASE}\n` });
     expect(redirect(checkout({}), main)).toEqual({ changed: [], left: [] });
+    expect(redirect(checkout({ ".env.test": `URL=${BASE}\n` }, ".env.test"))).toEqual({ changed: [], left: [] });
   });
 });
 
@@ -210,8 +232,12 @@ describe("the variables for a command", () => {
 
   it("a package's own setting decides for a command there", () => {
     const root = checkout({ ".env": `URL=${BASE}\n`, "apps/api/.env": "URL=postgres://localhost:5432/analytics\n" });
-    expect(envIn(root, join(root, "apps", "api")).env).not.toHaveProperty("URL");
-    expect(envIn(root).env).toHaveProperty("URL", url);
+    for (const cwd of ["apps/api", "apps/api/src/routes"]) {
+      expect(envIn(root, join(root, cwd)).env).not.toHaveProperty("URL");
+    }
+    for (const cwd of [".", "apps", "apps/api-client"]) {
+      expect(envIn(root, join(root, cwd)).env).toHaveProperty("URL", url);
+    }
   });
 
   it("a package's own setting of the configured variable is left alone when it leads elsewhere, and is named", () => {
@@ -223,6 +249,17 @@ describe("the variables for a command", () => {
     // A shell that has the base in it beats the file already.
     expect(envIn(root, api, { DATABASE_URL: BASE })).toEqual({ env: { DATABASE_URL: url }, kept: null, overridden: [own] });
     expect(envIn(root, api, { DATABASE_URL: "postgres://elsewhere/x" }).env).toEqual({});
+    // One that is empty there is no setting.
+    expect(envIn(checkout({ ".env": `URL=${BASE}\n` }), undefined, { URL: "" }).env).toHaveProperty("URL", url);
+  });
+
+  it("names only the configured variable, and not where a nearer file has decided", () => {
+    const elsewhere = "postgres://me:pw@localhost:5432/analytics";
+    const root = checkout({
+      ".env": `DATABASE_URL=${elsewhere}\n`,
+      "apps/api/.env": `DATABASE_URL=${BASE}\nREPORTS_URL=${elsewhere}\n`,
+    });
+    expect(envIn(root, join(root, "apps", "api"))).toEqual({ env: { DATABASE_URL: url, ...libpq }, kept: null, overridden: [] });
   });
 
   it("overrides the configured variable where the env file does not say in full where it leads, and at the root", () => {
@@ -246,6 +283,11 @@ describe("the variables for a command", () => {
     const disagree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": "URL=postgres://localhost:5432/analytics\n" });
     expect(envIn(agree).env).toHaveProperty("URL", url);
     expect(envIn(disagree).env).not.toHaveProperty("URL");
+    // Another setting of that package doesn't speak for this one, and a test run is no package.
+    const other = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": `URL=postgres://localhost:5432/analytics\nDIRECT_URL=${BASE}\n` });
+    expect(envIn(other).env).toEqual({ DATABASE_URL: url, DIRECT_URL: url });
+    const tested = checkout({ "a/.env": `URL=${BASE}\n`, "a/.env.test": "URL=postgres://localhost:5432/shop_test\n" });
+    expect(envIn(tested)).toMatchObject({ env: { URL: url }, overridden: [{ file: "a/.env.test", key: "URL" }] });
   });
 
   it("the environment it already has wins over files, except for the configured variable", () => {
@@ -281,6 +323,8 @@ describe("the variables for a command", () => {
   it("says which test database it overrides", () => {
     const root = checkout({ ".env.test": "DATABASE_URL=postgres://localhost:5432/shop_test\n" });
     expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
+    // One of this project's own is led to the branch, as every other setting is.
+    expect(envIn(checkout({ ".env.test": `DATABASE_URL=${BASE}_dev_test\nCI_URL=1\n` })).overridden).toEqual([]);
   });
 
   describe("the variables libpq goes by", () => {
@@ -309,6 +353,8 @@ describe("the variables for a command", () => {
     it.each([
       ["the database of a test run", { ".env.test": "PGDATABASE=shop_test\n" }],
       ["another role", { ".env": "PGUSER=reader\n" }],
+      ["a role that differs in its capitals", { ".env": "PGUSER=ME\n" }],
+      ["the driver's URL without a role", { ".env": "OTHER_URL=postgresql+psycopg://localhost:5432/other\n" }],
       ["another server, in one package", { "apps/api/.env": "PGHOST=example.com\n" }],
       ["a URL without a role", { ".env": "OTHER_URL=postgres://localhost:5432/other\n" }],
       ["a URL that a variable completes", { ".env": `OTHER_URL=postgresql://\${HOST}:\${PORT}/other\n` }],
@@ -333,7 +379,9 @@ describe("the variables for a command", () => {
       for (const command of ["psql", "/opt/pg/bin/pg_dump", "pgcli"]) {
         expect(variables(files, { PGHOST: "example.com" }, { command })).toEqual(libpq);
       }
-      expect(variables(files, {}, { command: "npm" })).toEqual({});
+      for (const command of ["npm", "mypsql", "psql.sh", "pg_dump.sh", undefined]) {
+        expect(variables(files, {}, { command })).toEqual({});
+      }
     });
 
     describe("when the URL says how to encrypt", () => {
@@ -393,6 +441,8 @@ describe("the line a switch of env file or variable leaves", () => {
 
     expect(left(worktree, otherFile, main)).toBe(true);
     expect(left(worktree, old, main)).toBe(false);
+    writeFileSync(join(worktree, otherFile.file), `DATABASE_URL=${URL}\n`);
+    expect(left(worktree, otherFile, main)).toBe(true);
   });
 
   it("is not left over when the new file is the same one, spelled differently", () => {
@@ -408,7 +458,11 @@ describe("the line a switch of env file or variable leaves", () => {
 
     expect(left(worktree, otherKey, checkout({ ".env": `DB_URL=${BASE}\n` }))).toBe(true);
     expect(left(worktree, otherKey, checkout({ ".env": `DATABASE_URL=${BASE}\n` }))).toBe(false);
-    expect(left(checkout({ ".env": `DATABASE_URL=${BASE}\n`, ".env.local": `DATABASE_URL=${URL}\n` }, ".env"), otherKey)).toBe(false);
+    // Whichever of the two has it, and whatever else they set.
+    const main = checkout({ ".env": `DATABASE_URL=${BASE}\nDB_URL=${BASE}\n` });
+    expect(left(worktree, otherKey, main)).toBe(false);
+    const both = checkout({ ".env": `DATABASE_URL=${BASE}\n`, ".env.local": `DATABASE_URL=${URL}\nDB_URL=${URL}\n` }, ".env");
+    expect(left(both, otherKey, checkout({}))).toBe(false);
   });
 
   it("is the user's own when it leads elsewhere, and never in a file git tracks", () => {
@@ -434,7 +488,7 @@ describe("the line a switch of env file or variable leaves", () => {
   it("leaves a line of the same name that leads elsewhere, and removes a file it emptied", () => {
     const elsewhere = "DATABASE_URL=postgres://db.example.com/shop\n";
     const kept = checkout({ ".env.development.local": `DATABASE_URL=${URL}\n`, ".env.local": elsewhere });
-    const emptied = checkout({ ".env.local": `DATABASE_URL=${URL}\n`, ".env.development.local": `DATABASE_URL=${URL}\n` });
+    const emptied = checkout({ ".env.local": `\nDATABASE_URL=${URL}\n\n`, ".env.development.local": `DATABASE_URL=${URL}\n` });
 
     expect(removeLeftover(kept, old, otherFile, family)).toBe(false);
     expect(read(kept, ".env.local")).toBe(elsewhere);
