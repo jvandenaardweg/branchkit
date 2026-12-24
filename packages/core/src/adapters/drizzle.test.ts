@@ -407,12 +407,14 @@ describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
     await writeFile(join(root, "0000_secret.sql"), "secret");
-    for (const name of ["notes", "x0000_init", "000_init", "../0000_secret"]) {
-      await writeSql(root, "drizzle/x/..", name.replace("../", ""), "secret");
+    for (const name of ["notes", "x0000_init", "000_init"]) {
+      await writeSql(root, "drizzle", name, "secret");
       expect(await adapter.readMigrationSql(root, name), name).toBeNull();
     }
     await mkdir(join(root, "drizzle", "0000_dir"));
-    expect(await adapter.readMigrationSql(root, "0000_dir/../0000_secret")).toBeNull();
+    for (const name of ["../0000_secret", "0000_dir/../../0000_secret"]) {
+      expect(await adapter.readMigrationSql(root, name), name).toBeNull();
+    }
   });
 
   it("rejects unsafe, non-tag, or raw-hash names without reading", async () => {
