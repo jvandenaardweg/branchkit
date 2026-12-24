@@ -34,6 +34,12 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
   let tmp: string;
   let repo: string;
 
+  /** What `env` gives for a database that only DATABASE_URL leads to. */
+  function envTo(db: string): Record<string, string> {
+    const { hostname, password, port, username } = new URL(uriFor(db));
+    return { DATABASE_URL: uriFor(db), PGDATABASE: db, PGHOST: hostname, PGPASSWORD: password, PGPORT: port, PGUSER: username };
+  }
+
   function uriFor(db: string): string {
     const url = new URL(container.getConnectionUri());
     url.pathname = `/${db}`;
@@ -296,7 +302,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(run).toMatchObject({ code: 0, out: "" });
       expect(run.err.split("\n")).toEqual([
         `warning: ${line}. Apps started without \`branchkit run\` use that one: \`branchkit new\` points this worktree to ${A_DB}`,
-        `${NODE[0]} runs on ${A_DB} (DATABASE_URL)`,
+        `${NODE[0]} runs on ${A_DB} (DATABASE_URL, PGDATABASE)`,
       ]);
       const check = await cli(["check", "--worktree", path]);
       expect(check.code).toBe(1);
@@ -325,7 +331,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const path = await featureA();
       git(path, "branch", "-m", "feature/login");
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
-      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toBe(`${NODE[0]} runs on ${A_DB} (DATABASE_URL)`);
+      expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toBe(`${NODE[0]} runs on ${A_DB} (DATABASE_URL, PGDATABASE)`);
 
       writeFileSync(join(path, ".env.local"), `DATABASE_URL=${uriFor("shop_development")}\n`);
       const toBase = "DATABASE_URL in .env.local leads to the shared shop_development";
@@ -396,7 +402,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const { database, err } = await databaseOfRun();
       expect(database).toBe("shop_development");
       expect(err).toContain(`warning: DATABASE_URL in .env leads to ${A_DB}, not to shop_development.`);
-      expect(await json("env", "--worktree", repo)).toEqual({ database: null, env: { DATABASE_URL: uriFor("shop_development") } });
+      expect(await json("env", "--worktree", repo)).toEqual({ database: null, env: envTo("shop_development") });
       expect((await cli(["check", "--worktree", repo])).out).toContain(`you're on main, but DATABASE_URL in .env leads to ${A_DB}`);
 
       await json("use-base", "--worktree", repo);
@@ -565,7 +571,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(repo, "switch", "-q", "-c", "feature/a");
       await json("new", "--worktree", repo);
       expect(envFile()).toBe(`DATABASE_URL=${uriFor(A_DB)}\nTOOLS_URL=${uriFor("shop_dev_tools")}\n`);
-      expect(await json("env", "--worktree", repo)).toEqual({ database: A_DB, env: { DATABASE_URL: uriFor(A_DB) } });
+      expect(await json("env", "--worktree", repo)).toEqual({ database: A_DB, env: envTo(A_DB) });
     }, 60_000);
 
     it("prune leaves a branch's database alone after it was used in a worktree that is removed", async () => {
