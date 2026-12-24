@@ -210,8 +210,10 @@ describe("what a command that acts on a checkout records", () => {
 
     // Linked on a detached HEAD: it goes with the worktree, whatever branch that is on.
     database("app_dev_feat", { worktreeToken: identity.token ?? "" });
+    pg.sqlLog.length = 0;
     expect(await settled(wt)).toMatchObject({ state: "own" });
     expect(config()).not.toContain("branchkitid");
+    expect(pg.sqlLog.filter((sql) => !sql.startsWith("SELECT"))).toEqual([]);
   });
 
   it("is the link of a database that a removed worktree or an older version left", async () => {
@@ -284,6 +286,16 @@ describe("findBranchDb", () => {
     const { worktreeBranchId: _, ...older } = pg.comments.get("app_dev_feat") ?? {};
     database("app_dev_feat", older);
     expect(await find("login")).toMatchObject({ dbName: "app_dev_feat", exists: true, path: wt });
+  });
+
+  it("tells the databases of several worktrees apart", async () => {
+    for (const name of ["one", "two"]) {
+      const wt = worktree(name);
+      await give(wt, `app_dev_${name}`);
+      git(wt, "branch", "-m", `${name}-renamed`);
+    }
+    expect(await find("one-renamed")).toMatchObject({ dbName: "app_dev_one", path: join(dir, "one") });
+    expect(await find("two-renamed")).toMatchObject({ dbName: "app_dev_two", path: join(dir, "two") });
   });
 
   it("goes by the id of a renamed branch without a worktree, also when another one gets its old name", async () => {

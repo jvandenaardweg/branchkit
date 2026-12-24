@@ -188,6 +188,15 @@ describe("listDatabases", () => {
     await listDatabases(connector, NAMING);
     await listDatabases(connector, NAMING);
     expect(versionProbes()).toBe(1);
+    // The server can be upgraded while the app stays open.
+    vi.useFakeTimers({ now: Date.now() + 5 * 60_000, toFake: ["Date"] });
+    try {
+      await listDatabases(connector, NAMING);
+      await listDatabases(connector, NAMING);
+      expect(versionProbes()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -325,8 +334,15 @@ describe("createPooledConnector", () => {
   it("rethrows a non-dropped, non-unreachable pool error as-is and destroys the connection", async () => {
     pg.poolQuery.mockRejectedValue(new Error("boom"));
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
-    await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow("boom");
+    let runs = 0;
+    const failing = connector.withClient("postgres", (client) => {
+      runs += 1;
+      return client.query("SELECT 1");
+    });
+    await expect(failing).rejects.toThrow("boom");
     expect(pg.poolRelease).toHaveBeenCalledWith(true);
+    // Only a lost connection is a reason to do it all once more.
+    expect(runs).toBe(1);
   });
 
   it("rewrites a non-dropped unreachable pool error to a friendly message", async () => {

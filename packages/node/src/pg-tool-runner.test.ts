@@ -212,8 +212,9 @@ describe("createPgToolRunnerAt", () => {
   });
 
   it("rejects, and does not bring down the process, when pg_restore ends while pg_dump writes on", async () => {
-    bundleMajor(16, { dump: "yes data | head -c 5000000", restore: "exit 1" });
-    await expect(copy()).rejects.toThrow(/EPIPE|pg_restore exited with code 1|pg_dump exited with code/);
+    // It stops reading a while before it ends, so the write fails while nothing else has.
+    bundleMajor(16, { dump: "yes data | head -c 5000000", restore: "exec <&-; sleep 0.3; exit 1" });
+    await expect(copy()).rejects.toThrow("EPIPE");
   });
 
   it("rejects when a tool can't be started", async () => {
