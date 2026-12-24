@@ -93,7 +93,7 @@ function check(argv: string[], code: number, printed: string[]): void {
 }
 
 const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
-/** An agent has no use for what these print. */
+/** A script has no use for what these print, so the README leaves it out. */
 const FOR_PEOPLE = new Set(["config", "feedback", "hook"]);
 /** Their stdout is not theirs, or not a result. */
 const OTHER_OUTPUT = new Set(["run", "skill"]);

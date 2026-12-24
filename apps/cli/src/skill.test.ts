@@ -22,15 +22,21 @@ describe("the agent skill", () => {
 
   it("names only commands and options that exist, and so does the note for a project", () => {
     const program = buildProgram(defaultIo());
-    const named = [...`${skillMarkdown()}${AGENT_NOTE}`.matchAll(/`branchkit ([a-z][^`]*)`/g)].map(([, words]) => words.split(" "));
+    const text = `${skillMarkdown()}${AGENT_NOTE}`;
+    const named = [...text.matchAll(/`branchkit ([a-z][^`]*)`/g)].map(([, words]) => words.split(" "));
     expect(named.length).toBeGreaterThan(10);
-    for (const words of named) {
-      const verb = program.commands.find((command) => command.name() === words[0]);
-      const command = verb?.commands.find((sub) => sub.name() === words[1]) ?? verb;
-      expect(command, words.join(" ")).toBeDefined();
+    for (const [name, sub, ...rest] of named) {
+      const verb = program.commands.find((command) => command.name() === name);
+      // What follows a verb with subcommands is one of those, unless it is an option.
+      const isSub = Boolean(verb?.commands.length && sub && !sub.startsWith("-"));
+      const command = isSub ? verb?.commands.find((other) => other.name() === sub) : verb;
+      expect(command, [name, sub].join(" ")).toBeDefined();
       const options = [...program.options, ...(command?.options ?? [])].map(({ long }) => long);
-      expect(options, words.join(" ")).toEqual(expect.arrayContaining(words.filter((word) => /^--\w/.test(word))));
+      expect(options, name).toEqual(expect.arrayContaining([sub, ...rest].filter((word) => word?.startsWith("--") && word !== "--")));
     }
+    // The options that it names on their own, such as `--yes`.
+    const everywhere = [program, ...program.commands].flatMap((command) => command.options.map(({ long }) => long));
+    expect([...everywhere, "--help"]).toEqual(expect.arrayContaining([...text.matchAll(/`(--[a-z-]+)`/g)].map(([, option]) => option)));
   });
 
   it("installs for Claude Code and the shared ~/.agents folder when no other agent is present", () => {

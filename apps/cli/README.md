@@ -669,7 +669,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   already there; `left` has the settings in files that could not be changed, and the file that overrides each.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
 - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, checkpoints: [{name, savedAt}], settings, apps}`:
-  `state` is `own`, `base` (the user chose the shared one), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
+  `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
   worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
@@ -680,8 +680,9 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
 - `merge` → `{merged, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
   `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
-  what `--take <take>=<side>` needs, its `take` and the sides in `choices`, with `kind` and `because` for what clashes, and in
-  `values` what the row was (`start`), and is in the `base` and the `branch`.
+  a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out. `kind` and `because`
+  say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
+  it is in the `base` and in the `branch`.
   `merge --undo` → `{undone, from, into, tables}`.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
@@ -693,7 +694,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
 - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
   `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
-  gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+  gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may.
 - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
   that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
