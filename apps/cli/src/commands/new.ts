@@ -27,7 +27,7 @@ async function branchDbName(context: CliContext, branch: string, own: string | n
   }
   // Not the worktree's own: a database is not forked into itself.
   throw new RefusalError(
-    `branch "${branch}" has no database to fork (${dbName} does not exist)\n${
+    `branch "${branch}" has no database to fork\n${
       branches.length > 0 ? `Branches that have one: ${branches.join(", ")}` : "No branch has one yet"
     }. Plain \`branchkit new\` clones the base, ${baseDbName}`
   );

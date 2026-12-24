@@ -525,7 +525,7 @@ suite("standalone CLI against a real Postgres", () => {
       "error: main is the primary checkout's branch, which works on the base database e2e_app — plain `branchkit new` clones the base"
     );
     expect(unknown.err.join("\n")).toMatch(
-      /^error: branch "nope" has no database to fork \(e2e_app_dev_nope does not exist\)\nBranches that have one: feature\. Plain `branchkit new` clones the base, e2e_app$/
+      /^error: branch "nope" has no database to fork\nBranches that have one: feature\. Plain `branchkit new` clones the base, e2e_app$/
     );
   });
 
@@ -1476,9 +1476,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       const others = "Branches that have a database: coupons";
       expect(await refusal(...inRepo)).toBe(`error: say which branch to compare with e2e_promote: \`branchkit diff <branch>\`\n${others}`);
-      expect(await refusal(...inRepo, "item")).toBe(
-        `error: branch "item" has no database to compare (${naming.devDbPrefix}item does not exist)\n${others}`
-      );
+      expect(await refusal(...inRepo, "item")).toBe(`error: branch "item" has no database to compare\n${others}`);
       expect(await refusal(...inRepo, "main")).toContain("this checkout works on e2e_promote itself. Name the branch");
       expect(await refusal(...inRepo, "coupons", "nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
       expect(await refusal(...inRepo, "coupons", "item", "1", "2")).toContain("found by its id: branchkit diff coupons item <id>");

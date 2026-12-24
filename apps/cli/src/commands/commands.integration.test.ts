@@ -473,6 +473,15 @@ suite("the commands when something is off", () => {
         expect(await cli(["--worktree", test, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       }
       expect(await cli(["new", "--worktree", project.repo])).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      // Named, it is no branch's, but it is there.
+      for (const [argv, what] of [
+        [["new", "--from", "test", "--worktree", project.hotfix], "fork"],
+        [["diff", "test", "--worktree", project.repo], "compare"],
+        [["merge", "test", "--worktree", project.feature], "merge"],
+      ] as const) {
+        const { code, err } = await cli([...argv]);
+        expect({ code, err }, what).toEqual({ code: 2, err: expect.stringContaining(`branch "test" has no database to ${what}\n`) });
+      }
       expect(readFileSync(join(project.repo, ".env"), "utf8")).toBe(settings);
       expect((await cli(["status", "--worktree", project.repo])).out).toContain("works on the base database: shop");
 

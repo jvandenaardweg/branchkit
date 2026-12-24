@@ -119,11 +119,9 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
       `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`
     );
   }
-  const { dbName, exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
+  const { exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
   if (!exists) {
-    throw new RefusalError(
-      `branch "${name}" has no database to merge (${dbName} does not exist)\nHere, ${fromBase} brings in the changes of ${baseDbName}`
-    );
+    throw new RefusalError(`branch "${name}" has no database to merge\nHere, ${fromBase} brings in the changes of ${baseDbName}`);
   }
   throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${await intoBase(name)}, then ${fromBase} here`);
 }

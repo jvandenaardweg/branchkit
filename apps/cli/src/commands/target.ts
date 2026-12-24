@@ -152,6 +152,6 @@ export async function namedBranchDb(
   throw new RefusalError(
     (await isBaseName(context, name))
       ? `this checkout works on ${context.naming.baseDbName} itself. ${words.base}`
-      : `branch "${name}" has no database to ${words.verb} (${dbName} does not exist)\n${others}`
+      : `branch "${name}" has no database to ${words.verb}\n${others}`
   );
 }
