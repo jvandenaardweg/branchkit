@@ -22,8 +22,8 @@ in `scripts/og-image.mjs`.
 
 ## The guides
 
-`/guides` lists the guides in `src/guides/guides.ts`. Each one is an `.mdx` file in `src/guides`: text
-and code blocks. It also exports what goes next to the text: the contents, the versions it was tested
+`/guides` lists the guides in `src/guides/guides.ts`. Each one is an `.mdx` file in `src/guides`: text,
+code blocks and a table. It also exports what goes next to the text: the contents, the versions it was tested
 with and its sources. [Shiki](https://shiki.style) colors the code while the site is built, with the
 colors in `highlight.ts`. A ` ```sh ` block gets a copy button. An ` ```ansi ` block shows
 what a terminal prints, where `\e[31m` starts red text and `\e[0m` ends it.

@@ -1,5 +1,7 @@
 import type { RehypeShikiOptions } from "@shikijs/rehype";
 
+const text = (value: string) => ({ type: "text" as const, value });
+
 /**
  * Colors the code in the guides with Shiki, while the site is built: a visitor gets the colored text and none of Shiki.
  * The colors are the ones in home.css.
@@ -30,9 +32,13 @@ export const highlight: RehypeShikiOptions = {
       pre(node) {
         node.properties["data-lang"] = this.options.lang;
       },
-      // A long line goes on at the next word, never in the middle of an option like --template=shop_dev. An address can be too long for that.
-      span(node, _line, _column, _lineElement, token) {
-        if (!/\s|:\/\//.test(token.content)) {
+      // A long line goes on at the next word, never in the middle of an option like --template=shop_dev. Only an address may
+      // also break before its last part.
+      span(node, _line, _column, _lineElement, { content }) {
+        const [, start, end] = content.match(/^(.+:\/\/.+\/)(.+)$/) ?? [];
+        if (start && end) {
+          node.children = [text(start), { type: "element", tagName: "wbr", properties: {}, children: [] }, text(end)];
+        } else if (!/\s/.test(content)) {
           this.addClassToHast(node, "whole");
         }
       },

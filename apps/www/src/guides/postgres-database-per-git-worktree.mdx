@@ -2,36 +2,37 @@
 
 export const contents = [
   { id: "problem", name: "What goes wrong" },
-  { id: "worktree", name: "Create the worktree", step: 1 },
-  { id: "copy", name: "Copy the database", step: 2 },
-  { id: "connect", name: "Connect the worktree", step: 3 },
-  { id: "done", name: "When the branch is done" },
-  { id: "help", name: "If something goes wrong" },
-  { id: "branchkit", name: "With one command" },
+  { id: "by-hand", name: "The old way: by hand" },
+  { id: "branchkit", name: "The new way: Branchkit" },
+  { id: "setup", name: "Set it up", step: 1 },
+  { id: "new", name: "Start a branch", step: 2 },
+  { id: "undo", name: "Undo a mistake", step: 3 },
+  { id: "merge", name: "Merge your data", step: 4 },
+  { id: "clean", name: "Clean up", step: 5 },
+  { id: "agents", name: "With coding agents" },
+  { id: "compare", name: "Both ways compared" },
 ];
 
 export const tested = [
+  ["Branchkit", "0.2.0"],
   ["Postgres", "18.4"],
   ["Prisma", "7.10.1"],
-  ["Computer", "MacBook Pro, M5 Max, macOS 27"],
 ];
 
 export const sources = [
+  ["Branchkit: documentation", "https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md"],
   ["Git: worktrees", "https://git-scm.com/docs/git-worktree"],
   ["Postgres: copying a database", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
-  ["Postgres: createdb", "https://www.postgresql.org/docs/current/app-createdb.html"],
   ["Prisma: drift and resets", "https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production"],
 ];
 
-With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still connects to the same local database.
+With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still uses the same local database. When one branch changes the database, it changes for all the others too.
 
-That’s fine until one branch changes the database, because then it changes for all the others too.
-
-You can fix this by giving every worktree its own copy of the database. It takes three steps, and you only need git and Postgres.
+The fix is to give every worktree its own copy of the database. You can do that by hand, or let Branchkit do it for you. This guide shows both.
 
 <h2 id="problem">What goes wrong when worktrees share a database</h2>
 
-Say you have two worktrees: one for the branch `payments` and one for the branch `search`. In `payments` you add a table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
+Say you have two worktrees: one for the branch `pricing` and one for the branch `search`. In `pricing` you add a column to the `products` table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
 
 ```ansi
 \e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
@@ -40,100 +41,163 @@ You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-You did nothing wrong in `search`. Prisma found a table in the database that this branch knows nothing about, because `payments` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
+You did nothing wrong in `search`. Prisma found a column that this branch knows nothing about, because `pricing` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
 
-<h2 id="worktree">
-  <b>1.</b> Create the worktree
-</h2>
+<h2 id="by-hand">The old way: copy the database by hand</h2>
 
-In this example your project is called `shop`, and its database is `shop_dev`. Run this in the folder of your project. It creates the branch `payments`, in a new folder next to it:
+Postgres can copy a database, but not while something is connected to it. So first you stop your app. Then you make the copy and the worktree. Here the project is called `shop`, and its database `shop_dev`:
 
 ```sh
-git worktree add -b payments ../shop_payments
+createdb --template=shop_dev shop_pricing
+git worktree add -b pricing ../shop_pricing
+cp .env ../shop_pricing/.env
 ```
 
-<h2 id="copy">
-  <b>2.</b> Copy the database
-</h2>
+Now you open the new `.env`, change `shop_dev` to `shop_pricing`, and start your app again.
 
-Stop your app first. Postgres can’t copy a database while something is connected to it. Then run:
+The branch has its own database now. But you do this again for every branch, and that is only the start:
+
+- You stop your app every time you need a copy.
+- If you forget to change `.env` once, that branch still changes `shop_dev`.
+- If a script ruins your copy, there is no way back. You make a new copy and start over.
+- When you merge the branch, git brings over your code. The data you added stays behind in the copy.
+- Old copies stay on your disk until you remember to delete them.
+
+<h2 id="branchkit">The new way: let Branchkit do it</h2>
+
+Branchkit is a free command-line tool that takes care of all of this. It works with the Postgres you already have. Here is the same branch again, from start to finish.
+
+<h3 id="setup">
+  <b>1.</b> Set it up once
+</h3>
+
+Install Branchkit:
 
 ```sh
-createdb --template=shop_dev shop_payments
+curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You now have a second database, `shop_payments`, with the same tables and the same data. You can start your app again.
-
-A copy takes as much disk space as the original. On a MacBook Pro, copying 854 MB took 3 to 4 seconds.
-
-<h2 id="connect">
-  <b>3.</b> Connect the worktree to its copy
-</h2>
-
-The new folder has no `.env` file yet, because that file isn’t in git. Copy it from your project:
+Then open a new terminal in the folder of your project, and run:
 
 ```sh
-cp .env ../shop_payments/.env
+branchkit init
 ```
 
-Open the new file and change `shop_dev` to `shop_payments`. The line then looks something like this:
+It finds your database by itself and shows you what it found. Press Enter if it’s right. You only do this once for a project.
 
-```sh title="../shop_payments/.env"
-DATABASE_URL="postgresql://localhost:5432/shop_payments"
-```
+<h3 id="new">
+  <b>2.</b> Start a branch with its own database
+</h3>
 
-Now install your packages in the new folder and start the app there. It uses its own database, so you can change or even reset it without touching your other branches.
-
-Do these three steps for every new worktree.
-
-<h2 id="done">When the branch is done</h2>
-
-Go back to your project’s own folder. Merge the branch and run its migrations, so `shop_dev` gets the new tables too. With Prisma that is:
+Create the worktree like you always do. Then run `branchkit new` in it:
 
 ```sh
-git merge payments
-npx prisma migrate dev
-```
-
-Then stop the app in the worktree, and delete the worktree and its database:
-
-```sh
-git worktree remove ../shop_payments
-dropdb shop_payments
-```
-
-This also deletes the data you added while working on the branch. Git only brings over your files, such as the migrations.
-
-<h2 id="help">If something goes wrong</h2>
-
-### “source database is being accessed by other users”
-
-Something is still connected to `shop_dev`. That can be your app, or a program you use to look at your database. Close it and try again.
-
-### “command not found: createdb”
-
-Your Postgres probably runs in Docker. Then run the command in its container. `docker ps` shows the container’s name, which is `my-postgres` here:
-
-```sh
-docker exec my-postgres createdb -U postgres --template=shop_dev shop_payments
-```
-
-`dropdb` works the same way.
-
-### The new worktree still uses the old database
-
-`DATABASE_URL` may be set in your terminal, and that usually goes before the `.env` file. Run `unset DATABASE_URL` and start the app again.
-
-<h2 id="branchkit">Do all of this with one command</h2>
-
-By hand, you do this again for every branch, and you have to stop your app each time. Branchkit does it for you.
-
-Install it, and run `branchkit init` once in your project. After that, this is all you do in a new worktree:
-
-```sh
+git worktree add -b pricing ../shop_pricing
+cp .env ../shop_pricing/.env
+cd ../shop_pricing
 branchkit new
 ```
 
-It copies the database and connects the worktree to the copy, while your app keeps running. When the branch is done, `branchkit merge` can bring back the data you added too.
+```ansi
+.env: DATABASE_URL → shop_dev_pricing
+\e[32mcreated shop_dev_pricing\e[0m
+  a copy of shop_dev as of just now
+```
 
-Branchkit is free and open source, and it works with the Postgres you already have. Your coding agent can use it too.
+That’s all. The branch has a full copy of your database, with all your tables and data. You didn’t have to stop your app, and Branchkit changed the `.env` for you.
+
+Start the app in the new folder, and it uses its own database. Whatever happens there, `shop_dev` stays the same.
+
+<h3 id="undo">
+  <b>3.</b> Undo a mistake
+</h3>
+
+Save a checkpoint before you or your agent try something risky:
+
+```sh
+branchkit checkpoint save before-sale
+```
+
+Say you want to put 12 products on sale, but your script does it for all 1,000. Go back to the checkpoint and try again:
+
+```sh
+branchkit checkpoint restore before-sale
+```
+
+You can do this as often as you like, because it’s only the database of this branch.
+
+<h3 id="merge">
+  <b>4.</b> Merge your code and your data
+</h3>
+
+When the branch is done, go back to the folder of your project. Merge the code and run the migrations. Then let Branchkit merge the data:
+
+```sh
+git merge pricing
+npx prisma migrate dev
+branchkit merge pricing
+```
+
+```ansi
+shop_dev_pricing into shop_dev
+
+  TABLE     ROWS
+  products  \e[33m12 changed\e[0m
+```
+
+It first shows you what will change, and asks if you want to go on. After that, the 12 products are on sale in `shop_dev` too.
+
+Branchkit only brings over the rows you changed on the branch. If someone added a product to `shop_dev` in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
+
+<h3 id="clean">
+  <b>5.</b> Clean up
+</h3>
+
+Stop the app in the worktree, and remove the worktree. Branchkit then finds the database that nobody needs any more:
+
+```sh
+git worktree remove ../shop_pricing
+branchkit prune
+```
+
+It shows you what it found, and asks before it deletes anything.
+
+<h2 id="agents">With coding agents</h2>
+
+Worktrees are a good way to let several coding agents work at the same time. That is also when a shared database goes wrong the fastest.
+
+Your agents got a skill when you installed Branchkit. It tells them to ask you a question before they change your database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself.
+
+<h2 id="compare">Both ways compared</h2>
+
+<Table
+  caption="What you do for every branch"
+  head={["", "By hand", "With Branchkit"]}
+  rows={[
+    [
+      "Copy the database",
+      <>
+        Stop your app and run <code>createdb</code>
+      </>,
+      <code>branchkit new</code>,
+    ],
+    [
+      "Connect the branch to it",
+      <>
+        Change <code>.env</code> yourself
+      </>,
+      "Done for you",
+    ],
+    ["Undo a mistake", "Make a new copy and start over", <code>branchkit checkpoint restore</code>],
+    ["Merge your data", "Copy the rows over yourself", <code>branchkit merge</code>],
+    [
+      "Delete old copies",
+      <>
+        Remember them, and run <code>dropdb</code>
+      </>,
+      <code>branchkit prune</code>,
+    ],
+  ]}
+/>
+
+Branchkit is free and open source. Your data stays on your own computer, in your own Postgres.

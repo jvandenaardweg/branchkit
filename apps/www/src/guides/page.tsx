@@ -91,7 +91,37 @@ function Code({ title, children, "data-lang": lang, ...pre }: ComponentPropsWith
   );
 }
 
-const ELEMENTS = { a: External, pre: Code };
+/** The first cell of a row says what the row is about. On phones the other cells go under it, each with the name of its column. */
+function Table({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+  return (
+    <table>
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          {head.map((name) => (
+            <th scope="col" key={name}>
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, ...cells]) => (
+          <tr key={String(name)}>
+            <th scope="row">{name}</th>
+            {cells.map((cell, i) => (
+              <td data-name={head[i + 1]} key={head[i + 1]}>
+                <span>{cell}</span>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const ELEMENTS = { a: External, pre: Code, Table };
 
 /** `text` is a whole .mdx file. */
 export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNode; text: typeof import("*.mdx") }) {
