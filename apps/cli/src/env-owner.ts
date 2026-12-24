@@ -5,6 +5,7 @@
 import { dirname } from "node:path";
 
 import { branchNow } from "@branchkit/core/branch-id";
+import { envFileProblem } from "@branchkit/core/env-injection";
 import { listBranchDbs } from "@branchkit/node/checkout";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
@@ -21,7 +22,7 @@ export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> 
 export interface OtherSettings {
   /** The branch this worktree is on, read only when a setting can be another branch's. */
   here: string | null;
-  /** Those of `settings` that lead an app to the base: no file beside them sets the same variable to something else. */
+  /** Those of `settings` that can lead an app to the base: `new` can change them, or no file beside them sets the same variable to something else. */
   onBase: OtherSetting[];
   settings: OtherSetting[];
 }
@@ -32,8 +33,10 @@ export async function otherSettings(context: CliContext, expected: string): Prom
   const scans = scanEnvFiles(worktreePath, await familyAt(context, expected));
   const all = [...scans.values()].flatMap((scan) => scan.refs);
   const refs = all.filter((ref) => ref.database !== expected);
-  // A file that git tracks keeps the base, with the branch's database in an env file beside it.
+  // A file that git tracks keeps the base, with the branch's database in an env file beside it. One that can be changed was
+  // added since: `new` changes those, and an app that only reads that file is on the base.
   const isOverridden = ({ file, key }: EnvRef): boolean =>
+    envFileProblem(worktreePath, file) !== null &&
     [...scans].some(
       ([other, { keys, refs: found }]) =>
         !isOtherMode(other) &&
@@ -74,6 +77,12 @@ function placesOf(refs: OtherSetting[]): string {
 /** What to say of the settings that lead to the base (`onBase`) in a worktree that has a database of its own: one line, or none. */
 export function onBaseLines(onBase: OtherSetting[]): string[] {
   return onBase.length === 0 ? [] : [`${placesOf(onBase)} to the shared ${onBase[0].database}`];
+}
+
+/** What to say of the settings that lead to `dbName`, which was dropped: one line, or none. */
+export function goneLines(settings: OtherSetting[], dbName: string): string[] {
+  const refs = settings.filter(({ database }) => database === dbName);
+  return refs.length === 0 ? [] : [`${placesOf(refs)} to ${dbName}, which is gone`];
 }
 
 /** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. */

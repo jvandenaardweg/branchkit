@@ -1541,7 +1541,7 @@ suite("standalone CLI against a real Postgres", () => {
       const err = result.err.join("\n");
       expect(err).toContain("Migration  20260101000000_coupons is new");
       expect(err).toContain("1 new · 1 changed · 1 only in base");
-      expect(err).toMatch(/1 base row will be lost\nerror: refusing to proceed without confirmation/);
+      expect(err).toMatch(/ · 1 base row will be overwritten · 1 base row will be lost\nerror: refusing to proceed without confirmation/);
       expect(await names("e2e_promote")).toBe("1a 2b 9z");
       expect(await backups()).toEqual([]);
     }, 60_000);

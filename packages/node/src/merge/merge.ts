@@ -62,6 +62,8 @@ export interface MergePlan {
 }
 
 export interface Merge {
+  /** Base was replaced since the branch was merged into it: what that brought over can be missing there. */
+  isReplaced: boolean;
   /** What the merge would do now, with `take` for the conflicts. Changes nothing. */
   plan(take: Take): Promise<MergePlan>;
   /** Does it, unless that leaves a conflict open, or gives one that is not in `shown`: `merged` is then false. */
@@ -273,6 +275,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     return fn({
+      isReplaced,
       plan: async (take) => {
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {

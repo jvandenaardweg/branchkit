@@ -2,18 +2,20 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
+import { relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
+import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
+import { listBackends } from "../connections";
+import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
-import type { RedirectResult } from "../env-refs";
+import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
-import { escaped, quoted } from "../output/text";
+import { escaped, plural, quoted } from "../output/text";
 
 export interface Target extends CliContext {
   /** What this checkout used when the command started. */
@@ -90,8 +92,12 @@ export async function ownDb(target: Target, what: string): Promise<string> {
       isMain ? OTHER_BRANCH : (refusal?.message ?? `\`branchkit new\` gives ${branch} a database of its own`)
     );
   }
+  const wayOn =
+    checkout.state === "base"
+      ? `: it stays on the shared ${target.naming.baseDbName}, as was chosen. \`branchkit new\` would change that choice`
+      : " — `branchkit new` creates one";
   throw new RefusalError(
-    `this worktree has no database of its own to ${what}${refusal === null ? " — `branchkit new` creates one" : `, and can't get one: ${refusal.message}`}`
+    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`
   );
 }
 
@@ -118,6 +124,17 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
 }
 
+/** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
+export async function closingClients<T>({ ctx }: Target, dbName: string, io: Io, fn: () => Promise<T>): Promise<T> {
+  // Only for what it says afterwards: nothing is left undone because this can't be seen.
+  const open = (await listBackends(ctx.connector).catch(() => [])).filter(({ database }) => database === dbName).length;
+  const result = await fn();
+  if (open > 0) {
+    io.err(`note: closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`);
+  }
+  return result;
+}
+
 /** Say which settings were changed and which could not be. */
 export function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
   for (const { file, keys } of result.changed) {
@@ -129,6 +146,23 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
         ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run -- <command>\``
         : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``;
     io.err(escaped(line));
+  }
+}
+
+/** {@link reportRedirect} for a database that was made for this checkout, and a warning when a commit would take its URL along. */
+export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io): void {
+  reportRedirect(made, made.database, io);
+  if (!isIgnored(worktreePath, made.envFile)) {
+    const file = relative(worktreePath, made.envFile);
+    io.err(escaped(`warning: git does not ignore ${file}, which has the connection string: add it to .gitignore before you commit`));
+  }
+}
+
+/** After a choice that the next commands go by: keep the `--url` it was made with, when no env file tells those where the base is. */
+export function rememberUrl(target: Target, { url }: Globals): void {
+  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, null).some(({ source }) => source === "dotenv");
+  if (url !== undefined && !inFiles) {
+    saveSetup(target, `no env file here has a DATABASE_URL, and without that the next command could not find ${target.naming.baseDbName}`);
   }
 }
 

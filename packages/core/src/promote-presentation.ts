@@ -92,7 +92,7 @@ function hasUncountedRows(table: TableDataDiff): boolean {
  */
 export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
   const differing = diff.totals.tablesDiffering;
-  const lost = diff.totals.baseRowsLost;
+  const { baseRowsLost: lost, changedRows: changed } = diff.totals;
   const columns = diff.tables.flatMap(({ columnsOnlyInBase, ref }) =>
     columnsOnlyInBase.map((column) => `${dataDiffTableName(ref)}.${column}`)
   );
@@ -106,7 +106,9 @@ export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
   const same = columns.length > 0 ? "rows match in the columns both have" : "identical to base";
   const tables = differing === 0 ? same : `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
   const tone = losses.length > 0 ? "red" : differing === 0 ? "green" : "amber";
-  return { text: [`Data: ${tables}`, ...losses].join(" · "), tone };
+  // Whose values are newer is not known, and most often they are the branch's: counted, but no loss for sure.
+  const overwritten = changed > 0 ? [`${changed.toLocaleString("en-US")} base row${plural(changed)} will be overwritten`] : [];
+  return { text: [`Data: ${tables}`, ...overwritten, ...losses].join(" · "), tone };
 }
 
 /**
