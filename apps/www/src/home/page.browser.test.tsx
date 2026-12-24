@@ -71,10 +71,10 @@ afterEach(async () => {
 
 describe("the copy buttons", () => {
   it.each([
-    ["header", PROMPT, "Copied. Paste this into your coding agent."],
-    ["hero", PROMPT, "Copied. Paste this into your coding agent."],
-    ["skill", PROMPT, "Copied. Paste this into your coding agent."],
-    ["end", INSTALL, "Copied. Run this in your terminal, then branchkit init in your project."],
+    ["header", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["hero", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["skill", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["end", INSTALL, "Command copied, ready to run in your terminal."],
   ])("copies the text of the one in the %s, shows it, and says so", async (place, text, said) => {
     await open();
     if (place === "header") {
@@ -143,28 +143,36 @@ describe("the copy buttons", () => {
     expect(said.classList).toContain("failed");
     expect(button("hero").textContent).toBe("Copy failed");
     expect(getSelection()?.toString()).toBe(PROMPT);
-    await expect.poll(() => $("#live").textContent).toBe("Copying did not work, so copy this text yourself.");
+    await expect.poll(() => $("#live").textContent).toBe("Copying failed, so copy this text yourself.");
     expect(document.querySelector("textarea")).toBeNull();
   });
 
-  it("copies too when the clicks can't be counted, and when nothing can be drawn", async () => {
+  it.each(["hero", "header", "skill", "end"])("draws the outline from the button in the %s, and leaves only the panel", async (place) => {
     await open();
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-    const said = await copy();
-    expect(said.querySelector("canvas")).toBeNull();
-  });
-
-  it("draws the panel in, and leaves no canvas behind", async () => {
-    await open();
-    const said = await copy();
-    expect(said.querySelectorAll("canvas")).toHaveLength(1);
-    await expect.poll(() => said.querySelectorAll("canvas").length, { timeout: 5000 }).toBe(0);
+    if (place === "header") {
+      scrollTo("#cli");
+    }
+    const said = await copy(place);
+    const [stub, ...sides] = said.querySelectorAll<SVGPathElement>(".trace path");
+    const { x } = stub.getPointAtLength(0);
+    const { left, width, height } = said.getBoundingClientRect();
+    const from = button(place).getBoundingClientRect();
+    expect(left + x).toBeCloseTo(from.left + from.width / 2, 0);
+    // Both sides start there, and meet again at the bottom.
+    expect(sides).toHaveLength(2);
+    for (const side of sides) {
+      const [start, end] = [side.getPointAtLength(0), side.getPointAtLength(side.getTotalLength())];
+      expect([start.x, start.y, end.x, end.y].map(Math.round)).toEqual([x, 0.5, x, height - 0.5].map(Math.round));
+      expect(side.getBBox().width).toBeLessThan(width);
+    }
+    await expect.poll(() => said.querySelector(".trace"), { timeout: 4000 }).toBeNull();
+    expect(getComputedStyle(said).borderColor).toBe("rgb(58, 58, 55)");
   });
 
   it("shows the panel at once to who asked for less motion", async () => {
     await open({ reduced: true });
     const said = await copy();
-    expect(said.querySelector("canvas")).toBeNull();
+    expect(said.querySelector(".trace")).toBeNull();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => said.isConnected).toBe(false);
   });
@@ -193,6 +201,21 @@ describe("the copy buttons", () => {
 });
 
 describe("the panel with what was copied", () => {
+  it.each([280, 320, 360, 375, 390, 430, 768, 1280])("has its sentence on one line on a screen of %i px", async (width) => {
+    await page.viewport(width, 800);
+    await open({ reduced: true });
+    for (const one of $$("[data-copy]")) {
+      $("#live").textContent = "";
+      one.click();
+      // Whatever is left out there, screen readers get the whole sentence.
+      await expect.poll(() => $("#live").textContent).toMatch(/^(Prompt|Command) copied, ready to .* your .*\.$/);
+      const sentence = $(".said-head b");
+      expect(sentence.offsetHeight).toBeLessThan(30);
+      expect(sentence.getBoundingClientRect().right).toBeLessThan($(".said-x svg").getBoundingClientRect().left);
+    }
+    await page.viewport(1280, 800);
+  });
+
   it("closes with escape, and gives the focus back to its button when that was in it", async () => {
     await open();
     const said = await copy();
