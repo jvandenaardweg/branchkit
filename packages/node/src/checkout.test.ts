@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,6 +25,7 @@ import {
   ensureWorktreeToken,
   forgetBaseChoice,
   forgetBranchDb,
+  linkContextAt,
   listLocalBranches,
   listWorktreesWithTokens,
   readWorktreeIdentity,
@@ -170,6 +171,24 @@ describe("a linked worktree", () => {
     const refusal = expect.objectContaining({ message: expect.stringContaining("it belongs to the worktree at") });
     expect(await settled(other)).toEqual({ dbName: null, refusal, state: "base" });
   });
+});
+
+it("knows the branch of each worktree in a repository with reftable, which keeps no branch in the HEAD file", async () => {
+  repo = join(dir, "reftable");
+  execFileSync("git", ["init", "-q", "-b", "main", "--ref-format=reftable", repo]);
+  git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+  const wt = worktree("feat");
+  await give(wt, "app_dev_feat");
+  const branches = async () => [...(await linkContextAt(repo)).liveWorktrees.values()];
+  expect(await branches()).toEqual(["feat"]);
+  // Its database stays its own while it is on no branch, also for a new worktree on the one it had.
+  git(wt, "switch", "-q", "--detach");
+  expect(await branches()).toEqual([null]);
+  const next = worktree("next", "feat");
+  await expect(settleCheckout(ctx, next)).rejects.toThrow(`it belongs to the worktree at ${wt}`);
+  // One whose own pointer to the repository is broken: nobody can say.
+  writeFileSync(join(wt, ".git"), "gitdir: /nowhere\n");
+  expect(await branches()).toEqual(expect.arrayContaining([null, "feat"]));
 });
 
 describe("run by git, in a hook of a worktree", () => {

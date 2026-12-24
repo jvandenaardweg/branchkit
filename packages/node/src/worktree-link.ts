@@ -233,9 +233,21 @@ interface LiveWorktree {
   token: string | null;
 }
 
+/** The branch of the worktree at `root`, by what is in the HEAD file of its admin dir. */
+async function branchOfHead(head: string, adminDir: string, root: string): Promise<string | null> {
+  if (head === "ref: refs/heads/.invalid") {
+    // With reftable that is always in the file, and only git can read the real one.
+    return await gitLocation(root).then(
+      ({ branch }) => branch,
+      () => null
+    );
+  }
+  return head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
+}
+
 /**
  * The repo's live linked worktrees, read straight from `<common>/worktrees/*` without
- * spawning git per worktree. A worktree whose directory is gone (prunable) does not
+ * spawning git per worktree, unless the repo has reftable. A worktree whose directory is gone (prunable) does not
  * count, so its database reads as an orphan before `git worktree prune` runs.
  */
 async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
@@ -269,11 +281,11 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
       if (!existsSync(gitdir)) {
         return null;
       }
-      const branch = head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
+      const root = dirname(gitdir);
       return {
-        branch,
+        branch: await branchOfHead(head, adminDir, root),
         choseBase: existsSync(join(adminDir, BASE_CHOICE_FILE)),
-        root: dirname(gitdir),
+        root,
         token: await readToken(join(adminDir, WORKTREE_TOKEN_FILE)),
       };
     })
