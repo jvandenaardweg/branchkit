@@ -365,6 +365,10 @@ suite("the commands when something is off", () => {
       const intoBranch = await merge(project.feature, ["main", "--take", `product:${String(inBase)}=base`, "--yes"]);
       expect(intoBranch).toMatchObject({ code: 2, err: expect.stringContaining(`product:${String(inBase)} can't be taken from the base`) });
       expect(intoBranch.err).toContain(`--take product:${String(inBase)}=branch leaves the row as it is there`);
+      // For the whole table it is no refusal: such a row goes the only way it can, and the merge says so.
+      const all = await merge(project.repo, ["feature", "--take", "product=branch", "--yes"]);
+      expect(all).toMatchObject({ code: 0, out: expect.stringContaining(`1 conflict settled:\n  product ${String(id)}  the base wins`) });
+      expect(await sql("shop", "SELECT id FROM product")).toEqual([{ id: inBase }]);
     }, 60_000);
 
     it("warns of an id in a text without a flag to follow it, as no column says what it is", async () => {
