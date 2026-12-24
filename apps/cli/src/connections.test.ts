@@ -1,13 +1,25 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Backend, checkoutOf, type ClientSocket, judge, listClientSockets, parseLsof, parseProcNetTcp, runTag } from "./connections";
+import {
+  type Backend,
+  checkoutOf,
+  type ClientSocket,
+  judge,
+  linuxClientSockets,
+  listBackends,
+  listClientSockets,
+  parseLsof,
+  parseProcNetTcp,
+  runTag,
+} from "./connections";
+import { pretendPlatform, programsIn } from "./testing/on-path";
 
 const WORKTREE = "/code/shop-feature";
 const backend = (database: string, port: number | null): Backend => ({ application: "", database, port });
@@ -88,12 +100,12 @@ describe("parseLsof", () => {
   });
 });
 
-describe("parseProcNetTcp", () => {
-  const table = (...rows: string[]): string =>
-    ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", ...rows].join("\n");
-  const row = (local: string, remote: string, state: string, inode: number): string =>
-    `   0: ${local} ${remote} ${state} 00000000:00000000 00:00000000 00000000  1000        0 ${inode} 1 0000000000000000 20 4 30 10 -1`;
+const table = (...rows: string[]): string =>
+  ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", ...rows].join("\n");
+const row = (local: string, remote: string, state: string, inode: number): string =>
+  `   0: ${local} ${remote} ${state} 00000000:00000000 00:00000000 00000000  1000        0 ${inode} 1 0000000000000000 20 4 30 10 -1`;
 
+describe("parseProcNetTcp", () => {
   it("keeps the client's end of established connections to the server", () => {
     const tcp = table(
       row("0100007F:CF32", "0100007F:1538", "01", 11),
@@ -135,4 +147,108 @@ describe("listClientSockets", () => {
       server.close();
     }
   });
+
+  describe("on either system", () => {
+    let dir: string;
+    let restore: () => void;
+    beforeEach(() => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-connections-")));
+    });
+    afterEach(() => {
+      restore?.();
+      vi.unstubAllEnvs();
+      rmSync(dir, { force: true, recursive: true });
+    });
+
+    it("asks lsof on a Mac: connections to this server only, each with the folder it runs in", async () => {
+      restore = pretendPlatform("darwin");
+      const calls = join(dir, "calls");
+      // As lsof on macOS wrote it, with the server's own end, another server and this process among them.
+      const connections = [
+        "p501\ncpostgres\nf9\nn127.0.0.1:5432->127.0.0.1:53042",
+        "p502\ncnode\nf20\nn127.0.0.1:53042->127.0.0.1:5432\nf21\nn[::1]:53043->[::1]:5432\nf22\nn10.0.0.5:53044->10.0.0.9:5432",
+        "p503\ncpsql\nf3\nn127.0.0.1:53045->127.0.0.1:5432",
+        `p${process.pid}\ncnode\nf4\nn127.0.0.1:53046->127.0.0.1:5432`,
+      ].join("\n");
+      writeFileSync(join(dir, "connections"), `${connections}\n`);
+      // 503 ended in the meantime: lsof leaves it out, and exits 1 for that.
+      const lsof = `echo "$*" >> "${calls}"\ncase "$*" in *cwd*) printf 'p502\\nfcwd\\nn/code/shop\\n'; exit 1;; *) cat "${dir}/connections";; esac`;
+      vi.stubEnv("PATH", `${programsIn(join(dir, "bin"), { lsof })}:/usr/bin:/bin`);
+
+      const shop = { command: "node", cwd: "/code/shop", pid: 502 };
+      const psql = { command: "psql", cwd: null, pid: 503, port: 53_045 };
+      expect(await listClientSockets(5432, true)).toEqual([{ ...shop, port: 53_042 }, { ...shop, port: 53_043 }, psql]);
+      expect(await listClientSockets(5432, false)).toEqual([
+        { ...shop, port: 53_042 },
+        { ...shop, port: 53_043 },
+        { ...shop, port: 53_044 },
+        psql,
+      ]);
+      const [first, second] = readFileSync(calls, "utf8").split("\n");
+      expect(first).toBe("-nP -w -iTCP:5432 -sTCP:ESTABLISHED -Fpcn");
+      expect(second).toBe("-nP -w -a -p 502,503 -d cwd -Fpn");
+
+      writeFileSync(join(dir, "connections"), "");
+      expect(await listClientSockets(5432, true)).toEqual([]);
+    });
+
+    it("needs lsof on a Mac, and says so; Linux does without", async () => {
+      vi.stubEnv("PATH", programsIn(join(dir, "bin"), {}));
+      restore = pretendPlatform("darwin");
+      await expect(listClientSockets(1, true)).rejects.toThrow("`check` needs `lsof` to see which process holds a connection");
+      restore();
+      restore = pretendPlatform("linux");
+      expect(await listClientSockets(1, true)).toEqual([]);
+    });
+
+    it("reads /proc on Linux, also of a process that ends or that is another user's", () => {
+      const file = (path: string, text: string): void => {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      };
+      const link = (path: string, target: string): void => {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        symlinkSync(target, join(dir, path));
+      };
+      // No tcp6: a kernel without IPv6.
+      const rows = [11, 12, 13, 14].map((inode) => row(`0100007F:CF${inode + 21}`, "0100007F:1538", "01", inode));
+      file("net/tcp", table(...rows));
+      file("502/comm", "next-server (v1\n");
+      link("502/cwd", "/code/shop");
+      link("502/fd/0", "/dev/null");
+      link("502/fd/20", "socket:[11]");
+      link("502/fd/21", "socket:[12]");
+      link("503/fd/3", "socket:[13]"); // it ended after its links were read
+      link(`${process.pid}/fd/4`, "socket:[14]");
+      mkdirSync(join(dir, "504")); // another user's: no `fd` to read
+      link("self", String(process.pid));
+
+      expect(linuxClientSockets(5432, true, dir)).toEqual([
+        { command: "next-server", cwd: "/code/shop", pid: 502, port: 0xcf_32 },
+        { command: "next-server", cwd: "/code/shop", pid: 502, port: 0xcf_33 },
+        { command: "", cwd: null, pid: 503, port: 0xcf_34 },
+      ]);
+      expect(linuxClientSockets(5433, true, dir)).toEqual([]);
+    });
+  });
+});
+
+it("listBackends: a unix socket has no port, however the server says so", async () => {
+  const psql = { application: "psql", database: "shop" };
+  const connector = {
+    withClient: (_database: string, run: (client: unknown) => unknown) =>
+      Promise.resolve(
+        run({
+          query: () =>
+            Promise.resolve({
+              rows: [
+                { ...psql, port: 53_042 },
+                { ...psql, port: -1 },
+                { ...psql, port: null },
+              ],
+            }),
+        })
+      ),
+  };
+  expect((await listBackends(connector as Parameters<typeof listBackends>[0])).map(({ port }) => port)).toEqual([53_042, null, null]);
 });

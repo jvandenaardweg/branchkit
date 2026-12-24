@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { readWorktreeIdentity, recordBranchDb } from "@branchkit/node/worktree-link";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runInPrimary } from "./run-command";
+import { linuxProcesses, runCommand, runInPrimary } from "./run-command";
+import { pretendPlatform, programsIn } from "./testing/on-path";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
@@ -130,4 +131,128 @@ it("starts a command without a watch when the system has none left", async () =>
     throw new Error("ENOSPC: System limit for number of file watchers reached");
   });
   expect(await runInPrimary(dir, ["sh", "-c", "exit 4"], say, () => Promise.resolve(process.env))).toBe(4);
+});
+
+it("goes on without a watch that fails later", async () => {
+  await runInPrimary(dir, ["sh", "-c", "exit 0"], say, () => {
+    vi.mocked(watch).mock.results.at(-1)?.value.emit("error", new Error("EMFILE"));
+    return Promise.resolve(process.env);
+  });
+});
+
+it("goes on when git's folder can't be read halfway a git command, and looks again at the next change", async () => {
+  git("branch", "feature/a");
+  await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
+  const app = `require("node:fs").appendFileSync("${at("started")}", "app\\n"); setInterval(() => {}, 1000);`;
+  const ended = runInPrimary(dir, [process.execPath, "-e", app], say, () => Promise.resolve(process.env));
+  await started(1);
+  const onChange = vi.mocked(watch).mock.lastCall?.at(-1) as unknown as (event: string, name: string) => void;
+  // No repository without its HEAD.
+  const head = readFileSync(at(".git/HEAD"), "utf8");
+  rmSync(at(".git/HEAD"));
+  onChange("rename", "HEAD");
+  await new Promise((done) => {
+    setTimeout(done, 400);
+  });
+  expect(say).not.toHaveBeenCalled();
+  writeFileSync(at(".git/HEAD"), head.replace("main", "feature/a"));
+  await started(2);
+  expect(say).toHaveBeenCalledTimes(1);
+  process.emit("SIGTERM", "SIGTERM");
+  expect(await ended).toBe(143);
+}, 15_000);
+
+describe("runCommand", () => {
+  const { env } = process;
+  /** What a signal to this process does to the command, without sending one: that would stop the tests. */
+  const signalled = (name: NodeJS.Signals, before: ReadonlySet<unknown>): void => {
+    for (const listener of process.listeners(name).filter((found) => !before.has(found))) {
+      (listener as (signal: string) => void)(name);
+    }
+  };
+
+  it("resolves to the exit code as a shell has it", async () => {
+    expect(await runCommand(["sh", "-c", "exit 7"], env)).toBe(7);
+    expect(await runCommand(["sh", "-c", "kill -KILL $$"], env)).toBe(137);
+  });
+
+  it("says which command there is not, and passes on why another can't be started", async () => {
+    await expect(runCommand([at("nope")], env)).rejects.toThrow(`command not found: ${at("nope")}`);
+    writeFileSync(at("plain"), "not a program");
+    await expect(runCommand([at("plain")], env)).rejects.toThrow("EACCES");
+    // Nothing of it is left to hear a signal, nor does a stop for it find anything.
+    const stop = new AbortController();
+    const running = runCommand([at("nope")], env, stop.signal);
+    stop.abort();
+    await expect(running).rejects.toThrow("command not found");
+  });
+
+  it.each([
+    { exit: 143, isTTY: false, signal: "SIGTERM" as const },
+    { exit: 129, isTTY: true, signal: "SIGHUP" as const },
+    { exit: 130, isTTY: false, signal: "SIGINT" as const },
+    // The terminal gives the command ctrl+c itself: a second one would cut its clean-up short.
+    { exit: 0, isTTY: true, signal: "SIGINT" as const },
+  ])("passes $signal on, on a terminal: $isTTY", async ({ exit, isTTY, signal }) => {
+    const tty = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+    Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: isTTY });
+    const listeners = (): number => process.listenerCount(signal);
+    const [count, before] = [listeners(), new Set<unknown>(process.listeners(signal))];
+    try {
+      const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 0.5`], env);
+      await started(1);
+      signalled(signal, before);
+      expect(await running).toBe(exit);
+      expect(listeners()).toBe(count);
+    } finally {
+      Object.defineProperty(process.stderr, "isTTY", tty ?? { configurable: true, value: undefined });
+    }
+  });
+
+  it("stops at least the command itself where the other processes can't be listed", async () => {
+    const restore = pretendPlatform("darwin");
+    vi.stubEnv("PATH", programsIn(at("bin"), {}));
+    try {
+      const stop = new AbortController();
+      const app = `require("node:fs").writeFileSync("${at("started")}", "app\\n"); setInterval(() => {}, 1000);`;
+      const running = runCommand([process.execPath, "-e", app], env, stop.signal);
+      await started(1);
+      stop.abort();
+      expect(await running).toBe(143);
+    } finally {
+      restore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("kills what does not end by itself, after five seconds", async () => {
+    const stop = new AbortController();
+    const running = runCommand(["sh", "-c", `trap "" TERM; echo >> "${at("started")}"; while :; do sleep 1; done`], env, stop.signal);
+    await started(1);
+    const from = Date.now();
+    stop.abort();
+    expect(await running).toBe(137);
+    expect(Date.now() - from).toBeGreaterThan(4900);
+  }, 15_000);
+});
+
+it("reads /proc for what runs: whatever its name holds, and not what ended", () => {
+  const stats = {
+    1: "1 (systemd) S 0 1 1 0",
+    20: "20 (next-server (v1) S 1 20 20 0",
+    21: "21 (a) R 7 (b) S 20 20 20 0",
+    22: "22 (defunct) Z 20 20 20 0",
+  };
+  for (const [pid, stat] of Object.entries(stats)) {
+    mkdirSync(at(`proc/${pid}`), { recursive: true });
+    writeFileSync(at(`proc/${pid}/stat`), `${stat}\n`);
+  }
+  // It ended between the list and the look; and what is no process.
+  mkdirSync(at("proc/23"));
+  mkdirSync(at("proc/sys"));
+  expect(linuxProcesses(at("proc"))).toEqual([
+    { parent: 0, pid: 1 },
+    { parent: 1, pid: 20 },
+    { parent: 20, pid: 21 },
+  ]);
 });

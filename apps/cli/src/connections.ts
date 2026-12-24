@@ -110,41 +110,37 @@ export const orElse = <T>(fallback: T, read: () => T): T => {
 };
 
 /** The id of every process on Linux. */
-export const linuxPids = (): string[] => readdirSync("/proc").filter((name) => /^\d+$/.test(name));
+export const linuxPids = (proc = "/proc"): string[] => readdirSync(proc).filter((name) => /^\d+$/.test(name));
 
 /**
  * Linux without lsof: 4.95, which Ubuntu 24.04 has, leaves out a process whose name has an
  * unclosed bracket, and the kernel cuts Next.js's `next-server (v16.5.3)` to `next-server (v1`.
  */
-function linuxClientSockets(serverPort: number, loopback: boolean): ClientSocket[] {
-  const tables = ["tcp", "tcp6"].map((name) => orElse("", () => readFileSync(`/proc/net/${name}`, "utf8")));
+export function linuxClientSockets(serverPort: number, loopback: boolean, proc = "/proc"): ClientSocket[] {
+  const tables = ["tcp", "tcp6"].map((name) => orElse("", () => readFileSync(`${proc}/net/${name}`, "utf8")));
   const ports = parseProcNetTcp(tables.join("\n"), serverPort, loopback);
   if (ports.size === 0) {
     return [];
   }
-  const pids = linuxPids().filter((pid) => Number(pid) !== process.pid);
+  const pids = linuxPids(proc).filter((pid) => Number(pid) !== process.pid);
   return pids.flatMap((pid) =>
-    orElse<string[]>([], () => readdirSync(`/proc/${pid}/fd`)).flatMap((fd) => {
-      const port = ports.get(orElse("", () => readlinkSync(`/proc/${pid}/fd/${fd}`)));
+    orElse<string[]>([], () => readdirSync(`${proc}/${pid}/fd`)).flatMap((fd) => {
+      const port = ports.get(orElse("", () => readlinkSync(`${proc}/${pid}/fd/${fd}`)));
       if (port === undefined) {
         return [];
       }
       // Without the half of a bracket that the cut leaves.
       const command = orElse("", () =>
-        readFileSync(`/proc/${pid}/comm`, "utf8")
+        readFileSync(`${proc}/${pid}/comm`, "utf8")
           .trimEnd()
           .replace(/ \([^)]*$/, "")
       );
-      return [{ command, cwd: orElse(null, () => readlinkSync(`/proc/${pid}/cwd`)), pid: Number(pid), port }];
+      return [{ command, cwd: orElse(null, () => readlinkSync(`${proc}/${pid}/cwd`)), pid: Number(pid), port }];
     })
   );
 }
 
-/** This machine's connections to the server, this process's own left out. `loopback`: the server is on this machine. */
-export async function listClientSockets(serverPort: number, loopback: boolean): Promise<ClientSocket[]> {
-  if (process.platform === "linux") {
-    return linuxClientSockets(serverPort, loopback);
-  }
+async function lsofClientSockets(serverPort: number, loopback: boolean): Promise<ClientSocket[]> {
   const sockets = parseLsof(await lsof([`-iTCP:${serverPort}`, "-sTCP:ESTABLISHED", "-Fpcn"])).flatMap(({ command, name, pid }) => {
     // `127.0.0.1:53042->127.0.0.1:5432`: the server's own end of it has the ports the other way round.
     const ends = name.match(/:(\d+)->(.*):(\d+)$/);
@@ -158,6 +154,11 @@ export async function listClientSockets(serverPort: number, loopback: boolean): 
   const pids = [...new Set(sockets.map((socket) => socket.pid))].join(",");
   const dirs = new Map(parseLsof(await lsof(["-a", "-p", pids, "-d", "cwd", "-Fpn"])).map((entry) => [entry.pid, entry.name]));
   return sockets.map((socket) => ({ ...socket, cwd: dirs.get(socket.pid) ?? null }));
+}
+
+/** This machine's connections to the server, this process's own left out. `loopback`: the server is on this machine. */
+export async function listClientSockets(serverPort: number, loopback: boolean): Promise<ClientSocket[]> {
+  return process.platform === "linux" ? linuxClientSockets(serverPort, loopback) : await lsofClientSockets(serverPort, loopback);
 }
 
 const real = (path: string): string => orElse(path, () => realpathSync(path));

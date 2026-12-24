@@ -21,21 +21,23 @@ interface Process {
   pid: number;
 }
 
-/** What `/proc` has on a process; none when it ended. */
-const linuxProcess = (pid: string): Process[] =>
-  orElse<Process[]>([], () => {
-    // `pid (name) state parent …`, where the name can hold anything.
-    const [state, parent] = readFileSync(`/proc/${pid}/stat`, "utf8")
-      .replace(/^.*\) /s, "")
-      .split(" ");
-    return state === "Z" ? [] : [{ parent: Number(parent), pid: Number(pid) }];
-  });
+/** What `/proc` has on every process. A small container can lack `ps`, or have one that knows no options. */
+export const linuxProcesses = (proc = "/proc"): Process[] =>
+  linuxPids(proc).flatMap((pid) =>
+    // Nothing for one that ended meanwhile.
+    orElse<Process[]>([], () => {
+      // `pid (name) state parent …`, where the name can hold anything.
+      const [state, parent] = readFileSync(`${proc}/${pid}/stat`, "utf8")
+        .replace(/^.*\) /s, "")
+        .split(" ");
+      return state === "Z" ? [] : [{ parent: Number(parent), pid: Number(pid) }];
+    })
+  );
 
 /** Every process that runs. One that ended but is still listed does not count. */
 async function processes(): Promise<Process[]> {
   if (process.platform === "linux") {
-    // A small container can lack `ps`, or have one that knows no options.
-    return linuxPids().flatMap((pid) => linuxProcess(pid));
+    return linuxProcesses();
   }
   const { stdout } = await promisify(execFile)("ps", ["-A", "-o", "pid=,ppid=,stat="]);
   return stdout.split("\n").flatMap((line) => {

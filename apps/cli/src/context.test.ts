@@ -2,15 +2,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { RefusalError } from "@branchkit/core/errors";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, isLocalTargets, migrationToolName } from "./context";
+import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, migrationToolName, serverAddress } from "./context";
 
-/** What buildContext accepts without --allow-remote: one server, and it is this machine. */
-const accepted = (url: string, env: Record<string, string | undefined> = {}): boolean => {
-  const targets = connectionTargets(url, env);
-  return targets !== null && targets.sameServer && isLocalTargets(targets);
+/** Why a base URL is refused, without and with --allow-remote; null when it is not. */
+const refusal = (url: string, allowRemote = false): string | null => {
+  try {
+    assertBaseUrl(url, allowRemote);
+    return null;
+  } catch (error) {
+    expect(error).toBeInstanceOf(RefusalError);
+    return (error as Error).message;
+  }
 };
+const REMOTE = /^the connection string points at a remote host/;
+const AMBIGUOUS = /^the connection string is ambiguous/;
 
 describe("the base's connection string", () => {
   it.each([
@@ -30,6 +38,10 @@ describe("the base's connection string", () => {
 
   it("is refused when no database names can be derived from it", () => {
     expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+    for (const url of ["not a url", "mysql://localhost/app", "postgres://localhost", "postgres://localhost/"]) {
+      expect(refusal(url)).toMatch(/^connection string must be a postgres:\/\/ URL that includes a database name/);
+    }
+    expect(assertBaseUrl("postgres://localhost/app?sslmode=disable", false)).toBe("app");
   });
 });
 
@@ -59,6 +71,13 @@ describe("detectMigration", () => {
 });
 
 describe("the local-only guard", () => {
+  // A developer's own settings are no part of this.
+  beforeEach(() => {
+    vi.stubEnv("PGHOST", undefined);
+    vi.stubEnv("PGPORT", undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it.each([
     "postgres://localhost/app",
     "postgres://user:pw@LOCALHOST:5432/app",
@@ -67,7 +86,7 @@ describe("the local-only guard", () => {
     "postgres://%2Fvar%2Frun%2Fpostgresql/app",
     "postgres:///app",
   ])("accepts %s", (url) => {
-    expect(accepted(url)).toBe(true);
+    expect(refusal(url)).toBeNull();
   });
 
   it.each([
@@ -75,9 +94,9 @@ describe("the local-only guard", () => {
     "postgres://db.example.com,localhost/app",
     "postgres://localhost,db.example.com/app",
     "postgres://localhost/app?hostaddr=10.0.0.9",
-    "not a url",
   ])("refuses %s", (url) => {
-    expect(accepted(url)).toBe(false);
+    expect(refusal(url)).toMatch(REMOTE);
+    expect(refusal(url, true)).toBeNull();
   });
 
   // The driver dials the host/port PARAMETER, the pg tools the URL's own authority.
@@ -88,16 +107,27 @@ describe("the local-only guard", () => {
     ["a socket for SQL but TCP for the tools", "postgres:///app?host=/var/run/postgresql"],
   ])("refuses a string its two consumers read differently: %s", (_case, url) => {
     expect(connectionTargets(url, {})?.sameServer).toBe(false);
-    expect(accepted(url)).toBe(false);
+    expect(refusal(url)).toMatch(AMBIGUOUS);
+    // Nor is --allow-remote a way around it.
+    expect(refusal(url, true)).toMatch(AMBIGUOUS);
   });
 
   it("refuses when $PGHOST or $PGPORT would redirect only the driver", () => {
-    expect(accepted("postgres:///app", { PGHOST: "db.example.com" })).toBe(false);
-    expect(accepted("postgres://localhost/app", { PGPORT: "6000" })).toBe(false);
-    expect(accepted("postgres://localhost:6000/app", { PGPORT: "6000" })).toBe(true);
+    vi.stubEnv("PGHOST", "db.example.com");
+    expect(refusal("postgres:///app")).toMatch(AMBIGUOUS);
+    vi.stubEnv("PGHOST", undefined);
+    vi.stubEnv("PGPORT", "6000");
+    expect(refusal("postgres://localhost/app")).toMatch(AMBIGUOUS);
+    expect(refusal("postgres://localhost:6000/app")).toBeNull();
   });
 
   it("still reports every reachable host when the caller allows remote ones", () => {
     expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
   });
+});
+
+it("serverAddress: the server as people write it, null for what is no postgres URL", () => {
+  expect(serverAddress("postgres://me:pw@localhost/app")).toBe("localhost:5432");
+  expect(serverAddress("postgres://%2Fvar%2Frun:6000/app")).toBe("/var/run:6000");
+  expect(serverAddress("not a url")).toBeNull();
 });

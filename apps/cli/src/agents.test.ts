@@ -37,6 +37,28 @@ describe("agent setup", () => {
     expect(commandsAllowed(dir)).toBe(true);
   });
 
+  it("adds them to settings without permissions, or with something else in their place", () => {
+    mkdirSync(join(dir, ".claude"));
+    for (const permissions of [undefined, null, "none", { allow: "all" }, { allow: [1, "Bash(ls)"] }]) {
+      writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({ permissions }));
+      expect(commandsAllowed(dir)).toBe(false);
+      allowCommands(dir);
+      expect(commandsAllowed(dir)).toBe(true);
+    }
+    expect(JSON.parse(read(".claude/settings.json"))).toEqual({ permissions: { allow: ["Bash(ls)", ...ALLOWED_RULES] } });
+  });
+
+  it("leaves settings that it can't read as they are", () => {
+    mkdirSync(join(dir, ".claude"));
+    const allow = (): string => allowCommands(dir);
+    for (const text of ["[]", "null", '"text"', "{ // mine\n}"]) {
+      writeFileSync(join(dir, ".claude", "settings.json"), text);
+      expect(commandsAllowed(dir)).toBe(false);
+      expect(allow).toThrow(text.startsWith("{") ? SyntaxError : `${dir}/.claude/settings.json is not a JSON object`);
+      expect(read(".claude/settings.json")).toBe(text);
+    }
+  });
+
   it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
     expect(writeNote(dir)).toEqual(["AGENTS.md", "CLAUDE.md"]);
     expect(read("AGENTS.md")).toBe(`${AGENT_NOTE}\n`);

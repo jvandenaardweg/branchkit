@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clipboardTools, copyToClipboard, osc52 } from "./clipboard";
+import { programsIn } from "./testing/on-path";
 
 describe("clipboardTools", () => {
   it("uses the platform's own tool on macOS and Windows", () => {
@@ -16,6 +21,29 @@ describe("clipboardTools", () => {
 });
 
 describe("copyToClipboard", () => {
+  const dir = mkdtempSync(join(tmpdir(), "branchkit-clipboard-"));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  const none = (): never => expect.fail("nothing may go through the terminal");
+
+  it("gives the text to the first tool that works, as it is", async () => {
+    // xclip is there but finds no display; wl-copy isn't installed.
+    vi.stubEnv("PATH", programsIn(dir, { xclip: "exit 1", xsel: `/bin/cat > "${dir}/$1$2"` }));
+    const text = "postgres://me:p%20w@localhost/x?a=1&b='é'";
+
+    expect(await copyToClipboard(text, none, "linux", { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" })).toBe("tool");
+    expect(readFileSync(join(dir, "--clipboard--input"), "utf8")).toBe(text);
+  });
+
+  it("goes through the terminal when none of the tools works", async () => {
+    vi.stubEnv("PATH", programsIn(dir, { xclip: "exit 1" }));
+    const written: string[] = [];
+    expect(await copyToClipboard("x", (sequence) => written.push(sequence), "linux", { DISPLAY: ":0" })).toBe("terminal");
+    expect(written).toEqual([osc52("x")]);
+  });
+
   it("falls back to OSC 52 through the terminal when no tool is available", async () => {
     const written: string[] = [];
 

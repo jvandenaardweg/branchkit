@@ -1,10 +1,26 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { installedToolMajors, parsePgMajor, pgToolsRoot, toolDirsByMajor, toolsIssue } from "./pg-tools";
+import {
+  installedToolMajors,
+  localToolsIssue,
+  majorOfTool,
+  parsePgMajor,
+  pgToolsRoot,
+  runInstall,
+  toolDirsByMajor,
+  toolsIssue,
+  versionedBinDirs,
+} from "./pg-tools";
+import { programsIn } from "./testing/on-path";
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, existsSync: vi.fn(fs.existsSync), readdirSync: vi.fn(fs.readdirSync) };
+});
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
@@ -65,7 +81,11 @@ describe("toolsIssue", () => {
 });
 
 describe("the tools on PATH", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.mocked(existsSync).mockReset();
+    vi.mocked(readdirSync).mockReset();
+  });
   const tools = (dir: string, major: number): string => {
     const made = toolDir(dir, "bin");
     writeFileSync(join(made, "pg_dump"), `#!/bin/sh\necho "pg_dump (PostgreSQL) ${major}.1"\n`);
@@ -97,5 +117,116 @@ describe("the tools on PATH", () => {
 
     expect(readdirSync(bin).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(realpathSync(join(bin, "pg_dump"))).toBe(realpathSync(join(upgraded, "pg_dump")));
+  });
+
+  it("takes the folder in $BRANCHKIT_PG_DIR as it is, before any other", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    toolDir(root, "9/bin");
+    toolDir(root, "10/bin");
+    const env = { BRANCHKIT_PG_DIR: root };
+    expect(pgToolsRoot(tools(join(root, "other"), 3), env)).toBe(root);
+    expect(installedToolMajors(undefined, env)).toEqual([9, 10]);
+    // Whoever set it chose: no advice about what is in it.
+    vi.stubEnv("BRANCHKIT_PG_DIR", root);
+    expect(localToolsIssue(18)).toBeNull();
+  });
+
+  it("drops the link of a version that is gone, and keeps to the user's own cache folder", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    vi.stubEnv("HOME", root);
+    const cache = join(root, ".cache", "branchkit", "pg-tools");
+    mkdirSync(join(cache, "2", "bin"), { recursive: true });
+    mkdirSync(join(cache, "notes"));
+    expect(pgToolsRoot(tools(root, 3), {})).toBe(cache);
+    expect(readdirSync(cache)).toEqual(expect.arrayContaining(["3", "notes"]));
+    expect(readdirSync(cache)).not.toContain("2");
+  });
+
+  describe("without any on this machine", () => {
+    /** Nothing is found outside `root`, whatever this machine has. */
+    const only = async (root: string): Promise<void> => {
+      const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+      vi.mocked(existsSync).mockImplementation((path) => String(path).startsWith(root) && fs.existsSync(path));
+    };
+
+    it("refuses, and says how to get them, for the server's version", async () => {
+      const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+      await only(root);
+      vi.stubEnv("PATH", programsIn(join(root, "bin"), {}));
+      vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+      vi.stubEnv("XDG_CACHE_HOME", join(root, "cache"));
+      expect(() => pgToolsRoot(undefined, {})).toThrow("pg_dump/pg_restore not found — install the Postgres client tools");
+      expect(installedToolMajors(undefined, {})).toEqual([]);
+      expect(localToolsIssue(null)).toBeNull();
+      expect(localToolsIssue(17)).toMatchObject({ install: null, installed: [], serverMajor: 17 });
+      vi.stubEnv("PATH", `${programsIn(join(root, "bin"), { brew: "" })}:/bin`);
+      expect(localToolsIssue(17)).toMatchObject({ install: "brew install postgresql@17", installed: [] });
+      // The folder that `init` saved.
+      expect(localToolsIssue(17, tools(root, 17))).toBeNull();
+      expect(localToolsIssue(18, join(root, "bin"))).toMatchObject({ installed: [17], serverMajor: 18 });
+    });
+  });
+
+  it("knows where Homebrew, Postgres.app, Debian and Red Hat put each version", () => {
+    const folders: Record<string, string[]> = {
+      "/Applications/Postgres.app/Contents/Versions": ["17", "18", "latest"],
+      "/opt/homebrew/opt": ["libpq", "postgresql", "postgresql@16", "postgresql@17"],
+      "/usr": ["bin", "pgsql-15", "pgsql-old"],
+      "/usr/lib/postgresql": ["13", "common"],
+    };
+    vi.mocked(readdirSync).mockImplementation(((path: string) => {
+      if (folders[path] === undefined) {
+        throw new Error("ENOENT");
+      }
+      return folders[path];
+    }) as unknown as typeof readdirSync);
+    expect(versionedBinDirs()).toEqual([
+      "/opt/homebrew/opt/postgresql@16/bin",
+      "/opt/homebrew/opt/postgresql@17/bin",
+      "/opt/homebrew/opt/libpq/bin",
+      "/usr/local/opt/libpq/bin",
+      "/Applications/Postgres.app/Contents/Versions/17/bin",
+      "/Applications/Postgres.app/Contents/Versions/18/bin",
+      "/usr/lib/postgresql/13/bin",
+      "/usr/pgsql-15/bin",
+    ]);
+  });
+
+  it("passes over a pg_dump that doesn't run or says no version", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const broken = programsIn(join(root, "broken"), { pg_dump: "exit 1", pg_restore: "" });
+    const silent = programsIn(join(root, "silent"), { pg_dump: "", pg_restore: "" });
+    expect([broken, silent, join(root, "nope")].map((dir) => majorOfTool(join(dir, "pg_dump")))).toEqual([null, null, null]);
+    expect(toolDirsByMajor([broken, silent], majorOfTool)).toEqual(new Map());
+  });
+});
+
+describe("runInstall", () => {
+  const install = async (command: string): Promise<{ failure: string | null; said: string[] }> => {
+    const said: string[] = [];
+    const failure = await runInstall(command, (event) => said.push(event.data ?? "")).then(
+      () => null,
+      (error: Error) => error.message
+    );
+    return { failure, said };
+  };
+
+  it("says what the installer says last, from either stream", async () => {
+    const long = "x".repeat(100);
+    expect(await install("printf 'one\\ntwo\\n\\n'; sleep 0.1; printf '\\n'; sleep 0.1; echo '  three  ' >&2")).toEqual({
+      failure: null,
+      said: ["two", "three"],
+    });
+    expect((await install(`echo ${long}`)).said).toEqual([long.slice(0, 80)]);
+  });
+
+  it("fails with the command and how it ended, or with why it could not start", async () => {
+    expect((await install("exit 3")).failure).toBe("exit 3 exited with code 3");
+    vi.stubEnv("PATH", "/nowhere");
+    try {
+      expect((await install("exit 0")).failure).toBe("spawn sh ENOENT");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
