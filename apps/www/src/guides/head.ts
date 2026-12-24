@@ -1,4 +1,5 @@
 import { SITE } from "../home/commands";
+import { AUTHOR } from "./guides";
 import type { Guide } from "./guides";
 
 /** What a page under /guides tells search engines and link previews about itself. */
@@ -60,7 +61,14 @@ export function guideHead({ slug, title, description, published, updated }: Guid
         dateModified: updated,
         mainEntityOfPage: `${SITE}${path}`,
         isPartOf: { "@id": `${SITE}/#website` },
-        author: { "@type": "Person", name: "Jordy van den Aardweg", url: "https://github.com/jvandenaardweg" },
+        author: {
+          "@type": "Person",
+          name: AUTHOR.name,
+          url: AUTHOR.url,
+          sameAs: [AUTHOR.linkedin],
+          jobTitle: AUTHOR.job,
+          worksFor: { "@type": "Organization", ...AUTHOR.company },
+        },
       },
       {
         "@type": "BreadcrumbList",

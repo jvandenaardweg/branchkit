@@ -3,13 +3,11 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { REPO } from "../home/commands";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
-import { GUIDES } from "./guides";
+import { AUTHOR, GUIDES } from "./guides";
 import type { Guide } from "./guides";
 import { startGuides } from "./start";
 
 import "./guides.css";
-
-const AUTHOR = { name: "Jordy van den Aardweg", url: "https://github.com/jvandenaardweg" };
 
 const Day = ({ date }: { date: string }) => (
   <time dateTime={date}>{new Date(date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>
@@ -139,12 +137,7 @@ export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNo
             <h1>{guide.title}</h1>
             <p className="sub">{guide.description}</p>
             <p className="meta">
-              <span>
-                By <External href={AUTHOR.url}>{AUTHOR.name}</External>
-              </span>{" "}
-              <span>
-                on <Day date={guide.published} />
-              </span>
+              By <External href={AUTHOR.url}>{AUTHOR.name}</External>, who makes Branchkit, on <Day date={guide.published} />
             </p>
           </div>
           {cover}
@@ -195,9 +188,12 @@ export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNo
             <p>
               <b>{AUTHOR.name}</b>
             </p>
-            <p>I make Branchkit.</p>
             <p>
-              <External href={AUTHOR.url}>GitHub</External>
+              Branchkit began as an internal tool at Promptwatch, where I’m the founding engineer. It kept our branches from breaking each
+              other’s databases. In July 2026 it became a project of its own, and I still use it at Promptwatch all the time.
+            </p>
+            <p className="links">
+              <External href={AUTHOR.url}>GitHub</External> <External href={AUTHOR.linkedin}>LinkedIn</External>
             </p>
           </div>
           <div className="cell">

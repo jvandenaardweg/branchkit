@@ -8,6 +8,14 @@ export interface Guide {
   updated: string;
 }
 
+export const AUTHOR = {
+  name: "Jordy van den Aardweg",
+  url: "https://github.com/jvandenaardweg",
+  linkedin: "https://www.linkedin.com/in/jvandenaardweg/",
+  job: "Founding engineer",
+  company: { name: "Promptwatch", url: "https://promptwatch.com" },
+};
+
 /** Newest first. A guide is an .mdx file here with a route in src/routes. */
 export const GUIDES = {
   worktrees: {
