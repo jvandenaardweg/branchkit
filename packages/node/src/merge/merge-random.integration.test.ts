@@ -344,7 +344,8 @@ suite("random work, merged", () => {
   async function mixRows(mixed: MergeDatabases, seed: number): Promise<void> {
     const random = createRandom(seed);
     await mixed.reset();
-    if (random.chance(0.3)) {
+    const isEmpty = random.chance(0.3);
+    if (isEmpty) {
       await mixed.run("all", "TRUNCATE roles RESTART IDENTITY");
     }
     const values = (): string => `('${random.pick(["a", "b", "c"])}', ${random.below(2)})`;
@@ -373,13 +374,26 @@ suite("random work, merged", () => {
     for (const name of ["one", "two"].slice(random.below(2))) {
       await people(random.below(5));
       const rows = Array.from({ length: 1 + random.below(3) }, values);
-      migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}`);
+      // Some also write to a row that was there from the start, and leave what is in it alone.
+      const touch = !isEmpty && random.chance(0.5) ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}` : "";
+      migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}; ${touch}`);
       for (const side of ["base", "branch"] as const) {
         await add(side, name, rows);
+        await mixed.run(side, touch);
         await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
       }
     }
     await people(random.below(5));
+    if (random.chance(0.3)) {
+      const id = 1 + random.below(2);
+      for (const [side, at] of [
+        ["base", "2041-01-01"],
+        ["branch", "2042-01-01"],
+      ] as const) {
+        await mixed.run(side, `UPDATE roles SET created_at = '${at}' WHERE id = ${id}`);
+        changed[side].add(id);
+      }
+    }
 
     const adapter = Object.assign(new PrismaMigrationAdapter(), {
       readMigrationSql: (_dir: string, name: string) => Promise.resolve(migrations.get(name) ?? null),
@@ -400,7 +414,14 @@ suite("random work, merged", () => {
         ])
       );
     const [base, branch, times] = [await read("base"), await read("branch"), await readSet("branch")];
-    const { stayed } = await mixed.merge("branch", { take: take("source") });
+    const timesBefore = await readSet("base");
+    const { conflicts, stayed } = await mixed.merge("branch", { take: take("source") });
+    const isAsked = (id: unknown): boolean =>
+      conflicts.some((one) => one.key[0] === String(id) && one.values.some(({ column }) => column === "created_at"));
+    const isNotAsked = (isEmpty ? [] : [1, 2]).filter(
+      (id) => times.has(id) && timesBefore.has(id) && times.get(id) !== timesBefore.get(id) && !isAsked(id)
+    );
+    expect(isNotAsked, `seed ${seed}`).toEqual([]);
     const after = await read("base");
     const isMixedUp = [...base].filter(([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id));
     expect(isMixedUp, `seed ${seed}`).toEqual([]);

@@ -35,6 +35,63 @@ export async function noteRows(client: Client, before: BeforeRows, several: bool
   }
 }
 
+/** The copies that {@link keepOldRows} made. */
+const OLD_ROWS_SQL = `pg_class k WHERE k.relnamespace = to_regnamespace('${S}') AND k.relname ~ '^old_[0-9]+$'`;
+
+async function dropOldRows(client: Client): Promise<void> {
+  for (const { copy } of await queryRows<{ copy: string }>(client, `SELECT k.oid::regclass::text AS copy FROM ${OLD_ROWS_SQL}`)) {
+    await client.query(`DROP TABLE ${copy}`);
+  }
+}
+
+/**
+ * Keeps what the start's rows have in the columns of {@link VARYING_SQL}, as it was before the migrations that
+ * {@link sortOutRows} has yet to look at. By numbers, which stay the same when a table or a column gets another name.
+ */
+export async function keepOldRows(client: Client): Promise<void> {
+  if ((await queryRows(client, `SELECT FROM ${S}.migrated LIMIT 1`)).length > 0) {
+    return;
+  }
+  const catalog = await readCatalog(client);
+  const varying = await readVarying(client, catalog);
+  await client.query("BEGIN");
+  // Not something for an event trigger of the project to see.
+  await client.query("SET LOCAL session_replication_role = replica");
+  await dropOldRows(client);
+  for (const table of catalog.tables.values()) {
+    const keys = keyColumns(table);
+    const columns = varyingValues(table, varying);
+    if (keys.length > 0 && columns.length > 0) {
+      const [{ copy, kept }] = await queryRows<{ copy: string; kept: string }>(
+        client,
+        `SELECT 'old_' || attrelid AS copy, string_agg(format('t.%I AS c%s', attname, attnum), ', ') AS kept
+          FROM pg_attribute WHERE attrelid = $1::regclass AND attname = ANY ($2) GROUP BY attrelid`,
+        [table.name, [...keys, ...columns].map(plain)]
+      );
+      await client.query(`CREATE TABLE ${S}.${copy} AS SELECT ${kept} FROM ${table.from} t`);
+      await client.query(`ANALYZE ${S}.${copy}`);
+    }
+  }
+  await client.query("COMMIT");
+}
+
+/** Per table, the copy of its old rows, and the name in there of each column that it has. */
+async function readOldRows(client: Client): Promise<Map<string, { columns: Map<string, string>; copy: string }>> {
+  const rows = await queryRows<{ column: string; copy: string; kept: string; name: string; schema: string }>(
+    client,
+    `SELECT n.nspname AS schema, c.relname AS name, a.attname AS column, ka.attname AS kept, k.oid::regclass::text AS copy
+      FROM (SELECT k.oid, k.relname FROM ${OLD_ROWS_SQL}) k JOIN pg_attribute ka ON ka.attrelid = k.oid AND ka.attnum > 0
+      JOIN pg_class c ON 'old_' || c.oid = k.relname JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid AND 'c' || a.attnum = ka.attname AND NOT a.attisdropped`
+  );
+  const old = new Map<string, { columns: Map<string, string>; copy: string }>();
+  for (const { column, copy, kept, name, schema } of rows) {
+    const table = qualified(schema, name);
+    old.set(table, { columns: (old.get(table)?.columns ?? new Map<string, string>()).set(quoteIdent(column), kept), copy });
+  }
+  return old;
+}
+
 /** Moves the start's counters past the rows that merges brought there, so that a migration goes on from the number it went on from in the others. */
 export async function followNumbers(start: Client, others: Client[]): Promise<void> {
   const counters = (await Promise.all(others.map(readCounters))).flat();
@@ -101,6 +158,13 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
   return varying;
 }
 
+/** The varying columns of `table` that are no part of what tells its rows apart. */
+function varyingValues(table: Table, varying: Map<string, Map<string, boolean>>): string[] {
+  const { compared, counted, name } = table;
+  const keys = keyColumns(table);
+  return compared.filter((column) => varying.get(name)?.has(column) && column !== counted?.column && !keys.includes(column));
+}
+
 const AGE = "branchkit_age";
 /** Enough rows of a migration to tell which numbers it gave. */
 const ENOUGH = 100;
@@ -123,6 +187,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     return; // Then a merge is refused.
   }
   const varying = await readVarying(start, catalog);
+  const oldRows = await readOldRows(start);
 
   await start.query("BEGIN");
   /** The tables that rows were taken out of. */
@@ -191,12 +256,13 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   /**
    * What a migration wrote with another value in every database, like the time it ran, is nobody's change. So the start gets
    * the value of one of the two: of the one where nobody changed the row since, as what was changed in the other still is a change.
+   * Not a value that the row had before: when that is another one in both now, two people changed it.
    */
   const evenOut = async (table: Table): Promise<void> => {
-    const { compared, counted, from, key, name } = table;
+    const { from, key, name } = table;
     const varies = varying.get(name) as Map<string, boolean>;
     const keys = keyColumns(table);
-    const columns = compared.filter((column) => varies.has(column) && column !== counted?.column && !keys.includes(column));
+    const columns = varyingValues(table, varying);
     if (key.length === 0 || columns.length === 0) {
       return;
     }
@@ -214,11 +280,25 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       return;
     }
     await load(table, [...keys, ...columns], inGroups(group, [...new Set([...groups.values()].flatMap((all) => all.slice(0, ENOUGH)))]));
-    const inAll = `${from} t JOIN ${IN_BASE} b ON ${sameKey("b", "t", key)} JOIN ${IN_BRANCH} o ON ${sameKey("o", "t", key)} WHERE ${isWritten}`;
+    // A table that the migrations made has no old rows, and neither has one that got another key.
+    const old = oldRows.get(name);
+    const known = old && keys.every((column) => old.columns.has(column)) ? old : null;
+    // As text, as a migration can change a type.
+    const isOld = keys.map((column) => `w.${known?.columns.get(column)}::text COLLATE "C" = t.${column}::text COLLATE "C"`).join(" AND ");
+    const inAll = `${from} t JOIN ${IN_BASE} b ON ${sameKey("b", "t", key)} JOIN ${IN_BRANCH} o ON ${sameKey("o", "t", key)}
+      ${known ? `LEFT JOIN ${known.copy} w ON ${isOld}` : ""} WHERE ${isWritten}`;
+    /** Whether the row was there before the migrations, with a value of its own in `column`. */
+    const wasThere = (column: string): string => (known?.columns.has(column) ? "w.ctid IS NOT NULL" : "false");
+    /** Whether a migration gave the row its value in `column`. */
+    const isGiven = (column: string): string => {
+      const before = known?.columns.get(column);
+      return `(t.${column} IS NOT NULL${before ? ` AND NOT (${wasThere(column)} AND ${sameValue(`w.${before}`, `t.${column}`)})` : ""})`;
+    };
     const isSame = (column: string): string => `(${sameValue(`t.${column}`, `b.${column}`)} OR ${sameValue(`t.${column}`, `o.${column}`)})`;
     const isVaried = columns.map((column) => {
-      const isMany = varies.get(column) || `count(t.${column}) >= ${FEW_ROWS}`;
-      return `coalesce(NOT bool_or(${isSame(column)}) FILTER (WHERE t.${column} IS NOT NULL) AND ${isMany}, false)`;
+      const inGiven = `FILTER (WHERE ${isGiven(column)})`;
+      const isNew = varies.get(column) ? `NOT bool_or(${wasThere(column)}) ${inGiven}` : "false";
+      return `coalesce(NOT bool_or(${isSame(column)}) ${inGiven} AND (${isNew} OR count(*) ${inGiven} >= ${FEW_ROWS}), false)`;
     });
     const varied = await queryRows<{ columns: boolean[]; xmin: string }>(
       start,
@@ -226,7 +306,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     );
     const values = columns.flatMap((column, i) => {
       const by = varied.filter((written) => written.columns[i]).map(({ xmin }) => xmin);
-      return by.length === 0 ? [] : [{ by: `t.xmin::text = ANY ('{${by.join(",")}}') AND t.${column} IS NOT NULL`, column }];
+      return by.length === 0 ? [] : [{ by: `t.xmin::text = ANY ('{${by.join(",")}}') AND ${isGiven(column)}`, column }];
     });
     if (values.length > 0) {
       if ([...groups.values()].some((all) => all.length > ENOUGH)) {
@@ -278,6 +358,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     }
   }
   await start.query(`TRUNCATE ${S}.numbers, ${S}.migrated`);
+  await dropOldRows(start);
   await start.query("COMMIT");
 }
 

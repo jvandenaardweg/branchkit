@@ -15,7 +15,7 @@ import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
 import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
-import { type BeforeRows, FEW_ROWS, followNumbers, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -179,6 +179,7 @@ export async function migrateStart(
       await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
       // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
       await writePoints(client, { branch: databases.branch, start: start.dbName }, { base: null, branch: null });
+      await keepOldRows(client);
       try {
         if (scripts !== null) {
           for (const { name, sql } of scripts) {
