@@ -1743,8 +1743,8 @@ suite("standalone CLI against a real Postgres", () => {
         await sql("postgres", "ALTER ROLE branchkit_counter LOGIN");
       }
       expect(await isShared(two)).toBe(false);
-      await sql("postgres", `ALTER DATABASE ${two.db} ALLOW_CONNECTIONS false`);
-      expect(await isShared(two), "when it can't be told").toBeNull();
+      await sql(one.db, "DROP FUNCTION pg_catalog.branchkit_base");
+      expect(await isShared(one), "when it can't be told").toBeNull();
     });
   });
 

@@ -108,9 +108,9 @@ export async function shareCounters(connectionString: string, base: string, bran
     if (counters.length === 0) {
       return null;
     }
-    await runQuietly(inBase, BASE_SQL);
     await client.query("BEGIN");
     try {
+      await runQuietly(inBase, BASE_SQL);
       await client.query([QUIET_SQL, ...LINK_SQL].join(";\n"));
       const target = await findRoute(client, base);
       const ledgers = await queryRow<Ledgers>(client, LEDGERS_SQL);
