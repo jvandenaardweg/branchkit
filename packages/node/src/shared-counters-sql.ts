@@ -94,7 +94,7 @@ BEGIN
       RETURN pg_sequence_last_value(counter);
   END CASE;
 END`,
-    "SECURITY DEFINER",
+    "SECURITY DEFINER"
   ).replace("CREATE", "CREATE OR REPLACE"),
 ];
 
@@ -116,10 +116,7 @@ export const LINK_SQL = [
   ["connect(text, text) RETURNS text", "dblink_connect"],
   ["ask(text, text) RETURNS SETOF record", "dblink_record"],
   ["disconnect(text) RETURNS text", "dblink_disconnect"],
-].map(
-  ([signature, symbol]) =>
-    `CREATE FUNCTION pg_catalog.branchkit_${signature} LANGUAGE c STRICT AS '$libdir/dblink', '${symbol}'`,
-);
+].map(([signature, symbol]) => `CREATE FUNCTION pg_catalog.branchkit_${signature} LANGUAGE c STRICT AS '$libdir/dblink', '${symbol}'`);
 
 /** Asks the base. Null when that is not possible, and then it is not tried again for some seconds. */
 const askSql = (target: string): string =>
@@ -142,7 +139,7 @@ BEGIN
   END LOOP;
   PERFORM set_config('branchkit.wait', (extract(epoch FROM clock_timestamp()) + 5)::text, false);
   RETURN NULL;
-END`,
+END`
   );
 
 /** The tables in which Prisma keeps its migrations: those of 7 and older, and whether there is one of 8. */
@@ -172,7 +169,7 @@ BEGIN
   SELECT format('SELECT EXISTS (SELECT FROM ONLY %s WHERE finished_at IS NULL AND rolled_back_at IS NULL)', oid::regclass)
     FROM pg_class WHERE oid = ${id} AND relkind = 'r' INTO query;
   IF query IS NOT NULL THEN EXECUTE query INTO unfinished; END IF;
-  IF unfinished THEN RETURN true; END IF;`,
+  IF unfinished THEN RETURN true; END IF;`
     )
     .join("\n  ")}
   ${
@@ -190,7 +187,7 @@ BEGIN
   PERFORM set_config('branchkit.migrating', '', false);
   RETURN false;
 EXCEPTION WHEN OTHERS THEN RETURN false;
-END`,
+END`
   ),
   ours(
     "ddl()",
@@ -202,7 +199,7 @@ END`,
     PERFORM set_config('branchkit.migrating', pg_current_xact_id()::text, false);
   END IF;
 EXCEPTION WHEN OTHERS THEN NULL;
-END`,
+END`
   ),
   "CREATE EVENT TRIGGER branchkit_ddl ON ddl_command_end EXECUTE FUNCTION pg_catalog.branchkit_ddl()",
   // As if it came with an extension: then it is in no dump.
@@ -211,27 +208,13 @@ END`,
 ];
 
 /** The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number. */
-function counterSql({
-  attnum,
-  before,
-  column,
-  down,
-  last,
-  sequence,
-  sequenceId,
-  table,
-  tableId,
-}: CounterRow): string[] {
+function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
   const [past, atMost] = down ? ["<", ">="] : [">", "<="];
   const id = `${tableId}_${attnum}`;
   // In the base. By the name it has here now, or by the one it had: a migration can rename it on one side first.
   const names = `ARRAY[${sequenceId}::regclass::text, ${literal(sequence)}]`;
-  const [value, noted, covered] = [
-    `NEW.${ident(column)}`,
-    `'branchkit.noted_${id}'`,
-    `'branchkit.covered_${id}'`,
-  ];
+  const [value, noted, covered] = [`NEW.${ident(column)}`, `'branchkit.noted_${id}'`, `'branchkit.covered_${id}'`];
   /** Where the counter was when a migration here added rows. As long as the base's counter is not past it, the base has yet to give out their numbers. */
   const waiting = `obj_description('branchkit_take_${id}()'::regprocedure, 'pg_proc')::bigint`;
   const readDrawn = `BEGIN drawn := currval(${sequenceId}); EXCEPTION WHEN object_not_in_prerequisite_state THEN drawn := NULL; END;`;
@@ -254,7 +237,7 @@ BEGIN
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END`,
-      "SECURITY DEFINER",
+      "SECURITY DEFINER"
     ),
     ours(
       `take_${id}()`,
@@ -303,7 +286,7 @@ EXCEPTION
     IF held THEN PERFORM pg_advisory_unlock(turn); END IF;
     RETURN NEW;
 END`,
-      "SECURITY DEFINER",
+      "SECURITY DEFINER"
     ),
     `CREATE TRIGGER "${TRIGGER} note ${attnum}" BEFORE INSERT ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION pg_catalog.branchkit_note_${id}()`,
     `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${literal(column)}, ${literal(start)})`,

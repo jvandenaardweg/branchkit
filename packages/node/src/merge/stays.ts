@@ -38,11 +38,7 @@ export interface HeldReference {
 }
 
 /** Whether the row `parent` is the one that `child` points at. */
-export const pointsAt = (
-  parent: string,
-  child: string,
-  { childColumns, equals, parentColumns }: Link,
-): string =>
+export const pointsAt = (parent: string, child: string, { childColumns, equals, parentColumns }: Link): string =>
   parentColumns
     .map((column, i) => {
       const [one, other] = [`${parent}.${column}`, `${child}.${childColumns[i]}`];
@@ -51,28 +47,20 @@ export const pointsAt = (
     .join(" AND ");
 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
-export async function markNew(
-  { start, target }: Omit<Loader, "source">,
-  { after, before, table }: Change,
-): Promise<void> {
+export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {
   const { counted, key } = table;
-  await target.query(
-    `ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean DEFAULT false, ADD COLUMN ${WHY} text`,
-  );
+  await target.query(`ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean DEFAULT false, ADD COLUMN ${WHY} text`);
   let isNew = key.length === 0 ? "true" : `NOT ${hasRow(before, "a", table)}`;
   if (counted !== null && !(key.length === 1 && key[0].name === counted.column)) {
     // The start can have this number in a row with another key, which is then the same row.
     const { column } = counted;
     const ids = (
-      await queryRows<{ id: string }>(
-        target,
-        `SELECT DISTINCT ${column}::text AS id FROM ${after} WHERE ${column} IS NOT NULL`,
-      )
+      await queryRows<{ id: string }>(target, `SELECT DISTINCT ${column}::text AS id FROM ${after} WHERE ${column} IS NOT NULL`)
     ).map(({ id }) => id);
     const known = await queryRows<{ id: string }>(
       start,
       `SELECT DISTINCT ${column}::text AS id FROM ${table.from} WHERE ${column} = ANY ($1::bigint[])`,
-      [ids],
+      [ids]
     );
     isNew += ` AND NOT coalesce(a.${column} = ANY ('{${known.map(({ id }) => id).join(",")}}'::bigint[]), false)`;
   }
@@ -81,17 +69,15 @@ export async function markNew(
 
 /** The numbers in `pg_temp.own_ids` say the same row on both sides, although the target's counter is past them. */
 export async function createOwnIds(target: Client, ids: RowId[]): Promise<void> {
-  await target.query(
-    'CREATE TEMP TABLE own_ids ("table" text, id bigint, PRIMARY KEY ("table", id)) ON COMMIT DROP',
-  );
+  await target.query('CREATE TEMP TABLE own_ids ("table" text, id bigint, PRIMARY KEY ("table", id)) ON COMMIT DROP');
   await addOwnIds(target, ids);
 }
 
 async function addOwnIds(target: Client, ids: RowId[]): Promise<void> {
-  await target.query(
-    "INSERT INTO pg_temp.own_ids SELECT * FROM unnest($1::text[], $2::bigint[]) ON CONFLICT DO NOTHING",
-    [ids.map(({ table }) => table), ids.map(({ id }) => id)],
-  );
+  await target.query("INSERT INTO pg_temp.own_ids SELECT * FROM unnest($1::text[], $2::bigint[]) ON CONFLICT DO NOTHING", [
+    ids.map(({ table }) => table),
+    ids.map(({ id }) => id),
+  ]);
 }
 
 const isOwn = (table: Table, { column }: Counted, target: Client): string =>
@@ -113,7 +99,7 @@ async function markTaken(
   { after, table }: Change,
   changes: Map<string, Change>,
   links: Link[],
-  sharedFrom: SharedFrom,
+  sharedFrom: SharedFrom
 ): Promise<void> {
   const { counted } = table;
   if (counted === null) {
@@ -137,7 +123,7 @@ async function markTaken(
   ]) {
     for (const isOther of [`NOT ${isThere(table)}`, ...more]) {
       await target.query(
-        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND NOT ${isOwn(table, counted, target)} AND ${isGiven} AND ${isOther}`,
+        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND NOT ${isOwn(table, counted, target)} AND ${isGiven} AND ${isOther}`
       );
     }
   }
@@ -159,15 +145,11 @@ export const readCounters = (client: Client): Promise<Counter[]> =>
   queryRows(
     client,
     `SELECT c.oid::text AS oid, format('%I.%I', n.nspname, c.relname) AS name, pg_sequence_last_value(c.oid)::text AS last
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname !~ '^pg_'`,
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname !~ '^pg_'`
   );
 
 /** Moves a counter of the target past `numbers`, unless it is further on already, and returns where it was. */
-async function moveCounter(
-  target: Client,
-  { down, sequence }: Omit<Counted, "column">,
-  numbers: string[],
-): Promise<string | null> {
+async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "column">, numbers: string[]): Promise<string | null> {
   // One statement asks where the counter is and moves it: between two, an app could take a number unseen.
   const [{ last }] = await queryRows<{ last: string | null }>(
     target,
@@ -175,7 +157,7 @@ async function moveCounter(
       CASE WHEN f.id ${down ? "<" : ">"} s.last_value OR (f.id = s.last_value AND NOT s.is_called)
         THEN setval(${target.escapeLiteral(sequence)}::regclass, f.id) END
       FROM ${sequence} s, (SELECT ${down ? "min" : "max"}(id) AS id FROM unnest($1::bigint[]) AS u(id)) f`,
-    [numbers],
+    [numbers]
   );
   return last;
 }
@@ -192,13 +174,10 @@ export async function reserveIds(
   changes: Map<string, Change>,
   links: Link[],
   sharedFrom: SharedFrom,
-  given: (table: string, column: string) => string | null,
+  given: (table: string, column: string) => string | null
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
-  const found = new Map<
-    string,
-    { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }
-  >();
+  const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }>();
   for (const change of changes.values()) {
     const { after, table } = change;
     const { counted } = table;
@@ -210,14 +189,10 @@ export async function reserveIds(
     const free = await queryRows<{ id: string; identical: boolean }>(
       target,
       `SELECT a.${column}::text AS id, bool_or(${isThere(table)}) AS identical FROM ${after} a
-        WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`,
+        WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`
     );
     const last = given(table.name, column);
-    const rows = free.map((row) => ({
-      ...row,
-      byHand: !isGiven(row.id, last, down),
-      table: table.name,
-    }));
+    const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), table: table.name }));
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
@@ -227,11 +202,8 @@ export async function reserveIds(
     const last = await moveCounter(target, { down, sequence }, numbers);
     reserved.push(
       rows
-        .filter(
-          ({ byHand, id, identical, table }) =>
-            identical || !(byHand || isGiven(id, sharedFrom.get(table) ?? last, down)),
-        )
-        .map(({ id, table }) => ({ id, table })),
+        .filter(({ byHand, id, identical, table }) => identical || !(byHand || isGiven(id, sharedFrom.get(table) ?? last, down)))
+        .map(({ id, table }) => ({ id, table }))
     );
   }
   await addOwnIds(target, reserved.flat());
@@ -246,7 +218,7 @@ export async function followCounters(
   target: Client,
   { tables }: Catalog,
   changes: Iterable<Change>,
-  given: (table: string, column: string) => string | null,
+  given: (table: string, column: string) => string | null
 ): Promise<void> {
   const numbering = new Set([...tables.values()].map(({ counted }) => counted?.sequence));
   for (const { table } of changes) {
@@ -267,33 +239,23 @@ export async function leaveBehind(
   changes: Map<string, Change>,
   skipped: Map<string, Change>,
   links: Link[],
-  sharedFrom: SharedFrom,
+  sharedFrom: SharedFrom
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
   for (const change of [...changes.values(), ...skipped.values()]) {
     const { after, table } = change;
     await markTaken(target, change, changes, links, sharedFrom);
     if (skipped.has(table.name)) {
-      await target.query(
-        `UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT ${hasRow(table.from, "a", table)}`,
-      );
+      await target.query(`UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT ${hasRow(table.from, "a", table)}`);
     }
-    some ||= (
-      await queryRow<{ some: boolean }>(
-        target,
-        `SELECT EXISTS (SELECT FROM ${after} WHERE ${WHY} IS NOT NULL) AS some`,
-      )
-    ).some;
+    some ||= (await queryRow<{ some: boolean }>(target, `SELECT EXISTS (SELECT FROM ${after} WHERE ${WHY} IS NOT NULL) AS some`)).some;
   }
   if (!some) {
     return { held: [], numbers: [], stayed: [] };
   }
 
   const near = links.flatMap((link) => {
-    const [child, parent] = [
-      changes.get(link.child),
-      changes.get(link.parent) ?? skipped.get(link.parent),
-    ];
+    const [child, parent] = [changes.get(link.child), changes.get(link.parent) ?? skipped.get(link.parent)];
     return child && parent ? [{ child, link, parent }] : [];
   });
   /** Whether the row `child` of the source points at a row that stays. */
@@ -306,14 +268,14 @@ export async function leaveBehind(
       const { child, link, parent } = pair;
       const down = await target.query(
         `UPDATE ${child.after} a SET ${WHY} = ${target.escapeLiteral(`it points at ${parent.table.label}`)}
-          WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND ${isStranded(pair, "a")}`,
+          WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND ${isStranded(pair, "a")}`
       );
       const up = skipped.has(parent.table.name)
         ? { rowCount: 0 }
         : await target.query(
             `UPDATE ${parent.after} a SET ${WHY} = ${target.escapeLiteral(`it belongs to ${child.table.label}`)}
               WHERE a.${IS_NEW} AND a.${WHY} IS NULL
-                AND EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND c.${WHY} IS NOT NULL AND ${pointsAt("a", "c", link)})`,
+                AND EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND c.${WHY} IS NOT NULL AND ${pointsAt("a", "c", link)})`
           );
       more ||= Number(down.rowCount) + Number(up.rowCount) > 0;
     }
@@ -326,11 +288,11 @@ export async function leaveBehind(
     const lost = await queryRows<{ key: string[] }>(
       target,
       `SELECT ${rowKey("a", table)} AS key FROM ${after} a WHERE NOT a.${IS_NEW} AND ${isStranded(pair, "a")}
-        AND NOT ${hasRow(before, "a", table)}`,
+        AND NOT ${hasRow(before, "a", table)}`
     );
     if (lost.length > 0) {
       throw new RefusalError(
-        `${table.label} ${lost[0].key.join("/")} got another key, and points at a row of ${pair.parent.table.label} that can't come over. Undo one of the two first`,
+        `${table.label} ${lost[0].key.join("/")} got another key, and points at a row of ${pair.parent.table.label} that can't come over. Undo one of the two first`
       );
     }
     // Not a row that pointed there already: it was deleted in one database, and kept in the other.
@@ -343,27 +305,23 @@ export async function leaveBehind(
         : await queryRows<{ key: string[] }>(
             target,
             `UPDATE ${after} a SET ${writable.map((column) => `${column} = b.${column}`).join(", ")} FROM ${before} b
-              WHERE ${isMoved} RETURNING ${rowKey("a", table)} AS key`,
+              WHERE ${isMoved} RETURNING ${rowKey("a", table)} AS key`
           );
     if (writable.length < link.childColumns.length) {
       const [stuck] = await queryRows<{ key: string[] }>(
         target,
-        `SELECT ${rowKey("a", table)} AS key FROM ${after} a, ${before} b WHERE ${isMoved}`,
+        `SELECT ${rowKey("a", table)} AS key FROM ${after} a, ${before} b WHERE ${isMoved}`
       );
       if (stuck) {
         throw new RefusalError(
-          `${table.label} ${stuck.key.join("/")} points at a row of ${pair.parent.table.label} that can't come over, by a column that Postgres computes. Undo that change first`,
+          `${table.label} ${stuck.key.join("/")} points at a row of ${pair.parent.table.label} that can't come over, by a column that Postgres computes. Undo that change first`
         );
       }
     }
     for (const { key } of rows) {
       const id = JSON.stringify([table.name, key]);
       const known = held.get(id)?.columns ?? [];
-      held.set(id, {
-        columns: [...new Set([...known, ...writable.map(plain)])],
-        key,
-        table: table.label,
-      });
+      held.set(id, { columns: [...new Set([...known, ...writable.map(plain)])], key, table: table.label });
     }
   }
 
@@ -374,7 +332,7 @@ export async function leaveBehind(
     const rows = await queryRows<{ id: string | null; key: string[]; reason: string }>(
       target,
       `SELECT ${rowKey("a", table)} AS key, ${WHY} AS reason, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS id
-        FROM ${after} a WHERE ${WHY} IS NOT NULL ORDER BY ${rowOrder("a", table)}`,
+        FROM ${after} a WHERE ${WHY} IS NOT NULL ORDER BY ${rowOrder("a", table)}`
     );
     numbers.push(rows.flatMap(({ id }) => (id === null ? [] : [{ id, table: name }])));
     if (skipped.has(name)) {

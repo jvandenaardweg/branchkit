@@ -36,21 +36,18 @@ import {
 import { queryRow } from "./snapshot-sync";
 
 /** For a value in a connection string of libpq. */
-const quoted = (value: string): string =>
-  `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 async function withDatabases<T>(
   connectionString: string,
   names: [string, string],
-  fn: (one: Client, other: Client) => Promise<T>,
+  fn: (one: Client, other: Client) => Promise<T>
 ): Promise<T> {
   const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
   try {
     await Promise.all(clients.map((client) => client.connect()));
     // Not the project's own: we can be a superuser, and must not run a function or operator that somebody else put there.
-    await Promise.all(
-      clients.map((client) => client.query("SET search_path = pg_catalog, pg_temp")),
-    );
+    await Promise.all(clients.map((client) => client.query("SET search_path = pg_catalog, pg_temp")));
     return await fn(clients[0], clients[1]);
   } finally {
     await Promise.all(clients.map((client) => client.end()));
@@ -71,23 +68,18 @@ async function findRoute(client: Client, base: string): Promise<string> {
     sockets: string;
   }>(
     client,
-    `SELECT current_setting('port') AS port, current_setting('unix_socket_directories') AS sockets, system_identifier::text AS server FROM pg_control_system()`,
+    `SELECT current_setting('port') AS port, current_setting('unix_socket_directories') AS sockets, system_identifier::text AS server FROM pg_control_system()`
   );
-  const hosts = [...sockets.split(",").map((dir) => dir.trim()), "127.0.0.1", "::1"].filter(
-    Boolean,
-  );
+  const hosts = [...sockets.split(",").map((dir) => dir.trim()), "127.0.0.1", "::1"].filter(Boolean);
   let reason: unknown;
   for (const host of hosts) {
     const target = `host=${quoted(host)} port=${port} dbname=${quoted(base)} user=${ROLE} application_name=branchkit connect_timeout=2`;
     await client.query("SAVEPOINT route");
     try {
-      await client.query(
-        `SELECT pg_catalog.branchkit_connect('branchkit_try', $1 || ${PASSWORD_SQL})`,
-        [target],
-      );
+      await client.query(`SELECT pg_catalog.branchkit_connect('branchkit_try', $1 || ${PASSWORD_SQL})`, [target]);
       const { rows } = await client.query<{ server: string }>(
         `SELECT server FROM pg_catalog.branchkit_ask('branchkit_try',
-          'SELECT system_identifier FROM pg_control_system() WHERE pg_catalog.branchkit_count(''here'', NULL, NULL) = 1') AS t(server text)`,
+          'SELECT system_identifier FROM pg_control_system() WHERE pg_catalog.branchkit_count(''here'', NULL, NULL) = 1') AS t(server text)`
       );
       await client.query("SELECT pg_catalog.branchkit_disconnect('branchkit_try')");
       if (rows[0].server === server) {
@@ -103,27 +95,21 @@ async function findRoute(client: Client, base: string): Promise<string> {
 }
 
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
-export async function shareCounters(
-  connectionString: string,
-  base: string,
-  branch: string,
-): Promise<string | null> {
+export async function shareCounters(connectionString: string, base: string, branch: string): Promise<string | null> {
   return withDatabases(connectionString, [base, branch], async (inBase, client) => {
     const { isSuperuser } = await queryRow<{ isSuperuser: boolean }>(
       client,
-      `SELECT rolsuper AS "isSuperuser" FROM pg_roles WHERE rolname = current_user`,
+      `SELECT rolsuper AS "isSuperuser" FROM pg_roles WHERE rolname = current_user`
     );
     if (!isSuperuser) {
       return "only a superuser can set that up";
     }
     const known = new Set(
-      (await inBase.query<CounterRow>(COUNTERS_SQL)).rows.map(
-        ({ column, sequence, table }) => `${table} ${column} ${sequence}`,
-      ),
+      (await inBase.query<CounterRow>(COUNTERS_SQL)).rows.map(({ column, sequence, table }) => `${table} ${column} ${sequence}`)
     );
     await runQuietly(client, [REMOVE_SQL]);
-    const counters = (await client.query<CounterRow>(COUNTERS_SQL)).rows.filter(
-      ({ column, sequence, table }) => known.has(`${table} ${column} ${sequence}`),
+    const counters = (await client.query<CounterRow>(COUNTERS_SQL)).rows.filter(({ column, sequence, table }) =>
+      known.has(`${table} ${column} ${sequence}`)
     );
     if (counters.length === 0) {
       return null;
@@ -145,30 +131,19 @@ export async function shareCounters(
 }
 
 /** Per table with a shared counter: the last number from before `client`'s database, a branch, began. Past it no two databases give out the same. */
-export async function readShared(
-  client: Client,
-): Promise<Map<string, { column: string; start: string }>> {
-  const { rows } = await client.query<{ args: string[]; schema: string; table: string }>(
-    SHARED_SQL,
-  );
+export async function readShared(client: Client): Promise<Map<string, { column: string; start: string }>> {
+  const { rows } = await client.query<{ args: string[]; schema: string; table: string }>(SHARED_SQL);
   return new Map(
-    rows.map(({ args: [column, start], schema, table }) => [
-      `${ident(schema)}.${ident(table)}`,
-      { column: ident(column), start },
-    ]),
+    rows.map(({ args: [column, start], schema, table }) => [`${ident(schema)}.${ident(table)}`, { column: ident(column), start }])
   );
 }
 
 /** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. */
-export async function keepCounters(
-  connectionString: string,
-  from: string,
-  to: string,
-): Promise<void> {
+export async function keepCounters(connectionString: string, from: string, to: string): Promise<void> {
   await withDatabases(connectionString, [from, to], async (old, next) => {
     const { isAsked } = await queryRow<{ isAsked: boolean }>(
       old,
-      `SELECT to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)') IS NOT NULL AS "isAsked"`,
+      `SELECT to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)') IS NOT NULL AS "isAsked"`
     );
     if (!isAsked) {
       return;
@@ -178,7 +153,7 @@ export async function keepCounters(
       if (last !== null) {
         await next.query(
           `SELECT setval(s, ${down ? "least" : "greatest"}($2::bigint, pg_sequence_last_value(s))) FROM to_regclass($1) s WHERE s IS NOT NULL`,
-          [sequence, last],
+          [sequence, last]
         );
       }
     }

@@ -2,15 +2,7 @@
 import { parseDbMeta } from "@branchkit/core/db-meta";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  connect,
-  hasServer,
-  MergeDatabases,
-  type Row,
-  startServer,
-  take,
-  type Which,
-} from "../testing/merge-databases";
+import { connect, hasServer, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
 import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows } from "./changes";
 import { assertReferences } from "./checks";
@@ -38,11 +30,7 @@ suite("a merge on a real Postgres", () => {
 
   /** A shop of which a branch was just made; `schema` is added to it before that. */
   async function shop(schema = ""): Promise<MergeDatabases> {
-    const databases = await MergeDatabases.create(
-      server.url,
-      `merge_${process.pid}_${made.length}`,
-      SHOP + schema,
-    );
+    const databases = await MergeDatabases.create(server.url, `merge_${process.pid}_${made.length}`, SHOP + schema);
     made.push(databases);
     return databases;
   }
@@ -54,7 +42,7 @@ suite("a merge on a real Postgres", () => {
         const waits = `SELECT FROM pg_stat_activity WHERE datname = '${db.names[which]}' AND wait_event_type = 'Lock'`;
         expect(await admin(waits)).toHaveLength(1);
       },
-      { interval: 50, timeout: 10_000 },
+      { interval: 50, timeout: 10_000 }
     );
 
   async function admin(sql: string): Promise<Row[]> {
@@ -83,12 +71,12 @@ suite("a merge on a real Postgres", () => {
     await db.run(
       "branch",
       `INSERT INTO products (name, price) VALUES ('Mug', 12); UPDATE customers SET plan = 'pro' WHERE id = 3;
-       DELETE FROM orders WHERE id = 7; UPDATE orders SET status = 'paid' WHERE id = 5`,
+       DELETE FROM orders WHERE id = 7; UPDATE orders SET status = 'paid' WHERE id = 5`
     );
     await db.run(
       "base",
       `INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New in base'); UPDATE customers SET name = 'Renamed in base' WHERE id = 3;
-       UPDATE orders SET total = 999 WHERE id = 5`,
+       UPDATE orders SET total = 999 WHERE id = 5`
     );
     const tables = [
       { deleted: 0, inserted: 0, table: "customers", updated: 1 },
@@ -98,30 +86,20 @@ suite("a merge on a real Postgres", () => {
     const nothing = { conflicts: [], held: [], loose: [], stayed: [], warnings: [] };
     expect(await db.plan("branch")).toEqual({ ...nothing, tables });
     expect(await db.merge("branch")).toEqual({ ...nothing, merged: true, tables });
-    expect(
-      await db.run("base", "SELECT id, name, plan FROM customers WHERE id IN (3, 11) ORDER BY id"),
-    ).toEqual([
+    expect(await db.run("base", "SELECT id, name, plan FROM customers WHERE id IN (3, 11) ORDER BY id")).toEqual([
       { id: 3, name: "Renamed in base", plan: "pro" },
       { id: 11, name: "New in base", plan: "free" },
     ]);
-    expect(
-      await db.run("base", "SELECT id, status, total::int FROM orders WHERE id IN (5, 7)"),
-    ).toEqual([{ id: 5, status: "paid", total: 999 }]);
+    expect(await db.run("base", "SELECT id, status, total::int FROM orders WHERE id IN (5, 7)")).toEqual([
+      { id: 5, status: "paid", total: 999 },
+    ]);
     // The next one has nothing left to do.
     expect(await db.merge("branch")).toEqual({ ...nothing, merged: true, tables: [] });
   });
 
   it("has nothing to do in databases without tables", async () => {
     const db = await shop("DROP TABLE orders, customers, products;");
-    expect(await db.merge("branch")).toEqual({
-      conflicts: [],
-      held: [],
-      loose: [],
-      merged: true,
-      stayed: [],
-      tables: [],
-      warnings: [],
-    });
+    expect(await db.merge("branch")).toEqual({ conflicts: [], held: [], loose: [], merged: true, stayed: [], tables: [], warnings: [] });
   });
 
   const ORDER_LINES = `
@@ -135,7 +113,7 @@ suite("a merge on a real Postgres", () => {
       .run(
         which,
         `SELECT o.id || ' ' || o.total || coalesce(' ' || (SELECT string_agg(what, ',') FROM order_lines l WHERE l.order_id = o.id), '')
-          || coalesce(' ' || (SELECT string_agg(why, ',') FROM refunds r WHERE r.order_id = o.id), '') AS "order" FROM orders o WHERE o.id > 40 OR o.id IN (5, 7) ORDER BY o.id`,
+          || coalesce(' ' || (SELECT string_agg(why, ',') FROM refunds r WHERE r.order_id = o.id), '') AS "order" FROM orders o WHERE o.id > 40 OR o.id IN (5, 7) ORDER BY o.id`
       )
       .then((rows) => rows.map(({ order }) => order));
 
@@ -146,23 +124,19 @@ suite("a merge on a real Postgres", () => {
       `INSERT INTO orders (customer_id, total) SELECT 1, 500 + g FROM generate_series(1, 5) g;
        INSERT INTO order_lines SELECT id, 1, 'branch line' FROM orders WHERE id > 40;
        INSERT INTO refunds (order_id, why) VALUES (42, 'branch 42'), (7, 'branch 7'), (44, 'branch 44');
-       UPDATE customers SET last_order = 41, plan = 'pro' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 5`,
+       UPDATE customers SET last_order = 41, plan = 'pro' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 5`
     );
     await db.run(
       "base",
       `INSERT INTO orders (customer_id, total) SELECT 2, 700 + g FROM generate_series(1, 3) g;
-       INSERT INTO order_lines SELECT id, 1, 'base line' FROM orders WHERE id > 40`,
+       INSERT INTO order_lines SELECT id, 1, 'base line' FROM orders WHERE id > 40`
     );
 
     const first = await db.merge("branch");
     const taken = "its number is taken";
     const stayed = [
       ...["41", "42", "43"].map((id) => ({ key: [id], reason: taken, table: "orders" })),
-      ...["41", "42", "43"].map((id) => ({
-        key: [id, "1"],
-        reason: "it points at orders",
-        table: "order_lines",
-      })),
+      ...["41", "42", "43"].map((id) => ({ key: [id, "1"], reason: "it points at orders", table: "order_lines" })),
       { key: ["1"], reason: "it points at orders", table: "refunds" },
     ];
     expect(first).toMatchObject({
@@ -181,21 +155,15 @@ suite("a merge on a real Postgres", () => {
       "45 505 branch line",
     ];
     expect(await newOrders(db, "base")).toEqual(base);
-    expect(await db.run("base", "SELECT plan, last_order FROM customers WHERE id = 1")).toEqual([
-      { last_order: null, plan: "pro" },
-    ]);
+    expect(await db.run("base", "SELECT plan, last_order FROM customers WHERE id = 1")).toEqual([{ last_order: null, plan: "pro" }]);
     // Nothing changed in the branch, and base's next number is one that no branch has.
-    expect(await db.run("branch", "SELECT last_order FROM customers WHERE id = 1")).toEqual([
-      { last_order: 41 },
-    ]);
-    expect(await db.run("base", "SELECT last_value::int AS last FROM orders_id_seq")).toEqual([
-      { last: 45 },
-    ]);
+    expect(await db.run("branch", "SELECT last_order FROM customers WHERE id = 1")).toEqual([{ last_order: 41 }]);
+    expect(await db.run("base", "SELECT last_value::int AS last FROM orders_id_seq")).toEqual([{ last: 45 }]);
 
     await db.run(
       "branch",
       `UPDATE orders SET total = 999 WHERE id = 41; DELETE FROM orders WHERE id = 43; UPDATE orders SET total = 888 WHERE id = 44;
-       INSERT INTO orders (customer_id, total) VALUES (3, 506); UPDATE refunds SET order_id = 5 WHERE id = 1`,
+       INSERT INTO orders (customer_id, total) VALUES (3, 506); UPDATE refunds SET order_id = 5 WHERE id = 1`
     );
     const second = await db.merge("branch");
     expect(second).toMatchObject({ conflicts: [], held: first.held, merged: true });
@@ -214,10 +182,7 @@ suite("a merge on a real Postgres", () => {
     ]);
 
     // The other way round it is the same: base's 41 to 43 stay in base.
-    await db.run(
-      "base",
-      "UPDATE orders SET total = 1 WHERE id = 44; INSERT INTO orders (customer_id, total) VALUES (4, 800)",
-    );
+    await db.run("base", "UPDATE orders SET total = 1 WHERE id = 44; INSERT INTO orders (customer_id, total) VALUES (4, 800)");
     const other = await db.merge("base");
     expect(other.stayed.map(({ key, table }) => `${table} ${key.join("/")}`)).toEqual([
       ...["41", "42", "43"].map((key) => `orders ${key}`),
@@ -233,27 +198,20 @@ suite("a merge on a real Postgres", () => {
       "46 506",
       "47 800",
     ]);
-    expect(await db.merge("branch")).toMatchObject({
-      held: first.held,
-      stayed: second.stayed,
-      tables: [],
-    });
+    expect(await db.merge("branch")).toMatchObject({ held: first.held, stayed: second.stayed, tables: [] });
   });
 
   it("warns about the numbers of rows that stayed behind in columns without a foreign key", async () => {
     const db = await shop(
-      "CREATE TABLE activity (id serial PRIMARY KEY, order_id int, subject_type text, subject_id int, data jsonb, link text);",
+      "CREATE TABLE activity (id serial PRIMARY KEY, order_id int, subject_type text, subject_id int, data jsonb, link text);"
     );
     await db.run(
       "branch",
       `INSERT INTO orders (customer_id, total) SELECT 1, 500 + g FROM generate_series(1, 2) g;
        INSERT INTO activity (order_id, subject_type, subject_id, data, link)
-         VALUES (41, 'Order', 42, '{"orderId": 41, "n": 42}', '/orders/42?x=1'), (5, 'Customer', 41, '{"count": 41}', '/customers/41')`,
+         VALUES (41, 'Order', 42, '{"orderId": 41, "n": 42}', '/orders/42?x=1'), (5, 'Customer', 41, '{"count": 41}', '/customers/41')`
     );
-    await db.run(
-      "base",
-      "INSERT INTO orders (customer_id, total) SELECT 2, 700 + g FROM generate_series(1, 2) g",
-    );
+    await db.run("base", "INSERT INTO orders (customer_id, total) SELECT 2, 700 + g FROM generate_series(1, 2) g");
     const { loose } = await db.plan("branch");
     expect(loose).toEqual(
       [
@@ -262,48 +220,21 @@ suite("a merge on a real Postgres", () => {
         ["subject_id", "42", false],
         ["data", '{"n": 42, "orderId": 41}', false],
         ["link", "/orders/42?x=1", false],
-      ].map(([column, example, direct]) => ({
-        column,
-        direct,
-        example,
-        of: ["orders"],
-        rows: 1,
-        table: "activity",
-      })),
+      ].map(([column, example, direct]) => ({ column, direct, example, of: ["orders"], rows: 1, table: "activity" }))
     );
     // Told what the column is, the row that points at one that stays, stays too.
-    const { loose: left, stayed } = await db.merge("branch", {
-      refs: { "activity.order_id": "orders" },
-    });
+    const { loose: left, stayed } = await db.merge("branch", { refs: { "activity.order_id": "orders" } });
     expect(left).toEqual([]);
-    expect(stayed.at(-1)).toEqual({
-      isNew: true,
-      key: ["1"],
-      reason: "it points at orders",
-      table: "activity",
-    });
-    expect(await db.run("base", "SELECT id, order_id FROM activity")).toEqual([
-      { id: 2, order_id: 5 },
-    ]);
-    await expect(db.plan("branch", { refs: { "activity.nothing": "orders" } })).rejects.toThrow(
-      "there is no column activity.nothing",
-    );
-    await expect(db.plan("branch", { refs: { "activity.order_id": "products" } })).rejects.toThrow(
-      "products has no column that counts",
-    );
-    await expect(db.plan("branch", { skip: ["order"] })).rejects.toThrow(
-      "there is no table order to merge",
-    );
+    expect(stayed.at(-1)).toEqual({ isNew: true, key: ["1"], reason: "it points at orders", table: "activity" });
+    expect(await db.run("base", "SELECT id, order_id FROM activity")).toEqual([{ id: 2, order_id: 5 }]);
+    await expect(db.plan("branch", { refs: { "activity.nothing": "orders" } })).rejects.toThrow("there is no column activity.nothing");
+    await expect(db.plan("branch", { refs: { "activity.order_id": "products" } })).rejects.toThrow("products has no column that counts");
+    await expect(db.plan("branch", { skip: ["order"] })).rejects.toThrow("there is no table order to merge");
   });
 
   it("follows a column that holds the number as text", async () => {
-    const db = await shop(
-      "CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id text);",
-    );
-    await db.run(
-      "branch",
-      "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO notes (order_id) VALUES ('41'), ('5')",
-    );
+    const db = await shop("CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id text);");
+    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO notes (order_id) VALUES ('41'), ('5')");
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
     const { stayed, tables } = await db.merge("branch", { refs: { "notes.order_id": "orders" } });
     expect({ stayed: stayed.map(({ table }) => table), tables }).toEqual({
@@ -313,23 +244,14 @@ suite("a merge on a real Postgres", () => {
   });
 
   it("looks for such numbers of a table with any name", async () => {
-    const db = await shop(
-      'CREATE TABLE "stats (old" (id serial PRIMARY KEY, n int); CREATE TABLE notes (id uuid PRIMARY KEY, body text);',
-    );
+    const db = await shop('CREATE TABLE "stats (old" (id serial PRIMARY KEY, n int); CREATE TABLE notes (id uuid PRIMARY KEY, body text);');
     await db.run(
       "branch",
-      `INSERT INTO "stats (old" (n) VALUES (1); INSERT INTO notes VALUES ('00000000-0000-0000-0000-000000000001', 'see /stats (old/1')`,
+      `INSERT INTO "stats (old" (n) VALUES (1); INSERT INTO notes VALUES ('00000000-0000-0000-0000-000000000001', 'see /stats (old/1')`
     );
     await db.run("base", 'INSERT INTO "stats (old" (n) VALUES (2)');
     expect((await db.plan("branch")).loose).toEqual([
-      {
-        column: "body",
-        direct: false,
-        example: "see /stats (old/1",
-        of: ["stats (old"],
-        rows: 1,
-        table: "notes",
-      },
+      { column: "body", direct: false, example: "see /stats (old/1", of: ["stats (old"], rows: 1, table: "notes" },
     ]);
   });
 
@@ -350,12 +272,10 @@ suite("a merge on a real Postgres", () => {
     ["addresses", "address_id = 1"],
     ["statuses", "/status/1"],
   ])("knows the rows of a table called %s in %s", async (table, body) => {
-    const db = await shop(
-      `CREATE TABLE "${table}" (id serial PRIMARY KEY, n int); CREATE TABLE texts (id uuid PRIMARY KEY, body text);`,
-    );
+    const db = await shop(`CREATE TABLE "${table}" (id serial PRIMARY KEY, n int); CREATE TABLE texts (id uuid PRIMARY KEY, body text);`);
     await db.run(
       "branch",
-      `INSERT INTO "${table}" (n) VALUES (1); INSERT INTO texts VALUES (gen_random_uuid(), '${body}'), (gen_random_uuid(), '${body.replace("1", "12")}')`,
+      `INSERT INTO "${table}" (n) VALUES (1); INSERT INTO texts VALUES (gen_random_uuid(), '${body}'), (gen_random_uuid(), '${body.replace("1", "12")}')`
     );
     await db.run("base", `INSERT INTO "${table}" (n) VALUES (2)`);
     expect((await db.plan("branch")).loose).toEqual([
@@ -365,46 +285,32 @@ suite("a merge on a real Postgres", () => {
 
   it.each([
     ["the table in a column of the same name", "entity text, entity_id int", "'order', 41"],
-    [
-      "the class of an app",
-      "subject_type text, subject_id int",
-      String.raw`'App\Models\Order', 41`,
-    ],
+    ["the class of an app", "subject_type text, subject_id int", String.raw`'App\Models\Order', 41`],
     ["the table with its schema", "table_name text, record_id int", "'public.orders', 41"],
     ["the table as an enum", "target_kind kind, target_id bigint", "'orders', 41"],
     ["several ids", "order_ids int[]", "'{5,41}'"],
   ])("knows a row that stays behind by %s", async (_, columns, values) => {
-    const db = await shop(
-      `CREATE TYPE kind AS ENUM ('orders', 'products'); CREATE TABLE events (id uuid PRIMARY KEY, ${columns});`,
-    );
+    const db = await shop(`CREATE TYPE kind AS ENUM ('orders', 'products'); CREATE TABLE events (id uuid PRIMARY KEY, ${columns});`);
     await db.run(
       "branch",
       `INSERT INTO orders (customer_id, total) VALUES (1, 2); INSERT INTO events VALUES (gen_random_uuid(), ${values}),
-         (gen_random_uuid(), ${values.replace("41", "5").replace("5,5", "5")})`,
+         (gen_random_uuid(), ${values.replace("41", "5").replace("5,5", "5")})`
     );
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (1, 1)");
     const { loose } = await db.plan("branch");
-    expect(loose).toMatchObject([
-      {
-        column: columns.match(/(\w+) \S+$/)?.[1],
-        direct: false,
-        of: ["orders"],
-        rows: 1,
-        table: "events",
-      },
-    ]);
+    expect(loose).toMatchObject([{ column: columns.match(/(\w+) \S+$/)?.[1], direct: false, of: ["orders"], rows: 1, table: "events" }]);
   });
 
   it("asks of which table a number is when a column only says that it is an id", async () => {
     const db = await shop(
       `CREATE TABLE users (id serial PRIMARY KEY, name text);
        CREATE TABLE posts (id uuid PRIMARY KEY, "ownerId" int, created_by int, paid int, product_id int);
-       INSERT INTO users (name) SELECT 'user ' || g FROM generate_series(1, 40) g;`,
+       INSERT INTO users (name) SELECT 'user ' || g FROM generate_series(1, 40) g;`
     );
     await db.run("base", "INSERT INTO users (name) VALUES ('base')");
     await db.run(
       "branch",
-      `INSERT INTO users (name) VALUES ('branch'); INSERT INTO posts VALUES (gen_random_uuid(), 41, 41, 41, 41), (gen_random_uuid(), 41, 5, 5, 5)`,
+      `INSERT INTO users (name) VALUES ('branch'); INSERT INTO posts VALUES (gen_random_uuid(), 41, 41, 41, 41), (gen_random_uuid(), 41, 5, 5, 5)`
     );
     const about = { direct: true, example: "41", table: "posts" };
     expect((await db.plan("branch")).loose).toEqual([
@@ -420,70 +326,36 @@ suite("a merge on a real Postgres", () => {
 
   it("warns about what points at a new row that was left out, also in a column that the user told about", async () => {
     const db = await shop("CREATE TABLE posts (id uuid PRIMARY KEY, author_id int);");
-    await db.run(
-      "base",
-      "INSERT INTO customers (email) VALUES ('new@x.dev'); DELETE FROM customers WHERE email = 'new@x.dev'",
-    );
-    await db.run(
-      "branch",
-      "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); INSERT INTO posts VALUES (gen_random_uuid(), 70)",
-    );
+    await db.run("base", "INSERT INTO customers (email) VALUES ('new@x.dev'); DELETE FROM customers WHERE email = 'new@x.dev'");
+    await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); INSERT INTO posts VALUES (gen_random_uuid(), 70)");
     await db.run("base", "INSERT INTO customers (id, email) VALUES (60, 'new@x.dev')");
-    const about = {
-      column: "author_id",
-      example: "70",
-      of: ["customers"],
-      rows: 1,
-      table: "posts",
-    };
+    const about = { column: "author_id", example: "70", of: ["customers"], rows: 1, table: "posts" };
     expect((await db.plan("branch")).loose).toEqual([]);
-    expect((await db.plan("branch", { take: () => "target" })).loose).toEqual([
-      { ...about, direct: true },
-    ]);
-    const { loose } = await db.merge("branch", {
-      refs: { "posts.author_id": "customers" },
-      take: () => "target",
-    });
+    expect((await db.plan("branch", { take: () => "target" })).loose).toEqual([{ ...about, direct: true }]);
+    const { loose } = await db.merge("branch", { refs: { "posts.author_id": "customers" }, take: () => "target" });
     expect(loose).toEqual([{ ...about, direct: false }]);
     expect(await db.run("base", "SELECT author_id FROM posts")).toEqual([{ author_id: 70 }]);
   });
 
   it("takes no other number for one of a row that stays behind", async () => {
     const db = await shop(
-      `CREATE TABLE audits (id serial PRIMARY KEY, customer_id int, order_id text, orders int, subject_type text, subject_id int, data json);`,
+      `CREATE TABLE audits (id serial PRIMARY KEY, customer_id int, order_id text, orders int, subject_type text, subject_id int, data json);`
     );
     await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (1, 1)");
-    await db.run(
-      "branch",
-      "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO orders (customer_id, total) VALUES (1, 2)",
-    );
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO orders (customer_id, total) VALUES (1, 2)");
     const note = `/orders/41 ${"and more ".repeat(20)}`;
     await db.run(
       "branch",
       `INSERT INTO audits (customer_id, order_id, orders, subject_type, subject_id, data) VALUES
-         (41, '41 pieces', 41, 'Product', 41, '{"border": 41, "order": 41}'), (NULL, '11', 11, NULL, 41, NULL), (11, NULL, NULL, '', 11, '"${note}"')`,
+         (41, '41 pieces', 41, 'Product', 41, '{"border": 41, "order": 41}'), (NULL, '11', 11, NULL, 41, NULL), (11, NULL, NULL, '', 11, '"${note}"')`
     );
     // The one that orders has with this name has a foreign key, this one has not.
     const { loose, stayed } = await db.plan("branch");
     expect(stayed).toHaveLength(2);
     expect(loose).toEqual([
-      {
-        column: "customer_id",
-        direct: true,
-        example: "11",
-        of: ["customers"],
-        rows: 1,
-        table: "audits",
-      },
-      {
-        column: "data",
-        direct: false,
-        example: `"${note}"`.slice(0, 80),
-        of: ["orders"],
-        rows: 1,
-        table: "audits",
-      },
+      { column: "customer_id", direct: true, example: "11", of: ["customers"], rows: 1, table: "audits" },
+      { column: "data", direct: false, example: `"${note}"`.slice(0, 80), of: ["orders"], rows: 1, table: "audits" },
     ]);
   });
 
@@ -491,13 +363,10 @@ suite("a merge on a real Postgres", () => {
     const db = await shop("CREATE TABLE activity (id serial PRIMARY KEY, order_id int);");
     await db.run(
       "branch",
-      "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO activity (order_id) VALUES (41); UPDATE products SET price = 0",
+      "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO activity (order_id) VALUES (41); UPDATE products SET price = 0"
     );
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
-    const remembered = {
-      refs: { "activity.order_id": "orders", "gone.id": "orders" },
-      skip: ["products", "gone"],
-    };
+    const remembered = { refs: { "activity.order_id": "orders", "gone.id": "orders" }, skip: ["products", "gone"] };
     const stays = async (refs?: Record<string, string>): Promise<string[]> =>
       (await db.plan("branch", { refs, remembered })).stayed.map(({ table }) => table);
     expect(await stays()).toEqual(["orders", "activity"]);
@@ -511,7 +380,7 @@ suite("a merge on a real Postgres", () => {
     await db.run(
       "branch",
       `INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New');
-       INSERT INTO orders (customer_id, total) VALUES (11, 500), (1, 501); UPDATE orders SET customer_id = 11, total = 0 WHERE id = 3`,
+       INSERT INTO orders (customer_id, total) VALUES (11, 500), (1, 501); UPDATE orders SET customer_id = 11, total = 0 WHERE id = 3`
     );
     const rest = {
       held: [{ columns: ["customer_id"], key: ["3"], table: "orders" }],
@@ -519,32 +388,21 @@ suite("a merge on a real Postgres", () => {
     };
     expect(await db.plan("branch", { skip: ["customers"] })).toMatchObject(rest);
     // There, 11 is now somebody else.
-    await db.run(
-      "base",
-      "INSERT INTO customers (email, name) VALUES ('base@x.dev', 'New in base')",
-    );
+    await db.run("base", "INSERT INTO customers (email, name) VALUES ('base@x.dev', 'New in base')");
     const tables = [{ deleted: 0, inserted: 1, table: "orders", updated: 1 }];
     expect(await db.merge("branch", { skip: ["customers"] })).toMatchObject({ ...rest, tables });
     // The other way round, nothing keeps the orders: only what they would point at counts.
-    await db.run(
-      "branch",
-      "UPDATE customers SET name = 'Renamed' WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (2, 502)",
-    );
-    expect((await db.plan("branch", { skip: ["orders"] })).tables).toEqual([
-      { deleted: 0, inserted: 0, table: "customers", updated: 1 },
-    ]);
+    await db.run("branch", "UPDATE customers SET name = 'Renamed' WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (2, 502)");
+    expect((await db.plan("branch", { skip: ["orders"] })).tables).toEqual([{ deleted: 0, inserted: 0, table: "customers", updated: 1 }]);
   });
 
   it("brings a row that points at one of a skipped table which both have", async () => {
     const db = await shop(`CREATE TABLE labels (name text PRIMARY KEY);
       CREATE TABLE labelled (order_id int REFERENCES orders, label text REFERENCES labels, PRIMARY KEY (order_id, label));`);
-    await db.run(
-      "base",
-      "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 700)",
-    );
+    await db.run("base", "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 700)");
     await db.run(
       "branch",
-      "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO labelled VALUES (5, 'red'), (41, 'red')",
+      "INSERT INTO labels VALUES ('red'); INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO labelled VALUES (5, 'red'), (41, 'red')"
     );
     const { stayed, tables } = await db.merge("branch", { skip: ["labels"] });
     expect(stayed).toEqual([
@@ -567,48 +425,34 @@ suite("a merge on a real Postgres", () => {
       await client.end();
     });
     for (let round = 1; round <= 10; round++) {
-      await db.run(
-        "branch",
-        "INSERT INTO orders (customer_id, total) SELECT 1, 5000 FROM generate_series(1, 20)",
-      );
+      await db.run("branch", "INSERT INTO orders (customer_id, total) SELECT 1, 5000 FROM generate_series(1, 20)");
       expect((await db.merge("branch")).merged).toBe(true);
     }
     stop.abort();
     await Promise.all(inserts);
     const [counts] = await db.run(
       "base",
-      `SELECT count(*) FILTER (WHERE total = -1)::int AS app, count(*) FILTER (WHERE total = 5000)::int AS branch, count(*)::int AS "all" FROM orders`,
+      `SELECT count(*) FILTER (WHERE total = -1)::int AS app, count(*) FILTER (WHERE total = 5000)::int AS branch, count(*)::int AS "all" FROM orders`
     );
     const { stayed } = await db.plan("branch");
-    expect(counts).toEqual({
-      all: 40 + added + 200 - stayed.length,
-      app: added,
-      branch: 200 - stayed.length,
-    });
+    expect(counts).toEqual({ all: 40 + added + 200 - stayed.length, app: added, branch: 200 - stayed.length });
   });
 
   it("does not move the counter for a number that was written by hand", async () => {
     const db = await shop("CREATE TABLE plans (id serial PRIMARY KEY, name text);");
     await db.run("branch", "INSERT INTO plans VALUES (3, 'pro')");
     await db.merge("branch");
-    expect(await db.run("base", "INSERT INTO plans (name) VALUES ('free') RETURNING id")).toEqual([
-      { id: 1 },
-    ]);
+    expect(await db.run("base", "INSERT INTO plans (name) VALUES ('free') RETURNING id")).toEqual([{ id: 1 }]);
     await db.run(
       "branch",
-      "INSERT INTO customers (id, email) VALUES (2147483647, 'test@x.dev'); INSERT INTO customers (email) VALUES ('n@x.dev')",
+      "INSERT INTO customers (id, email) VALUES (2147483647, 'test@x.dev'); INSERT INTO customers (email) VALUES ('n@x.dev')"
     );
-    expect(await db.merge("branch")).toMatchObject({
-      merged: true,
-      tables: [{ inserted: 2, table: "customers" }],
-    });
-    expect(
-      await db.run("base", "INSERT INTO customers (email) VALUES ('next@x.dev') RETURNING id"),
-    ).toEqual([{ id: 12 }]);
+    expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ inserted: 2, table: "customers" }] });
+    expect(await db.run("base", "INSERT INTO customers (email) VALUES ('next@x.dev') RETURNING id")).toEqual([{ id: 12 }]);
     // It is not kept free either: when nothing was merged, and base gives the number out after all, that is another row.
     await db.run(
       "branch",
-      "INSERT INTO customers (id, email) VALUES (14, 'hand@x.dev'); UPDATE customers SET name = 'branch' WHERE id = 1",
+      "INSERT INTO customers (id, email) VALUES (14, 'hand@x.dev'); UPDATE customers SET name = 'branch' WHERE id = 1"
     );
     await db.run("base", "UPDATE customers SET name = 'base' WHERE id = 1");
     expect((await db.merge("branch")).merged).toBe(false);
@@ -621,14 +465,11 @@ suite("a merge on a real Postgres", () => {
     // One that the other side has too is another row.
     await db.run("branch", "INSERT INTO customers (id, email) VALUES (900, 'branch@x.dev')");
     await db.run("base", "INSERT INTO customers (id, email) VALUES (900, 'base@x.dev')");
-    expect((await db.merge("branch")).stayed).toEqual([
-      { isNew: true, key: ["900"], reason: "its number is taken", table: "customers" },
-    ]);
+    expect((await db.merge("branch")).stayed).toEqual([{ isNew: true, key: ["900"], reason: "its number is taken", table: "customers" }]);
   });
 
   it("moves the counters of other columns than the id too, so that an app can go on adding rows", async () => {
-    const db =
-      await shop(`CREATE SEQUENCE invoice_seq; CREATE SEQUENCE debt_seq INCREMENT -1; CREATE SEQUENCE shared;
+    const db = await shop(`CREATE SEQUENCE invoice_seq; CREATE SEQUENCE debt_seq INCREMENT -1; CREATE SEQUENCE shared;
       CREATE TABLE invoices (id serial PRIMARY KEY, order_no serial UNIQUE, name text DEFAULT 'INV-' || nextval('invoice_seq') UNIQUE,
         debt int DEFAULT nextval('debt_seq') UNIQUE, unused serial);
       INSERT INTO invoices (unused) VALUES (0), (0);
@@ -636,68 +477,46 @@ suite("a merge on a real Postgres", () => {
     const add = "INSERT INTO invoices (unused) VALUES (0) RETURNING id, order_no, name, debt";
     await db.run("branch", add);
     await db.run("branch", add);
-    expect(await db.merge("branch")).toMatchObject({
-      conflicts: [],
-      tables: [{ inserted: 2, table: "invoices" }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ inserted: 2, table: "invoices" }] });
     expect(await db.run("base", add)).toEqual([{ debt: -5, id: 5, name: "INV-5", order_no: 5 }]);
-    expect(await db.run("base", "SELECT nextval('invoices_unused_seq')::int AS next")).toEqual([
-      { next: 1 },
-    ]);
+    expect(await db.run("base", "SELECT nextval('invoices_unused_seq')::int AS next")).toEqual([{ next: 1 }]);
     // One that is further on stays where it is.
     await db.run("branch", "UPDATE invoices SET unused = 1 WHERE id = 1");
     await db.merge("branch");
     expect(await db.run("base", add)).toEqual([{ debt: -6, id: 6, name: "INV-6", order_no: 6 }]);
     // And one that also numbers rows says which of those can come over, so it only moves for them.
-    await db.run(
-      "branch",
-      "INSERT INTO tasks (what) VALUES ('mine'); INSERT INTO notes DEFAULT VALUES",
-    );
+    await db.run("branch", "INSERT INTO tasks (what) VALUES ('mine'); INSERT INTO notes DEFAULT VALUES");
     await db.merge("branch", { skip: ["tasks"] });
-    expect(await db.merge("branch")).toMatchObject({
-      stayed: [],
-      tables: [{ inserted: 1, table: "tasks" }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "tasks" }] });
   });
 
   it("knows which numbers are free when two tables share a counter", async () => {
-    const db =
-      await shop(`CREATE SEQUENCE shared; CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text);
+    const db = await shop(`CREATE SEQUENCE shared; CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text);
       CREATE TABLE bugs (id int PRIMARY KEY DEFAULT nextval('shared'), what text);`);
     await db.run(
       "branch",
-      "INSERT INTO tasks (what) VALUES ('a'); INSERT INTO bugs (what) VALUES ('b'), ('c'); INSERT INTO tasks (what) VALUES ('d')",
+      "INSERT INTO tasks (what) VALUES ('a'); INSERT INTO bugs (what) VALUES ('b'), ('c'); INSERT INTO tasks (what) VALUES ('d')"
     );
     await db.run("base", "INSERT INTO bugs (what) VALUES ('base')");
-    expect((await db.merge("branch")).stayed).toEqual([
-      { isNew: true, key: ["1"], reason: "its number is taken", table: "tasks" },
-    ]);
-    expect(
-      await db.run("base", "SELECT id, what FROM bugs UNION ALL SELECT * FROM tasks ORDER BY id"),
-    ).toEqual(["base", "b", "c", "d"].map((what, i) => ({ id: i + 1, what })));
+    expect((await db.merge("branch")).stayed).toEqual([{ isNew: true, key: ["1"], reason: "its number is taken", table: "tasks" }]);
+    expect(await db.run("base", "SELECT id, what FROM bugs UNION ALL SELECT * FROM tasks ORDER BY id")).toEqual(
+      ["base", "b", "c", "d"].map((what, i) => ({ id: i + 1, what }))
+    );
     expect(await db.run("base", "SELECT nextval('shared')::int AS next")).toEqual([{ next: 5 }]);
   });
 
   it("leaves behind what belongs to a row that stays, however far away, and names each reference that it held back", async () => {
-    const db =
-      await shop(`CREATE TABLE lines (id serial PRIMARY KEY, order_id int NOT NULL REFERENCES orders);
+    const db = await shop(`CREATE TABLE lines (id serial PRIMARY KEY, order_id int NOT NULL REFERENCES orders);
       CREATE TABLE extras (id serial PRIMARY KEY, line_id int NOT NULL REFERENCES lines);`);
     await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
     await db.run(
       "branch",
       `INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO orders (customer_id) VALUES (11); INSERT INTO lines (order_id) VALUES (41);
-       INSERT INTO extras (line_id) VALUES (1); UPDATE orders SET customer_id = 11, status = 'moved' WHERE id IN (3, 4)`,
+       INSERT INTO extras (line_id) VALUES (1); UPDATE orders SET customer_id = 11, status = 'moved' WHERE id IN (3, 4)`
     );
     const { held, stayed, tables } = await db.merge("branch");
-    expect(stayed.map(({ key, table }) => `${table} ${key}`)).toEqual([
-      "customers 11",
-      "orders 41",
-      "lines 1",
-      "extras 1",
-    ]);
-    expect(held).toEqual(
-      ["3", "4"].map((id) => ({ columns: ["customer_id"], key: [id], table: "orders" })),
-    );
+    expect(stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["customers 11", "orders 41", "lines 1", "extras 1"]);
+    expect(held).toEqual(["3", "4"].map((id) => ({ columns: ["customer_id"], key: [id], table: "orders" })));
     expect(tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 2 }]);
   });
 
@@ -709,28 +528,18 @@ suite("a merge on a real Postgres", () => {
     await db.run(
       "branch",
       `INSERT INTO goods (name) VALUES ('of the branch'); INSERT INTO orders (customer_id) VALUES (1);
-       INSERT INTO lines (a_order, b_good) VALUES (41, NULL), (41, 1)`,
+       INSERT INTO lines (a_order, b_good) VALUES (41, NULL), (41, 1)`
     );
     const { conflicts, stayed, tables } = await db.merge("branch");
     expect({ conflicts, tables }).toEqual({ conflicts: [], tables: [] });
-    expect(stayed.map(({ key, table }) => `${table} ${key}`).toSorted()).toEqual([
-      "goods 1",
-      "lines 1",
-      "lines 2",
-      "orders 41",
-    ]);
+    expect(stayed.map(({ key, table }) => `${table} ${key}`).toSorted()).toEqual(["goods 1", "lines 1", "lines 2", "orders 41"]);
   });
 
   it("knows a row by its number when another part of its key changes", async () => {
-    const db =
-      await shop(`CREATE TABLE seats (id serial, region text, name text, PRIMARY KEY (id, region));
+    const db = await shop(`CREATE TABLE seats (id serial, region text, name text, PRIMARY KEY (id, region));
       INSERT INTO seats (region, name) VALUES ('eu', 'one'), ('eu', 'two');`);
     await db.run("branch", "UPDATE seats SET region = 'us' WHERE id = 2");
-    expect(await db.merge("branch")).toMatchObject({
-      conflicts: [],
-      stayed: [],
-      tables: [{ deleted: 1, inserted: 1, table: "seats" }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [{ deleted: 1, inserted: 1, table: "seats" }] });
     expect(await db.run("base", "SELECT id, region FROM seats ORDER BY id")).toEqual([
       { id: 1, region: "eu" },
       { id: 2, region: "us" },
@@ -741,14 +550,8 @@ suite("a merge on a real Postgres", () => {
     const db = await shop(`CREATE TABLE prices (amount numeric PRIMARY KEY, number serial UNIQUE);
       CREATE TABLE tags (name text PRIMARY KEY, amount numeric REFERENCES prices);`);
     await db.run("base", "INSERT INTO prices VALUES (5)");
-    await db.run(
-      "branch",
-      "INSERT INTO prices VALUES (7.0); INSERT INTO tags VALUES ('sale', 7.00)",
-    );
-    expect((await db.merge("branch")).stayed.map(({ key, table }) => `${table} ${key}`)).toEqual([
-      "prices 7.0",
-      "tags sale",
-    ]);
+    await db.run("branch", "INSERT INTO prices VALUES (7.0); INSERT INTO tags VALUES ('sale', 7.00)");
+    expect((await db.merge("branch")).stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["prices 7.0", "tags sale"]);
   });
 
   it("follows foreign keys over columns that Postgres computes", async () => {
@@ -760,7 +563,7 @@ suite("a merge on a real Postgres", () => {
       INSERT INTO people (kind) VALUES ('manager'), ('manager'), ('guest'); INSERT INTO managers VALUES (1); INSERT INTO badges (person, number) VALUES ('P-001', 1);`);
     await db.run(
       "branch",
-      "INSERT INTO managers VALUES (2); INSERT INTO badges (person) VALUES ('P-003'); UPDATE badges SET number = 2 WHERE number = 1",
+      "INSERT INTO managers VALUES (2); INSERT INTO badges (person) VALUES ('P-003'); UPDATE badges SET number = 2 WHERE number = 1"
     );
     expect((await db.merge("branch")).tables).toEqual([
       { deleted: 0, inserted: 1, table: "managers", updated: 0 },
@@ -779,11 +582,7 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "INSERT INTO managers VALUES (3)");
     await db.run("base", "UPDATE people SET kind = 'guest' WHERE id = 3");
     expect((await db.plan("branch")).conflicts).toMatchObject([
-      {
-        because: { columns: ["id", "kind"], table: "managers" },
-        key: ["3"],
-        kind: "missing-parent",
-      },
+      { because: { columns: ["id", "kind"], table: "managers" }, key: ["3"], kind: "missing-parent" },
     ]);
     await db.run("branch", "DELETE FROM managers WHERE id = 3");
 
@@ -791,75 +590,49 @@ suite("a merge on a real Postgres", () => {
     await db.run("base", "INSERT INTO people (kind) VALUES ('guest')");
     await db.run(
       "branch",
-      "INSERT INTO people (kind) VALUES ('manager'); INSERT INTO managers VALUES (4); INSERT INTO badges (person) VALUES ('P-004')",
+      "INSERT INTO people (kind) VALUES ('manager'); INSERT INTO managers VALUES (4); INSERT INTO badges (person) VALUES ('P-004')"
     );
-    expect(
-      (await db.merge("branch")).stayed.map(({ reason, table }) => `${table}: ${reason}`),
-    ).toEqual([
+    expect((await db.merge("branch")).stayed.map(({ reason, table }) => `${table}: ${reason}`)).toEqual([
       "people: its number is taken",
       "managers: it points at people",
       "badges: it points at people",
     ]);
     await db.run("branch", "UPDATE badges SET number = 4 WHERE number = 2");
     await expect(db.merge("branch")).rejects.toThrow(
-      /badges .* points at a row of people that can't come over, by a column that Postgres computes/,
+      /badges .* points at a row of people that can't come over, by a column that Postgres computes/
     );
   });
 
   it("finds a computed value that is there already, before it writes", async () => {
-    const db = await shop(
-      "ALTER TABLE products ADD slug text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE;",
-    );
+    const db = await shop("ALTER TABLE products ADD slug text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE;");
     await db.run("branch", "INSERT INTO products (name) VALUES ('MUG')");
     await db.run("base", "INSERT INTO products (name) VALUES ('mug')");
     const { conflicts } = await db.plan("branch");
-    expect(conflicts).toMatchObject([
-      {
-        because: { columns: ["slug"], table: "products" },
-        kind: "duplicate",
-        oneSided: true,
-        values: [],
-      },
-    ]);
+    expect(conflicts).toMatchObject([{ because: { columns: ["slug"], table: "products" }, kind: "duplicate", oneSided: true, values: [] }]);
   });
 
   it("merges tables with a column that is computed when it is read", async (context) => {
-    const [{ version }] = await admin(
-      "SELECT current_setting('server_version_num')::int AS version",
-    );
+    const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
     if (Number(version) < 180_000) {
       context.skip();
     }
-    const db = await shop(
-      "ALTER TABLE products ADD double numeric GENERATED ALWAYS AS (price * 2) VIRTUAL, ADD CHECK (double < 100);",
-    );
-    await db.run(
-      "branch",
-      "UPDATE products SET price = 10 WHERE name = 'P1'; INSERT INTO products (name, price) VALUES ('Mug', 12)",
-    );
-    await db.run(
-      "base",
-      "UPDATE products SET name = 'First' WHERE name = 'P1'; DELETE FROM products WHERE name = 'P2'",
-    );
-    expect((await db.merge("branch")).tables).toEqual([
-      { deleted: 0, inserted: 1, table: "products", updated: 1 },
-    ]);
-    const changed =
-      "SELECT name, double::int FROM products WHERE name IN ('First', 'Mug', 'P1') ORDER BY name";
+    const db = await shop("ALTER TABLE products ADD double numeric GENERATED ALWAYS AS (price * 2) VIRTUAL, ADD CHECK (double < 100);");
+    await db.run("branch", "UPDATE products SET price = 10 WHERE name = 'P1'; INSERT INTO products (name, price) VALUES ('Mug', 12)");
+    await db.run("base", "UPDATE products SET name = 'First' WHERE name = 'P1'; DELETE FROM products WHERE name = 'P2'");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 1, table: "products", updated: 1 }]);
+    const changed = "SELECT name, double::int FROM products WHERE name IN ('First', 'Mug', 'P1') ORDER BY name";
     expect(await db.run("base", changed)).toEqual([
       { double: 20, name: "First" },
       { double: 24, name: "Mug" },
     ]);
     await db.undo("base");
     expect(await db.run("base", changed)).toEqual([{ double: 2, name: "First" }]);
-    expect((await db.merge("base")).tables).toEqual([
-      { deleted: 1, inserted: 0, table: "products", updated: 1 },
-    ]);
+    expect((await db.merge("base")).tables).toEqual([{ deleted: 1, inserted: 0, table: "products", updated: 1 }]);
   });
 
   it("finds a row that breaks a CHECK only once both changes are in it", async () => {
     const db = await shop(
-      "ALTER TABLE products ADD low int DEFAULT 1, ADD high int DEFAULT 9, ADD CONSTRAINT low_first CHECK (low <= high);",
+      "ALTER TABLE products ADD low int DEFAULT 1, ADD high int DEFAULT 9, ADD CONSTRAINT low_first CHECK (low <= high);"
     );
     await db.run("branch", "UPDATE products SET low = 7, price = 70 WHERE name = 'P1'");
     await db.run("base", "UPDATE products SET high = 5 WHERE name = 'P1'");
@@ -876,12 +649,8 @@ suite("a merge on a real Postgres", () => {
         ],
       },
     ]);
-    expect((await db.merge("branch", { take: take("source") })).conflicts).toMatchObject([
-      { taken: "target" },
-    ]);
-    expect(
-      await db.run("base", "SELECT low, high, price::int FROM products WHERE name = 'P1'"),
-    ).toEqual([{ high: 5, low: 1, price: 1 }]);
+    expect((await db.merge("branch", { take: take("source") })).conflicts).toMatchObject([{ taken: "target" }]);
+    expect(await db.run("base", "SELECT low, high, price::int FROM products WHERE name = 'P1'")).toEqual([{ high: 5, low: 1, price: 1 }]);
   });
 
   it("asks which side to take when both changed the same, and writes nothing until it knows", async () => {
@@ -889,27 +658,18 @@ suite("a merge on a real Postgres", () => {
     await db.run(
       "branch",
       `UPDATE orders SET status = 'shipped', total = 11 WHERE id = 1; DELETE FROM customers WHERE id = 4; UPDATE customers SET plan = 'pro' WHERE id = 6;
-       DELETE FROM customers WHERE id = 7; INSERT INTO customers (email, name) VALUES ('same@x.dev', 'B')`,
+       DELETE FROM customers WHERE id = 7; INSERT INTO customers (email, name) VALUES ('same@x.dev', 'B')`
     );
     await db.run(
       "base",
       `UPDATE orders SET status = 'cancelled' WHERE id = 1; INSERT INTO orders (customer_id, total) VALUES (4, 2222); DELETE FROM customers WHERE id = 6;
-       UPDATE customers SET name = 'Seven' WHERE id = 7; SELECT setval('customers_id_seq', 5, false); UPDATE customers SET email = 'same@x.dev' WHERE id = 2`,
+       UPDATE customers SET name = 'Seven' WHERE id = 7; SELECT setval('customers_id_seq', 5, false); UPDATE customers SET email = 'same@x.dev' WHERE id = 2`
     );
     const state = (): Promise<unknown[]> =>
-      Promise.all(
-        ["SELECT * FROM orders ORDER BY id", "SELECT * FROM customers ORDER BY id"].map((sql) =>
-          db.run("base", sql),
-        ),
-      );
+      Promise.all(["SELECT * FROM orders ORDER BY id", "SELECT * FROM customers ORDER BY id"].map((sql) => db.run("base", sql)));
     const before = await state();
     const result = await db.merge("branch");
-    const value = (
-      column: string,
-      start: string | null,
-      source: string | null,
-      target: string | null,
-    ): object => ({
+    const value = (column: string, start: string | null, source: string | null, target: string | null): object => ({
       column,
       source,
       start,
@@ -964,27 +724,16 @@ suite("a merge on a real Postgres", () => {
 
     // Base's side: what doesn't clash comes over all the same.
     const kept = await db.merge("branch", { take: take("target") });
-    expect(kept).toMatchObject({
-      merged: true,
-      tables: [{ deleted: 8, inserted: 0, table: "orders", updated: 1 }],
-    });
-    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([
-      { status: "cancelled", total: 11 },
-    ]);
+    expect(kept).toMatchObject({ merged: true, tables: [{ deleted: 8, inserted: 0, table: "orders", updated: 1 }] });
+    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "cancelled", total: 11 }]);
     // Settled is settled: the next merge doesn't ask again.
     expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
   });
 
   it("shows in which columns two new rows with the same key differ", async () => {
     const db = await shop("CREATE TABLE settings (name text PRIMARY KEY, value text, note text);");
-    await db.run(
-      "branch",
-      "INSERT INTO settings VALUES ('color', 'red', 'new'), ('size', 'big', NULL)",
-    );
-    await db.run(
-      "base",
-      "INSERT INTO settings VALUES ('color', 'blue', 'new'), ('size', 'big', NULL)",
-    );
+    await db.run("branch", "INSERT INTO settings VALUES ('color', 'red', 'new'), ('size', 'big', NULL)");
+    await db.run("base", "INSERT INTO settings VALUES ('color', 'blue', 'new'), ('size', 'big', NULL)");
     const { conflicts } = await db.plan("branch");
     expect(conflicts).toEqual([
       expect.objectContaining({
@@ -1000,12 +749,12 @@ suite("a merge on a real Postgres", () => {
     const db = await shop();
     await db.run(
       "branch",
-      `UPDATE orders SET status = 'shipped' WHERE id = 1; UPDATE customers SET plan = 'pro' WHERE id = 6; DELETE FROM customers WHERE id = 7; DELETE FROM customers WHERE id = 4`,
+      `UPDATE orders SET status = 'shipped' WHERE id = 1; UPDATE customers SET plan = 'pro' WHERE id = 6; DELETE FROM customers WHERE id = 7; DELETE FROM customers WHERE id = 4`
     );
     await db.run(
       "base",
       `UPDATE orders SET status = 'cancelled', total = 7 WHERE id = 1; DELETE FROM customers WHERE id = 6; UPDATE customers SET name = 'Seven' WHERE id = 7;
-       INSERT INTO orders (customer_id, total) VALUES (4, 2222)`,
+       INSERT INTO orders (customer_id, total) VALUES (4, 2222)`
     );
     const result = await db.merge("branch", { take: take("source") });
     expect(result.merged).toBe(true);
@@ -1015,12 +764,8 @@ suite("a merge on a real Postgres", () => {
       "both-changed source",
       "still-used target",
     ]);
-    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([
-      { status: "shipped", total: 7 },
-    ]);
-    expect(
-      await db.run("base", "SELECT id, plan FROM customers WHERE id IN (4, 6, 7) ORDER BY id"),
-    ).toEqual([
+    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "shipped", total: 7 }]);
+    expect(await db.run("base", "SELECT id, plan FROM customers WHERE id IN (4, 6, 7) ORDER BY id")).toEqual([
       { id: 4, plan: "free" },
       { id: 6, plan: "pro" },
     ]);
@@ -1032,30 +777,17 @@ suite("a merge on a real Postgres", () => {
       INSERT INTO clicks SELECT 1, 'tap' FROM generate_series(1, 3); INSERT INTO clicks VALUES (2, NULL);`);
     await db.run(
       "branch",
-      "INSERT INTO clicks VALUES (1, 'tap'), (2, NULL), (3, 'new'), (40, 'late'); INSERT INTO no_columns DEFAULT VALUES",
+      "INSERT INTO clicks VALUES (1, 'tap'), (2, NULL), (3, 'new'), (40, 'late'); INSERT INTO no_columns DEFAULT VALUES"
     );
-    await db.run(
-      "base",
-      "DELETE FROM clicks WHERE ctid = (SELECT min(ctid) FROM clicks); DELETE FROM orders WHERE id = 40",
-    );
+    await db.run("base", "DELETE FROM clicks WHERE ctid = (SELECT min(ctid) FROM clicks); DELETE FROM orders WHERE id = 40");
     expect((await db.plan("branch")).conflicts).toMatchObject([
       { kind: "both-changed", oneSided: true, table: "clicks", taken: null },
-      {
-        because: { columns: ["order_id"], table: "clicks" },
-        kind: "missing-parent",
-        oneSided: true,
-        values: [],
-      },
+      { because: { columns: ["order_id"], table: "clicks" }, kind: "missing-parent", oneSided: true, values: [] },
     ]);
     const { conflicts, tables } = await db.merge("branch", { take: take("source") });
     expect(conflicts.map(({ taken }) => taken)).toEqual(["target", "target"]);
     expect(tables).toEqual([{ deleted: 0, inserted: 2, table: "clicks", updated: 0 }]);
-    expect(
-      await db.run(
-        "base",
-        "SELECT order_id, what, count(*)::int FROM clicks GROUP BY 1, 2 ORDER BY 1",
-      ),
-    ).toEqual([
+    expect(await db.run("base", "SELECT order_id, what, count(*)::int FROM clicks GROUP BY 1, 2 ORDER BY 1")).toEqual([
       { count: 2, order_id: 1, what: "tap" },
       { count: 2, order_id: 2, what: null },
       { count: 1, order_id: 3, what: "new" },
@@ -1064,19 +796,10 @@ suite("a merge on a real Postgres", () => {
 
   it("merges columns with the names of its own ones", async () => {
     const columns = "content int, target int, wanted int, rows int, number int, bucket int";
-    const db = await shop(
-      `CREATE TABLE odd (${columns}); INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (2, 2, 2, 2, 2, 2);`,
-    );
-    await db.run(
-      "branch",
-      "INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (3, 3, 3, 3, 3, 3); DELETE FROM odd WHERE wanted = 2",
-    );
-    expect((await db.merge("branch")).tables).toEqual([
-      { deleted: 1, inserted: 2, table: "odd", updated: 0 },
-    ]);
-    expect(
-      await db.run("base", "SELECT string_agg(wanted::text, ' ' ORDER BY wanted) AS all FROM odd"),
-    ).toEqual([{ all: "1 1 3" }]);
+    const db = await shop(`CREATE TABLE odd (${columns}); INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (2, 2, 2, 2, 2, 2);`);
+    await db.run("branch", "INSERT INTO odd VALUES (1, 1, 1, 1, 1, 1), (3, 3, 3, 3, 3, 3); DELETE FROM odd WHERE wanted = 2");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 1, inserted: 2, table: "odd", updated: 0 }]);
+    expect(await db.run("base", "SELECT string_agg(wanted::text, ' ' ORDER BY wanted) AS all FROM odd")).toEqual([{ all: "1 1 3" }]);
   });
 
   it("keeps what the branch changed in a row when that could not go in, also at the next merge the other way", async () => {
@@ -1104,16 +827,8 @@ suite("a merge on a real Postgres", () => {
     expect(await db.run("branch", first)).toEqual([{ email: "same@x.dev", plan: "pro" }]);
     // Once one of the two is changed, both come over without a question.
     await db.run("branch", "UPDATE customers SET email = 'other@x.dev' WHERE id = 1");
-    expect(await db.merge("branch")).toMatchObject({
-      conflicts: [],
-      stayed: [],
-      tables: [{ table: "customers", updated: 1 }],
-    });
-    expect(await db.merge("base")).toMatchObject({
-      conflicts: [],
-      stayed: [],
-      tables: [{ inserted: 1, table: "customers" }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [{ table: "customers", updated: 1 }] });
+    expect(await db.merge("base")).toMatchObject({ conflicts: [], stayed: [], tables: [{ inserted: 1, table: "customers" }] });
     const customers = "SELECT id, email, plan FROM customers ORDER BY id";
     expect(await db.run("branch", customers)).toEqual(await db.run("base", customers));
   });
@@ -1122,24 +837,15 @@ suite("a merge on a real Postgres", () => {
     const db = await shop();
     await db.run("base", "UPDATE products SET name = 'First' WHERE name = 'P1'");
     await db.merge("base");
-    await db.run(
-      "base",
-      "ALTER TABLE products DROP price; ALTER TABLE products ADD price numeric DEFAULT 5",
-    );
+    await db.run("base", "ALTER TABLE products DROP price; ALTER TABLE products ADD price numeric DEFAULT 5");
     await db.merge("base");
-    expect(await db.run("branch", "SELECT DISTINCT price::int FROM products")).toEqual([
-      { price: 5 },
-    ]);
+    expect(await db.run("branch", "SELECT DISTINCT price::int FROM products")).toEqual([{ price: 5 }]);
   });
 
   it("finds what changed when two schemas swapped names, which no table tells", async () => {
-    const db =
-      await shop(`CREATE SCHEMA live; CREATE SCHEMA stage; CREATE TABLE live.pages (id int PRIMARY KEY, what text);
+    const db = await shop(`CREATE SCHEMA live; CREATE SCHEMA stage; CREATE TABLE live.pages (id int PRIMARY KEY, what text);
       CREATE TABLE stage.pages (id int PRIMARY KEY, what text); INSERT INTO live.pages VALUES (1, 'old'); INSERT INTO stage.pages VALUES (1, 'new');`);
-    await db.run(
-      "branch",
-      "ALTER SCHEMA live RENAME TO was; ALTER SCHEMA stage RENAME TO live; ALTER SCHEMA was RENAME TO stage",
-    );
+    await db.run("branch", "ALTER SCHEMA live RENAME TO was; ALTER SCHEMA stage RENAME TO live; ALTER SCHEMA was RENAME TO stage");
     expect((await db.merge("branch")).tables).toEqual([
       { deleted: 0, inserted: 0, table: "live.pages", updated: 1 },
       { deleted: 0, inserted: 0, table: "stage.pages", updated: 1 },
@@ -1150,88 +856,51 @@ suite("a merge on a real Postgres", () => {
   it("stops when a conflict appears that was not shown", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET status = 'shipped' WHERE id = 1");
-    const meanwhile = (): Promise<unknown> =>
-      db.run("base", "UPDATE orders SET status = 'cancelled' WHERE id = 1");
+    const meanwhile = (): Promise<unknown> => db.run("base", "UPDATE orders SET status = 'cancelled' WHERE id = 1");
     const result = await db.merge("branch", { meanwhile, take: take("source") });
-    expect(result).toMatchObject({
-      conflicts: [{ kind: "both-changed", taken: "source" }],
-      merged: false,
-    });
-    expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([
-      { status: "cancelled" },
-    ]);
+    expect(result).toMatchObject({ conflicts: [{ kind: "both-changed", taken: "source" }], merged: false });
+    expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([{ status: "cancelled" }]);
   });
 
   it("stops when another conflict appears than the one that was shown", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET status = 'shipped' WHERE id < 3");
     await db.run("base", "UPDATE orders SET status = 'cancelled' WHERE id = 1");
-    const meanwhile = (): Promise<unknown> =>
-      db.run("base", "UPDATE orders SET status = 'cancelled' WHERE id = 2");
+    const meanwhile = (): Promise<unknown> => db.run("base", "UPDATE orders SET status = 'cancelled' WHERE id = 2");
     const result = await db.merge("branch", { meanwhile, take: take("source") });
     expect(result).toMatchObject({ conflicts: [{ key: ["1"] }, { key: ["2"] }], merged: false });
-    expect(await db.run("base", "SELECT status FROM orders WHERE id < 3")).toEqual([
-      { status: "cancelled" },
-      { status: "cancelled" },
-    ]);
+    expect(await db.run("base", "SELECT status FROM orders WHERE id < 3")).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
   });
 
-  it.each(["branch", "base"] as const)(
-    "keeps the number of a new row of the %s when a conflict stops the merge",
-    async (from) => {
-      const db = await shop();
-      await db.run(
-        from,
-        "INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New'); UPDATE customers SET name = 'a' WHERE id = 1",
-      );
-      const into = from === "base" ? "branch" : "base";
-      await db.run(into, "UPDATE customers SET name = 'b' WHERE id = 1");
-      expect(await db.merge(from)).toMatchObject({ conflicts: [{ key: ["1"] }], merged: false });
-      // Its counter is past 11 now, and still that is the same row.
-      expect(await db.run(into, "SELECT last_value::int AS last FROM customers_id_seq")).toEqual([
-        { last: 11 },
-      ]);
-      expect(await db.merge(from, { take: take("source") })).toMatchObject({
-        merged: true,
-        stayed: [],
-        tables: [{ inserted: 1, updated: 1 }],
-      });
-      expect(
-        await db.run(into, "SELECT name FROM customers WHERE id IN (1, 11) ORDER BY id"),
-      ).toEqual([{ name: "a" }, { name: "New" }]);
-    },
-  );
+  it.each(["branch", "base"] as const)("keeps the number of a new row of the %s when a conflict stops the merge", async (from) => {
+    const db = await shop();
+    await db.run(from, "INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New'); UPDATE customers SET name = 'a' WHERE id = 1");
+    const into = from === "base" ? "branch" : "base";
+    await db.run(into, "UPDATE customers SET name = 'b' WHERE id = 1");
+    expect(await db.merge(from)).toMatchObject({ conflicts: [{ key: ["1"] }], merged: false });
+    // Its counter is past 11 now, and still that is the same row.
+    expect(await db.run(into, "SELECT last_value::int AS last FROM customers_id_seq")).toEqual([{ last: 11 }]);
+    expect(await db.merge(from, { take: take("source") })).toMatchObject({
+      merged: true,
+      stayed: [],
+      tables: [{ inserted: 1, updated: 1 }],
+    });
+    expect(await db.run(into, "SELECT name FROM customers WHERE id IN (1, 11) ORDER BY id")).toEqual([{ name: "a" }, { name: "New" }]);
+  });
 
   it("knows a row again that the branch deleted and base kept, when that comes back to the branch", async () => {
     const db = await shop();
     await db.run("branch", "DELETE FROM orders WHERE id = 5");
     await db.run("base", "UPDATE orders SET status = 'kept' WHERE id = 5");
-    expect(await db.merge("branch", { take: take("target") })).toMatchObject({
-      conflicts: [{ kind: "deleted-changed" }],
-      merged: true,
-    });
-    expect(await db.merge("base")).toMatchObject({
-      conflicts: [],
-      stayed: [],
-      tables: [{ inserted: 1, table: "orders" }],
-    });
-    expect(await db.run("branch", "SELECT status FROM orders WHERE id = 5")).toEqual([
-      { status: "kept" },
-    ]);
+    expect(await db.merge("branch", { take: take("target") })).toMatchObject({ conflicts: [{ kind: "deleted-changed" }], merged: true });
+    expect(await db.merge("base")).toMatchObject({ conflicts: [], stayed: [], tables: [{ inserted: 1, table: "orders" }] });
+    expect(await db.run("branch", "SELECT status FROM orders WHERE id = 5")).toEqual([{ status: "kept" }]);
   });
 
   it("names the values of its own rows when rules are broken in two tables", async () => {
-    const db = await shop(
-      "CREATE TABLE coupons (id serial PRIMARY KEY, code text UNIQUE NOT NULL);",
-    );
-    await db.run(
-      "branch",
-      "INSERT INTO customers (email) VALUES ('same@x.dev'); INSERT INTO coupons (code) VALUES ('SAVE')",
-    );
-    await db.run(
-      "base",
-      "UPDATE customers SET email = 'same@x.dev' WHERE id = 2; INSERT INTO coupons (id, code) VALUES (100, 'SAVE')",
-    );
+    const db = await shop("CREATE TABLE coupons (id serial PRIMARY KEY, code text UNIQUE NOT NULL);");
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('same@x.dev'); INSERT INTO coupons (code) VALUES ('SAVE')");
+    await db.run("base", "UPDATE customers SET email = 'same@x.dev' WHERE id = 2; INSERT INTO coupons (id, code) VALUES (100, 'SAVE')");
     expect((await db.plan("branch")).conflicts).toMatchObject([
       { key: ["11"], table: "customers", values: [{ column: "email", source: "same@x.dev" }] },
       { key: ["1"], table: "coupons", values: [{ column: "code", source: "SAVE" }] },
@@ -1239,85 +908,53 @@ suite("a merge on a real Postgres", () => {
   });
 
   it("does not take the column of a row that points at another one for that one's own", async () => {
-    const db = await shop(
-      "CREATE TABLE profiles (email text PRIMARY KEY REFERENCES customers (email));",
-    );
+    const db = await shop("CREATE TABLE profiles (email text PRIMARY KEY REFERENCES customers (email));");
     await db.run("branch", "DELETE FROM customers WHERE id = 4");
     await db.run("base", "INSERT INTO profiles VALUES ('c4@x.dev')");
     expect((await db.plan("branch")).conflicts).toMatchObject([
-      {
-        because: { columns: ["email"], table: "profiles" },
-        key: ["4"],
-        kind: "still-used",
-        values: [],
-      },
+      { because: { columns: ["email"], table: "profiles" }, key: ["4"], kind: "still-used", values: [] },
     ]);
   });
 
   it("leaves out what needs a row that is left out, and says each conflict once", async () => {
-    const db = await shop(
-      "CREATE TABLE coupons (id serial PRIMARY KEY, code text UNIQUE NOT NULL);",
-    );
+    const db = await shop("CREATE TABLE coupons (id serial PRIMARY KEY, code text UNIQUE NOT NULL);");
     await db.run(
       "branch",
       `INSERT INTO customers (email) VALUES ('same@x.dev'); INSERT INTO orders (customer_id, total) VALUES (11, 500);
-       INSERT INTO coupons (code) VALUES ('SAVE')`,
+       INSERT INTO coupons (code) VALUES ('SAVE')`
     );
-    await db.run(
-      "base",
-      "UPDATE customers SET email = 'same@x.dev' WHERE id = 2; INSERT INTO coupons (id, code) VALUES (100, 'SAVE')",
-    );
-    const { conflicts, tables } = await db.plan("branch", {
-      take: ({ table }) => (table === "coupons" ? null : "target"),
-    });
-    expect(
-      conflicts.map(({ key, kind, table, taken }) => `${table} ${key} ${kind} ${taken}`),
-    ).toEqual([
+    await db.run("base", "UPDATE customers SET email = 'same@x.dev' WHERE id = 2; INSERT INTO coupons (id, code) VALUES (100, 'SAVE')");
+    const { conflicts, tables } = await db.plan("branch", { take: ({ table }) => (table === "coupons" ? null : "target") });
+    expect(conflicts.map(({ key, kind, table, taken }) => `${table} ${key} ${kind} ${taken}`)).toEqual([
       "customers 11 duplicate target",
       "coupons 1 duplicate null",
       "orders 41 missing-parent target",
     ]);
     // It says what would be written: the coupon, until somebody chooses.
     expect(tables).toEqual([{ deleted: 0, inserted: 1, table: "coupons", updated: 0 }]);
-    expect(await db.merge("branch", { take: take("target") })).toMatchObject({
-      merged: true,
-      tables: [],
-    });
-    expect(await db.run("base", "SELECT FROM orders WHERE id > 40 OR customer_id > 10")).toEqual(
-      [],
-    );
+    expect(await db.merge("branch", { take: take("target") })).toMatchObject({ merged: true, tables: [] });
+    expect(await db.run("base", "SELECT FROM orders WHERE id > 40 OR customer_id > 10")).toEqual([]);
   });
 
   it("does not add up two changes that came to the same", async () => {
     const db = await shop();
-    await Promise.all(
-      ["base", "branch"].map((which) =>
-        db.run(which as MergeSide, "UPDATE orders SET total = total + 1 WHERE id = 1"),
-      ),
-    );
+    await Promise.all(["base", "branch"].map((which) => db.run(which as MergeSide, "UPDATE orders SET total = total + 1 WHERE id = 1")));
     expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
-    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([
-      { total: 11 },
-    ]);
+    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 11 }]);
   });
 
   it("takes the later of two updated_at", async () => {
     const db = await shop();
     await db.run(
       "branch",
-      "UPDATE customers SET plan = 'pro', updated_at = '2030-01-02' WHERE id = 1; UPDATE customers SET plan = 'pro', updated_at = '2030-01-02' WHERE id = 2",
+      "UPDATE customers SET plan = 'pro', updated_at = '2030-01-02' WHERE id = 1; UPDATE customers SET plan = 'pro', updated_at = '2030-01-02' WHERE id = 2"
     );
     await db.run(
       "base",
-      "UPDATE customers SET name = 'One', updated_at = '2030-01-01' WHERE id = 1; UPDATE customers SET name = 'Two', updated_at = '2030-01-03' WHERE id = 2",
+      "UPDATE customers SET name = 'One', updated_at = '2030-01-01' WHERE id = 1; UPDATE customers SET name = 'Two', updated_at = '2030-01-03' WHERE id = 2"
     );
     expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true });
-    expect(
-      await db.run(
-        "base",
-        "SELECT name, plan, updated_at::date::text AS at FROM customers WHERE id < 3 ORDER BY id",
-      ),
-    ).toEqual([
+    expect(await db.run("base", "SELECT name, plan, updated_at::date::text AS at FROM customers WHERE id < 3 ORDER BY id")).toEqual([
       { at: "2030-01-02", name: "One", plan: "pro" },
       { at: "2030-01-03", name: "Two", plan: "pro" },
     ]);
@@ -1329,49 +966,36 @@ suite("a merge on a real Postgres", () => {
     await db.merge("branch");
     await db.run(
       "base",
-      "UPDATE orders SET status = 'refunded' WHERE id = 1; INSERT INTO products (name, price) VALUES ('Only in base', 1)",
+      "UPDATE orders SET status = 'refunded' WHERE id = 1; INSERT INTO products (name, price) VALUES ('Only in base', 1)"
     );
-    await db.run(
-      "branch",
-      "UPDATE orders SET total = 5 WHERE id = 1; INSERT INTO products (name, price) VALUES ('Later', 1)",
-    );
+    await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 1; INSERT INTO products (name, price) VALUES ('Later', 1)");
     expect((await db.merge("branch")).tables).toEqual([
       { deleted: 0, inserted: 0, table: "orders", updated: 1 },
       { deleted: 0, inserted: 1, table: "products", updated: 0 },
     ]);
-    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([
-      { status: "refunded", total: 5 },
-    ]);
+    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "refunded", total: 5 }]);
     expect((await db.merge("base")).tables).toEqual([
       { deleted: 0, inserted: 0, table: "orders", updated: 1 },
       { deleted: 0, inserted: 1, table: "products", updated: 0 },
     ]);
-    expect(await db.run("branch", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([
-      { status: "refunded", total: 5 },
-    ]);
+    expect(await db.run("branch", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "refunded", total: 5 }]);
     expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [] });
   });
 
-  it.each(["branch", "base"] as const)(
-    "looks at no row of the %s that is as old as the last merge",
-    async (from) => {
-      const db = await shop();
-      await db.run(from, "UPDATE orders SET status = 'paid' WHERE id = 1");
-      await db.merge(from);
-      expect(await db.start()).toMatchObject({
-        basePoint: expect.stringMatching(/^\d+\/\d+\/\d+/),
-        branchPoint: expect.stringMatching(/^\d+\/\d+$/),
-      });
-      // Nothing else tells that it did not: with this, every row differs from what the branch began with.
-      await db.run(
-        "start",
-        "UPDATE products SET price = price + 1; UPDATE orders SET total = total + 1",
-      );
-      expect(await db.plan(from)).toMatchObject({ conflicts: [], tables: [] });
-      await db.forgetPoints();
-      expect((await db.plan(from)).tables).toEqual([]);
-    },
-  );
+  it.each(["branch", "base"] as const)("looks at no row of the %s that is as old as the last merge", async (from) => {
+    const db = await shop();
+    await db.run(from, "UPDATE orders SET status = 'paid' WHERE id = 1");
+    await db.merge(from);
+    expect(await db.start()).toMatchObject({
+      basePoint: expect.stringMatching(/^\d+\/\d+\/\d+/),
+      branchPoint: expect.stringMatching(/^\d+\/\d+$/),
+    });
+    // Nothing else tells that it did not: with this, every row differs from what the branch began with.
+    await db.run("start", "UPDATE products SET price = price + 1; UPDATE orders SET total = total + 1");
+    expect(await db.plan(from)).toMatchObject({ conflicts: [], tables: [] });
+    await db.forgetPoints();
+    expect((await db.plan(from)).tables).toEqual([]);
+  });
 
   it("notes on a database what was merged into it, and that it still is what it was", async () => {
     const db = await shop();
@@ -1380,25 +1004,19 @@ suite("a merge on a real Postgres", () => {
     expect(await db.meta("base")).toMatchObject({ kind: "base", mergedFrom: db.names.branch });
     await db.run("base", "UPDATE orders SET status = 'refunded' WHERE id = 1");
     await db.merge("base");
-    expect(await db.meta("branch")).toMatchObject({
-      kind: "branch",
-      mergedFrom: db.names.base,
-      start: "s",
-    });
+    expect(await db.meta("branch")).toMatchObject({ kind: "branch", mergedFrom: db.names.base, start: "s" });
   });
 
   it("undoes the last merge, and can do it again", async () => {
     const db = await shop();
     await db.run(
       "branch",
-      "DELETE FROM customers WHERE id = 4; UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO products (name, price) VALUES ('X', 1)",
+      "DELETE FROM customers WHERE id = 4; UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO products (name, price) VALUES ('X', 1)"
     );
     await db.run("base", "UPDATE orders SET status = 'kept' WHERE id = 2");
     const contents = (which: Which): Promise<unknown[]> =>
       Promise.all(
-        ["customers", "orders", "products"].map((table) =>
-          db.run(which, `SELECT * FROM ${table} t WHERE t::text !~ 'later' ORDER BY id`),
-        ),
+        ["customers", "orders", "products"].map((table) => db.run(which, `SELECT * FROM ${table} t WHERE t::text !~ 'later' ORDER BY id`))
       );
     const before = await Promise.all([contents("base"), contents("start")]);
     const { tables } = await db.merge("branch");
@@ -1420,10 +1038,7 @@ suite("a merge on a real Postgres", () => {
 
   it("can still undo a merge after one that found nothing new", async () => {
     const db = await shop();
-    await db.run(
-      "branch",
-      "INSERT INTO orders (customer_id, total) VALUES (1, 500); UPDATE customers SET plan = 'pro' WHERE id = 1",
-    );
+    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); UPDATE customers SET plan = 'pro' WHERE id = 1");
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
     const { stayed, tables } = await db.merge("branch");
     expect(stayed).toHaveLength(1);
@@ -1436,29 +1051,19 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 1");
     await db.merge("branch");
     const { mergedAt } = await db.meta("base");
-    await Promise.all(
-      (["base", "branch"] as const).map((which) =>
-        db.run(which, "UPDATE orders SET total = 0 WHERE id = 1"),
-      ),
-    );
+    await Promise.all((["base", "branch"] as const).map((which) => db.run(which, "UPDATE orders SET total = 0 WHERE id = 1")));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
     // Nothing was written to base, so that is still the last one into it.
     expect(await db.meta("base")).toMatchObject({ mergedAt });
     await expect(db.undo("base")).rejects.toThrow("can't be undone any more");
     // From here on it is a change of the branch alone.
     await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 1");
-    expect(await db.merge("branch")).toMatchObject({
-      conflicts: [],
-      tables: [{ table: "orders", updated: 1 }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ table: "orders", updated: 1 }] });
   });
 
   it("undoes a merge that only settled a conflict", async () => {
     const db = await shop();
-    await db.run(
-      "branch",
-      "UPDATE customers SET name = 'Branch' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 1",
-    );
+    await db.run("branch", "UPDATE customers SET name = 'Branch' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 1");
     expect((await db.merge("branch")).merged).toBe(true);
     await db.run("base", "UPDATE customers SET name = 'Base' WHERE id = 1");
     await db.run("branch", "UPDATE customers SET name = 'Branch again' WHERE id = 1");
@@ -1467,17 +1072,10 @@ suite("a merge on a real Postgres", () => {
       merged: true,
       tables: [],
     });
-    expect(await db.plan("base")).toMatchObject({
-      conflicts: [],
-      tables: [{ table: "customers", updated: 1 }],
-    });
+    expect(await db.plan("base")).toMatchObject({ conflicts: [], tables: [{ table: "customers", updated: 1 }] });
     expect(await db.undo("base")).toEqual([]);
-    expect(await db.plan("base")).toMatchObject({
-      conflicts: [{ kind: "both-changed", taken: null }],
-    });
-    expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([
-      { status: "paid" },
-    ]);
+    expect(await db.plan("base")).toMatchObject({ conflicts: [{ kind: "both-changed", taken: null }] });
+    expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([{ status: "paid" }]);
   });
 
   it("undoes a merge in every copy that has it, and forgets from when on the others that began with one can differ", async () => {
@@ -1488,9 +1086,7 @@ suite("a merge on a real Postgres", () => {
     const { base, branch, start } = db.names;
     const mergedAt = String((await db.meta("base")).mergedAt);
     // What a fork and a checkpoint leave: they began with what the branch began with, the fork in a copy of its own.
-    const [copy, fork, checkpoint] = ["copy", "fork", "checkpoint"].map(
-      (name) => `${start}_${name}`,
-    );
+    const [copy, fork, checkpoint] = ["copy", "fork", "checkpoint"].map((name) => `${start}_${name}`);
     const { startPoint } = await db.meta("branch");
     const comments = {
       [checkpoint]: { checkpointOf: branch, start: "s", startPoint },
@@ -1504,8 +1100,7 @@ suite("a merge on a real Postgres", () => {
       await client.end();
       return rows;
     };
-    const has = (database: string, merge = { mergedAt, target: base }): Promise<boolean> =>
-      hasMerge(server.url, database, merge);
+    const has = (database: string, merge = { mergedAt, target: base }): Promise<boolean> => hasMerge(server.url, database, merge);
     try {
       for (const [name, meta] of Object.entries(comments)) {
         await admin(`CREATE DATABASE ${name} TEMPLATE ${name === copy ? start : branch}`);
@@ -1518,33 +1113,25 @@ suite("a merge on a real Postgres", () => {
       // The copy of another branch doesn't say what this one began with.
       const others = [{ dbName: copy, usedBy: [fork] }];
       for (const starts of [[], others]) {
-        await expect(undoMerge({ ...request, starts })).rejects.toThrow(
-          `the last merge into ${base} can't be undone any more`,
-        );
+        await expect(undoMerge({ ...request, starts })).rejects.toThrow(`the last merge into ${base} can't be undone any more`);
       }
       expect([await total(base), await total(copy)]).toEqual([[{ total: 0 }], [{ total: 0 }]]);
 
-      const undone = await undoMerge({
-        ...request,
-        starts: [...others, { dbName: start, usedBy: [branch, checkpoint] }],
-      });
+      const undone = await undoMerge({ ...request, starts: [...others, { dbName: start, usedBy: [branch, checkpoint] }] });
       expect(undone).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
       for (const database of [base, start, copy]) {
         expect(await total(database)).toEqual([{ total: 10 }]);
       }
       expect([await has(start), await has(copy)]).toEqual([false, false]);
       const said = await admin(
-        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname IN ('${checkpoint}', '${fork}') ORDER BY datname`,
+        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname IN ('${checkpoint}', '${fork}') ORDER BY datname`
       );
       expect(said.map(({ comment }) => parseDbMeta(String(comment)))).toEqual([
         { checkpointOf: branch, kind: "checkpoint", start: "s" },
         { kind: "branch", start: "copy" },
       ]);
       // Without the hash of the schema, which only says something about the snapshot.
-      expect(await db.start()).toEqual({
-        ...before,
-        basePoint: before.basePoint?.replace("/schema", ""),
-      });
+      expect(await db.start()).toEqual({ ...before, basePoint: before.basePoint?.replace("/schema", "") });
     } finally {
       for (const name of Object.keys(comments)) {
         await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
@@ -1554,21 +1141,13 @@ suite("a merge on a real Postgres", () => {
 
   it("does not undo a merge when that would lose what was written since", async () => {
     const db = await shop();
-    await db.run(
-      "branch",
-      "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')",
-    );
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')");
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 123 WHERE id = 2");
+    await expect(db.undo("base")).rejects.toThrow("these rows were written after the merge, so undoing it would lose that: orders 2");
+    await db.run("base", "UPDATE orders SET total = 0 WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (11, 1)");
     await expect(db.undo("base")).rejects.toThrow(
-      "these rows were written after the merge, so undoing it would lose that: orders 2",
-    );
-    await db.run(
-      "base",
-      "UPDATE orders SET total = 0 WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (11, 1)",
-    );
-    await expect(db.undo("base")).rejects.toThrow(
-      "rows that were added after the merge need these ones, so it can't be undone: customers 11 (orders.customer_id)",
+      "rows that were added after the merge need these ones, so it can't be undone: customers 11 (orders.customer_id)"
     );
     expect(await db.run("base", "SELECT total::int FROM orders WHERE id < 4 ORDER BY id")).toEqual([
       { total: 0 },
@@ -1582,9 +1161,7 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "UPDATE orders SET total = 0");
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 1");
-    await expect(db.undo("base")).rejects.toThrow(
-      /orders 1, orders 10, .*orders 17, orders 18, and 30 more$/,
-    );
+    await expect(db.undo("base")).rejects.toThrow(/orders 1, orders 10, .*orders 17, orders 18, and 30 more$/);
     await db.run("base", "UPDATE orders SET total = 0 WHERE id > 10");
     await expect(db.undo("base")).rejects.toThrow(/orders 1, orders 10, .*orders 8, orders 9$/);
   });
@@ -1594,23 +1171,13 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
     const meta = await db.meta("base");
-    const other = JSON.stringify({
-      ...meta,
-      mergedAt: new Date().toISOString(),
-      mergedFrom: "another",
-    });
+    const other = JSON.stringify({ ...meta, mergedAt: new Date().toISOString(), mergedFrom: "another" });
     await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${other}'`);
-    await expect(db.undo("base", String(meta.mergedAt))).rejects.toThrow(
-      `another merge went into ${db.names.base} meanwhile`,
-    );
+    await expect(db.undo("base", String(meta.mergedAt))).rejects.toThrow(`another merge went into ${db.names.base} meanwhile`);
     // Not the one of this branch either, when it is the other one that is asked about.
-    await expect(db.undo("base")).rejects.toThrow(
-      `the last merge into ${db.names.base} can't be undone any more`,
-    );
+    await expect(db.undo("base")).rejects.toThrow(`the last merge into ${db.names.base} can't be undone any more`);
     expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
-    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([
-      { total: 0 },
-    ]);
+    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
   });
 
   describe("when base was replaced since the branch was merged into it", () => {
@@ -1628,7 +1195,7 @@ suite("a merge on a real Postgres", () => {
       await db.run(
         "branch",
         `INSERT INTO customers (email, name) VALUES ('mine@x.dev', 'Mine'); UPDATE customers SET name = 'My edit' WHERE id = 2;
-          DELETE FROM orders WHERE id = 7; INSERT INTO lines VALUES ('mine')`,
+          DELETE FROM orders WHERE id = 7; INSERT INTO lines VALUES ('mine')`
       );
       await db.merge("branch");
       await db.replaceBase();
@@ -1638,26 +1205,13 @@ suite("a merge on a real Postgres", () => {
     it("does not take the work of the branch away again without asking", async () => {
       const db = await replaced();
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
-      await db.run(
-        "base",
-        "UPDATE customers SET name = 'Renamed' WHERE id = 3; INSERT INTO products (name) VALUES ('New in base')",
-      );
+      await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 3; INSERT INTO products (name) VALUES ('New in base')");
       const before = await mine(db);
       const { conflicts, merged, warnings } = await db.merge("base");
       expect({ merged, warnings }).toEqual({ merged: false, warnings: [asked(db)] });
       expect(conflicts).toMatchObject([
-        {
-          key: ["2"],
-          kind: "replaced-changed",
-          values: [{ column: "name", source: "Customer 2", start: "My edit", target: "My edit" }],
-        },
-        {
-          key: ["3"],
-          kind: "both-changed",
-          values: [
-            { column: "name", source: "Renamed", start: "Customer 3", target: "Customer 3" },
-          ],
-        },
+        { key: ["2"], kind: "replaced-changed", values: [{ column: "name", source: "Customer 2", start: "My edit", target: "My edit" }] },
+        { key: ["3"], kind: "both-changed", values: [{ column: "name", source: "Renamed", start: "Customer 3", target: "Customer 3" }] },
         { key: ["11"], kind: "replaced-deleted", values: [] },
         { key: ["(mine)"], kind: "replaced-deleted", oneSided: true },
       ]);
@@ -1680,15 +1234,8 @@ suite("a merge on a real Postgres", () => {
         ],
         warnings: [],
       });
-      await db.run(
-        "base",
-        "UPDATE customers SET plan = 'team' WHERE id = 2; DELETE FROM customers WHERE id = 11",
-      );
-      expect(await db.merge("base")).toMatchObject({
-        conflicts: [],
-        tables: [{ deleted: 1, updated: 1 }],
-        warnings: [],
-      });
+      await db.run("base", "UPDATE customers SET plan = 'team' WHERE id = 2; DELETE FROM customers WHERE id = 11");
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ deleted: 1, updated: 1 }], warnings: [] });
     });
 
     it("follows base when that is what one asks for", async () => {
@@ -1699,21 +1246,13 @@ suite("a merge on a real Postgres", () => {
         { id: 2, name: "Customer 2", plan: "pro" },
         { id: 3, name: "Customer 3", plan: "free" },
       ]);
-      expect(await db.run("branch", "SELECT line FROM lines ORDER BY line")).toEqual([
-        { line: "mine" },
-        { line: "one" },
-        { line: "two" },
-      ]);
+      expect(await db.run("branch", "SELECT line FROM lines ORDER BY line")).toEqual([{ line: "mine" }, { line: "one" }, { line: "two" }]);
     });
 
     it("keeps asking after another merge into base, and after an undo", async () => {
       const db = await replaced();
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
-      expect(await db.merge("branch")).toMatchObject({
-        conflicts: [],
-        tables: [{ updated: 1 }],
-        warnings: [missing(db)],
-      });
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }], warnings: [missing(db)] });
       expect((await db.plan("base")).conflicts).toHaveLength(3);
       await db.merge("base", { take: take("target") });
       await db.undo("branch");
@@ -1727,86 +1266,57 @@ suite("a merge on a real Postgres", () => {
       const db = await shop();
       await db.run(
         "branch",
-        "INSERT INTO customers (email) VALUES ('mine@x.dev'); UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 7 WHERE name = 'P7'",
+        "INSERT INTO customers (email) VALUES ('mine@x.dev'); UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 7 WHERE name = 'P7'"
       );
       await db.run("base", "INSERT INTO customers (email) VALUES ('other@x.dev')");
       // All that it changed in customers stays behind.
-      expect(await db.merge("branch")).toMatchObject({
-        stayed: [{ key: ["11"], table: "customers" }],
-        tables: [{ table: "orders" }],
-      });
+      expect(await db.merge("branch")).toMatchObject({ stayed: [{ key: ["11"], table: "customers" }], tables: [{ table: "orders" }] });
       await db.replaceBase();
-      await db.run(
-        "base",
-        "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE products SET price = 99 WHERE name = 'P1'",
-      );
+      await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE products SET price = 99 WHERE name = 'P1'");
       const { conflicts, tables, warnings } = await db.plan("base");
       expect(conflicts).toMatchObject([{ key: ["1"], kind: "replaced-changed", table: "orders" }]);
-      expect(tables.map(({ table, updated }) => `${table} ${updated}`)).toEqual([
-        "customers 1",
-        "products 1",
-      ]);
+      expect(tables.map(({ table, updated }) => `${table} ${updated}`)).toEqual(["customers 1", "products 1"]);
       expect(warnings).toEqual([asked(db)]);
-      expect(await db.plan("base", { skip: ["orders"] })).toMatchObject({
-        conflicts: [],
-        warnings: [],
-      });
+      expect(await db.plan("base", { skip: ["orders"] })).toMatchObject({ conflicts: [], warnings: [] });
     });
 
     it("does not ask when base never got anything from the branch, or has it all", async () => {
       const db = await shop(LOG);
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
       await db.replaceBase();
-      await db.run(
-        "base",
-        "UPDATE customers SET name = 'Renamed' WHERE id = 2; DELETE FROM orders WHERE id = 7",
-      );
-      expect(await db.merge("base")).toMatchObject({
-        conflicts: [],
-        tables: [{ updated: 1 }, { deleted: 1 }],
-        warnings: [],
-      });
+      await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 2; DELETE FROM orders WHERE id = 7");
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }, { deleted: 1 }], warnings: [] });
 
       await db.merge("branch");
       await db.replaceBase();
       await db.run(
         "base",
-        "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE customers SET plan = 'pro' WHERE id = 3; DELETE FROM orders WHERE id = 7",
+        "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE customers SET plan = 'pro' WHERE id = 3; DELETE FROM orders WHERE id = 7"
       );
       expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [], warnings: [] });
       await db.run("base", "UPDATE customers SET name = 'Renamed again' WHERE id = 2");
-      expect(await db.merge("base")).toMatchObject({
-        conflicts: [],
-        tables: [{ updated: 1 }],
-        warnings: [],
-      });
+      expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }], warnings: [] });
     });
 
     it("does not know a number again that the new base gave to another row", async () => {
       const db = await shop();
       await db.run(
         "branch",
-        "INSERT INTO customers (email, name) VALUES ('mine@x.dev', 'Mine'); UPDATE customers SET name = 'a' WHERE id = 1",
+        "INSERT INTO customers (email, name) VALUES ('mine@x.dev', 'Mine'); UPDATE customers SET name = 'a' WHERE id = 1"
       );
       await db.run("base", "UPDATE customers SET name = 'b' WHERE id = 1");
       // It is refused, but number 11 is set apart for it in base.
       expect(await db.merge("branch")).toMatchObject({ merged: false });
       await db.replaceBase();
       await db.run("base", "INSERT INTO customers (email, name) VALUES ('other@x.dev', 'Of base')");
-      expect(await db.merge("branch")).toMatchObject({
-        conflicts: [],
-        stayed: [{ key: ["11"], table: "customers" }],
-      });
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["11"], table: "customers" }] });
     });
 
     it("does not know the number of a row that the new base never had", async () => {
       const db = await replaced();
       await db.merge("base", { take: take("target") });
       await db.run("base", "INSERT INTO customers (email, name) VALUES ('other@x.dev', 'Of base')");
-      expect(await db.merge("branch")).toMatchObject({
-        conflicts: [],
-        stayed: [{ key: ["11"], table: "customers" }],
-      });
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["11"], table: "customers" }] });
     });
   });
 
@@ -1815,42 +1325,27 @@ suite("a merge on a real Postgres", () => {
       CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id int REFERENCES chats, body text);`);
     await db.run(
       "branch",
-      "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of the branch')",
+      "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of the branch')"
     );
-    await db.run(
-      "base",
-      "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of base')",
-    );
+    await db.run("base", "INSERT INTO chats (customer_id) VALUES (1), (2); INSERT INTO messages (chat_id, body) VALUES (1, 'of base')");
     for (let time = 0; time < 2; time++) {
       const { conflicts, stayed } = await db.merge("branch");
       expect(conflicts).toEqual([]);
-      expect(
-        stayed.map(({ key, reason, table }) => [
-          table,
-          key[0].slice(0, 36).length === 36 ? "a uuid" : key[0],
-          reason,
-        ]),
-      ).toEqual([
+      expect(stayed.map(({ key, reason, table }) => [table, key[0].slice(0, 36).length === 36 ? "a uuid" : key[0], reason])).toEqual([
         ["chats", "1", "its number is taken"],
         ["messages", "a uuid", "it points at chats"],
       ]);
-      expect(await db.run("base", "SELECT chat_id, body FROM messages")).toEqual([
-        { body: "of base", chat_id: 1 },
-      ]);
+      expect(await db.run("base", "SELECT chat_id, body FROM messages")).toEqual([{ body: "of base", chat_id: 1 }]);
     }
   });
 
   it("takes a counted column that is a foreign key for that, not for the number of the row", async () => {
-    const db =
-      await shop(`CREATE TABLE tags (id serial PRIMARY KEY, name text); INSERT INTO tags (name) VALUES ('a'), ('b'), ('c');
+    const db = await shop(`CREATE TABLE tags (id serial PRIMARY KEY, name text); INSERT INTO tags (name) VALUES ('a'), ('b'), ('c');
       CREATE TABLE order_tags (order_id serial REFERENCES orders, tag_id serial REFERENCES tags, PRIMARY KEY (order_id, tag_id));
       INSERT INTO order_tags VALUES (1, 1); SELECT setval('order_tags_order_id_seq', 9);`);
     await db.run("branch", "INSERT INTO order_tags VALUES (2, 1)");
     await db.run("base", "INSERT INTO order_tags VALUES (2, 2)");
-    expect(await db.merge("branch")).toMatchObject({
-      stayed: [],
-      tables: [{ inserted: 1, table: "order_tags" }],
-    });
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "order_tags" }] });
   });
 
   it("knows a number whose type is a domain", async () => {
@@ -1858,11 +1353,7 @@ suite("a merge on a real Postgres", () => {
       CREATE TABLE tickets (id number PRIMARY KEY DEFAULT nextval('tickets_id_seq'), title text);`);
     await db.run("branch", "INSERT INTO tickets (title) VALUES ('of the branch')");
     await db.run("base", "INSERT INTO tickets (title) VALUES ('of base')");
-    expect(await db.merge("branch")).toMatchObject({
-      conflicts: [],
-      stayed: [{ key: ["1"], table: "tickets" }],
-      tables: [],
-    });
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["1"], table: "tickets" }], tables: [] });
   });
 
   it("lets a row that pointed at nothing already change in another column", async () => {
@@ -1870,94 +1361,63 @@ suite("a merge on a real Postgres", () => {
       await shop(`CREATE TABLE visits (id int PRIMARY KEY, customer_id int, note text); INSERT INTO visits VALUES (1, 77), (2, 1), (3, 77);
       ALTER TABLE visits ADD FOREIGN KEY (customer_id) REFERENCES customers NOT VALID;`);
     const unchecked = (sql: string): string => `SET session_replication_role = replica; ${sql}`;
-    await db.run(
-      "branch",
-      unchecked(
-        "UPDATE visits SET note = 'x' WHERE id = 1; UPDATE visits SET customer_id = 78 WHERE id = 2",
-      ),
-    );
+    await db.run("branch", unchecked("UPDATE visits SET note = 'x' WHERE id = 1; UPDATE visits SET customer_id = 78 WHERE id = 2"));
     expect(await db.merge("branch", { take: take("target") })).toMatchObject({
       conflicts: [{ key: ["2"], kind: "missing-parent" }],
       merged: true,
       tables: [{ table: "visits", updated: 1 }],
     });
-    expect(await db.run("base", "SELECT note FROM visits ORDER BY id")).toEqual([
-      { note: "x" },
-      { note: null },
-      { note: null },
-    ]);
+    expect(await db.run("base", "SELECT note FROM visits ORDER BY id")).toEqual([{ note: "x" }, { note: null }, { note: null }]);
   });
 
   it("finds a key that is empty in part, which MATCH FULL does not allow", async () => {
-    const db =
-      await shop(`CREATE TABLE seats (hall int, seat int, PRIMARY KEY (hall, seat)); INSERT INTO seats VALUES (1, 1), (1, 2);
+    const db = await shop(`CREATE TABLE seats (hall int, seat int, PRIMARY KEY (hall, seat)); INSERT INTO seats VALUES (1, 1), (1, 2);
       CREATE TABLE bookings (id int PRIMARY KEY, hall int, seat int, FOREIGN KEY (hall, seat) REFERENCES seats MATCH FULL); INSERT INTO bookings VALUES (1, 1, 1);`);
     await db.run("branch", "UPDATE bookings SET hall = NULL, seat = NULL");
     await db.run("base", "UPDATE bookings SET seat = 2");
     const { conflicts, merged } = await db.merge("branch", { take: take("target") });
-    expect({ kinds: conflicts.map(({ kind }) => kind), merged }).toEqual({
-      kinds: ["both-changed", "missing-parent"],
-      merged: true,
-    });
+    expect({ kinds: conflicts.map(({ kind }) => kind), merged }).toEqual({ kinds: ["both-changed", "missing-parent"], merged: true });
     expect(await db.run("base", "SELECT hall, seat FROM bookings")).toEqual([{ hall: 1, seat: 2 }]);
   });
 
   it("tells rows apart by a rule that says NULLS NOT DISTINCT about a column that is never empty", async (context) => {
-    const [{ version }] = await admin(
-      "SELECT current_setting('server_version_num')::int AS version",
-    );
+    const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
     if (Number(version) < 150_000) {
       context.skip();
     }
     const db = await shop(
-      "CREATE TABLE seats (email text NOT NULL, n int); CREATE UNIQUE INDEX ON seats (email) NULLS NOT DISTINCT; INSERT INTO seats VALUES ('a', 1), ('b', 1);",
+      "CREATE TABLE seats (email text NOT NULL, n int); CREATE UNIQUE INDEX ON seats (email) NULLS NOT DISTINCT; INSERT INTO seats VALUES ('a', 1), ('b', 1);"
     );
-    await db.run(
-      "branch",
-      "UPDATE seats SET n = 2 WHERE email = 'a'; INSERT INTO seats VALUES ('c', 3)",
-    );
-    expect((await db.merge("branch")).tables).toEqual([
-      { deleted: 0, inserted: 1, table: "seats", updated: 1 },
-    ]);
+    await db.run("branch", "UPDATE seats SET n = 2 WHERE email = 'a'; INSERT INTO seats VALUES ('c', 3)");
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 1, table: "seats", updated: 1 }]);
   });
 
   it("finds a second row without a value where only one may be without it", async (context) => {
     const db = await shop();
-    const [{ version }] = await db.admin(
-      "SELECT current_setting('server_version_num')::int AS version",
-    );
+    const [{ version }] = await db.admin("SELECT current_setting('server_version_num')::int AS version");
     if (Number(version) < 150_000) {
       context.skip();
     }
-    await db.run(
-      "all",
-      "CREATE TABLE roles (id uuid PRIMARY KEY, team int, name text, UNIQUE NULLS NOT DISTINCT (team, name) DEFERRABLE)",
-    );
+    await db.run("all", "CREATE TABLE roles (id uuid PRIMARY KEY, team int, name text, UNIQUE NULLS NOT DISTINCT (team, name) DEFERRABLE)");
     await db.run("branch", `INSERT INTO roles VALUES ('${"1".repeat(32)}', NULL, 'admin')`);
     await db.run("base", `INSERT INTO roles VALUES ('${"2".repeat(32)}', NULL, 'admin')`);
-    expect(await db.plan("branch")).toMatchObject({
-      conflicts: [{ because: { columns: ["team", "name"] }, kind: "duplicate" }],
-    });
+    expect(await db.plan("branch")).toMatchObject({ conflicts: [{ because: { columns: ["team", "name"] }, kind: "duplicate" }] });
   });
 
   it("writes a hundred thousand rows, or leaves them behind", { timeout: 60_000 }, async () => {
     const db = await shop(
-      "CREATE TABLE logs (id serial PRIMARY KEY, code text UNIQUE, seen boolean); INSERT INTO logs (code) SELECT 'l' || g FROM generate_series(1, 30000) g;",
+      "CREATE TABLE logs (id serial PRIMARY KEY, code text UNIQUE, seen boolean); INSERT INTO logs (code) SELECT 'l' || g FROM generate_series(1, 30000) g;"
     );
-    const add = (who: string): string =>
-      `INSERT INTO logs (code) SELECT '${who}' || g FROM generate_series(1, 130000) g`;
+    const add = (who: string): string => `INSERT INTO logs (code) SELECT '${who}' || g FROM generate_series(1, 130000) g`;
     await db.run("branch", `UPDATE logs SET seen = true; ${add("branch")}`);
-    expect((await db.merge("branch")).tables).toEqual([
-      { deleted: 0, inserted: 130_000, table: "logs", updated: 30_000 },
-    ]);
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 130_000, table: "logs", updated: 30_000 }]);
     await db.run("base", add("base"));
     await db.run("branch", add("again"));
     expect((await db.plan("base")).stayed).toHaveLength(130_000);
   });
 
   it("does not wake up an event trigger with its own work", async () => {
-    const db =
-      await shop(`CREATE TABLE changes (tag text); CREATE FUNCTION log_change() RETURNS event_trigger LANGUAGE plpgsql AS
+    const db = await shop(`CREATE TABLE changes (tag text); CREATE FUNCTION log_change() RETURNS event_trigger LANGUAGE plpgsql AS
       $$ BEGIN INSERT INTO public.changes VALUES (tg_tag); END $$; CREATE EVENT TRIGGER log_change ON ddl_command_end EXECUTE FUNCTION log_change();`);
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "orders" }] });
@@ -1975,29 +1435,22 @@ suite("a merge on a real Postgres", () => {
         ALTER TABLE orders ENABLE ALWAYS TRIGGER always;`);
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 1");
       expect((await db.merge("branch")).merged).toBe(true);
-      await db.run(
-        "branch",
-        "UPDATE orders SET total = 0 WHERE id = 1; UPDATE customers SET plan = 'max' WHERE id = 1",
-      );
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; UPDATE customers SET plan = 'max' WHERE id = 1");
       await expect(db.merge("branch")).rejects.toThrow(
-        "orders has changes, but it has a trigger that always fires, so they can't be merged. --skip orders leaves it alone",
+        "orders has changes, but it has a trigger that always fires, so they can't be merged. --skip orders leaves it alone"
       );
       expect((await db.merge("branch", { skip: ["orders"] })).tables).toEqual([
         { deleted: 0, inserted: 0, table: "customers", updated: 1 },
       ]);
       // What was skipped is still a change.
       await db.run("all", "ALTER TABLE orders DISABLE TRIGGER always");
-      expect((await db.merge("branch")).tables).toEqual([
-        { deleted: 0, inserted: 0, table: "orders", updated: 1 },
-      ]);
+      expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
     });
 
     it("stops at a foreign key of a single partition, which it would not check", async () => {
       const schema = `CREATE TABLE events (id int, at int, customer_id int, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
         CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (10); CREATE TABLE marks (event_id int, at int);`;
-      const db = await shop(
-        `${schema} ALTER TABLE events_1 ADD FOREIGN KEY (customer_id) REFERENCES customers;`,
-      );
+      const db = await shop(`${schema} ALTER TABLE events_1 ADD FOREIGN KEY (customer_id) REFERENCES customers;`);
       await db.run("branch", "INSERT INTO events VALUES (1, 1, 10)");
       await db.run("base", "DELETE FROM customers WHERE id = 10");
       const says = (table: string): string =>
@@ -2005,31 +1458,21 @@ suite("a merge on a real Postgres", () => {
       await expect(db.plan("branch")).rejects.toThrow(says("events"));
       await expect(db.plan("base")).rejects.toThrow(says("customers"));
 
-      const other = await shop(
-        `${schema} ALTER TABLE marks ADD FOREIGN KEY (event_id, at) REFERENCES events_1;`,
-      );
-      await other.run(
-        "branch",
-        "INSERT INTO events VALUES (1, 1, 10); INSERT INTO marks VALUES (1, 1)",
-      );
+      const other = await shop(`${schema} ALTER TABLE marks ADD FOREIGN KEY (event_id, at) REFERENCES events_1;`);
+      await other.run("branch", "INSERT INTO events VALUES (1, 1, 10); INSERT INTO marks VALUES (1, 1)");
       await expect(other.plan("branch", { skip: ["events"] })).rejects.toThrow(says("marks"));
     });
 
     it("stops at a trigger of a single partition and at a rule, when they always fire", async () => {
-      const db =
-        await shop(`CREATE TABLE events (id int, at int, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+      const db = await shop(`CREATE TABLE events (id int, at int, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
         CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (100); CREATE TABLE notes (id int PRIMARY KEY);
         CREATE FUNCTION noop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
         CREATE TRIGGER always BEFORE INSERT ON events_1 FOR EACH ROW EXECUTE FUNCTION noop(); ALTER TABLE events_1 ENABLE ALWAYS TRIGGER always;
         CREATE RULE also AS ON DELETE TO notes DO ALSO NOTIFY notes; ALTER TABLE notes ENABLE ALWAYS RULE also;`);
       await db.run("branch", "INSERT INTO events VALUES (1, 1)");
-      await expect(db.plan("branch")).rejects.toThrow(
-        "events has changes, but it has a trigger that always fires",
-      );
+      await expect(db.plan("branch")).rejects.toThrow("events has changes, but it has a trigger that always fires");
       await db.run("branch", "DELETE FROM events; INSERT INTO notes VALUES (1)");
-      await expect(db.plan("branch")).rejects.toThrow(
-        "notes has changes, but it has a rule that always fires",
-      );
+      await expect(db.plan("branch")).rejects.toThrow("notes has changes, but it has a rule that always fires");
     });
 
     it("stops when the tables change while somebody thinks about the plan", async () => {
@@ -2037,21 +1480,16 @@ suite("a merge on a real Postgres", () => {
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const alter = "ALTER TABLE orders ADD COLUMN phone text; UPDATE orders SET phone = '06'";
       await expect(db.merge("branch", { meanwhile: () => db.run("base", alter) })).rejects.toThrow(
-        /the tables of .*_base changed just now/,
+        /the tables of .*_base changed just now/
       );
-      expect(await db.run("base", "SELECT total::int, phone FROM orders WHERE id = 1")).toEqual([
-        { phone: "06", total: 10 },
-      ]);
+      expect(await db.run("base", "SELECT total::int, phone FROM orders WHERE id = 1")).toEqual([{ phone: "06", total: 10 }]);
       await db.run("base", "ALTER TABLE orders DROP COLUMN phone");
-      const refer =
-        "ALTER TABLE products ADD COLUMN order_id int REFERENCES orders; ALTER TABLE products DROP COLUMN order_id";
-      expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(
-        true,
-      );
+      const refer = "ALTER TABLE products ADD COLUMN order_id int REFERENCES orders; ALTER TABLE products DROP COLUMN order_id";
+      expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(true);
       await db.run("branch", "UPDATE orders SET total = 1 WHERE id = 1");
-      await expect(
-        db.merge("branch", { meanwhile: () => db.run("base", "DROP TABLE orders") }),
-      ).rejects.toThrow('relation "public.orders" does not exist');
+      await expect(db.merge("branch", { meanwhile: () => db.run("base", "DROP TABLE orders") })).rejects.toThrow(
+        'relation "public.orders" does not exist'
+      );
     });
 
     it("stops when a table is made while it looks at what is there", async () => {
@@ -2060,9 +1498,7 @@ suite("a merge on a real Postgres", () => {
       await db.run("base", create);
       const app = await db.connect("branch");
       await app.query(`BEGIN; LOCK TABLE products IN ACCESS EXCLUSIVE MODE; ${create}`);
-      const refused = expect(db.plan("branch")).rejects.toThrow(
-        "tables were created or dropped just now. Try again",
-      );
+      const refused = expect(db.plan("branch")).rejects.toThrow("tables were created or dropped just now. Try again");
       await waiting(db, "branch");
       await app.query("COMMIT");
       await refused;
@@ -2078,31 +1514,23 @@ suite("a merge on a real Postgres", () => {
         const change = changeOf(findTable(catalog, "orders"), 0);
         const { added, gone, table } = change;
         await createRows(target, table, [gone, added]);
-        await target.query(
-          `ALTER TABLE ${gone} ADD COLUMN ${NUMBER} serial; ALTER TABLE ${added} ADD COLUMN ${NUMBER} serial`,
-        );
+        await target.query(`ALTER TABLE ${gone} ADD COLUMN ${NUMBER} serial; ALTER TABLE ${added} ADD COLUMN ${NUMBER} serial`);
         const check = { catalog, changes: new Map([[table.name, change]]), target };
 
         await target.query(`INSERT INTO ${gone} (id, customer_id) VALUES (1, 2), (999, 1)`);
         await expect(writeRows(target, change)).rejects.toThrow(
-          "orders: took out 1 rows and put in 0, instead of 2 and 0. Nothing was changed",
+          "orders: took out 1 rows and put in 0, instead of 2 and 0. Nothing was changed"
         );
+        await target.query(`TRUNCATE ${gone}; INSERT INTO ${added} (id, customer_id) VALUES (999, 1)`);
         await target.query(
-          `TRUNCATE ${gone}; INSERT INTO ${added} (id, customer_id) VALUES (999, 1)`,
+          "BEGIN; CREATE RULE nowhere AS ON INSERT TO orders DO INSTEAD NOTHING; ALTER TABLE orders ENABLE ALWAYS RULE nowhere"
         );
-        await target.query(
-          "BEGIN; CREATE RULE nowhere AS ON INSERT TO orders DO INSTEAD NOTHING; ALTER TABLE orders ENABLE ALWAYS RULE nowhere",
-        );
-        await expect(writeRows(target, change)).rejects.toThrow(
-          "orders: took out 0 rows and put in 0, instead of 0 and 1.",
-        );
+        await expect(writeRows(target, change)).rejects.toThrow("orders: took out 0 rows and put in 0, instead of 0 and 1.");
         await target.query("ROLLBACK");
         await writeRows(target, change);
         await assertReferences(check);
         await target.query("DELETE FROM customers WHERE id = 1");
-        await expect(assertReferences(check)).rejects.toThrow(
-          "the merge would leave 1 rows that point at nothing. Nothing was changed",
-        );
+        await expect(assertReferences(check)).rejects.toThrow("the merge would leave 1 rows that point at nothing. Nothing was changed");
       } finally {
         await target.end();
       }
@@ -2113,14 +1541,12 @@ suite("a merge on a real Postgres", () => {
       await db.run("start", "CREATE INDEX ON orders ((100 / (total - 5)))");
       await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 1");
       await expect(db.merge("branch")).rejects.toThrow(/^division by zero$/);
-      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([
-        { total: 10 },
-      ]);
+      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 10 }]);
       const bug = new TypeError("a mistake");
       expect(() =>
         known(["orders"], () => {
           throw bug;
-        }),
+        })
       ).toThrow(bug);
     });
 
@@ -2131,17 +1557,11 @@ suite("a merge on a real Postgres", () => {
       const meanwhile = async (): Promise<void> => {
         await other.query(`BEGIN; COMMENT ON DATABASE ${db.names.branch} IS '{"start": "s"}'`);
       };
-      await expect(db.merge("branch", { meanwhile })).rejects.toThrow(
-        /_base has the changes, but .* Merge once more/,
-      );
+      await expect(db.merge("branch", { meanwhile })).rejects.toThrow(/_base has the changes, but .* Merge once more/);
       await other.end();
-      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([
-        { total: 0 },
-      ]);
+      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
-      expect(await db.run("start", "SELECT total::int FROM orders WHERE id = 1")).toEqual([
-        { total: 0 },
-      ]);
+      expect(await db.run("start", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
     });
 
     it("names the rows when the data the branch began with can't take a change over", async () => {
@@ -2150,15 +1570,10 @@ suite("a merge on a real Postgres", () => {
         CONSTRAINT both_set CHECK (ordered = (order_id IS NOT NULL))); INSERT INTO carts VALUES (1), (2);`);
       await db.run(
         "branch",
-        "INSERT INTO orders (customer_id) VALUES (1); UPDATE carts SET order_id = 41, ordered = true WHERE id = 1; UPDATE carts SET name = 'x' WHERE id = 2",
+        "INSERT INTO orders (customer_id) VALUES (1); UPDATE carts SET order_id = 41, ordered = true WHERE id = 1; UPDATE carts SET name = 'x' WHERE id = 2"
       );
-      await db.run(
-        "base",
-        "INSERT INTO orders (customer_id) VALUES (2); UPDATE carts SET order_id = 1, ordered = true WHERE id = 1",
-      );
-      await expect(db.merge("branch", { take: take("target") })).rejects.toThrow(
-        /carts .*both_set.* --skip carts leaves the table alone/,
-      );
+      await db.run("base", "INSERT INTO orders (customer_id) VALUES (2); UPDATE carts SET order_id = 1, ordered = true WHERE id = 1");
+      await expect(db.merge("branch", { take: take("target") })).rejects.toThrow(/carts .*both_set.* --skip carts leaves the table alone/);
     });
 
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
@@ -2171,9 +1586,7 @@ suite("a merge on a real Postgres", () => {
       await expect(db.plan("branch")).rejects.toThrow("shirts.size is public.size (big, small) in");
       await db.run("base", rename);
       const why = "the tables changed since .* began, in a way that no migration tells";
-      await expect(db.plan("branch")).rejects.toThrow(
-        new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `),
-      );
+      await expect(db.plan("branch")).rejects.toThrow(new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `));
       await db.run("start", rename);
       expect((await db.plan("branch")).tables).toEqual([]);
     });
@@ -2183,15 +1596,10 @@ suite("a merge on a real Postgres", () => {
       await db.run("branch", "UPDATE products SET price = 0");
       await db.merge("branch");
       await db.run("base", "ALTER TABLE products ADD COLUMN stock int");
-      await expect(db.undo("base")).rejects.toThrow(
-        "so it can't be undone: products.stock is only in",
-      );
-      await db.run(
-        "branch",
-        "ALTER TABLE products ADD COLUMN stock int, DROP CONSTRAINT products_pkey, ADD PRIMARY KEY (id, name)",
-      );
+      await expect(db.undo("base")).rejects.toThrow("so it can't be undone: products.stock is only in");
+      await db.run("branch", "ALTER TABLE products ADD COLUMN stock int, DROP CONSTRAINT products_pkey, ADD PRIMARY KEY (id, name)");
       await expect(db.plan("branch")).rejects.toThrow(
-        `the key of products is (id) in ${db.names.base}, and (id, name) in ${db.names.branch}`,
+        `the key of products is (id) in ${db.names.base}, and (id, name) in ${db.names.branch}`
       );
     });
 
@@ -2202,9 +1610,7 @@ suite("a merge on a real Postgres", () => {
       url.password = "plain";
       const db = await shop();
       await db.admin(`CREATE ROLE ${role} LOGIN CREATEDB PASSWORD 'plain'`);
-      const [{ version }] = await db.admin(
-        "SELECT current_setting('server_version_num')::int AS version",
-      );
+      const [{ version }] = await db.admin("SELECT current_setting('server_version_num')::int AS version");
       const refusal = cantMerge(role, version as number);
       let own: MergeDatabases | null = null;
       try {
@@ -2219,10 +1625,7 @@ suite("a merge on a real Postgres", () => {
         own = await MergeDatabases.create(url.toString(), `plain_${process.pid}`, SHOP);
         const orders = "SELECT id, total::int FROM orders ORDER BY id";
         const before = await own.run("base", orders);
-        await own.run(
-          "branch",
-          "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM customers WHERE id = 10",
-        );
+        await own.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM customers WHERE id = 10");
         await own.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
         expect(await own.merge("base")).toMatchObject({ merged: true, tables: [{ inserted: 1 }] });
         expect(await own.merge("branch")).toMatchObject({ merged: true, stayed: [] });
@@ -2237,50 +1640,39 @@ suite("a merge on a real Postgres", () => {
 
     it("names what to grant, where Postgres can", () => {
       expect(cantMerge('"My role"', 150_000)).toBe(
-        'a merge writes with triggers and foreign keys switched off, which "My role" may not do. Let a superuser run: GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO "My role"',
+        'a merge writes with triggers and foreign keys switched off, which "My role" may not do. Let a superuser run: GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO "My role"'
       );
       expect(cantMerge("me", 140_000)).toBe(
-        "a merge writes with triggers and foreign keys switched off, which only a superuser may do before Postgres 15",
+        "a merge writes with triggers and foreign keys switched off, which only a superuser may do before Postgres 15"
       );
     });
 
     it("leaves a rule that only Postgres can check to Postgres, and says what broke it", async () => {
-      const db = await shop(
-        "CREATE UNIQUE INDEX one_open ON orders (customer_id) WHERE status = 'open';",
-      );
+      const db = await shop("CREATE UNIQUE INDEX one_open ON orders (customer_id) WHERE status = 'open';");
       await db.run("branch", "UPDATE orders SET status = 'open' WHERE id = 1");
       await db.run("base", "UPDATE orders SET status = 'open' WHERE id = 11");
       await expect(db.merge("branch")).rejects.toThrow(
-        /the merged rows of orders would break one_open in merge_\w+_base, so nothing was changed. Key \(customer_id\)=\(2\) already exists. Change one/,
+        /the merged rows of orders would break one_open in merge_\w+_base, so nothing was changed. Key \(customer_id\)=\(2\) already exists. Change one/
       );
-      expect(await db.run("base", "SELECT id FROM orders WHERE status = 'open'")).toEqual([
-        { id: 11 },
-      ]);
+      expect(await db.run("base", "SELECT id FROM orders WHERE status = 'open'")).toEqual([{ id: 11 }]);
       await db.run("base", "UPDATE orders SET status = 'paid' WHERE id = 11");
-      expect((await db.merge("branch")).tables).toEqual([
-        { deleted: 0, inserted: 0, table: "orders", updated: 1 },
-      ]);
+      expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
 
       // For an exclusion constraint it says which rows, too.
-      const rooms = await shop(
-        "CREATE TABLE stays (id int PRIMARY KEY, days int4range, EXCLUDE USING gist (days WITH &&));",
-      );
+      const rooms = await shop("CREATE TABLE stays (id int PRIMARY KEY, days int4range, EXCLUDE USING gist (days WITH &&));");
       await rooms.run("branch", "INSERT INTO stays VALUES (1, '[1,5)')");
       await rooms.run("base", "INSERT INTO stays VALUES (2, '[4,9)')");
       await expect(rooms.merge("branch")).rejects.toThrow(
-        /the merged rows of stays would break stays_days_excl in \w+, so nothing was changed. Key \(days\)=\(\[1,5\)\) conflicts with existing key .* Change/,
+        /the merged rows of stays would break stays_days_excl in \w+, so nothing was changed. Key \(days\)=\(\[1,5\)\) conflicts with existing key .* Change/
       );
 
       // Rules that only one of the two has: no migration says so.
-      for (const computed of [
-        "",
-        "ALTER TABLE orders ADD open boolean GENERATED ALWAYS AS (status = 'open') STORED;",
-      ]) {
+      for (const computed of ["", "ALTER TABLE orders ADD open boolean GENERATED ALWAYS AS (status = 'open') STORED;"]) {
         const other = await shop(computed);
         await other.run("branch", "UPDATE orders SET status = NULL WHERE id = 2");
         await other.run("base", "ALTER TABLE orders ALTER status SET NOT NULL");
         await expect(other.merge("branch")).rejects.toThrow(
-          /the merged rows of orders would break the rule that status is not empty in \w+, so nothing was changed. Change one/,
+          /the merged rows of orders would break the rule that status is not empty in \w+, so nothing was changed. Change one/
         );
       }
     });
@@ -2290,17 +1682,13 @@ suite("a merge on a real Postgres", () => {
         CREATE TABLE days_a PARTITION OF days FOR VALUES FROM ('2026-01-01') TO ('2026-07-01');`);
       await db.run(
         "branch",
-        "CREATE TABLE days_b PARTITION OF days FOR VALUES FROM ('2026-07-01') TO ('2027-01-01'); INSERT INTO days VALUES ('2026-08-01')",
+        "CREATE TABLE days_b PARTITION OF days FOR VALUES FROM ('2026-07-01') TO ('2027-01-01'); INSERT INTO days VALUES ('2026-08-01')"
       );
-      await expect(db.merge("branch")).rejects.toThrow(
-        "the merged rows of days would break the ranges of its partitions in",
-      );
+      await expect(db.merge("branch")).rejects.toThrow("the merged rows of days would break the ranges of its partitions in");
     });
 
     it("compares the rows of a key WITHOUT OVERLAPS whole, and leaves foreign keys over a period alone", async (context) => {
-      const [{ version }] = await admin(
-        "SELECT current_setting('server_version_num')::int AS version",
-      );
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
       if (Number(version) < 180_000) {
         context.skip();
       }
@@ -2309,42 +1697,27 @@ suite("a merge on a real Postgres", () => {
         INSERT INTO stays VALUES (1, '[2026-01-01,2026-01-10)', 'Ann'), (2, '[2026-01-01,2026-01-10)', 'Bo');`);
       await db.run(
         "branch",
-        "UPDATE stays SET during = '[2026-01-02,2026-01-08)' WHERE room = 1; INSERT INTO stays VALUES (1, '[2026-01-08,2026-01-09)', 'Cy')",
+        "UPDATE stays SET during = '[2026-01-02,2026-01-08)' WHERE room = 1; INSERT INTO stays VALUES (1, '[2026-01-08,2026-01-09)', 'Cy')"
       );
-      expect((await db.merge("branch")).tables).toEqual([
-        { deleted: 1, inserted: 2, table: "stays", updated: 0 },
-      ]);
+      expect((await db.merge("branch")).tables).toEqual([{ deleted: 1, inserted: 2, table: "stays", updated: 0 }]);
       await db.run(
         "all",
-        "CREATE TABLE meals (id uuid PRIMARY KEY, room int, during daterange, FOREIGN KEY (room, PERIOD during) REFERENCES stays)",
+        "CREATE TABLE meals (id uuid PRIMARY KEY, room int, during daterange, FOREIGN KEY (room, PERIOD during) REFERENCES stays)"
       );
       await db.run("branch", "UPDATE stays SET guest = 'Di' WHERE room = 2");
-      await expect(db.merge("branch")).rejects.toThrow(
-        "stays has changes, but it has a foreign key over a period",
-      );
+      await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has a foreign key over a period");
     });
 
     it("does not ask for what a foreign key that is NOT ENFORCED points at", async (context) => {
-      const [{ version }] = await admin(
-        "SELECT current_setting('server_version_num')::int AS version",
-      );
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
       if (Number(version) < 180_000) {
         context.skip();
       }
-      const db = await shop(
-        "CREATE TABLE visits (id serial PRIMARY KEY, customer_id int REFERENCES customers NOT ENFORCED);",
-      );
+      const db = await shop("CREATE TABLE visits (id serial PRIMARY KEY, customer_id int REFERENCES customers NOT ENFORCED);");
       await db.run("branch", "INSERT INTO visits (customer_id) VALUES (99)");
-      expect(await db.merge("branch")).toMatchObject({
-        conflicts: [],
-        merged: true,
-        tables: [{ inserted: 1, table: "visits" }],
-      });
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [{ inserted: 1, table: "visits" }] });
       // What it points at is followed as before: number 11 is another customer in base.
-      await db.run(
-        "branch",
-        "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO visits (customer_id) VALUES (11)",
-      );
+      await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO visits (customer_id) VALUES (11)");
       await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
       expect((await db.merge("branch")).stayed).toMatchObject([
         { key: ["11"], table: "customers" },
@@ -2353,9 +1726,7 @@ suite("a merge on a real Postgres", () => {
     });
 
     it("stops at a key WITHOUT OVERLAPS that is deferrable, which nothing checks while it writes", async (context) => {
-      const [{ version }] = await admin(
-        "SELECT current_setting('server_version_num')::int AS version",
-      );
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
       if (Number(version) < 180_000) {
         context.skip();
       }
@@ -2366,9 +1737,7 @@ suite("a merge on a real Postgres", () => {
       expect((await db.merge("branch")).tables).toMatchObject([{ inserted: 1, table: "places" }]);
       await db.run("branch", "INSERT INTO stays VALUES (1, '[2026-01-01,2026-01-10)')");
       await db.run("base", "INSERT INTO stays VALUES (1, '[2026-01-05,2026-01-12)')");
-      await expect(db.merge("branch")).rejects.toThrow(
-        "stays has changes, but it has an exclusion constraint that is deferrable",
-      );
+      await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has an exclusion constraint that is deferrable");
     });
 
     it("refuses a change that needs a row that stays behind to make sense", async () => {
@@ -2381,28 +1750,24 @@ suite("a merge on a real Postgres", () => {
       await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
       await db.run("branch", "UPDATE visits SET day = '2030-01-02', customer_id = 11");
       await expect(db.merge("branch")).rejects.toThrow(
-        "visits 2030-01-02/1 got another key, and points at a row of customers that can't come over",
+        "visits 2030-01-02/1 got another key, and points at a row of customers that can't come over"
       );
       await db.run(
         "branch",
-        "UPDATE visits SET customer_id = 1; UPDATE profiles SET customer_id = 11 WHERE id = 1; UPDATE profiles SET customer_id = 1 WHERE id = 2",
+        "UPDATE visits SET customer_id = 1; UPDATE profiles SET customer_id = 11 WHERE id = 1; UPDATE profiles SET customer_id = 1 WHERE id = 2"
       );
       // In base that number is free, but not in what the branch began with.
       await db.run("base", "UPDATE profiles SET customer_id = 5 WHERE id = 1");
       await expect(db.merge("branch", { take: take("target") })).rejects.toThrow(
-        "a row of profiles took over a value that has to be unique, from a row that can't give it up: that one, or what it points at now, stays behind. Key (customer_id)=(1) already exists.",
+        "a row of profiles took over a value that has to be unique, from a row that can't give it up: that one, or what it points at now, stays behind. Key (customer_id)=(1) already exists."
       );
-      expect((await db.merge("branch", { skip: ["profiles"] })).tables).toEqual([
-        { deleted: 1, inserted: 1, table: "visits", updated: 0 },
-      ]);
+      expect((await db.merge("branch", { skip: ["profiles"] })).tables).toEqual([{ deleted: 1, inserted: 1, table: "visits", updated: 0 }]);
     });
 
     it("warns that large objects are not merged", async () => {
       const db = await shop();
       await db.run("branch", "SELECT lo_create(0)");
-      expect((await db.plan("branch")).warnings).toEqual([
-        `${db.names.branch} has large objects. Those are not merged`,
-      ]);
+      expect((await db.plan("branch")).warnings).toEqual([`${db.names.branch} has large objects. Those are not merged`]);
     });
 
     it("waits for a transaction that is writing to a table, for a while", async () => {
@@ -2410,9 +1775,7 @@ suite("a merge on a real Postgres", () => {
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const app = await db.connect("base");
       await app.query("BEGIN; UPDATE orders SET total = 5 WHERE id = 2");
-      await expect(db.merge("branch")).rejects.toThrow(
-        "the tables to write to stay in use by another transaction",
-      );
+      await expect(db.merge("branch")).rejects.toThrow("the tables to write to stay in use by another transaction");
       const merging = db.merge("branch");
       setTimeout(() => app.query("COMMIT"), 1200);
       expect((await merging).merged).toBe(true);
@@ -2421,59 +1784,39 @@ suite("a merge on a real Postgres", () => {
 
     it("changes nothing when the connection is lost while it writes", async () => {
       const db = await shop();
-      await db.run(
-        "branch",
-        "UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 0 WHERE name = 'P1'",
-      );
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 0 WHERE name = 'P1'");
       const app = await db.connect("base");
       await app.query("BEGIN; UPDATE products SET price = 5 WHERE name = 'P2'");
       const merging = db.merge("branch");
-      const outcome = expect(merging).rejects.toThrow(
-        /terminating connection|Connection terminated/,
-      );
+      const outcome = expect(merging).rejects.toThrow(/terminating connection|Connection terminated/);
       await waiting(db, "base");
       await admin(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${db.names.base}', '${db.names.start}') AND pid <> ${(app as unknown as { processID: number }).processID}`,
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${db.names.base}', '${db.names.start}') AND pid <> ${(app as unknown as { processID: number }).processID}`
       );
       await outcome;
       await app.query("COMMIT");
       await app.end();
-      expect(
-        await db.run(
-          "base",
-          "SELECT FROM orders WHERE total = 0 UNION ALL SELECT FROM products WHERE price = 0",
-        ),
-      ).toEqual([]);
-      expect(await db.merge("branch")).toMatchObject({
-        merged: true,
-        tables: [{ table: "orders" }, { table: "products" }],
-      });
+      expect(await db.run("base", "SELECT FROM orders WHERE total = 0 UNION ALL SELECT FROM products WHERE price = 0")).toEqual([]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "orders" }, { table: "products" }] });
     });
 
     it("waits too for one that is writing to a table that its rows point at", async () => {
       // Deleting a team only reads the members, so nothing else than a lock on the teams keeps the two apart.
-      const db =
-        await shop(`CREATE TABLE teams (id serial PRIMARY KEY, name text); INSERT INTO teams (name) VALUES ('support');
+      const db = await shop(`CREATE TABLE teams (id serial PRIMARY KEY, name text); INSERT INTO teams (name) VALUES ('support');
         CREATE TABLE members (id serial PRIMARY KEY, team_id int NOT NULL REFERENCES teams);`);
       await db.run("branch", "INSERT INTO members (team_id) VALUES (1)");
       const app = await db.connect("base");
       await app.query("BEGIN");
-      const merging = db.merge("branch", {
-        meanwhile: () => app.query("DELETE FROM teams WHERE id = 1"),
-      });
+      const merging = db.merge("branch", { meanwhile: () => app.query("DELETE FROM teams WHERE id = 1") });
       await waiting(db, "base");
       await app.query("COMMIT");
-      expect(await merging).toMatchObject({
-        conflicts: [{ key: ["1"], kind: "missing-parent" }],
-        merged: false,
-      });
+      expect(await merging).toMatchObject({ conflicts: [{ key: ["1"], kind: "missing-parent" }], merged: false });
       await app.end();
       expect(await db.run("base", "SELECT FROM members")).toEqual([]);
     });
 
     it("does not wait for an autovacuum, which can take hours", async () => {
-      const db =
-        await shop(`CREATE TABLE big (id int PRIMARY KEY, x text) WITH (autovacuum_enabled = false);
+      const db = await shop(`CREATE TABLE big (id int PRIMARY KEY, x text) WITH (autovacuum_enabled = false);
         INSERT INTO big SELECT g, repeat('x', 500) FROM generate_series(1, 20000) g;`);
       await db.run("branch", "UPDATE big SET x = 'new' WHERE id = 1");
       await admin("ALTER SYSTEM SET autovacuum_naptime = '1s'");
@@ -2482,18 +1825,12 @@ suite("a merge on a real Postgres", () => {
         await db.run(
           "base",
           `ALTER TABLE big SET (autovacuum_enabled = true, autovacuum_vacuum_threshold = 1, autovacuum_vacuum_scale_factor = 0,
-            autovacuum_vacuum_cost_limit = 1, autovacuum_vacuum_cost_delay = 100)`,
+            autovacuum_vacuum_cost_limit = 1, autovacuum_vacuum_cost_delay = 100)`
         );
         await db.run("base", "UPDATE big SET x = x || 'y' WHERE id > 10000");
         const workers = `SELECT FROM pg_stat_activity WHERE backend_type = 'autovacuum worker' AND datname = '${db.names.base}' AND query LIKE '%public.big'`;
-        await vi.waitFor(async () => expect(await admin(workers)).toHaveLength(1), {
-          interval: 100,
-          timeout: 40_000,
-        });
-        expect(await db.merge("branch")).toMatchObject({
-          merged: true,
-          tables: [{ table: "big", updated: 1 }],
-        });
+        await vi.waitFor(async () => expect(await admin(workers)).toHaveLength(1), { interval: 100, timeout: 40_000 });
+        expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "big", updated: 1 }] });
       } finally {
         await admin("ALTER SYSTEM RESET autovacuum_naptime");
         await admin("SELECT pg_reload_conf()");
@@ -2506,9 +1843,7 @@ suite("a merge on a real Postgres", () => {
       await app.query("BEGIN; TRUNCATE products; INSERT INTO products (name) VALUES ('Mug')");
       const planning = db.plan("branch");
       setTimeout(() => app.query("COMMIT"), 1200);
-      expect((await planning).tables).toEqual([
-        { deleted: 5, inserted: 1, table: "products", updated: 0 },
-      ]);
+      expect((await planning).tables).toEqual([{ deleted: 5, inserted: 1, table: "products", updated: 0 }]);
       await app.end();
     });
 
@@ -2519,7 +1854,7 @@ suite("a merge on a real Postgres", () => {
       const warning = `${db.names.base} has a comment of its own, which branchkit leaves alone, so this can't be undone`;
       expect(await db.merge("branch")).toMatchObject({ merged: true, warnings: [warning] });
       const [{ comment }] = await db.admin(
-        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${db.names.base}'`,
+        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${db.names.base}'`
       );
       expect(comment).toBe("The good one");
     });
@@ -2527,25 +1862,14 @@ suite("a merge on a real Postgres", () => {
 
   it("compares every row when it can't tell from when on they can differ", async () => {
     const db = await shop();
-    await db.run(
-      "branch",
-      "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM orders WHERE id = 2",
-    );
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM orders WHERE id = 2");
     await db.run("base", "UPDATE orders SET total = 0 WHERE id = 3");
     const updated = [{ deleted: 1, inserted: 0, table: "orders", updated: 1 }];
-    expect((await db.plan("branch", { start: { dbName: db.names.start } })).tables).toEqual(
-      updated,
-    );
+    expect((await db.plan("branch", { start: { dbName: db.names.start } })).tables).toEqual(updated);
     // Another server, and another database with base's name: a later transaction there says nothing here.
     const [{ xid }] = await db.run("base", "SELECT pg_current_xact_id()::text AS xid");
-    const start = {
-      basePoint: `1/1/${xid}/schema`,
-      branchPoint: `1/${xid}`,
-      dbName: db.names.start,
-    };
+    const start = { basePoint: `1/1/${xid}/schema`, branchPoint: `1/${xid}`, dbName: db.names.start };
     expect((await db.merge("branch", { start })).tables).toEqual(updated);
-    expect((await db.merge("base")).tables).toEqual([
-      { deleted: 0, inserted: 0, table: "orders", updated: 1 },
-    ]);
+    expect((await db.merge("base")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
   });
 });

@@ -11,13 +11,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
-import {
-  hasServer,
-  MergeDatabases,
-  startServer,
-  take,
-  type Which,
-} from "../testing/merge-databases";
+import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
 import {
   countersAfter,
   deletedAfter,
@@ -30,14 +24,7 @@ import {
   type State,
   type States,
 } from "../testing/merge-oracle";
-import {
-  createRandom,
-  ORACLE_SCHEMA,
-  RANDOM_SCHEMA,
-  RANDOM_WORK,
-  type Random,
-  UNSEEN_WORK,
-} from "../testing/merge-random-work";
+import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
 import type { MergeSide } from "./state";
@@ -78,10 +65,7 @@ suite("random work, merged", () => {
     const query = Client.prototype.query;
     let commits = 0;
     let died = false;
-    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(
-      this: Client,
-      ...args: unknown[]
-    ) {
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(this: Client, ...args: unknown[]) {
       if (args[0] === "COMMIT" || died) {
         commits += 1;
         if (commits >= nth) {
@@ -104,21 +88,16 @@ suite("random work, merged", () => {
   }
 
   /** citext keys are in lower case in the oracle. */
-  const folded = (table: string, key: string[]): string[] =>
-    table.startsWith("label") ? key.map((value) => value.toLowerCase()) : key;
-  const hasKey = (table: string): boolean =>
-    (ORACLE_SCHEMA.tables.find((one) => nameOf(one) === table)?.key.length ?? 0) > 0;
+  const folded = (table: string, key: string[]): string[] => (table.startsWith("label") ? key.map((value) => value.toLowerCase()) : key);
+  const hasKey = (table: string): boolean => (ORACLE_SCHEMA.tables.find((one) => nameOf(one) === table)?.key.length ?? 0) > 0;
   /** A row without a key is only called by its table here. */
-  const rowName = (table: string, key: string[]): string =>
-    `${table} ${hasKey(table) ? JSON.stringify(folded(table, key)) : ""}`;
+  const rowName = (table: string, key: string[]): string => `${table} ${hasKey(table) ? JSON.stringify(folded(table, key)) : ""}`;
   const unique = (names: string[]): string[] => [...new Set(names)].sort();
-  const rowsOf = (rows: { key: string[]; table: string }[]): string[] =>
-    unique(rows.map(({ key, table }) => rowName(table, key)));
+  const rowsOf = (rows: { key: string[]; table: string }[]): string[] => unique(rows.map(({ key, table }) => rowName(table, key)));
   /** Every conflict as the oracle writes it. */
   const conflictsOf = ({ conflicts }: MergePlan): string[] =>
     unique(conflicts.map(({ key, kind, table }) => `${kind} ${rowName(table, key)}`));
-  const isAboutData = (conflict: string): boolean =>
-    /^(both|changed|deleted|replaced)-/.test(conflict);
+  const isAboutData = (conflict: string): boolean => /^(both|changed|deleted|replaced)-/.test(conflict);
 
   interface Run {
     clients: Record<Which, Client>;
@@ -159,34 +138,22 @@ suite("random work, merged", () => {
     if (random.chance(0.3)) {
       await databases.forgetPoints();
     }
-    const skip = random.chance(0.25)
-      ? [random.pick(ORACLE_SCHEMA.tables), random.pick(ORACLE_SCHEMA.tables)].map(nameOf)
-      : [];
+    const skip = random.chance(0.25) ? [random.pick(ORACLE_SCHEMA.tables), random.pick(ORACLE_SCHEMA.tables)].map(nameOf) : [];
     count("skipped", skip.length);
 
     const checkPoints = async (): Promise<void> => {
-      const tables = ORACLE_SCHEMA.tables.map(
-        ({ name, schema = "public" }) => `"${schema}"."${name}"`,
-      );
+      const tables = ORACLE_SCHEMA.tables.map(({ name, schema = "public" }) => `"${schema}"."${name}"`);
       expect(await databases.lostChanges(clients, tables), label).toEqual([]);
       const { basePoint, branchPoint } = await databases.start();
       count("points", [basePoint, branchPoint].filter(Boolean).length);
     };
-    const states = {
-      source: await read(from),
-      start: await read("start"),
-      target: await read(into),
-    };
+    const states = { source: await read(from), start: await read("start"), target: await read(into) };
     /** `table number` of the rows that a state has. */
     const numbersOf = (rows: State): Set<string> =>
       new Set(
         ORACLE_SCHEMA.tables.flatMap(({ counted, ...table }) =>
-          counted
-            ? [...(rows.get(nameOf(table))?.values() ?? [])].map(
-                ({ values }) => `${nameOf(table)} ${values[counted.column]}`,
-              )
-            : [],
-        ),
+          counted ? [...(rows.get(nameOf(table))?.values() ?? [])].map(({ values }) => `${nameOf(table)} ${values[counted.column]}`) : []
+        )
       );
     const lastOf = async (which: Which, sequence: string): Promise<bigint | null> => {
       const { rows } = await clients[which].query(`SELECT last_value, is_called FROM ${sequence}`);
@@ -213,7 +180,7 @@ suite("random work, merged", () => {
     /** What the merge should do now. */
     const expected = async (
       side: "source" | "target" | null,
-      now: States = states,
+      now: States = states
     ): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
       const kept = keepBehind(
         ORACLE_SCHEMA,
@@ -221,23 +188,16 @@ suite("random work, merged", () => {
         own[into].union(numbersOf(now.start)),
         await counters(into),
         await counters(from),
-        new Set(skip),
+        new Set(skip)
       );
-      const memory = {
-        deleted: progress.deleted,
-        known: known[from],
-        replaced: from === "base" ? replaced : new Set<string>(),
-      };
+      const memory = { deleted: progress.deleted, known: known[from], replaced: from === "base" ? replaced : new Set<string>() };
       const merged = mergeStates(ORACLE_SCHEMA, { ...now, source: kept.source }, side, memory);
       return { ...kept, ...merged, stayed: unique([...kept.stayed, ...merged.leftOut]) };
     };
     const merge = (side: "source" | "target" | null): ReturnType<MergeDatabases["merge"]> =>
       databases.merge(from, { skip, take: side === null ? undefined : take(side) });
     const checkRows = (got: MergePlan, wanted: Awaited<ReturnType<typeof expected>>): void => {
-      expect({ held: rowsOf(got.held), stayed: rowsOf(got.stayed) }, label).toEqual({
-        held: wanted.held,
-        stayed: wanted.stayed,
-      });
+      expect({ held: rowsOf(got.held), stayed: rowsOf(got.stayed) }, label).toEqual({ held: wanted.held, stayed: wanted.stayed });
     };
 
     // Without a side to take: it merges when nothing clashes, else it names every conflict and changes nothing.
@@ -299,12 +259,7 @@ suite("random work, merged", () => {
     expect(got.merged, label).toBe(true);
     expect(differences(wanted.result, await read(into)), label).toEqual([]);
     expect(await otherCounters(into), label).toEqual(
-      countersAfter(
-        ORACLE_SCHEMA,
-        { source: wanted.start, start: states.start },
-        countersBefore,
-        await otherCounters(from),
-      ),
+      countersAfter(ORACLE_SCHEMA, { source: wanted.start, start: states.start }, countersBefore, await otherCounters(from))
     );
     if (!isKilled) {
       checkRows(got, wanted);
@@ -312,18 +267,12 @@ suite("random work, merged", () => {
     }
     count(
       "rows",
-      got.tables.reduce(
-        (sum, { deleted, inserted, updated }) => sum + deleted + inserted + updated,
-        0,
-      ),
+      got.tables.reduce((sum, { deleted, inserted, updated }) => sum + deleted + inserted + updated, 0)
     );
     count("stayed", got.stayed.length);
     count("held", got.held.length);
     count("left out", wanted.left.size);
-    count(
-      "came back",
-      wanted.conflicts.filter((conflict) => conflict.startsWith("replaced-added")).length,
-    );
+    count("came back", wanted.conflicts.filter((conflict) => conflict.startsWith("replaced-added")).length);
     await checkPoints();
     // The start is now what the source is, without what stayed behind.
     expect(differences(wanted.start, await read("start")), label).toEqual([]);
@@ -359,10 +308,7 @@ suite("random work, merged", () => {
         }
       }
       const differs = (name: string): boolean =>
-        differences(
-          new Map([[name, done.start.get(name) as Rows]]),
-          new Map([[name, now.start.get(name) as Rows]]),
-        ).length > 0;
+        differences(new Map([[name, done.start.get(name) as Rows]]), new Map([[name, now.start.get(name) as Rows]])).length > 0;
       for (const table of ORACLE_SCHEMA.tables.map(nameOf).filter((name) => !skip.includes(name))) {
         if (from === "base") {
           replaced.delete(table);
@@ -370,13 +316,7 @@ suite("random work, merged", () => {
           shared.add(table);
         }
       }
-      progress.deleted = deletedAfter(
-        ORACLE_SCHEMA,
-        progress.deleted,
-        now.start,
-        done.start,
-        from === "branch",
-      );
+      progress.deleted = deletedAfter(ORACLE_SCHEMA, progress.deleted, now.start, done.start, from === "branch");
       // Of a table that was left alone, nothing is known now that was not before.
       const isSkipped = (row: string): boolean => skip.some((name) => row.startsWith(`${name} `));
       known[from] = new Map([...[...known[from]].filter(([row]) => isSkipped(row)), ...done.left]);
@@ -450,7 +390,7 @@ suite("random work, merged", () => {
       }
       expect(stats.merges).toBeGreaterThan(0);
     },
-    (SECONDS + 60) * 1000,
+    (SECONDS + 60) * 1000
   );
 
   /** Migrations and people add rows to one table, with values so few that they are often alike. */
@@ -466,10 +406,7 @@ suite("random work, merged", () => {
     const madeBy = { base: new Map<unknown, string>(), branch: new Map<unknown, string>() };
     const changed = { base: new Set<unknown>(), branch: new Set<unknown>() };
     const add = async (side: MergeSide, who: string, rows: string[]): Promise<void> => {
-      const added = await mixed.run(
-        side,
-        `INSERT INTO roles (name, level) VALUES ${rows.join(", ")} RETURNING id`,
-      );
+      const added = await mixed.run(side, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")} RETURNING id`);
       added.forEach(({ id }, i) => madeBy[side].set(id, `${who} ${i}`));
     };
     const people = async (times: number): Promise<void> => {
@@ -479,11 +416,7 @@ suite("random work, merged", () => {
         if (random.chance(0.5)) {
           await add(side, `${side} ${i} of ${times}`, [values()]);
         } else {
-          const change = random.pick([
-            "UPDATE roles SET name = 'b'",
-            `UPDATE roles SET created_at = '203${i}-01-01'`,
-            "DELETE FROM roles",
-          ]);
+          const change = random.pick(["UPDATE roles SET name = 'b'", `UPDATE roles SET created_at = '203${i}-01-01'`, "DELETE FROM roles"]);
           await mixed.run(side, `${change} WHERE id = ${id}`);
           changed[side].add(id);
         }
@@ -495,10 +428,7 @@ suite("random work, merged", () => {
       await people(random.below(5));
       const rows = Array.from({ length: 1 + random.below(3) }, values);
       // Some also write to a row that was there from the start, and leave what is in it alone.
-      const touch =
-        !isEmpty && random.chance(0.5)
-          ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}`
-          : "";
+      const touch = !isEmpty && random.chance(0.5) ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}` : "";
       migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}; ${touch}`);
       for (const side of ["base", "branch"] as const) {
         await add(side, name, rows);
@@ -519,81 +449,47 @@ suite("random work, merged", () => {
     }
 
     const adapter = Object.assign(new PrismaMigrationAdapter(), {
-      readMigrationSql: (_dir: string, name: string) =>
-        Promise.resolve(migrations.get(name) ?? null),
+      readMigrationSql: (_dir: string, name: string) => Promise.resolve(migrations.get(name) ?? null),
     });
     const { url } = mixed;
     await migrateStart(
-      {
-        adapter,
-        connectionString: url,
-        connector: createConnector(url),
-        dirs: ["."],
-        onEvent: () => {},
-      },
+      { adapter, connectionString: url, connector: createConnector(url), dirs: ["."], onEvent: () => {} },
       await mixed.start(),
-      mixed.names,
+      mixed.names
     );
     const read = async (which: Which): Promise<Map<unknown, string>> =>
-      new Map(
-        (await mixed.run(which, "SELECT id, name || level AS value FROM roles")).map(
-          ({ id, value }) => [id, String(value)],
-        ),
-      );
+      new Map((await mixed.run(which, "SELECT id, name || level AS value FROM roles")).map(({ id, value }) => [id, String(value)]));
     const readSet = async (which: Which): Promise<Map<unknown, unknown>> =>
       new Map(
-        (
-          await mixed.run(
-            which,
-            "SELECT id, created_at::text AS at FROM roles WHERE created_at > '2030-01-01'",
-          )
-        ).map(({ at, id }) => [id, at]),
+        (await mixed.run(which, "SELECT id, created_at::text AS at FROM roles WHERE created_at > '2030-01-01'")).map(({ at, id }) => [
+          id,
+          at,
+        ])
       );
-    const [base, branch, times] = [
-      await read("base"),
-      await read("branch"),
-      await readSet("branch"),
-    ];
+    const [base, branch, times] = [await read("base"), await read("branch"), await readSet("branch")];
     const timesBefore = await readSet("base");
     const { conflicts, stayed } = await mixed.merge("branch", { take: take("source") });
     const isAsked = (id: unknown): boolean =>
-      conflicts.some(
-        (one) =>
-          one.key[0] === String(id) && one.values.some(({ column }) => column === "created_at"),
-      );
+      conflicts.some((one) => one.key[0] === String(id) && one.values.some(({ column }) => column === "created_at"));
     const isNotAsked = (isEmpty ? [] : [1, 2]).filter(
-      (id) =>
-        times.has(id) &&
-        timesBefore.has(id) &&
-        times.get(id) !== timesBefore.get(id) &&
-        !isAsked(id),
+      (id) => times.has(id) && timesBefore.has(id) && times.get(id) !== timesBefore.get(id) && !isAsked(id)
     );
     expect(isNotAsked, `seed ${seed}`).toEqual([]);
     const after = await read("base");
-    const isMixedUp = [...base].filter(
-      ([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id),
-    );
+    const isMixedUp = [...base].filter(([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id));
     expect(isMixedUp, `seed ${seed}`).toEqual([]);
     const behind = new Set(stayed.map(({ key }) => key[0]));
     const isLost = [...branch].filter(
-      ([id, value]) =>
-        madeBy.branch.get(id)?.startsWith("branch") &&
-        after.get(id) !== value &&
-        !behind.has(String(id)),
+      ([id, value]) => madeBy.branch.get(id)?.startsWith("branch") && after.get(id) !== value && !behind.has(String(id))
     );
     expect(isLost, `seed ${seed}`).toEqual([]);
     // Which of two times somebody wrote shows from another row of that migration, which nobody changed.
     const timesAfter = await readSet("base");
-    const nobodyChanged = [...branch.keys()].filter(
-      (id) => !changed.base.has(id) && !changed.branch.has(id),
-    );
+    const nobodyChanged = [...branch.keys()].filter((id) => !changed.base.has(id) && !changed.branch.has(id));
     const isTimeLost = [...times].filter(([id, at]) => {
       const maker = madeBy.branch.get(id)?.split(" ")[0];
-      const isSame =
-        base.has(id) && !changed.base.has(id) && madeBy.base.get(id) === madeBy.branch.get(id);
-      const canTell =
-        maker === undefined ||
-        nobodyChanged.some((other) => madeBy.branch.get(other)?.split(" ")[0] === maker);
+      const isSame = base.has(id) && !changed.base.has(id) && madeBy.base.get(id) === madeBy.branch.get(id);
+      const canTell = maker === undefined || nobodyChanged.some((other) => madeBy.branch.get(other)?.split(" ")[0] === maker);
       return isSame && canTell && !behind.has(String(id)) && timesAfter.get(id) !== at;
     });
     expect(isTimeLost, `seed ${seed}`).toEqual([]);
@@ -606,7 +502,7 @@ suite("random work, merged", () => {
         server.url,
         `mixed_${process.pid}`,
         `CREATE TABLE _prisma_migrations (migration_name text PRIMARY KEY, started_at timestamptz DEFAULT now(), finished_at timestamptz DEFAULT now(), rolled_back_at timestamptz);
-          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`,
+          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`
       );
       const until = Date.now() + (SECONDS * 1000) / 3;
       for (let seed = FIRST_SEED; Date.now() < until; seed++) {
@@ -614,6 +510,6 @@ suite("random work, merged", () => {
       }
       await mixed.drop();
     },
-    (SECONDS + 60) * 1000,
+    (SECONDS + 60) * 1000
   );
 });

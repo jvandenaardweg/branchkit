@@ -6,14 +6,8 @@ import { SETTINGS_SQL } from "../snapshot-sync";
 import type { KeyColumn, Table } from "./catalog";
 
 /** Runs `fn` with a connection to each of `databases`, on which a value reads the same everywhere. */
-export async function withClients<T>(
-  connectionString: string,
-  databases: string[],
-  fn: (...clients: Client[]) => Promise<T>,
-): Promise<T> {
-  const clients = databases.map(
-    (database) => new Client(clientConfigFor(connectionString, database)),
-  );
+export async function withClients<T>(connectionString: string, databases: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
+  const clients = databases.map((database) => new Client(clientConfigFor(connectionString, database)));
   try {
     for (const client of clients) {
       // The query that runs into a lost connection reports it; an idle one must not crash the process.
@@ -30,27 +24,21 @@ export async function withClients<T>(
   }
 }
 
-export async function queryRows<R extends QueryResultRow>(
-  client: Client,
-  sql: string,
-  values?: unknown[],
-): Promise<R[]> {
+export async function queryRows<R extends QueryResultRow>(client: Client, sql: string, values?: unknown[]): Promise<R[]> {
   return (await client.query<R>(sql, values)).rows;
 }
 
 const asText = (value: string): string => `((${value})::text COLLATE "C")`;
 
 /** Two values are the same when they read the same, NULLs too. Not every type has an equality, and `=` finds 1.0 and 1.00 the same. */
-export const sameValue = (a: string, b: string): string =>
-  `${asText(a)} IS NOT DISTINCT FROM ${asText(b)}`;
+export const sameValue = (a: string, b: string): string => `${asText(a)} IS NOT DISTINCT FROM ${asText(b)}`;
 
 /** `a, b, c`, or `t.a, t.b, t.c`. */
 export const columnList = (columns: string[], alias?: string): string =>
   columns.map((column) => (alias === undefined ? column : `${alias}.${column}`)).join(", ");
 
 /** The row `alias` as text: two rows are the same when this is. */
-export const rowText = (alias: string, { compared }: Table): string =>
-  `(ROW(${columnList(compared, alias)})::text COLLATE "C")`;
+export const rowText = (alias: string, { compared }: Table): string => `(ROW(${columnList(compared, alias)})::text COLLATE "C")`;
 
 export const sameKey = (a: string, b: string, key: KeyColumn[]): string =>
   key
@@ -84,6 +72,4 @@ export const rowHash = (alias: string, table: Table): string => hashOf(rowKey(al
 export const hashOf = (value: string): string => `hashtextextended((${value})::text, 0)`;
 
 export const rowOrder = (alias: string, table: Table): string =>
-  table.key.length > 0
-    ? table.key.map(({ name }) => `${alias}.${name}`).join(", ")
-    : rowText(alias, table);
+  table.key.length > 0 ? table.key.map(({ name }) => `${alias}.${name}`).join(", ") : rowText(alias, table);

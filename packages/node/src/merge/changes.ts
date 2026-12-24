@@ -48,15 +48,8 @@ interface Group {
 }
 
 /** The groups for which `sql`, giving `bucket` and `value`, has another answer in the source than in the start. */
-async function differingGroups(
-  loader: Loader,
-  sourceSql: string,
-  startSql: string,
-): Promise<string[]> {
-  const [source, start] = await Promise.all([
-    queryRows<Group>(loader.source, sourceSql),
-    queryRows<Group>(loader.start, startSql),
-  ]);
+async function differingGroups(loader: Loader, sourceSql: string, startSql: string): Promise<string[]> {
+  const [source, start] = await Promise.all([queryRows<Group>(loader.source, sourceSql), queryRows<Group>(loader.start, startSql)]);
   const inStart = new Map(start.map(({ bucket, value }) => [bucket, value]));
   const inSource = new Set(source.map(({ bucket }) => bucket));
   return [
@@ -66,11 +59,7 @@ async function differingGroups(
 }
 
 /** Loads the rows of both sides, or those for which `where` holds. */
-async function loadRows(
-  { source, start, target }: Loader,
-  { after, before, table }: Change,
-  where = "true",
-): Promise<void> {
+async function loadRows({ source, start, target }: Loader, { after, before, table }: Change, where = "true"): Promise<void> {
   const select = `SELECT ${columnList(table.columns)} FROM ${table.from} t WHERE ${where}`;
   await copyRows(start, select, target, `${before} (${columnList(table.columns)})`);
   await copyRows(source, select, target, `${after} (${columnList(table.columns)})`);
@@ -84,39 +73,19 @@ async function loadFresh(
   { source, start, target }: Loader,
   { after, before, table }: Change,
   isFresh: string,
-  counts: { fresh: number; source: number; start: number },
+  counts: { fresh: number; source: number; start: number }
 ): Promise<boolean> {
   const columns = columnList(table.columns);
   const keys = columnList(keyColumns(table));
-  await copyRows(
-    source,
-    `SELECT ${columns} FROM ${table.from} t WHERE ${isFresh}`,
-    target,
-    `${after} (${columns})`,
-  );
-  await start.query(
-    `CREATE TEMP TABLE branchkit_fresh AS SELECT ${keys} FROM ${table.name} LIMIT 0`,
-  );
+  await copyRows(source, `SELECT ${columns} FROM ${table.from} t WHERE ${isFresh}`, target, `${after} (${columns})`);
+  await start.query(`CREATE TEMP TABLE branchkit_fresh AS SELECT ${keys} FROM ${table.name} LIMIT 0`);
   await start.query("CREATE TEMP TABLE branchkit_kept AS TABLE pg_temp.branchkit_fresh");
   try {
-    await copyRows(
-      target,
-      `SELECT ${keys} FROM ${after}`,
-      start,
-      `pg_temp.branchkit_fresh (${keys})`,
-    );
+    await copyRows(target, `SELECT ${keys} FROM ${after}`, start, `pg_temp.branchkit_fresh (${keys})`);
     await start.query("ANALYZE pg_temp.branchkit_fresh");
     const inFresh = `EXISTS (SELECT FROM pg_temp.branchkit_fresh f WHERE ${sameKey("f", "t", table.key)})`;
-    await copyRows(
-      start,
-      `SELECT ${columns} FROM ${table.from} t WHERE ${inFresh}`,
-      target,
-      `${before} (${columns})`,
-    );
-    const { found } = await queryRow<{ found: number }>(
-      target,
-      `SELECT count(*)::float8 AS found FROM ${before}`,
-    );
+    await copyRows(start, `SELECT ${columns} FROM ${table.from} t WHERE ${inFresh}`, target, `${before} (${columns})`);
+    const { found } = await queryRow<{ found: number }>(target, `SELECT count(*)::float8 AS found FROM ${before}`);
 
     // What the source did not write since the point, it has in common with the start, unless it deleted it.
     const [kept, left] = [counts.source - counts.fresh, counts.start - found];
@@ -124,19 +93,12 @@ async function loadFresh(
       const group = groupSql(keyColumns(table), left);
       const count = (where: string): string =>
         `SELECT ${group}::text AS bucket, count(*)::text AS value FROM ${table.from} t WHERE ${where} GROUP BY 1`;
-      const groups = inGroups(
-        group,
-        await differingGroups(
-          { source, start, target },
-          count(`NOT (${isFresh})`),
-          count(`NOT ${inFresh}`),
-        ),
-      );
+      const groups = inGroups(group, await differingGroups({ source, start, target }, count(`NOT (${isFresh})`), count(`NOT ${inFresh}`)));
       await copyRows(
         source,
         `SELECT ${keys} FROM ${table.from} t WHERE NOT (${isFresh}) AND ${groups}`,
         start,
-        `pg_temp.branchkit_kept (${keys})`,
+        `pg_temp.branchkit_kept (${keys})`
       );
       await start.query("ANALYZE pg_temp.branchkit_kept");
       const inKept = `EXISTS (SELECT FROM pg_temp.branchkit_kept k WHERE ${sameKey("k", "t", table.key)})`;
@@ -144,12 +106,9 @@ async function loadFresh(
         start,
         `SELECT ${columns} FROM ${table.from} t WHERE ${groups} AND NOT ${inFresh} AND NOT ${inKept}`,
         target,
-        `${before} (${columns})`,
+        `${before} (${columns})`
       );
-      const { all } = await queryRow<{ all: number }>(
-        target,
-        `SELECT count(*)::float8 AS all FROM ${before}`,
-      );
+      const { all } = await queryRow<{ all: number }>(target, `SELECT count(*)::float8 AS all FROM ${before}`);
       return counts.start - all === kept;
     }
     return left === kept;
@@ -159,10 +118,7 @@ async function loadFresh(
 }
 
 /** Takes the rows that are the same before and after out of both. False when that leaves none. */
-export async function dropUnchanged(
-  target: Client,
-  { after, before, table }: Change,
-): Promise<boolean> {
+export async function dropUnchanged(target: Client, { after, before, table }: Change): Promise<boolean> {
   if (table.key.length > 0) {
     await target.query(`WITH same AS MATERIALIZED (
         SELECT b.ctid AS before, a.ctid AS after FROM ${before} b JOIN ${after} a ON ${sameKey("b", "a", table.key)}
@@ -178,13 +134,10 @@ export async function dropUnchanged(
 }
 
 /** Whether the source changed anything, by what is left in `before` and `after`. */
-export async function hasRows(
-  target: Client,
-  { after, before }: Pick<Change, "after" | "before">,
-): Promise<boolean> {
+export async function hasRows(target: Client, { after, before }: Pick<Change, "after" | "before">): Promise<boolean> {
   const { some } = await queryRow<{ some: boolean }>(
     target,
-    `SELECT EXISTS (SELECT FROM ${before}) OR EXISTS (SELECT FROM ${after}) AS some`,
+    `SELECT EXISTS (SELECT FROM ${before}) OR EXISTS (SELECT FROM ${after}) AS some`
   );
   return some;
 }
@@ -193,12 +146,12 @@ export async function hasRows(
 async function countRows(
   { source, start }: Loader,
   { from }: Table,
-  isFresh: string,
+  isFresh: string
 ): Promise<{ fresh: number; source: number; start: number }> {
   const [inSource, inStart] = await Promise.all([
     queryRow<{ all: number; fresh: number }>(
       source,
-      `SELECT count(*)::float8 AS all, count(*) FILTER (WHERE ${isFresh})::float8 AS fresh FROM ${from} t`,
+      `SELECT count(*)::float8 AS all, count(*) FILTER (WHERE ${isFresh})::float8 AS fresh FROM ${from} t`
     ),
     queryRow<{ all: number }>(start, `SELECT count(*)::float8 AS all FROM ${from}`),
   ]);
@@ -206,19 +159,10 @@ async function countRows(
 }
 
 /** Creates empty tables with the columns of `table`. Those that Postgres computes too: a foreign key can be about one. */
-export async function createRows(
-  client: Client,
-  { columns, generated, name }: Table,
-  rows: string[],
-): Promise<void> {
-  const like =
-    generated.length === 0
-      ? `AS SELECT ${columnList(columns)} FROM ${name} LIMIT 0`
-      : `(LIKE ${name} INCLUDING GENERATED)`;
+export async function createRows(client: Client, { columns, generated, name }: Table, rows: string[]): Promise<void> {
+  const like = generated.length === 0 ? `AS SELECT ${columnList(columns)} FROM ${name} LIMIT 0` : `(LIKE ${name} INCLUDING GENERATED)`;
   // LIKE takes the NOT NULLs along, which the rows of the other database may not follow.
-  const nullable = [...columns, ...generated]
-    .map((column) => `ALTER ${column} DROP NOT NULL`)
-    .join(", ");
+  const nullable = [...columns, ...generated].map((column) => `ALTER ${column} DROP NOT NULL`).join(", ");
   for (const empty of rows) {
     await client.query(`CREATE TABLE ${empty} ${like}`);
     if (generated.length > 0) {
@@ -229,8 +173,7 @@ export async function createRows(
 
 /** Makes the rows of `gone` and `added` quick to find, by their key and by what has to be unique. */
 export async function indexRows(target: Client, { added, gone, table }: Change): Promise<void> {
-  const index = (rows: string, columns: string[]): Promise<unknown> =>
-    target.query(`CREATE INDEX ON ${rows} (${columnList(columns)})`);
+  const index = (rows: string, columns: string[]): Promise<unknown> => target.query(`CREATE INDEX ON ${rows} (${columnList(columns)})`);
   if (table.key.length > 0) {
     await index(gone, keyColumns(table));
     await index(added, keyColumns(table));
@@ -238,7 +181,7 @@ export async function indexRows(target: Client, { added, gone, table }: Change):
   for (const unique of table.uniques) {
     await index(
       added,
-      unique.map(({ name }) => name),
+      unique.map(({ name }) => name)
     );
   }
   await target.query(`ANALYZE ${gone}`);
@@ -248,10 +191,7 @@ export async function indexRows(target: Client, { added, gone, table }: Change):
 /** Loads `before` and `after` by comparing hashes. False when they are the same, so nothing was loaded. */
 async function loadByHash(loader: Loader, change: Change): Promise<boolean> {
   const { after, before, table } = change;
-  const { rows } = await queryRow<{ rows: number }>(
-    loader.source,
-    `SELECT count(*)::float8 AS rows FROM ${table.from}`,
-  );
+  const { rows } = await queryRow<{ rows: number }>(loader.source, `SELECT count(*)::float8 AS rows FROM ${table.from}`);
   // Without a key there is nothing to group by.
   const group = table.key.length === 0 ? "0" : groupSql(keyColumns(table), rows);
   const contents = `count(*)::text || ':' || sum(hashtextextended(${rowText("t", table)}, 0)::numeric)::text`;
@@ -285,16 +225,9 @@ async function loadByPoint(loader: Loader, change: Change, isFresh: string): Pro
  * Fills `before` and `after` with the rows that differ; false when there are none. `isFresh`: SQL that is
  * true for every row of `t` that can differ from the start, or null when that is not known.
  */
-export async function loadChange(
-  loader: Loader,
-  change: Change,
-  isFresh: string | null,
-): Promise<boolean> {
+export async function loadChange(loader: Loader, change: Change, isFresh: string | null): Promise<boolean> {
   const { after, before, table } = change;
-  const loading =
-    isFresh === null || table.key.length === 0
-      ? loadByHash(loader, change)
-      : loadByPoint(loader, change, isFresh);
+  const loading = isFresh === null || table.key.length === 0 ? loadByHash(loader, change) : loadByPoint(loader, change, isFresh);
   if (!(await loading)) {
     return false;
   }

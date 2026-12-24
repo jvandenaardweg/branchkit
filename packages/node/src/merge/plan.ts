@@ -44,16 +44,13 @@ async function describeBroken(target: Client, found: Found[]): Promise<void> {
     const versions = await readVersions(
       target,
       change,
-      ours.map(({ number }) => number),
+      ours.map(({ number }) => number)
     );
     for (const { conflict, number } of ours) {
       // The columns of `because` are this row's own, unless other rows point at it.
       conflict.values = (versions.get(number) ?? [])
         .map((value) => ({ ...value, column: plain(value.column) }))
-        .filter(
-          ({ column }) =>
-            conflict.kind !== "still-used" && conflict.because?.columns.includes(column),
-        );
+        .filter(({ column }) => conflict.kind !== "still-used" && conflict.because?.columns.includes(column));
     }
   }
 }
@@ -113,13 +110,12 @@ export async function planChanges(
   target: Client,
   catalog: Catalog,
   changes: Map<string, Change>,
-  { known, replaced, take }: PlanOptions,
+  { known, replaced, take }: PlanOptions
 ): Promise<Planned> {
   const conflicts: Conflict[] = [];
   const left = new Map<Change, Map<number, LeftOut>>();
   const before = new Set(known.map(idOf));
-  const isKnown = (row: LeftOut | undefined): boolean =>
-    row !== undefined && before.has(idOf(row.known));
+  const isKnown = (row: LeftOut | undefined): boolean => row !== undefined && before.has(idOf(row.known));
 
   /** What the source keeps to itself when the target's version is used. */
   async function leftOutIn(found: Found[]): Promise<Map<Found, LeftOut>> {
@@ -130,7 +126,7 @@ export async function planChanges(
       const own = await ownRows(
         target,
         change,
-        ours.map(({ number }) => number),
+        ours.map(({ number }) => number)
       );
       for (const one of ours) {
         const row = own.get(one.number);
@@ -172,9 +168,7 @@ export async function planChanges(
       takeSide(one, rows.get(one));
     }
     for (const side of ["source", "target"] as const) {
-      const settled = found
-        .filter(({ conflict }) => conflict.taken === side)
-        .map(({ number }) => number);
+      const settled = found.filter(({ conflict }) => conflict.taken === side).map(({ number }) => number);
       if (settled.length > 0) {
         await settle(target, change, settled, side);
       }
@@ -235,13 +229,7 @@ export async function planChanges(
     }
   }
   const numbers = all.flatMap(({ counted, known: { table }, stayed }) =>
-    counted !== null && stayed.isNew ? [{ id: counted, table }] : [],
+    counted !== null && stayed.isNew ? [{ id: counted, table }] : []
   );
-  return {
-    conflicts,
-    left: all.map((row) => row.known),
-    numbers,
-    stayed: all.map((row) => row.stayed),
-    tables,
-  };
+  return { conflicts, left: all.map((row) => row.known), numbers, stayed: all.map((row) => row.stayed), tables };
 }
