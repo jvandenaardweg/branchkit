@@ -877,7 +877,7 @@ suite("standalone CLI against a real Postgres", () => {
     };
     // Longer than the screen.
     const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
-    const release = { changelog, sha256: "", version: "9.0.0" };
+    const release = { changelog, programs: {}, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);

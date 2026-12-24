@@ -4,15 +4,27 @@
  * or the one that BRANCHKIT_TEST_URL leads to: CI has no Docker on a Mac.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { builtForPg, PROGRAM } from "./testing/one-file";
+import { builtForPg, PROGRAM, runProgram } from "./testing/one-file";
+import { programFile, startReleases } from "./testing/releases";
 
 const SCHEMA = `
   CREATE TYPE mood AS ENUM ('happy', 'zażółć');
@@ -151,11 +163,26 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(envFile()).toContain("/onefile_dev_side");
   }, 60_000);
 
-  it("never copies in plain text over a connection that asks for encryption", async () => {
-    const [key, cert] = [join(tmp, "key.pem"), join(tmp, "cert.pem")];
-    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", key, "-out", cert], {
-      stdio: "pipe",
-    });
+  it("encrypts when the connection asks for it, and then never copies in plain text", async () => {
+    const [key, cert, other] = ["key.pem", "cert.pem", "other.pem"].map((name) => join(tmp, name));
+    for (const [subject, out] of [
+      ["localhost", cert],
+      ["other", other],
+    ]) {
+      const names = ["-subj", `/CN=${subject}`, "-addext", `subjectAltName=DNS:${subject}`];
+      const keyout = out === cert ? key : join(tmp, "other-key.pem");
+      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", ...names, "-keyout", keyout, "-out", out], {
+        stdio: "pipe",
+      });
+    }
+    /** The exit code of a command that only has to connect. */
+    const connects = (host: string, params: string): number | null => {
+      const url = new URL(uriFor("onefile_development"));
+      url.hostname = host;
+      return branchkit(join(tmp, "feature"), "ls", "--url", `${url.toString()}?${params}`).code;
+    };
+    expect(connects("localhost", "sslmode=disable")).toBe(0);
+    expect(connects("localhost", "sslmode=require")).toBe(1);
     for (const [name, file] of [
       ["server.key", key],
       ["server.crt", cert],
@@ -171,6 +198,14 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       env.PGSSLMODE = "no-verify";
       // Its own connections are encrypted: this waits until the server has read the certificate.
       await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 15_000 }).toBe(0);
+
+      // Bun has its own TLS. It has to be as strict as Node's, which src/tls.integration.test.ts is about.
+      expect(connects("localhost", "sslmode=require")).toBe(0);
+      expect(connects("localhost", `sslmode=verify-full&sslrootcert=${cert}`)).toBe(0);
+      expect(connects("127.0.0.1", `sslmode=verify-full&sslrootcert=${cert}`)).toBe(1);
+      expect(connects("127.0.0.1", `sslmode=verify-ca&sslrootcert=${cert}`)).toBe(0);
+      expect(connects("localhost", `sslmode=verify-ca&sslrootcert=${other}`)).toBe(1);
+      expect(connects("localhost", "sslmode=verify-full")).toBe(1);
 
       // Its tools can't do that, so they stay packed. Whether a copy works then depends on the tools of this computer.
       const unpacked = join(env.HOME, ".cache", "branchkit", "own-tools");
@@ -200,7 +235,22 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(branchkit(repo, "feedback", "slow").out).toMatch(/^- Bun \d+\.\d+\.\d+$/m);
   });
 
-  it("offers no update: there is no release of it", () => {
-    expect(branchkit(tmp, "update")).toMatchObject({ code: 2, err: expect.stringContaining("no release to update it to") });
+  it("replaces itself by a newer one, while it runs", async () => {
+    const releases = await startReleases("0.0.1");
+    try {
+      const own = join(dirname(releases.installed), "branchkit");
+      copyFileSync(PROGRAM as string, own);
+      releases.publish("99.0.0", "");
+      releases.addProgram(programFile("99.0.0"));
+      const lines: string[] = [];
+      const io = { err: (line: string) => lines.push(line), out: (line: string) => lines.push(line) };
+
+      expect(await runProgram(own, ["update"], io), lines.join("\n")).toBe(0);
+      expect(lines).toContainEqual(expect.stringMatching(/^updated branchkit .* to 99\.0\.0$/));
+      expect(readFileSync(own, "utf8")).toBe(programFile("99.0.0"));
+      expect(readFileSync(`${own}.previous`).equals(readFileSync(PROGRAM as string))).toBe(true);
+    } finally {
+      await releases.close();
+    }
   });
 });

@@ -497,8 +497,8 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
   have, works while Postgres is down, and never makes a switch fail.
 - With git 2.54 or newer it goes into the git config of your clone and runs beside other hooks, such as Husky's.
   An older git has one file for it: `hook install` adds that when there is none, and otherwise prints the line to add to yours.
-- The hook also works in Git apps that don't have your shell's `PATH`: it remembers which Node it was installed with. When you
-  removed that one, run `hook install` again.
+- The hook also works in Git apps that don't have your shell's `PATH`: it remembers where the program is, or for
+  [the version for Node](#the-version-for-node) which Node it was installed with. When you removed that one, run `hook install` again.
 - **A running app has to start again** after a switch. Many apps read the env file again and still keep their connections
   to the old database. `run` stops the app and starts it again; without `run`, do that yourself.
 - Without the hook, `run` still starts a command on the right database, and `check` and `status` name the
@@ -518,12 +518,16 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-Needs Node 22+ and `pg_dump`/`pg_restore` on `PATH`. [The script](install.sh) downloads one file,
-verifies its sha256, puts it at `~/.local/share/branchkit/branchkit.cjs` and links
+Needs macOS 13 or newer, or Linux, with git. [The script](install.sh) downloads the program for your system (34 to 46 MB),
+verifies its sha256, puts it at `~/.local/share/branchkit/branchkit` and links
 `~/.local/bin/branchkit` to it. It also installs the agent skill and adds `~/.local/bin` to
 `PATH`; with `| sh -s -- --cli-only` it leaves those two steps to you. It never uses sudo, and
 never replaces a `branchkit` it did not install, such as the one an early build of the desktop
 app put there; that one is now called `branchkit-desktop`.
+
+[Bun](https://bun.com), which runs Branchkit, and Postgres' `pg_dump` and `pg_restore` are inside the program, so you need no
+Node and no client tools. Alpine Linux and other systems without glibc have no program. There the script installs
+[the version for Node](#the-version-for-node).
 
 To read exactly what you run, download it first:
 
@@ -541,29 +545,29 @@ any account, can check that the installed file was built on GitHub from this rep
 changed since:
 
 ```bash
-gh attestation verify ~/.local/share/branchkit/branchkit.cjs --repo jvandenaardweg/branchkit
+gh attestation verify ~/.local/share/branchkit/branchkit --repo jvandenaardweg/branchkit
 ```
 
 It proves where the file came from, not that the code in it is safe.
 
-To install what is in a checkout instead: `pnpm --filter=@branchkit/cli bundle`, then
+The licenses of what is in the program are beside it, in `LICENSES.txt`.
+
+To install what is in a checkout instead: `node apps/cli/scripts/one-file.mjs` and
+`pnpm --filter=@branchkit/cli bundle`, then
 `BRANCHKIT_INSTALL_URL="file://$PWD/apps/cli/dist" sh apps/cli/dist/latest/download/install.sh`.
-
-The command runs on the Node that is active in the current folder. Where a project uses one
-older than 20, it says so and stops: use a newer one for that command, e.g.
-`nvm exec 22 branchkit new`.
-
-The installed file names its version's source at its start and has the licenses of the packages in
-it at its end.
 
 ### pg_dump and pg_restore
 
-Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`
-on your machine, also when Postgres itself runs in Docker. They have to be of the server's major
-version or a newer one. Several versions can be installed side by side; Branchkit picks the right one.
+Building the snapshot, a refresh, a backup and a promote copy a database with `pg_dump` and `pg_restore`,
+also when Postgres itself runs in Docker. `new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed
+since the snapshot. Without the tools those two still work, with a warning that the data can be older.
 
-`new` and `reset` also ask `pg_dump` for base's schema, to see whether it changed since the
-snapshot. Without the tools they still work, with a warning that the data can be older.
+The program has its own, which work with Postgres 13 to 19. It writes them to `~/.cache/branchkit/own-tools` when it first
+needs them, or to a temporary folder where a sandbox keeps that one closed. It uses the tools on your computer in two cases: for a newer Postgres, and when the connection string or
+`$PGSSLMODE` asks for encryption, which its own can't do. The version for Node always uses those.
+
+They have to be of the server's major version or a newer one. Several versions can be installed side by side;
+Branchkit picks the right one.
 
 - **macOS**: `brew install postgresql@16`. `init` and the interactive view offer to run it.
 - **Debian and Ubuntu**: `sudo apt install postgresql-client-16`. When your release doesn't have
@@ -575,7 +579,19 @@ snapshot. Without the tools they still work, with a warning that the data can be
   ```
 
 - **Anywhere else**: name the folder with the tools in `init`, or set `BRANCHKIT_PG_DIR` to a
-  folder that holds them as `16/bin/pg_dump`.
+  folder that holds them as `16/bin/pg_dump`. Such a folder goes before the program's own tools.
+
+### The version for Node
+
+The same Branchkit as one JavaScript file, `~/.local/share/branchkit/branchkit.cjs`. It is what 0.2.0 and older were, and what
+systems without a program get. It needs Node 22 or newer, and [`pg_dump` and `pg_restore`](#pg_dump-and-pg_restore).
+
+`branchkit update` puts the program in its place where there is one. From 0.2.0 or older that takes two updates: the first
+one brings the newest version for Node, the second one the program. Running the install script again does it at once.
+
+It runs on the Node that is active in the current folder. Where a project uses one
+older than 20, it says so and stops: use a newer one for that command, e.g.
+`nvm exec 22 branchkit new`. The licenses of the packages in the file are at its end.
 
 ### Updating
 
@@ -586,7 +602,7 @@ view, `v` does the same when there is a newer one: it shows the changes and alwa
 `branchkit changelog` shows again what the last update brought, and `branchkit changelog 0.1.1` everything since 0.1.1.
 
 The download has to match its checksum and start once before it replaces the installed
-file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
+file, in one step; the old one stays beside it as `branchkit.previous` (`branchkit.previous.cjs` for Node). The agent skill
 is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
 left to whatever did.
 
@@ -621,9 +637,11 @@ the installer put in your shell's startup file.
 ### Releasing
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
-attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum, its notes and the changelog). The bundle script writes the version and checksum into
-`install.sh`. `https://branchkit.dev/install.sh` redirects to the
+attaches seven files to that GitHub Release: a program for each of the four systems (`branchkit-<system>.tar.gz`), `branchkit.cjs`,
+`install.sh` and `latest.json` (the version, the checksums, its notes and the changelog). `branchkit.cjs` has to stay:
+`branchkit update` in 0.2.0 and older knows no other file. The bundle script writes the version and checksums into
+`install.sh`. `build-cli.yml` builds it all, and does that for every change to the CLI, with the tests on each system.
+The programs for the Mac are not signed by Apple, which only matters for a file that a browser downloads. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
 
@@ -745,7 +763,7 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
   names a branch database is passed over.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
-- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init` and every install it finds (`PATH`,
+- **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init`, those inside the program, and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
   of the server's major, or else the next newer one. Snapshot builds, refreshes, backups and promotes need them.
 
@@ -757,10 +775,7 @@ pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + re
 pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
 ```
 
-### As one program
-
-A trial, which is not in the releases: the CLI as one program per system, with [Bun](https://bun.com) to run it and
-its own small `pg_dump` and `pg_restore`. It needs git and a Postgres server, and no Node or client tools.
+### Build the program
 
 ```bash
 node apps/cli/scripts/one-file.mjs       # apps/cli/out/<system>/branchkit, for this computer
@@ -768,11 +783,9 @@ BRANCHKIT_BIN="$PWD/apps/cli/out/darwin-arm64/branchkit" BRANCHKIT_TEST_PG=16 \
   pnpm --filter=@branchkit/cli exec vitest run integration     # the tests on a real Postgres, with that program
 ```
 
-The first build also makes the tools, from PostgreSQL's source ([pg-tools.sh](scripts/pg-tools.sh)): that takes half a minute and
-needs Xcode's command line tools on a Mac, or Docker for Linux. The program writes them to `~/.cache/branchkit/own-tools`
-when it first needs them. They work with Postgres 13 to 19; for a newer server it looks for tools on the computer. It does that too when the
-connection string or `PGSSLMODE` asks for encryption, which its own tools can't do.
-A folder that you chose in `init`, or `BRANCHKIT_PG_DIR`, goes before its own.
+The first build also makes `pg_dump` and `pg_restore`, from PostgreSQL's source ([pg-tools.sh](scripts/pg-tools.sh)): that takes
+half a minute and needs Xcode's command line tools on a Mac, or Docker for Linux. `bundle` adds every program that is in `out/`
+to `dist/`.
 
 ## Known limits
 
@@ -789,8 +802,8 @@ A folder that you chose in `init`, or `BRANCHKIT_PG_DIR`, goes before its own.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog
   patterns, so it never lists or sweeps them — and never cleans them up either: dropping
   a branch in the app (or deleting the project) leaves its `ckpt_…` databases behind.
-- **Client tools for the server must be installed**, of its major version or a newer one.
-  Without them the commands that dump refuse up front with the fix.
+- **An encrypted connection, a Postgres after 19 and [the version for Node](#the-version-for-node) need client tools** on
+  the computer, of the server's major version or a newer one. Without them the commands that dump refuse up front with the fix.
   The interactive view warns on start and installs them with Homebrew on `i`.
 - **`check` sees open connections only**, so a quick migration command can slip past it;
   start those with `run`. On macOS it needs `lsof`. It can't trace unix sockets or apps

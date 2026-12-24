@@ -18,10 +18,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pgToolsRoot } from "./pg-tools";
 import { runCli } from "./testing/documented-cli";
+import { PROGRAM } from "./testing/one-file";
 import { systemPgMajor } from "./testing/system-pg";
 
 const major = systemPgMajor();
-const suite = major === null ? describe.skip : describe;
+// The one-file build uses its own pg_dump only without encryption: one-file.integration.test.ts has its share of this.
+const suite = major === null || PROGRAM !== null ? describe.skip : describe;
 
 suite("sslmode, against real servers", () => {
   let tmp: string;

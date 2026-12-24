@@ -10,14 +10,17 @@ import { changeLines } from "../output/changelog-lines";
 import { whileLoading } from "../output/loading";
 import { plural } from "../output/text";
 import { painter } from "../output/text-width";
-import { assertManaged, fetchLatest, installRelease, isNewer } from "../update";
+import { assertManaged, canBecomeProgram, fetchLatest, installRelease, isNewer } from "../update";
 import { VERSION } from "../version";
 
 export async function runUpdate(globals: Globals, io: Io, { check }: { check?: boolean }): Promise<void> {
   const release = await fetchLatest();
-  if (!isNewer(release.version, VERSION)) {
+  // An older release has nothing for this one, also not a program.
+  const becomesProgram = release.version === VERSION && canBecomeProgram(release);
+  if (!(isNewer(release.version, VERSION) || (becomesProgram && !check))) {
     const result = { from: VERSION, to: VERSION, updated: false, changes: [], notes: [] };
-    print(globals, io, result, `branchkit ${VERSION} is the newest version`);
+    const more = becomesProgram ? ". `branchkit update` replaces it with the program that needs no Node" : "";
+    print(globals, io, result, `branchkit ${VERSION} is the newest version${more}`);
     return;
   }
   const changes = changesIn(release);
@@ -50,5 +53,5 @@ export async function runUpdate(globals: Globals, io: Io, { check }: { check?: b
     }
   }
   const notes = await whileLoading(io, `→ download branchkit ${release.version}`, () => installRelease(release));
-  show(true, `updated branchkit ${VERSION} to ${release.version}`, notes);
+  show(true, becomesProgram ? `installed branchkit ${VERSION} again` : `updated branchkit ${VERSION} to ${release.version}`, notes);
 }

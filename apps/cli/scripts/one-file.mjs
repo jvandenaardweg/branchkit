@@ -5,21 +5,18 @@
  *
  *   node scripts/one-file.mjs [darwin-arm64 | darwin-x64 | linux-arm64 | linux-x64]     (this computer's, without one)
  *
- *   out/<target>/branchkit       the program
- *   out/<target>/LICENSES.txt    of what is in it: belongs beside it wherever it goes
- *
- * A trial: the releases and install.sh don't have it. It has no address to look for a newer version at, so it never
- * does, and `branchkit update` says so.
+ *   out/<target>/branchkit             the program
+ *   out/<target>/LICENSES.txt          of what is in it: belongs beside it wherever it goes
+ *   out/branchkit-<target>.tar.gz      both, as a release has them: bundle.mjs adds it to one
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { bakedIn, bundledLicenses, pkg, root } from "./shared.mjs";
+import { archiveName, bakedIn, bundledLicenses, pkg, root, TARGETS } from "./shared.mjs";
 
 const BUN = "1.5.0";
-const TARGETS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
 const here = `${process.platform}-${process.arch}`;
 const target = process.argv[2] ?? here;
 if (!TARGETS.includes(target)) {
@@ -71,7 +68,7 @@ run("pnpm", [
   // Or it would read the .env files of the project it is started in, and take what is in there for the user's own environment.
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
-  ...Object.entries(bakedIn).map(([name, value]) => `--define=${name}=${value}`),
+  ...Object.entries({ ...bakedIn, __BRANCHKIT_TARGET__: JSON.stringify(target) }).map(([name, value]) => `--define=${name}=${value}`),
   `--metafile=${metafile}`,
   "--abs-paths=metafile",
   `--outfile=${program}`,
@@ -103,4 +100,9 @@ rmSync(metafile);
 if (target === here && execFileSync(program, ["--version"], { cwd: out, encoding: "utf8" }).trim() !== pkg.version) {
   throw new Error("--version did not print the package version");
 }
-console.log(`built ${program}`);
+const archive = join(root, "out", archiveName(target));
+// Without the extra files that a Mac's tar makes of extended attributes.
+execFileSync("tar", ["--no-xattrs", "-czf", archive, "-C", out, "branchkit", "LICENSES.txt"], {
+  env: { ...process.env, COPYFILE_DISABLE: "1" },
+});
+console.log(`built ${program} and ${archive}`);

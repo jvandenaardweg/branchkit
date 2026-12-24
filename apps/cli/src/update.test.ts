@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChangelog } from "./changelog";
 import { changeLines } from "./output/changelog-lines";
 import { installSkill, skillInstalled, skillPath } from "./skill";
-import { cliFile, type Releases, startReleases } from "./testing/releases";
-import { fetchLatest, installRelease, isNewer, mayCheck, parseRelease } from "./update";
+import { cliFile, programFile, type Releases, startReleases } from "./testing/releases";
+import { canBecomeProgram, fetchLatest, installRelease, isNewer, mayCheck, parseRelease } from "./update";
 
 describe("isNewer", () => {
   it.each([
@@ -42,6 +42,13 @@ describe("parseRelease", () => {
     ["nothing", "null"],
   ])("refuses %s", (_case, json) => {
     expect(() => parseRelease(json)).toThrow("not one Branchkit can read");
+  });
+
+  it("knows the programs that have a checksum, and that older releases have none", () => {
+    const [version, sha256] = ["1.0.0", "a".repeat(64)];
+    expect(parseRelease(JSON.stringify({ version, sha256 })).programs).toEqual({});
+    const programs = { "darwin-arm64": "b".repeat(64), "linux-arm64": "../b", "linux-x64": 1 };
+    expect(parseRelease(JSON.stringify({ version, sha256, programs })).programs).toEqual({ "darwin-arm64": "b".repeat(64) });
   });
 });
 
@@ -114,6 +121,77 @@ describe("installRelease", () => {
     writeFileSync(skillPath(releases.home), "my own version");
     expect((await installRelease(await fetchLatest())).join("")).toContain("left alone");
     expect(existsSync(mark)).toBe(false);
+  });
+});
+
+describe("installRelease, with a program for this system", () => {
+  const { execPath } = process;
+  const inFolder = (name: string): string => join(dirname(releases.installed), name);
+  const files = (): string[] => readdirSync(dirname(releases.installed)).sort();
+
+  /** From here on this process is the installed program. */
+  function becomeProgram(): void {
+    rmSync(releases.installed);
+    writeFileSync(inFolder("branchkit"), programFile("0.3.1"), { mode: 0o755 });
+    vi.stubGlobal("__BRANCHKIT_TARGET__", `${process.platform}-${process.arch}`);
+    process.execPath = inFolder("branchkit");
+  }
+
+  beforeEach(() => releases.addProgram(programFile("0.4.0")));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.execPath = execPath;
+  });
+
+  it("puts the program in the place of the file for Node, and leads there from what led to that file", async () => {
+    const release = await fetchLatest();
+    expect(canBecomeProgram(release)).toBe(true);
+    expect(await installRelease(release)).toEqual([expect.stringContaining("needs no Node any more")]);
+
+    expect(files()).toEqual(["LICENSES.txt", "branchkit", "branchkit.cjs", "branchkit.previous.cjs"]);
+    expect(readFileSync(inFolder("branchkit"), "utf8")).toBe(programFile("0.4.0"));
+    expect(readlinkSync(releases.installed)).toBe("branchkit");
+    expect(readFileSync(inFolder("branchkit.previous.cjs"), "utf8")).toBe(cliFile("0.3.1"));
+    expect(releases.requests.filter((url) => url.endsWith(".cjs"))).toEqual([]);
+  });
+
+  it("stays on Node where the program does not start, and says why", async () => {
+    releases.addProgram("#!/bin/sh\necho 'GLIBC_2.17 not found' >&2\nexit 1\n");
+    expect(await installRelease(await fetchLatest())).toEqual([expect.stringMatching(/does not start here \(GLIBC_2\.17 not found\)/)]);
+
+    expect(files()).toEqual(["branchkit.cjs", "branchkit.previous.cjs"]);
+    expect(readFileSync(releases.installed, "utf8")).toBe(cliFile("0.4.0"));
+  });
+
+  it("replaces a program by a newer one, and keeps the old one", async () => {
+    becomeProgram();
+    const release = await fetchLatest();
+    expect(canBecomeProgram(release)).toBe(false);
+    expect(await installRelease(release)).toEqual([]);
+
+    expect(files()).toEqual(["LICENSES.txt", "branchkit", "branchkit.previous"]);
+    expect(readFileSync(inFolder("branchkit"), "utf8")).toBe(programFile("0.4.0"));
+    expect(readFileSync(inFolder("branchkit.previous"), "utf8")).toBe(programFile("0.3.1"));
+  });
+
+  it("changes nothing when the new program is damaged, does not start or is not there", async () => {
+    becomeProgram();
+    const release = await fetchLatest();
+    const damaged = Object.fromEntries(Object.keys(release.programs).map((system) => [system, "0".repeat(64)]));
+    await expect(installRelease({ ...release, programs: damaged })).rejects.toThrow("did not match its checksum");
+    await expect(installRelease({ ...release, programs: {} })).rejects.toThrow("no program for this system");
+    releases.addProgram("#!/bin/sh\nexit 1\n");
+    await expect(installRelease(await fetchLatest())).rejects.toThrow("does not start (it does not say its version)");
+
+    expect(files()).toEqual(["branchkit"]);
+    expect(readFileSync(inFolder("branchkit"), "utf8")).toBe(programFile("0.3.1"));
+  });
+
+  it("leaves a program it did not install to whatever did", async () => {
+    becomeProgram();
+    process.execPath = execPath;
+    await expect(installRelease(await fetchLatest())).rejects.toThrow(`this branchkit (${execPath}) was not installed by install.sh`);
   });
 });
 

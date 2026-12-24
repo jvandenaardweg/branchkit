@@ -4,7 +4,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invoke } from "../testing/documented-cli";
-import { cliFile, type Releases, startReleases } from "../testing/releases";
+import { cliFile, programFile, type Releases, startReleases } from "../testing/releases";
 
 vi.mock("../version", () => ({ VERSION: "0.2.0" }));
 
@@ -103,6 +103,24 @@ Bug Fixes:
       notes: [],
     });
     expect(releases.requests).not.toContain("/download/v0.2.0/branchkit.cjs");
+  });
+
+  it("puts the program in the place of the file for Node, also of the same version, but not of an older one", async () => {
+    releases.publish("0.2.0", OLD);
+    releases.addProgram(programFile("0.2.0"));
+
+    expect((await cli(["update", "--check"])).out).toBe(
+      "branchkit 0.2.0 is the newest version. `branchkit update` replaces it with the program that needs no Node"
+    );
+    expect(installed()).toBe(cliFile("0.2.0"));
+    const { code, out } = await cli(["update"]);
+    expect({ code, title: out.split("\n")[0] }).toEqual({ code: 0, title: "installed branchkit 0.2.0 again" });
+    expect(out).toContain("needs no Node any more");
+    expect(installed()).toBe(programFile("0.2.0"));
+
+    releases.publish("0.1.0", OLD);
+    releases.addProgram(programFile("0.1.0"));
+    expect((await cli(["update"])).out).toBe("branchkit 0.2.0 is the newest version");
   });
 
   it("has the new version keep its news for a command that can show it", async () => {

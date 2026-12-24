@@ -20,7 +20,9 @@ export function builtForPg(): number {
 /** One call of the program, with this process's environment and folder. */
 export function runProgram(program: string, argv: string[], io: Pick<Io, "err" | "out">): Promise<number> {
   return new Promise((done, fail) => {
-    const child = spawn(program, argv, { cwd: process.cwd(), env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    // Or it could say that there is a newer Branchkit.
+    const env = { BRANCHKIT_NO_UPDATE_CHECK: "1", ...process.env };
+    const child = spawn(program, argv, { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
     const text = { err: "", out: "" };
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));

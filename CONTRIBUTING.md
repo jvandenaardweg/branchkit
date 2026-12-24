@@ -79,6 +79,7 @@ pnpm --filter=@branchkit/desktop exec vitest run src/main/actions.test.ts
 
 ## Build the CLI
 
+`node apps/cli/scripts/one-file.mjs` makes the program for your computer, and
 `pnpm --filter=@branchkit/cli bundle` writes `apps/cli/dist`, laid out like a release. To
 install from it, see the [CLI README](apps/cli/README.md#install).
 

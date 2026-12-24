@@ -7,9 +7,18 @@ export const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 export const changelog = readFileSync(join(root, "..", "..", "CHANGELOG.md"), "utf8");
 
+// Installed copies look here for updates: keep the address working if the repository moves.
+export const RELEASES_URL = "https://github.com/jvandenaardweg/branchkit/releases";
+
+/** The systems with a program. */
+export const TARGETS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+/** What a release calls a system's program, in out/ until bundle.mjs takes it. */
+export const archiveName = (target) => `branchkit-${target}.tar.gz`;
+
 /** Constants in the code that the build fills in. */
 export const bakedIn = {
   __BRANCHKIT_CHANGELOG__: JSON.stringify(changelog),
+  __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
   __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
   __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
 };
