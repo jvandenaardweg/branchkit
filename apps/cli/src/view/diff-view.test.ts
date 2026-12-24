@@ -160,6 +160,27 @@ describe("the steps", () => {
     expect(diffKey(view, { name: "escape" })).toBeNull();
   });
 
+  it("move a page less one line at a time, and a line where only one fits", () => {
+    const view = openView();
+    expect(cursor(press(view, "down down enter space"))).toMatch(/^❯ 9 /);
+    expect(cursor(press(view, "pagedown"))).toMatch(/^❯ 17 /);
+    expect(cursor(press(view, "pageup"))).toMatch(/^❯ 9 /);
+    const small = openView();
+    press(small, "space", { height: 6, width: 70 });
+    expect(small.drawn.selected).toBe(1);
+    press(small, "pageup", { height: 6, width: 70 });
+    expect(small.drawn.selected).toBe(0);
+  });
+
+  it("say in short what the keys do where that is all that fits", () => {
+    const [long, short] = [
+      " [↑↓] select   [enter] open the table   [esc] back to the databases",
+      " [↑↓] select   [enter] open   [esc] back",
+    ];
+    const keys = (width: number): string | undefined => draw(openView(), { height: 14, width }).at(-1);
+    expect([keys(long.length + 1), keys(long.length - 1)]).toEqual([long, short]);
+  });
+
   it("open nothing from a line that has nothing behind it", () => {
     const view = openView();
     const lines = press(view, "j j j j j enter");
@@ -211,6 +232,20 @@ describe("diffPage", () => {
     expect(view.drawn.sections).toBe(sections);
     press(view, "down", { height: 14, width: 60 });
     expect(view.drawn.sections).not.toBe(sections);
+  });
+
+  it("says that rows are not listed only when some are not", () => {
+    const table = { data: entry("orders", { counts: { added: 0, changed: 30, removed: 0 } }), name: "orders", ref: ref("orders") };
+    const lines = draw(openView({ table }), { height: 60, width: 70 });
+    expect(lines.slice(0, 4)).toEqual([
+      "shop  ›  coupons  ›  orders",
+      "",
+      "  ROW           COLUMNS THAT DIFFER",
+      "❯ 1    changed  status, total",
+    ]);
+    expect(lines.slice(32, 35)).toEqual(["  30   changed  status, total", "", ""]);
+    const some = draw(openView({ rows: new Map([[tableKey(ref("orders")), orders.slice(0, 29)]]), table }), { height: 60, width: 70 });
+    expect(some.slice(31, 35)).toEqual(["  29   changed  status, total", "", "  … 1 more, not listed here", ""]);
   });
 
   it("starts at the columns when they leave no room for the rows", () => {
