@@ -166,7 +166,7 @@ describe("layoutFrame", () => {
       naming,
       worktrees: [
         { branch: "main", isMain: true, path: "/code/shop" },
-        { branch: "checkout", isMain: false, path: "/code/pay" },
+        { branch: "payments", isMain: false, path: "/code/pay" },
       ],
     });
     expect(emptyHint(dbs, primary)).toEqual([]);
@@ -259,13 +259,13 @@ describe("layoutFrame on a narrow terminal", () => {
     color: false,
     columns: "DATABASE",
     details: [
-      { label: "", value: "shop_dev_feature_checkout  ·  branch" },
-      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_checkout" },
-      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-checkout  (feature/checkout)" },
+      { label: "", value: "shop_dev_feature_payments  ·  branch" },
+      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_payments" },
+      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-payments  (feature/payments)" },
     ],
     header: ["shop", "localhost:5432", "PostgreSQL 18", "6 databases, 3 checkpoints", "84.1 MB"],
     here: 0,
-    prompt: { kind: "confirm", question: "Replace shop_dev_feature_checkout with a fresh clone of the snapshot? Its data is lost." },
+    prompt: { kind: "confirm", question: "Replace shop_dev_feature_payments with a fresh clone of the snapshot? Its data is lost." },
     rows: Array.from({ length: 12 }, (_, index) => `row ${index}`),
     selected: 5,
     top: 0,
@@ -292,7 +292,7 @@ describe("layoutFrame on a narrow terminal", () => {
     // The row position survives a header that is cut.
     expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
     // A long value keeps its start and its end.
-    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_checkout\n/);
+    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_payments\n/);
   });
 
   it("sets the header closer, then drops whole facts that do not fit, and keeps the position", () => {
@@ -334,7 +334,7 @@ describe("layoutFrame on a narrow terminal", () => {
 
     expect(tall.join("\n")).toContain("Worktree");
     expect(short.join("\n")).not.toContain("Worktree");
-    expect(short.join("\n")).toContain(" shop_dev_feature_checkout  ·  branch");
+    expect(short.join("\n")).toContain(" shop_dev_feature_payments  ·  branch");
     expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
   });
 
