@@ -151,7 +151,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
     ),
     listed(
       heldBack,
-      `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points" : "point"} where it did: the new row stays behind`,
+      `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points where it" : "point where they"} did: the new row stays behind`,
       ({ columns }) => escaped(columns.join(", "))
     ),
     warnings.map((warning) => paint("yellow", `warning: ${escaped(warning)}`)),
