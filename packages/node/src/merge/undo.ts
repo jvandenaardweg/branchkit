@@ -128,7 +128,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     const record = starts[0]?.usedBy.includes(branch) ? await readRecord(start) : null;
     if (record?.into !== targetDb || record.mergedAt !== mergedAt) {
       throw new RefusalError(
-        `the last merge into ${targetDb} can't be undone any more: only the last one of a branch, until its next migration`
+        `the last merge into ${targetDb} can't be undone any more: that needs what ${branch} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`
       );
     }
     const [catalog, startCatalog] = [await readCatalog(target), await readCatalog(start)];

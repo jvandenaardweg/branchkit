@@ -864,6 +864,29 @@ suite("the commands when something is off", () => {
       expect(await merge(project.repo, ["feature"])).toMatchObject({ code: 2, err: expect.stringContaining(`${lacks} its worktree and`) });
     }, 60_000);
 
+    it.each([
+      ["reset", [["reset", "--yes"]]],
+      ["rm", [["rm", "--yes"], ["new"]]],
+      ["checkpoint restore", [["checkpoint", "restore", "before", "--yes"]]],
+    ])(
+      "can't undo a merge after %s, and says what it needs for that",
+      async (_, steps) => {
+        const why = `can't be undone any more: that needs what ${own} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`;
+        await ok("checkpoint", "save", "before", "--worktree", project.feature);
+        await sql(own, "INSERT INTO item VALUES (3)");
+        await merge(project.repo, ["feature"], true);
+        for (const argv of steps) {
+          await ok(...argv, "--worktree", project.feature);
+        }
+        expect(await merge(project.repo, ["--undo"], true)).toMatchObject({
+          code: 2,
+          err: expect.stringContaining(`the last merge into shop ${why}`),
+        });
+        expect(await items("shop")).toBe(3);
+      },
+      60_000
+    );
+
     it("can't undo a merge without the branch it came from, or without a base", async () => {
       await sql(own, "INSERT INTO item VALUES (3)");
       await merge(project.repo, ["feature"], true);
