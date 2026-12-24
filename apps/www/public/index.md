@@ -1,6 +1,6 @@
 # Branchkit
 
-> Database branching for local Postgres. A command-line tool that gives any git worktree or branch its own copy of your development database, data included.
+> Database branching for local Postgres. A command-line tool that gives any git worktree or branch its own copy of your dev database, data included.
 
 Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree or branch can have its own database, cloned on the Postgres you already run.
 
@@ -24,12 +24,12 @@ The script downloads one program for your system, checks its sha256, and puts `b
 ## Get started
 
 ```bash
-branchkit init                  # once per repo: finds the dev database, makes an idle copy to clone from
+branchkit init                  # once per repo: finds the dev database the main branch uses, makes an idle copy to clone from
 branchkit new                   # in a git worktree or on a branch: gives it its own database, points its env files to it
 branchkit run -- npm run dev    # starts the app on that database
 ```
 
-The main branch always uses the shared database. In the primary checkout, other branches use it too, until `branchkit new` gives them their own. `branchkit hook install` makes the env file follow when you switch branches; it adds a git hook to the clone, so ask your user first. Restart the app after a switch, or start it with `branchkit run`, which does that for you.
+The main branch always uses the dev database, the one that is shared. In the primary checkout, other branches use it too, until `branchkit new` gives them their own. `branchkit hook install` makes the env file follow when you switch branches; it adds a git hook to the clone, so ask your user first. Restart the app after a switch, or start it with `branchkit run`, which does that for you.
 
 ## For coding agents
 
@@ -57,10 +57,10 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit check` | Ask Postgres which database the running app uses |
 | `branchkit tree` | Every database, where it came from, and its migration state |
 | `branchkit reset` | Replace this database with a fresh copy |
-| `branchkit diff` | See what differs between this database and the shared one. In the primary checkout, name the branch: `branchkit diff <branch>` |
-| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the shared database. `--dry-run` only shows them, `--undo` takes the last merge back |
-| `branchkit merge main` | In a worktree: bring in what the shared database got in the meantime |
-| `branchkit promote` | Replace the shared database with this one. The old one is kept as a backup |
+| `branchkit diff` | See what differs between this database and the dev database. In the primary checkout, name the branch: `branchkit diff <branch>` |
+| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the dev database. `--dry-run` only shows them, `--undo` takes the last merge back |
+| `branchkit merge main` | In a worktree: bring in what the dev database got in the meantime |
+| `branchkit promote` | Replace the dev database with this one. The old one is kept as a backup |
 | `branchkit rm` | Drop this worktree's or branch's database and its checkpoints |
 | `branchkit prune` | Drop the databases of removed worktrees and deleted branches |
 | `branchkit hook install` | Make the env file follow when you switch branches in the primary checkout |

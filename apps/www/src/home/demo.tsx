@@ -81,7 +81,7 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
       { type: "git checkout -b add-sale" },
       { type: "branchkit new" },
       { print: "created shop_dev_add_sale" },
-      { print: <Faint>{"  a copy of shop as of just now"}</Faint> },
+      { print: <Faint>{"  a copy of shop_dev as of just now"}</Faint> },
       { type: "branchkit run -- npm run dev" },
       { print: "npm runs on shop_dev_add_sale" },
     ],
@@ -136,7 +136,7 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
       { type: "branchkit merge add-sale" },
       ...CHANGED,
       CONTINUE,
-      { print: "merged shop_dev_add_sale into shop" },
+      { print: "merged shop_dev_add_sale into shop_dev" },
     ],
   },
   {

@@ -138,7 +138,7 @@ function Start() {
     >
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
-          Once per repo. It finds your dev database and makes the copy that every branch starts from.
+          Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
           Run it in a worktree or on a branch to give it its own database, data included.

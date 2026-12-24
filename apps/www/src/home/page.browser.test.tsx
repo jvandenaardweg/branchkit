@@ -338,6 +338,76 @@ describe("the pictures", () => {
     expect(new Set(shown("#agents .either .if-own"))).toEqual(new Set(["hidden"]));
   });
 
+  it("play again for the same answer, and for a tap on the question", async () => {
+    await open();
+    scrollTo("#agents .pic");
+    const played = (): number => $$("#agents .pic.in").length;
+    await expect.poll(played).toBe(3);
+    for (const part of ["[value=own]", "legend"]) {
+      $(`#agents ${part}`).click();
+      expect(played()).toBe(0);
+      // The question stays as it is, with its answer.
+      expect($("#agents").classList).toContain("answered");
+      expect($("#agents :checked").getAttribute("value")).toBe("own");
+      await expect.poll(played).toBe(3);
+    }
+  });
+
+  it("play again after a tap, a whole row at once when they are next to each other", async () => {
+    await open();
+    const row = $$("#keep .pic");
+    const isIn = (): boolean[] => row.map((picture) => picture.classList.contains("in"));
+    const finish = (): void => {
+      for (const motion of $("#keep").getAnimations({ subtree: true })) {
+        motion.finish();
+      }
+    };
+    scrollTo("#keep .pic");
+    await expect.poll(isIn).toEqual([true, true, true]);
+    const others = playing() - 3;
+    finish();
+    const line = $("#keep .pic .g");
+    const { color } = getComputedStyle(line);
+    row[1].dispatchEvent(new MouseEvent("click"));
+    expect(isIn()).toEqual([false, false, false]);
+    // It fades from the color it had.
+    expect(getComputedStyle(line).color).toBe(color);
+    // On its way to gray, a second tap changes nothing.
+    row[1].dispatchEvent(new MouseEvent("click"));
+    finish();
+    expect(getComputedStyle(line).color).not.toBe(color);
+    await expect.poll(isIn).toEqual([true, true, true]);
+    expect(playing() - 3).toBe(others);
+    expect(row[2].getAnimations({ subtree: true }).some(({ playState }) => playState === "running")).toBe(true);
+  });
+
+  it("play again one by one when they are below each other", async () => {
+    await page.viewport(390, 800);
+    await open();
+    const [first, second] = $$("#keep .pic");
+    for (const picture of [first, second]) {
+      picture.scrollIntoView({ behavior: "instant", block: "center" });
+      await expect.poll(() => picture.classList.contains("in")).toBe(true);
+    }
+    second.dispatchEvent(new MouseEvent("click"));
+    expect([first, second].map((picture) => picture.classList.contains("in"))).toEqual([true, false]);
+    await expect.poll(() => second.classList.contains("in")).toBe(true);
+    await page.viewport(1280, 800);
+  });
+
+  it("don't play again for somebody who selects text", async () => {
+    await open();
+    scrollTo(".term");
+    const term = $(".term");
+    await expect.poll(() => term.classList.contains("in")).toBe(true);
+    getSelection()?.selectAllChildren($("p", term));
+    term.dispatchEvent(new MouseEvent("click"));
+    expect(term.classList).toContain("in");
+    getSelection()?.removeAllRanges();
+    term.dispatchEvent(new MouseEvent("click"));
+    expect(term.classList).not.toContain("in");
+  });
+
   it("are finished at once for who asked for less motion", async () => {
     await open({ reduced: true });
     const before = playing();
@@ -401,6 +471,19 @@ describe("the terminal", () => {
     }
     await expect.poll(() => $("#demo").classList.contains("auto")).toBe(false);
     expect(getComputedStyle($("#demo .hold")).visibility).toBe("hidden");
+  });
+
+  it("starts over after a tap, but not while it plays", async () => {
+    await open();
+    await starts();
+    await userEvent.click(steps()[3]);
+    await userEvent.click($("#demo .window"));
+    expect(current()).toEqual([0, 0]);
+    expect(clock()?.playState).toBe("running");
+    clock()?.finish();
+    await expect.poll(current).toEqual([1, 1]);
+    await userEvent.click($("#demo .window"));
+    expect(current()).toEqual([1, 1]);
   });
 
   it("pauses and goes on", async () => {
