@@ -36,6 +36,12 @@ function bundleMajor(major: number, { dump = "echo data", restore = "cat > $0.in
   }
 }
 
+/**
+ * Up to five seconds of doing nothing, in which a shell runs its trap within 0.05 s. Not `sleep 5 & wait`: a signal that
+ * comes just before a shell starts to wait gets its trap only after those five seconds.
+ */
+const IDLE = "i=0; while [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done";
+
 const written = (file: string, major = 16): string => readFileSync(join(root, String(major), "bin", file), "utf8");
 
 /** Copy with the bundled programs, and give what was reported meanwhile. */
@@ -272,12 +278,12 @@ describe("createPgToolRunnerAt", () => {
   it("stops the one that still runs when the other fails", async () => {
     // Not before the other one can be told to stop.
     const failing = 'until [ -e "$(dirname "$0")/pg_dump.started" ]; do sleep 0.01; done; exit 2';
-    bundleMajor(16, { dump: "trap 'touch $0.stopped; exit 1' TERM; touch $0.started; exec >&-; sleep 5 & wait", restore: failing });
+    bundleMajor(16, { dump: `trap 'touch $0.stopped; exit 1' TERM; touch $0.started; exec >&-; ${IDLE}`, restore: failing });
     await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
     await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped")), { timeout: 10_000 }).toBe(true);
-    bundleMajor(16, { dump: "exit 3", restore: "trap 'touch $0.stopped; exit 0' TERM; sleep 5 & wait" });
+    bundleMajor(16, { dump: "exit 3", restore: `trap 'touch $0.stopped; exit 0' TERM; ${IDLE}` });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
-  });
+  }, 20_000);
 
   it("rejects, and does not bring down the process, when pg_restore ends while pg_dump writes on", async () => {
     // It stops reading a while before it ends, so the write fails while nothing else has.
@@ -296,7 +302,7 @@ describe("createPgToolRunnerAt", () => {
   });
 
   it("stops both when it is cancelled, before or while they run", async () => {
-    const wait = "trap 'touch $0.stopped; exit 0' TERM; touch $0.started; sleep 5 & wait";
+    const wait = `trap 'touch $0.stopped; exit 0' TERM; touch $0.started; ${IDLE}`;
     bundleMajor(16, { dump: wait, restore: wait });
     const there = (what: string) => ["pg_dump", "pg_restore"].every((tool) => existsSync(join(root, "16/bin", `${tool}.${what}`)));
     const controller = new AbortController();
@@ -307,7 +313,7 @@ describe("createPgToolRunnerAt", () => {
     await expect.poll(() => there("stopped"), { timeout: 10_000 }).toBe(true);
 
     await expect(copy({ signal: AbortSignal.abort() })).rejects.toThrow("action cancelled");
-  });
+  }, 20_000);
 
   it("says how far it is, by the size of the source, and no more often than asked", async () => {
     bundleMajor(16, { dump: "head -c 1000 /dev/zero; sleep 0.2; head -c 500 /dev/zero" });
