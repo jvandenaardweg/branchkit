@@ -13,6 +13,7 @@ import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/cor
 import type { InjectionSettings } from "@branchkit/core/injection-settings";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { tlsEnv } from "@branchkit/node/pg-tls";
 
 /** One `KEY=value` line of an env file. */
 interface Entry {
@@ -205,6 +206,12 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 /** Every setting of a checkout that leads to one of the project's databases. */
 export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
+
+/** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
+export function findBeside(root: string, spot: EnvSpot, family: Family, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
+  const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));
+  return beside.find((ref) => ref.file === spot.file) ?? beside.at(0);
+}
 
 /** The variables of an environment that lead to one of the project's databases. */
 export function findVariables(environment: Record<string, string | undefined>, family: Family): Array<Pick<EnvRef, "database" | "key">> {
@@ -424,14 +431,63 @@ export interface RunEnv {
   overridden: Array<{ file: string; key: string }>;
 }
 
+/** What a URL says, in the variables that Postgres' own programs and most drivers go by for what they are not told. */
+function libpqVariables(url: string): Record<string, string> {
+  const { hostname, password, pathname, port, username } = new URL(url);
+  const said = {
+    PGDATABASE: pathname.slice(1),
+    PGHOST: hostname.replaceAll(/^\[|\]$/g, ""),
+    PGPASSWORD: password,
+    PGPORT: port,
+    PGUSER: username,
+  };
+  return Object.fromEntries(Object.entries(said).flatMap(([key, value]) => (value === "" ? [] : [[key, safeDecode(value)]])));
+}
+
+/** Whether a command is one of the programs that go by those variables alone. */
+export const isLibpqTool = (command = ""): boolean => /^(?:psql|pgcli|pg_\w+)$/.test(basename(command));
+
+/** What says the same in a URL as the variables that `tlsEnv` gives. */
+const TLS_PARAMS: Record<string, string[]> = {
+  PGSSLCERT: ["sslcert"],
+  PGSSLKEY: ["sslkey"],
+  PGSSLMODE: ["sslmode", "ssl"],
+  PGSSLROOTCERT: ["sslrootcert"],
+};
+
+/** Whether a setting leaves something about encryption to the variables that `ours` says. An empty one says nothing. */
+function leavesTlsOpen(ours: Record<string, string>, value: string): boolean {
+  const params = new URLSearchParams(value.split("?")[1]);
+  return Object.entries(TLS_PARAMS).some(([name, said]) => ours[name] && !said.some((param) => params.get(param)));
+}
+
+/** Whether `ours` would make an app encrypt its connection to the project, or check a certificate, where its own setting does not ask for it. */
+const wouldEncrypt = (ours: Record<string, string>, value: string): boolean => ours.PGSSLMODE !== "disable" && leavesTlsOpen(ours, value);
+
+/** Whether `ours` would lead a setting that is not the project's elsewhere: another value for one of them, or a URL that leaves one open. */
+function wouldMove(ours: Record<string, string>, key: string, value: string): boolean {
+  if (key in ours) {
+    return key === "PGHOST" ? normalHost(value) !== normalHost(ours[key]) : value !== ours[key];
+  }
+  if (/^postgres(?:ql)?(?:\+\w+)?:\/\//i.test(value)) {
+    const said = URL.canParse(value) ? libpqVariables(value) : {};
+    // A URL without a port means 5432 anyway.
+    const open = ([name, own]: [string, string]): boolean => !(name in said || name in TLS_PARAMS || (name === "PGPORT" && own === "5432"));
+    return leavesTlsOpen(ours, value) || Object.entries(ours).some(open);
+  }
+  return key === "PGSERVICE" || key === "PGHOSTADDR";
+}
+
 /**
  * The variables a command in `cwd` needs to reach `database`: those already in its
  * environment that lead to the project, those its env files would set, and the
  * configured one, unless the package it runs in sets that to another database. A package's
  * own variable is left to its own env file when another package gives the same name a
- * different meaning.
+ * different meaning. The ones libpq goes by are added while nothing here counts on something else in them.
  */
 export function envFor(opts: {
+  /** What is started, when that is known. */
+  command?: string;
   cwd: string;
   database: string;
   environment: Record<string, string | undefined>;
@@ -501,6 +557,26 @@ export function envFor(opts: {
   }
   if (kept === null) {
     env.set(opts.key, env.get(opts.key) ?? opts.url);
+    const tool = isLibpqTool(opts.command);
+    const tls = tlsEnv(opts.url);
+    // These two are fine without encryption, which libpq is anyway. In a variable, node-postgres takes `prefer` for a must.
+    const optional = ["allow", "prefer"].includes(tls.PGSSLMODE);
+    const ours = { ...libpqVariables(opts.url), ...(optional && !tool ? {} : tls) };
+    const environment = Object.entries(opts.environment).map(([key, value]) => ({ key, leads: leading.has(key), value }));
+    const inFiles = [...scans.values()].flatMap(({ keys, refs }) =>
+      [...keys].map(([key, value]) => ({ key, leads: refs.some((ref) => ref.key === key), value }))
+    );
+    // These read no other setting, so nothing else can be led elsewhere.
+    if (
+      tool ||
+      ![...environment, ...inFiles].some(
+        ({ key, leads, value }) => value && (leads ? wouldEncrypt(ours, value) : wouldMove(ours, key, value))
+      )
+    ) {
+      for (const [key, value] of Object.entries(ours)) {
+        env.set(key, value);
+      }
+    }
   }
   for (const [file, scan] of scans) {
     for (const [key, value] of scan.keys) {

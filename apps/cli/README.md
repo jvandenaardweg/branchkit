@@ -13,7 +13,7 @@ so both derive the same database names.
 ```bash
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
-branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit new                    # when it needs one: its own database, and its env files point to it
 branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
@@ -32,7 +32,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
@@ -159,7 +159,8 @@ branch needs one, so nothing creates it in advance, and `branchkit new` works at
 Until you choose, `run` asks on a terminal: its own database, the shared base from now on, or
 "Not now", where the cursor starts: the base this once, and the same question next time.
 Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
-which is what an agent sees. `branchkit use-base` is the
+which is what an agent sees. An agent that works while you are away is told to run `branchkit new`, not to
+pick the shared database for you, and to say so in its report. `branchkit use-base` is the
 other answer: the worktree stays on the shared base, its settings lead there, and nothing
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.
@@ -188,6 +189,12 @@ infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goe
 eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
 ```
 
+`run` and `env` also set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them, so
+a plain `psql` opens the worktree's database too. When the URL asks for encryption or turns it off, they set `PGSSLMODE` and the variables
+for the certificates as well. They leave all of these out when a setting of yours counts on something else in
+them: another `PGDATABASE` in `.env.test`, or a second URL without a role or without `sslmode`. A command that is `psql` or
+`pg_dump` itself always gets them.
+
 `run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
 command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
 
@@ -214,6 +221,9 @@ and `branchkit use-base` to the shared one.
 
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
+
+A branch also has the settings of base (`ALTER DATABASE … SET`, such as a `search_path`), but not what `GRANT` gave on
+the database itself. Postgres copies neither, and one that your role may not set is named in a warning.
 
 The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
 branch database has base's rows as they are at that moment. Only the rows that changed are
@@ -264,7 +274,7 @@ orders compared with base
   legacy_ref  text         –
 
   ROW                 COLUMNS THAT DIFFER
-  1042  changed       status, total
+  1042  changed       status, total, coupon_id
   1043  changed       total
   1045  changed       status
   1047  new
@@ -293,6 +303,8 @@ orders 1042 compared with base
   both databases added under the same id counts as one changed row, and the rows of a table can't be
   listed without a primary key, with another one in each database, or when there are over 500,000.
 - `only in base` can be a row the branch deleted, or one the base got after the branch was made.
+- A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
+  default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
 - Views, functions and triggers are not compared.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
@@ -631,8 +643,8 @@ the desktop app, its UI package or the website release nothing.
 ## Agent skill
 
 `branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
-"a branched database, or the shared one?" once the work turns out to touch the database,
-checkpoint before a risky change, restore when it goes wrong, and what each refusal
+"a branched database, or the shared one?" once the work turns out to touch the database, take
+a branched one when nobody can answer, checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
 run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and
@@ -649,6 +661,15 @@ are installed. The skill is baked into the bundle, so it always matches the inst
 `npx skills add jvandenaardweg/branchkit` installs the newest one from GitHub instead, which can
 name commands that your version does not have yet. Update that one with `npx skills update branchkit`:
 `branchkit update` may leave it as it is.
+
+**In a sandbox.** Some agents run commands where they can't reach the network, and then not your local Postgres
+either. Branchkit says so when that is why it can't connect. Let the agent run it outside its sandbox, or let the
+sandbox connect. In Codex that is a setting in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
 
 Or hand the whole setup to your agent:
 
