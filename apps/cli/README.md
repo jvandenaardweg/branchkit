@@ -264,7 +264,7 @@ orders compared with base
   legacy_ref  text         –
 
   ROW                 COLUMNS THAT DIFFER
-  1042  changed       status, total
+  1042  changed       status, total, coupon_id
   1043  changed       total
   1045  changed       status
   1047  new
@@ -293,6 +293,8 @@ orders 1042 compared with base
   both databases added under the same id counts as one changed row, and the rows of a table can't be
   listed without a primary key, with another one in each database, or when there are over 500,000.
 - `only in base` can be a row the branch deleted, or one the base got after the branch was made.
+- A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
+  default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
 - Views, functions and triggers are not compared.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.

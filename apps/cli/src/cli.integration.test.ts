@@ -1338,21 +1338,24 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("diff <table>: says what differs in its columns and in which rows, without their values", async () => {
       await sql(branchDb, "INSERT INTO coupon SELECT generate_series(1, 12)");
-      await sql(branchDb, "ALTER TABLE item ADD note text; UPDATE item SET note = 'mine' WHERE id < 3");
+      await sql(branchDb, "ALTER TABLE item ADD note text, ADD done bool DEFAULT false; UPDATE item SET note = 'mine' WHERE id < 3");
       try {
         expect((await diffText("ITEM")).split("\n")).toEqual([
           "item compared with base",
           "",
           "  COLUMN  BASE  THIS BRANCH",
           "  note    –     text",
+          "  done    –     boolean, default false",
           "",
           "  ROW                COLUMNS THAT DIFFER",
-          "  2    changed       name",
+          "  1    changed       note",
+          "  2    changed       name, note",
           "  3    new",
           "  9    only in base",
           "",
-          "One row: branchkit diff item 2",
+          "One row: branchkit diff item 1",
         ]);
+        expect(await diffText()).toContain("  item    2 new      1 new · 2 changed · 1 only in base");
         expect((await diffText("coupon")).split("\n").slice(0, 7)).toEqual([
           "coupon is new",
           "",
@@ -1366,17 +1369,18 @@ suite("standalone CLI against a real Postgres", () => {
 
         const { json } = await diff("item");
         expect(json).toMatchObject({
-          data: { tables: [{ counts: { added: 1, changed: 1, removed: 1 } }] },
-          schema: { tables: [{ change: "changed", columns: [{ name: "note" }] }] },
+          data: { tables: [{ counts: { added: 1, changed: 2, removed: 1 } }] },
+          schema: { tables: [{ change: "changed", columns: [{ name: "note" }, { name: "done" }] }] },
         });
         expect(json.rows).toEqual([
-          { change: "changed", columns: ["name"], pk: { id: "2" } },
+          { change: "changed", columns: ["note"], pk: { id: "1" } },
+          { change: "changed", columns: ["name", "note"], pk: { id: "2" } },
           { change: "added", columns: [], pk: { id: "3" } },
           { change: "removed", columns: [], pk: { id: "9" } },
         ]);
         expect((await diff("coupon")).json.rows).toHaveLength(12);
       } finally {
-        await sql(branchDb, "ALTER TABLE item DROP note; TRUNCATE coupon");
+        await sql(branchDb, "ALTER TABLE item DROP note, DROP done; TRUNCATE coupon");
       }
     }, 60_000);
 
