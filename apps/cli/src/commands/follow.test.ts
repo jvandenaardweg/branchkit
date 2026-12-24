@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -62,6 +62,12 @@ describe("branchkit run on the base, without the server", () => {
     vi.unstubAllEnvs();
   });
 
+  it("names the variables that say which database, not the ones about the connection", async () => {
+    writeSettings(await settingsPath(repo), { injection: DEFAULT_ENV, url: `${url("shop_development")}?sslmode=disable` });
+    writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url(DB)}\n`);
+    expect((await run()).said[1]).toBe(`${process.execPath} runs with DATABASE_URL, PGDATABASE set to the base`);
+  });
+
   it("starts the command as it is when nothing leads to a branch's database", async () => {
     vi.stubEnv("DATABASE_URL", undefined);
     writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url("shop_development")}\nTOOLS_URL=${url("shop_dev_tools")}\n`);
@@ -86,6 +92,22 @@ describe("branchkit run on the base, without the server", () => {
 });
 
 describe("following a git switch", () => {
+  it("says nothing of a setting that it leaves alone, when another file overrides that already", async () => {
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${url("shop_development")}\n`);
+    git(repo, "add", "-f", ".env");
+    writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url(DB)}\n`);
+    expect(await follow("feature/a")).toEqual([]);
+    // Nothing overrides this one, and a new file next to it would end up in git.
+    writeFileSync(join(repo, ".gitignore"), "/.env*\n");
+    mkdirSync(join(repo, "api"));
+    writeFileSync(join(repo, "api", ".env.shared"), `API_DATABASE_URL=${url("shop_development")}\n`);
+    git(repo, "add", "-f", "api/.env.shared");
+    const said = (await follow("feature/a")).join("\n");
+    expect(said).toContain("API_DATABASE_URL in api/.env.shared");
+    expect(said).not.toContain("Restart your app");
+    expect(env()).toBe(`DATABASE_URL=${url(DB)}\n`);
+  });
+
   it("points the env files to the branch's database and gives them back as they were, without the server", async () => {
     const mine = `# local\nexport DATABASE_URL="${url("shop_development")}?schema=public" # base\nTOOLS=${url("shop_dev_tools")}\n`;
     writeFileSync(join(repo, ".env.local"), mine);

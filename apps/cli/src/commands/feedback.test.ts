@@ -36,6 +36,7 @@ const params = (url: string) => Object.fromEntries(new URL(url).searchParams);
 describe("holdsSecret", () => {
   it.each([
     "fails on postgres://localhost:5432/shop today",
+    "fails on postgresql+asyncpg://localhost/shop",
     "DATABASE_URL='postgresql://me:it's@localhost/shop'",
     "prisma+postgres://localhost/?api_key=abc",
     "postgres://me:my pass@localhost/shop",
@@ -45,9 +46,13 @@ describe("holdsSecret", () => {
     "me:s3cret@localhost:5432/shop",
     "host=localhost password=s3cret",
     "DB_PASS=s3cret",
+    "host=localhost password = s3cret",
+    "pwd:s3cret",
+    "'passwd' :  's3cret'",
     "password => 's3cret'",
     '{"password": "s3cret"}',
     "tool --password s3cret",
+    "tool --password   s3cret",
   ])("finds it in %s", (text) => {
     expect(holdsSecret(text)).toBe(true);
   });
@@ -104,6 +109,10 @@ describe("buildIssue", () => {
   // GitHub's sign-in page holds the link encoded once more, and loses it above some 7,400 characters.
   it("keeps a text that is too long out of the link, not out of the body", () => {
     expect(buildIssue("a".repeat(6000), 16).urlHasText).toBe(true);
+    // Up to and with the longest that fits.
+    const fits = (length: number): boolean => buildIssue(`a\n${"b".repeat(length)}`, 16).urlHasText;
+    const longest = 7000 - encodeURIComponent(buildIssue("a\n", 16).url).length;
+    expect([fits(longest), fits(longest + 1)]).toEqual([true, false]);
     expect(buildIssue("д".repeat(750), 16).urlHasText).toBe(false);
 
     const { body, url, urlHasText } = buildIssue("🐘".repeat(600), 16);
@@ -262,5 +271,11 @@ describe("opening the browser", () => {
     expect(await openBrowser(url, node("process.exit(1)"))).toBe(false);
     expect(await openBrowser(url, ["branchkit-no-such-opener"])).toBe(false);
     expect(await openBrowser(url, null)).toBe(false);
+  });
+
+  it("waits three seconds at most for an opener that stays for as long as the browser", async () => {
+    const from = performance.now();
+    expect(await openBrowser("https://example.com", [process.execPath, "-e", "setTimeout(() => {}, 4500)", "--"])).toBe(true);
+    expect(performance.now() - from).toBeLessThan(4000);
   });
 });

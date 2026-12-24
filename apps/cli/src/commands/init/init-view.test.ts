@@ -59,6 +59,13 @@ describe("the summary", () => {
     expect(text({ envFileProblem: ".env is tracked by git" })).toMatch(/env file needs another choice/);
   });
 
+  it("names the other settings that lead to the base", () => {
+    const alsoRedirected = { files: [".env", "apps/web/.env"], keys: ["DIRECT_URL", "SHADOW_URL"] };
+    expect(text({ alsoRedirected })).toMatch(
+      /\n {2}Variable +DATABASE_URL\n +\+ DIRECT_URL, SHADOW_URL +also lead to the base, in \.env, apps\/web\/\.env\n/
+    );
+  });
+
   it("announces missing pg tools before the step that fixes them", () => {
     const toolsIssue = { found: "only 15 found", install: null, message: "", serverMajor: 16 };
     expect(text({ toolsIssue })).toContain("! needs pg_dump 16, fixed in the next step");

@@ -47,6 +47,7 @@ disagree on a database name or a migration verdict. The two never import each ot
 - Node ≥ 24 (`nvm use` reads `.nvmrc`)
 - pnpm
 - A local PostgreSQL server
+- Chrome, for the tests of the website
 - Docker, for the integration tests that start a real Postgres, and to build the CLI for Linux
 
 ## Develop
@@ -66,7 +67,7 @@ Checks:
 pnpm type-check    # tsc --noEmit across workspaces
 pnpm lint          # oxlint --fix (ultracite presets)
 pnpm format        # oxfmt
-pnpm test          # vitest (core, node, cli and desktop)
+pnpm test          # vitest (core, node, cli, desktop and www)
 ```
 
 Single test:
