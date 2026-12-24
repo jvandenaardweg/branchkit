@@ -678,6 +678,31 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       expect(await setup.oldEnvLines()).toEqual([]);
     }, 60_000);
 
+    it("does not say that it redirects a database of the user that is named like a branch's", async () => {
+      await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+      const lines = { DATABASE_URL: "shop", DIRECT_URL: "shop", OLD_URL: "shop_dev_old", TEST_DATABASE_URL: "shop_dev_test" };
+      const text = Object.entries(lines).map(([name, db]) => `${name}=${uriFor(db)}\n`);
+      writeFileSync(join(repo, ".env"), text.join(""));
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
+      expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });
+    });
+
+    it("leaves a line that leads to a database of the user that is named like a branch's", async () => {
+      await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+      expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+      expect((await cli("new", "--yes")).code).toBe(0);
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, { envPath: ".env.next" });
+      setup.save();
+      const lines = await setup.oldEnvLines();
+      expect(lines).toHaveLength(1);
+      const mine = `DATABASE_URL=${uriFor("shop_dev_test")}\n`;
+      writeFileSync(join(feature, ".env.local"), mine);
+      expect.soft(await setup.oldEnvLines()).toEqual([]);
+      // Changed while it was asked.
+      expect.soft(await setup.moveEnvLines(lines)).toBe(0);
+      expect(existsSync(join(feature, ".env.local")) && readFileSync(join(feature, ".env.local"), "utf8")).toBe(mine);
+    }, 60_000);
+
     it("counts only the lines that were still there to move", async () => {
       expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
       expect((await cli("new", "--yes")).code).toBe(0);
