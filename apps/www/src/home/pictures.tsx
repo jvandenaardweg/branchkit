@@ -156,7 +156,9 @@ export function SharedDatabase() {
     <Picture size={[412, 280]}>
       {BRANCHES.map(({ name, x }, i) => {
         const end = 206 + (i - 1) * 12;
-        const down = `M${x} 120C${x} 162 ${end} 140 ${end} 186`;
+        // The database is round: its edge is higher in the middle.
+        const edge = i === 1 ? 184.7 : 186;
+        const down = `M${x} 120C${x} 162 ${end} 140 ${end} ${edge}`;
         const breaks = 1.6 + i * 0.15;
         const before = (
           <>
@@ -172,7 +174,7 @@ export function SharedDatabase() {
         ) : (
           <g key={name}>
             <Gone at={breaks + 0.8}>{before}</Gone>
-            <Line d={`M${end} 186C${end} 140 ${x} 162 ${x} 120`} ink="r" at={breaks} takes={0.4} />
+            <Line d={`M${end} ${edge}C${end} 140 ${x} 162 ${x} 120`} ink="r" at={breaks} takes={0.4} />
             <BrokenBranch name={name} x={x} at={breaks + 0.35} />
           </g>
         );
@@ -199,7 +201,7 @@ export function DatabasePerBranch() {
       {BRANCHES.map(({ name, x, column }, i) => (
         <g key={name}>
           <Branch name={name} x={x} />
-          <Wire d={`M${x} 120V185`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
+          <Wire d={`M${x} 120V184.7`} ink="w" at={0.2 + i * 0.15} takes={0.4} />
           <Database x={x} y={204} width={42} ink="w" at={0.6 + i * 0.15} />
           <Label x={x} y={250} ink="w" at={0.6 + i * 0.15}>
             {column}

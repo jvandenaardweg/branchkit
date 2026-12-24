@@ -311,6 +311,24 @@ describe("the top bar", () => {
 describe("the pictures", () => {
   const playing = (): number => $$(".pic.in, .term.in").length;
 
+  it("end a line at the edge of a database, not in it", async () => {
+    await open();
+    const [, shared, own] = $$("#problem .pic");
+    for (const picture of [shared, own]) {
+      const paths = [...picture.querySelectorAll<SVGPathElement>("path")];
+      const databases = paths.filter((path) => path.getAttribute("d")?.includes("A21 "));
+      const lines = paths.filter((path) => path.matches(".d"));
+      expect(databases.length).toBeGreaterThan(0);
+      expect(lines.length).toBeGreaterThan(2);
+      for (const line of lines) {
+        const ends = [line.getPointAtLength(0), line.getPointAtLength(line.getTotalLength())];
+        const { x, y } = ends[0].y > ends[1].y ? ends[0] : ends[1];
+        expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y - 0.5)))).toBe(false);
+        expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y + 0.5)))).toBe(true);
+      }
+    }
+  });
+
   it("play once each, when they come into view", async () => {
     await open();
     expect(document.documentElement.classList).toContain("plays");
