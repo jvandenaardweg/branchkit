@@ -30,6 +30,8 @@ export type SkipReason =
   | "primary"
   /** It belongs to a project whose names start like this one's. */
   | "project"
+  /** Its branch was deleted, but its worktree is there, on another one: an app in it can still work on the database. */
+  | "switched"
   /** Its worktree's folder is gone, but git still has the record: deleted by hand, or moved. */
   | "unpruned"
   /** Nothing records which worktree it was made for, so nothing shows that one is gone. */
@@ -59,6 +61,7 @@ export function skipMessage(reason: Exclude<SkipReason, "in-use">, where: string
     pinned: "pinned",
     primary: `the main checkout is on its branch: ${where}`,
     project: `belongs to another project, whose base is ${where}`,
+    switched: `its branch was deleted, but its worktree is still there, on another branch: ${where}`,
     unlinked: "nothing records which worktree it was made for",
     unpruned: `the folder of its worktree is gone, but git still lists it: ${where}. If you deleted it, run \`git worktree prune\` first`,
     unreadable: `git can't read what is in the folder of its worktree: ${where}`,
@@ -176,7 +179,11 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     if (protectedAt !== undefined) {
       return { detail: null, reason: "pinned" };
     }
-    return connected.has(db.name) ? { detail: null, reason: "in-use" } : null;
+    if (connected.has(db.name)) {
+      return { detail: null, reason: "in-use" };
+    }
+    const there = worktrees.find(({ token }) => token === worktreeToken);
+    return there === undefined ? null : { detail: there.path, reason: "switched" };
   };
 
   const orphans: DbWithMeta[] = [];

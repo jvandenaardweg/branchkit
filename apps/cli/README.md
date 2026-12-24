@@ -421,9 +421,11 @@ Left alone:
 This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
 ```
 
-- It only drops a database that was made for a worktree of this clone, when git no longer has that or its branch was deleted. It leaves alone,
+- It only drops a database that was made for a worktree of this clone, when git no longer has that. It leaves alone,
   and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
   the main checkout is on now. One that was [made in the primary checkout](#branches-without-worktrees) goes only once its branch is deleted.
+- When you deleted the branch while its worktree goes on with another one, it says where that is, and drops the database only
+  by name: the app in that worktree can still work on it.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
   After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
 - When the branch was renamed, it says so: "branch feature/login still exists (it was called feature/a)". A branch
@@ -461,7 +463,7 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 
 `tree` uses the same migration verdicts as the desktop app. A fork whose source was
 dropped moves up under the snapshot, marked `forked from …`. An `orphan` is a database whose worktree or branch is
-gone for certain, as `prune` judges it. One that no worktree here uses, but that may still be in use, says `other clone`
+gone for certain, as `prune` judges it. When its branch was deleted while its worktree goes on with another, it says `left over`. One that no worktree here uses, but that may still be in use, says `other clone`
 or `unclear`: in `branchkit` its details say why, and so does the question before a drop. Colour is for terminals
 only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
 

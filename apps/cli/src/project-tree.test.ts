@@ -165,15 +165,18 @@ describe("buildTree", () => {
   it("calls none an orphan that another clone may use, or that nothing is known about", () => {
     const clone = { message: "made for a worktree of another clone: /code/x", reason: "clone" } as const;
     const older = { message: "nothing records which clone it was made in", reason: "older" } as const;
+    const switched = { message: "its worktree is still there: /code/y", reason: "switched" } as const;
     const dbs = buildTree(
       input({
         catalog: [
           ...input().catalog,
           fork("shop_dev_older", "shop_snapshot"),
           fork("shop_dev_theirs", "shop_snapshot"),
+          fork("shop_dev_switched", "shop_snapshot"),
           db("shop_dev_unjudged"),
         ],
         leftOver: new Map<string, Doubt>([
+          ["shop_dev_switched", switched],
           ["shop_dev_older", older],
           ["shop_dev_theirs", clone],
         ]),
@@ -183,11 +186,13 @@ describe("buildTree", () => {
 
     expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.doubt])).toEqual([
       ["shop_dev_older", false, older],
+      ["shop_dev_switched", false, switched],
       ["shop_dev_theirs", false, clone],
       ["shop_dev_unjudged", false, null],
     ]);
     expect(lineOf(text, "shop_dev_theirs")).toMatch(/no worktree here · created 5m ago +other clone$/);
     expect(lineOf(text, "shop_dev_older")).toMatch(/no worktree here · created 5m ago +unclear$/);
+    expect(lineOf(text, "shop_dev_switched")).toMatch(/branch deleted · created 5m ago +left over$/);
   });
 });
 

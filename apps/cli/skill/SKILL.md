@@ -139,6 +139,9 @@ checkout that were deleted, with their checkpoints and without a backup, also th
 3. `branchkit prune <name>... --yes --json` with exactly the names they agreed to: without names it also drops what
    became an orphan since. Then report `dropped` and `failed`. `skipped` says why the others were left alone.
 
+`switched` in `skipped`: the branch was deleted, but its worktree goes on with another one, and the app there may still use the
+database. Only a `prune` with its name drops it: tell the user the path when you ask.
+
 ## Other commands
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
@@ -202,7 +205,8 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
   - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
     `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
-    gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+    gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may (`reason: "switched"`: its branch was deleted, its worktree is
+    still there); never say of one with a doubt that it can go.
   - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
     that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
     `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one

@@ -717,7 +717,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       return path;
     }
 
-    it("that one does not get its database, and is told where it is; `prune` drops it", async () => {
+    it("that one does not get its database, and is told where it is; `prune` drops it only by name", async () => {
       const path = await onNext();
       const status = await cli(["status", "--worktree", path]);
       expect(status.out).toContain("This worktree has no database of its own yet");
@@ -738,8 +738,22 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["env", "--worktree", path])).err).not.toContain("left over");
 
       const listed = await cli(["prune", A_DB, "--dry-run", "--worktree", path]);
-      expect(listed.out).toMatch(/· branch feature\/a is gone$/);
-      expect(await json("prune", "--yes", "--worktree", path)).toMatchObject({ dropped: [{ name: A_DB }], skipped: [] });
+      expect(listed.out).toMatch(/· branch feature\/a is gone\n/);
+      expect(listed.out).toContain(`its worktree is still there, on another branch: ${path}`);
+      // An app in the worktree can still work on it: it is not dropped along with others.
+      const reason = `its branch was deleted, but its worktree is still there, on another branch: ${path}. \`branchkit prune ${A_DB}\` drops it`;
+      expect((await cli(["prune", "--yes", "--worktree", path])).out).toBe(`nothing to drop\n\nLeft alone:\n  ${A_DB}  ${reason}`);
+      expect(await json("prune", "--yes", "--worktree", path)).toEqual({
+        dropped: [],
+        failed: [],
+        orphans: [],
+        skipped: [{ message: reason, name: A_DB, reason: "switched" }],
+      });
+      expect(await json("prune", A_DB, "--yes", "--worktree", path)).toMatchObject({
+        dropped: [{ name: A_DB }],
+        orphans: [{ branchExists: false, worktreePath: path }],
+        skipped: [],
+      });
       expect(await branchDbs()).toEqual(["shop_dev_next"]);
     }, 90_000);
 

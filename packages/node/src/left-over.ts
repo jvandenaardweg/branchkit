@@ -11,13 +11,13 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { readLocalBranches } from "./worktree-link";
 import { listWorktreeRecords, seenFromClone, worktreeStillAt } from "./worktree-records";
 
-/** Judge the databases in `listed`, which must be read before this is called: one that is made meanwhile then has its worktree too. Throws when git can't say. `tokens`: those of the worktrees there are. */
+/** Judge the databases in `listed`, which must be read before this is called: one that is made meanwhile then has its worktree too. Throws when git can't say. */
 export async function judgeBranchDbs(
   repoDir: string,
   naming: NamingConfig,
   listed: DbWithMeta[],
   connected: ReadonlySet<string>
-): Promise<{ localBranches: LocalBranches; orphans: DbWithMeta[]; skipped: SkippedDb[]; tokens: ReadonlySet<string | null> }> {
+): Promise<{ localBranches: LocalBranches; orphans: DbWithMeta[]; skipped: SkippedDb[] }> {
   const [{ repo, worktrees }, localBranches, dbs] = await Promise.all([
     listWorktreeRecords(repoDir),
     readLocalBranches(repoDir),
@@ -35,7 +35,7 @@ export async function judgeBranchDbs(
       }
     }
   }
-  return { localBranches, tokens, ...judgeOrphans({ connected, dbs, folders, localBranches, naming, repo, worktrees }) };
+  return { localBranches, ...judgeOrphans({ connected, dbs, folders, localBranches, naming, repo, worktrees }) };
 }
 
 /**
@@ -56,7 +56,7 @@ export async function leftOverDbs(
     return new Map([
       ...[...orphans, ...shadows].map(({ name }) => [name, null] as const),
       ...skipped.map(({ db, detail, reason }) => {
-        // Judged last: all else says that its worktree is gone.
+        // Judged after all that can say that its worktree is not gone.
         const certain = reason === "pinned" || reason === "in-use";
         return [db.name, certain ? null : { message: skipMessage(reason, detail === null ? null : show(detail)), reason }] as const;
       }),

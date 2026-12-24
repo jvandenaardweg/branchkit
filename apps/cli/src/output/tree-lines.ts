@@ -52,7 +52,7 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
     backup: ["backup", age],
     base: ["base", db.branch, path, db.sizeBytes === null && "database not found"],
     branch: [
-      db.orphan ? "no worktree" : db.doubt ? "no worktree here" : db.branch,
+      db.orphan ? "no worktree" : db.doubt ? (db.doubt.reason === "switched" ? "branch deleted" : "no worktree here") : db.branch,
       db.orphan || db.doubt ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
       db.pinned && "pinned",
@@ -91,7 +91,7 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
     return { style: "magenta", text: "orphan" };
   }
   if (db.doubt) {
-    return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : "unclear" };
+    return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : db.doubt.reason === "switched" ? "left over" : "unclear" };
   }
   if (db.role === "snapshot") {
     const sync = snapshotSync(db);
