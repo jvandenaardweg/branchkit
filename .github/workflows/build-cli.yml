@@ -87,6 +87,14 @@ jobs:
           TARGETS: ${{ matrix.targets }}
         run: for target in $TARGETS; do node apps/cli/scripts/one-file.mjs "$target"; done
 
+      # Before the tests, so that nothing they start can change it. A release still waits for them.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.runner }}
+          path: apps/cli/out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
       # The whole suite sends its commands to the program.
       - name: Test
         if: runner.os == 'Linux'
@@ -114,13 +122,6 @@ jobs:
           for target in $TARGETS; do
             BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" pnpm --filter=@branchkit/cli exec vitest run one-file
           done
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: programs-${{ matrix.runner }}
-          path: apps/cli/out/*.tar.gz
-          if-no-files-found: error
-          retention-days: 3
 
   release-files:
     needs: programs
