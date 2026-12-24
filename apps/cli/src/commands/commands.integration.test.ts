@@ -275,6 +275,16 @@ suite("the commands when something is off", () => {
     expect((await ok("new", "--worktree", repo)).err).toContain("warning: git does not ignore .env, which has");
   }, 60_000);
 
+  it("use-base: says in the primary checkout that there is nothing to remember, as a branch is on the base there", async () => {
+    git("switch", "-q", "-c", "prices");
+    const at = ["--worktree", project.repo];
+    expect((await ok("use-base", ...at)).out).toBe(
+      "this checkout uses the base database shop. Nothing is remembered: every branch here uses it, until `branchkit new` gives one a database of its own"
+    );
+    await ok("new", ...at);
+    expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
+  }, 60_000);
+
   it.each(["new", "use-base"])(
     "%s: keeps a --url that nothing else here says",
     async (verb) => {

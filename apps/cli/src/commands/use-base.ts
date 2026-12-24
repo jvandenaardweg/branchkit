@@ -22,7 +22,7 @@ export async function runUseBase(globals: Globals, io: Io): Promise<void> {
       io,
       { changed: redirect.changed, database: baseDbName, left: redirect.left },
       checkout.identity.isPrimary
-        ? `this checkout uses the base database ${baseDbName}`
+        ? `this checkout uses the base database ${baseDbName}. Nothing is remembered: every branch here uses it, until \`branchkit new\` gives one a database of its own`
         : `this worktree uses the shared ${baseDbName}${refusal === null ? " — `branchkit new` gives it its own database" : `. It can't get its own: ${escaped(refusal.message)}`}`
     );
   });
