@@ -145,9 +145,9 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
   readonly migrationsRelativePath: string;
   private readonly prisma7: PrismaMigrationAdapter | null;
 
-  constructor(migrationsPath: string = DEFAULT_PRISMA_8_MIGRATIONS_PATH, prisma7Path?: string) {
+  constructor(migrationsPath: string = DEFAULT_PRISMA_8_MIGRATIONS_PATH, prisma7Path?: string, prisma7Schema?: string) {
     this.migrationsRelativePath = migrationsPath;
-    this.prisma7 = prisma7Path === undefined ? null : new PrismaMigrationAdapter(prisma7Path);
+    this.prisma7 = prisma7Path === undefined ? null : new PrismaMigrationAdapter(prisma7Path, undefined, prisma7Schema);
   }
 
   private async readGraph(worktreeDir: string): Promise<Prisma8Migration[]> {
@@ -240,7 +240,7 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     }
     try {
       // A database Prisma 8 built itself has no Prisma 7 history: the baseline stands in for all of it.
-      if (signed && !(await detectPrismaMigrations(connector, dbName))) {
+      if (signed && !(await detectPrismaMigrations(connector, dbName, prisma7.schema))) {
         const onDisk = await Promise.all(journalDirs.map((dir) => prisma7.listOnDiskMigrations(dir)));
         return [...new Set(onDisk.flat())];
       }

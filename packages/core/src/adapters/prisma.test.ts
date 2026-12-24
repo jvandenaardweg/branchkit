@@ -4,28 +4,30 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { PgConnector, SqlClient } from "../pg-ports";
-import { FakePg } from "../testing/fake-pg";
+import { FakePg, fakeConnector } from "../testing/fake-pg";
+import { assessMigrationStatus } from "../worktree-migrations";
 import type { MigrationAdapter, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
-
-/** Connector whose single database returns a fixed query result (or throws). */
-function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
-  return {
-    withClient<T>(_database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-      const client: SqlClient = {
-        query: <R extends Record<string, unknown>>(text: string) => handler(text) as unknown as Promise<{ rows: R[] }>,
-      };
-      return fn(client);
-    },
-  };
-}
 
 describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
   it("returns applied migration names", async () => {
     const adapter = new PrismaMigrationAdapter();
     const connector = fakeConnector(() => Promise.resolve({ rows: [{ migration_name: "m1" }, { migration_name: "m2" }] }));
     expect(await adapter.listAppliedMigrations(connector, "db")).toEqual(["m1", "m2"]);
+  });
+
+  it("reads the table of the schema that the connection names, quoted, also to detect Prisma", async () => {
+    const asked: string[] = [];
+    const connector = fakeConnector((text) => {
+      asked.push(text);
+      return Promise.resolve({ rows: [] });
+    });
+    await new PrismaMigrationAdapter(undefined, undefined, 'my "app"').listAppliedMigrations(connector, "db");
+    await detectPrismaMigrations(connector, "db", "app");
+    expect(asked).toEqual([
+      expect.stringContaining('FROM "my ""app"""."_prisma_migrations" '),
+      expect.stringContaining('FROM "app"."_prisma_migrations" '),
+    ]);
   });
 
   it("treats a missing _prisma_migrations table (42P01) as no migrations applied", async () => {
@@ -102,6 +104,23 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["20260101000000_init", "20260201000000_add_users", "20260301000000"]);
   });
 
+  it("knows the names that Prisma's guides give a baseline and squashed migrations, on disk and on a ref", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const names = ["000000000000_squashed_migrations", "0_init", "20260101000000_add_users"];
+    for (const name of names) {
+      await mkdir(join(root, "prisma/migrations", name), { recursive: true });
+      await writeFile(join(root, "prisma/migrations", name, "migration.sql"), `-- ${name}`);
+    }
+    const adapter = new PrismaMigrationAdapter();
+    const onDisk = await adapter.listOnDiskMigrations(root);
+    expect(onDisk).toEqual(names);
+    expect(await adapter.readMigrationSql(root, "0_init")).toBe("-- 0_init");
+    const reader: RefTreeReader = { listTreeDirectories: async () => [...names, "0x_notes"], readTreeFile: async () => null };
+    expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual(names);
+    // Applied and merged, so a promote has nothing to hold back.
+    expect(assessMigrationStatus({ applied: names, mainOnDisk: onDisk, worktreeOnDisk: onDisk }).state).toBe("in_sync");
+  });
+
   it("returns an empty list when the path does not exist", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
@@ -164,6 +183,8 @@ describe("findPrismaMigrationsPath", () => {
     expect(await at("migrations", [["20260101000000_init", false]])).toBeNull();
     expect(await at("migrations", [["x20260101000000_init", true]])).toBeNull();
     expect(await at("history", [["20260101000000_init", true]])).toBeNull();
+    // Only a date tells it from another tool's: `0001_init` is what others number theirs like.
+    expect(await at("migrations", [["0001_init", true]])).toBeNull();
   });
 
   it("finds a nested migrations dir by its migration_lock.toml", async () => {

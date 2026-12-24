@@ -263,6 +263,21 @@ describe("createConnector", () => {
     expect(pg.clientEnd).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["an IPv6 address", "postgres://u:p@[::1]:5433/base", "ECONNREFUSED", "[::1]:5433"],
+    ["a socket", "postgres://u:p@%2Ftmp%2Fpg:5433/base", "ENOENT", "/tmp/pg:5433"],
+  ])("says which server is not running at %s", async (_what, url, code, address) => {
+    pg.clientConnect.mockRejectedValue(Object.assign(withCode(`connect ${code}`, code), { syscall: "connect" }));
+    await expect(createConnector(url).withClient("app_dev", async () => "unused")).rejects.toThrow(
+      `Could not connect to Postgres at ${address} — is the database running?`
+    );
+  });
+
+  it("leaves a file that is missing what it is", async () => {
+    pg.clientConnect.mockRejectedValue(Object.assign(withCode("ENOENT: open '/x'", "ENOENT"), { syscall: "open" }));
+    await expect(createConnector("postgres:///base").withClient("app_dev", async () => "unused")).rejects.toThrow("ENOENT: open '/x'");
+  });
+
   describe("in a sandbox", () => {
     afterEach(() => vi.unstubAllEnvs());
     const refused = (error: unknown): Promise<string> => {

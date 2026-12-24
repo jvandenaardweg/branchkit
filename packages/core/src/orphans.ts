@@ -30,6 +30,8 @@ export type SkipReason =
   | "primary"
   /** It belongs to a project whose names start like this one's. */
   | "project"
+  /** Its branch was deleted, but its worktree is there, on another one: an app in it can still work on the database. */
+  | "switched"
   /** Its worktree's folder is gone, but git still has the record: deleted by hand, or moved. */
   | "unpruned"
   /** Nothing records which worktree it was made for, so nothing shows that one is gone. */
@@ -59,6 +61,7 @@ export function skipMessage(reason: Exclude<SkipReason, "in-use">, where: string
     pinned: "pinned",
     primary: `the main checkout is on its branch: ${where}`,
     project: `belongs to another project, whose base is ${where}`,
+    switched: `its branch was deleted, but its worktree is still there, on another branch: ${where}`,
     unlinked: "nothing records which worktree it was made for",
     unpruned: `the folder of its worktree is gone, but git still lists it: ${where}. If you deleted it, run \`git worktree prune\` first`,
     unreadable: `git can't read what is in the folder of its worktree: ${where}`,
@@ -88,6 +91,9 @@ function unclaimed(
   { localBranches, naming }: Pick<OrphanInput, "localBranches" | "naming">
 ): Set<string> {
   const assigned = assignWorktreeDbs(worktrees, dbs, naming);
+  // What a deleted branch left is no other branch's, also not of the one its worktree is on now, or of one that makes the same name.
+  const isLeftOver = ({ branchDeleted, meta }: DbWithMeta): boolean =>
+    branchDeleted === true && !worktrees.some(({ branch, token }) => branch === null && token !== null && token === meta.worktreeToken);
   const orphans = findOrphanDbNames(
     dbs.map((db) => db.name),
     worktrees.flatMap((worktree) => (worktree.branch === null ? [] : [worktree.branch])),
@@ -98,7 +104,9 @@ function unclaimed(
       metas: dbs.map((db) => [db.name, db.meta] as const),
     }
   );
-  return new Set(orphans.filter((name) => !assigned.has(name)));
+  // Neither is one that another clone uses, whatever name a branch here makes.
+  const others = dbs.filter((db) => db.usedElsewhere || isLeftOver(db)).map(({ name }) => name);
+  return new Set([...orphans, ...others].filter((name) => !assigned.has(name)));
 }
 
 /** The dev prefix of the project whose base is `baseDbName`; null for a name that can't be a base. */
@@ -142,7 +150,7 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
   );
   // Git still has a record of a worktree with this link, or on this branch.
   const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
-    worktrees.find((worktree) => worktree.token !== null && worktree.token === db.meta.worktreeToken) ??
+    worktrees.find(({ folder, token }) => token !== null && token === db.meta.worktreeToken && !(db.branchDeleted && folder === "there")) ??
     worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], input).has(db.name));
 
   const judge = (db: DbWithMeta): Omit<SkippedDb, "db"> | null => {
@@ -171,7 +179,11 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     if (protectedAt !== undefined) {
       return { detail: null, reason: "pinned" };
     }
-    return connected.has(db.name) ? { detail: null, reason: "in-use" } : null;
+    if (connected.has(db.name)) {
+      return { detail: null, reason: "in-use" };
+    }
+    const there = worktrees.find(({ token }) => token === worktreeToken);
+    return there === undefined ? null : { detail: there.path, reason: "switched" };
   };
 
   const orphans: DbWithMeta[] = [];

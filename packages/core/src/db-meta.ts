@@ -140,6 +140,28 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
   return meta.promotedFrom === undefined && meta.restoredFrom === undefined && meta.mergedFrom === undefined ? undefined : "base";
 }
 
+/**
+ * Whether Branchkit recorded where the database comes from. A pin says nothing of that, nor does the kind beside it:
+ * Branchkit up to 0.3.0 wrote both on a database that it did not make, when that was pinned.
+ */
+export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key) => key !== "kind" && key !== "protectedAt");
+
+/** What a branch's database has when Branchkit made it: every version wrote one of these with the copy itself. */
+const ORIGIN = ["clonedAt", "clonedFrom", "restoredFrom", "start"] as const;
+
+/**
+ * `meta` without the link to a worktree when it has no origin. Branchkit up to 0.3.0 pinned a database that it did not make,
+ * and linked one to the worktree whose branch had its name: the database stays the user's.
+ */
+function withoutForeignLink(meta: DbMeta): DbMeta {
+  const kind = kindOf(meta);
+  if ((kind !== undefined && kind !== "branch") || ORIGIN.some((key) => meta[key] !== undefined)) {
+    return meta;
+  }
+  const isLink = (key: string): boolean => key === "kind" || key === "lastPromotedAt" || key.startsWith("worktree");
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => !isLink(key)));
+}
+
 /** Copy only the fields a database of this kind has, and those only when they are strings. Provenance is read back as
  * authoritative, so a hand-edited or foreign comment must not slip non-string fields
  * (e.g. an object where a name is expected) past the type into the readers. */
@@ -167,7 +189,7 @@ export function parseDbMeta(comment: string | null): DbMeta {
   }
   try {
     const parsed = JSON.parse(comment);
-    return typeof parsed === "object" && parsed !== null ? sanitizeDbMeta(parsed as Record<string, unknown>) : {};
+    return typeof parsed === "object" && parsed !== null ? withoutForeignLink(sanitizeDbMeta(parsed as Record<string, unknown>)) : {};
   } catch {
     return {};
   }
@@ -178,26 +200,31 @@ export function parseDbMeta(comment: string | null): DbMeta {
  * by the topology via shobj_description(). Exported for worktree-ops only — not
  * part of the package's re-exported surface.
  */
-export async function setDbComment<K extends DbKind>(connector: PgConnector, dbName: string, kind: K, meta: MetaOf<K>): Promise<void> {
+export async function setDbComment<K extends DbKind>(
+  connector: PgConnector,
+  dbName: string,
+  kind: K | undefined,
+  meta: MetaOf<K>
+): Promise<void> {
   await connector.withClient("postgres", (client) => client.query(dbCommentSql(dbName, kind, meta)));
 }
 
-/** The statement behind {@link setDbComment}, for worktree-ops to run together with others. */
-export function dbCommentSql<K extends DbKind>(dbName: string, kind: K, meta: MetaOf<K>): string {
+/** The statement behind {@link setDbComment}, for worktree-ops to run together with others. Without a `kind`, it says none. */
+export function dbCommentSql<K extends DbKind>(dbName: string, kind: K | undefined, meta: MetaOf<K>): string {
   assertSafeIdentifier("database name", dbName);
-  // An E'' literal escapes backslashes itself, so the JSON (whose escapes are
-  // backslashes) round-trips whatever the server's standard_conforming_strings is.
-  const literal = JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) })
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "''");
-  return `COMMENT ON DATABASE "${dbName}" IS E'${literal}';`;
+  return `COMMENT ON DATABASE "${dbName}" IS ${quoteLiteral(JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) }))};`;
+}
+
+/** `text` as a string in SQL. An E'' literal escapes backslashes itself, so it round-trips whatever the server's standard_conforming_strings is. */
+export function quoteLiteral(text: string): string {
+  return `E'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 
 /** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */
 export async function readDbMeta(connector: PgConnector, dbName: string): Promise<DbMeta> {
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null }>(
-      "SELECT shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
+      "SELECT pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
       [dbName]
     );
     return parseDbMeta(rows[0]?.comment ?? null);
@@ -211,7 +238,7 @@ export async function readDbMetas(connector: PgConnector, dbNames: string[]): Pr
   }
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string }>(
-      "SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
+      "SELECT d.datname AS name, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
       [dbNames]
     );
     return new Map(rows.map((row) => [row.name, parseDbMeta(row.comment)]));

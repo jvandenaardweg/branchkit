@@ -6,9 +6,9 @@ import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { Client, type ClientConfig, Pool } from "pg";
+import { Client, type ClientBase, type ClientConfig, Pool } from "pg";
 
-import { pgConnectionParams } from "./pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "./pg-connection-url";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 import { tlsOptions } from "./pg-tls";
 
@@ -53,9 +53,9 @@ const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "EH
 const BLOCKED_CODES = new Set(["EPERM", "EACCES"]);
 
 function isUnreachableError(error: unknown): boolean {
-  return Boolean(
-    error && typeof error === "object" && "code" in error && UNREACHABLE_CODES.has(String((error as { code?: unknown }).code))
-  );
+  const { code, syscall } = { ...(error as { code?: unknown; syscall?: unknown } | null) };
+  // Without a server there is no file for its socket. A file that is missing elsewhere says nothing about the server.
+  return UNREACHABLE_CODES.has(String(code)) || (code === "ENOENT" && syscall === "connect");
 }
 
 function isBlockedError(error: unknown): boolean {
@@ -111,9 +111,8 @@ export interface PooledConnectorOptions extends ConnectorOptions {
 }
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
-function rethrowFriendlyUnreachable(error: unknown, connectionString: string, database: string): never {
-  const { host, port } = clientConfigFor(connectionString, database);
-  const address = `${host}:${port}`;
+function rethrowFriendlyUnreachable(error: unknown, connectionString: string): never {
+  const address = serverAddressOf(pgConnectionParams(connectionString));
   // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
   const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
   if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
@@ -124,6 +123,25 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string, da
   }
   throw error;
 }
+
+/**
+ * Readies a connection to the maintenance database, once it is there: not every server takes settings while connecting.
+ * The timeouts of the role or the server are meant for an app. Here they would cut off a copy or the wait for a lock, or
+ * end the idle connection that holds one. Older versions of Postgres don't have all of these.
+ *
+ * `ownFunctions`: only what is Postgres' own is found without its schema, as others can have put a function of theirs
+ * there under the same name.
+ */
+async function prepareMaintenance(client: ClientBase, ownFunctions: boolean): Promise<void> {
+  if (ownFunctions) {
+    await client.query("SET search_path = pg_catalog");
+  }
+  await client.query(`SELECT pg_catalog.set_config(name, '0', false) FROM pg_settings
+    WHERE name IN ('statement_timeout', 'lock_timeout', 'idle_session_timeout', 'transaction_timeout')`);
+}
+
+/** False when an app keeps its tables in the maintenance database: they are read over the same connection, and found by name. */
+const isOnlyMaintenance = (connectionString: string): boolean => dbNameFromConnectionString(connectionString) !== "postgres";
 
 /**
  * A {@link PgConnector} over the `pg` client. Each call opens a fresh connection to
@@ -139,9 +157,12 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       client.on("error", () => {});
       try {
         await client.connect();
+        if (database === "postgres") {
+          await prepareMaintenance(client, isOnlyMaintenance(connectionString));
+        }
         return await fn(client as unknown as SqlClient);
       } catch (error) {
-        rethrowFriendlyUnreachable(error, connectionString, database);
+        rethrowFriendlyUnreachable(error, connectionString);
       } finally {
         await client.end();
       }
@@ -162,13 +183,14 @@ export function createDbLock(connectionString: string): DbLock {
     try {
       try {
         await client.connect();
+        await prepareMaintenance(client, true);
         const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
         if (!rows[0].locked) {
           onWait();
           await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
         }
       } catch (error) {
-        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+        rethrowFriendlyUnreachable(error, connectionString);
       }
       return await fn();
     } finally {
@@ -214,6 +236,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
     max: 1,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
     allowExitOnIdle: options.allowExitOnIdle ?? false,
+    onConnect: (client) => prepareMaintenance(client, isOnlyMaintenance(connectionString)),
   });
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.
@@ -244,9 +267,9 @@ export function createPooledConnector(connectionString: string, options: PooledC
         return await runOnPool(fn);
       } catch (error) {
         if (isConnectionDropped(error)) {
-          return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString, "postgres"));
+          return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString));
         }
-        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+        rethrowFriendlyUnreachable(error, connectionString);
       }
     },
     end: () => pool.end(),
@@ -279,7 +302,7 @@ export async function serverMajorVersion(connector: PgConnector): Promise<number
 export async function databaseSizeBytes(connector: PgConnector, dbName: string): Promise<number | null> {
   try {
     return await connector.withClient("postgres", async (client) => {
-      const { rows } = await client.query<{ size: string }>("SELECT pg_database_size($1) AS size;", [dbName]);
+      const { rows } = await client.query<{ size: string }>("SELECT pg_catalog.pg_database_size($1) AS size;", [dbName]);
       return rows[0] ? Number(rows[0].size) : null;
     });
   } catch {
@@ -323,7 +346,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     }
     const collationColumns =
       versionNum >= 150_000
-        ? "d.datcollversion AS recorded_collversion,\n         pg_database_collation_actual_version(d.oid) AS actual_collversion,"
+        ? "d.datcollversion AS recorded_collversion,\n         pg_catalog.pg_database_collation_actual_version(d.oid) AS actual_collversion,"
         : "NULL AS recorded_collversion,\n         NULL AS actual_collversion,";
     const { rows } = await client.query<{
       actual_collversion: string | null;
@@ -336,8 +359,8 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
     }>(
       `SELECT
          d.datname AS name,
-         pg_database_size(d.datname) AS size_bytes,
-         shobj_description(d.oid, 'pg_database') AS comment,
+         pg_catalog.pg_database_size(d.datname) AS size_bytes,
+         pg_catalog.shobj_description(d.oid, 'pg_database') AS comment,
          ${collationColumns}
          (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections,
          (SELECT (s.tup_inserted + s.tup_updated + s.tup_deleted)::text FROM pg_stat_database s WHERE s.datid = d.oid) AS writes

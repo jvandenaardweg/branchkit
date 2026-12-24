@@ -7,21 +7,11 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 import { isRefusalError } from "./errors";
+import { isRunning } from "./testing/is-running";
 
 const execFileAsync = promisify(execFile);
-
-/** Whether `pid` is still a live (non-zombie) process; false once it's gone or reaped. */
-async function isRunning(pid: number): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
-    const procStat = stdout.trim();
-    return procStat !== "" && !procStat.startsWith("Z");
-  } catch {
-    return false;
-  }
-}
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "branchkit-inject-"));
@@ -369,6 +359,12 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(dir, ".envrc"), "utf8")).toBe("layout node\n");
   });
 
+  it("passes over a named pipe, which would never end", async () => {
+    const dir = await repo();
+    await execFileAsync("mkfifo", [join(dir, ".env.development.local")]);
+    expect((await injectConnection(auto, dir, "postgres://x/db")).wroteFile).toBe(join(dir, ".env.local"));
+  });
+
   it("still writes an untracked .envrc", async () => {
     const dir = await repo();
     await writeFile(join(dir, ".envrc"), "layout node\n");
@@ -403,6 +399,24 @@ describe("files a connection string must not be written to", () => {
     await expect(injectConnection(fixed, dir, "postgres://x/db")).rejects.toThrow("outside this worktree");
     await expect(injectConnection(auto, dir, "postgres://x/db")).rejects.toThrow("outside this worktree");
     expect(await readFile(join(main, ".env"), "utf8")).toBe("DATABASE_URL=base\n");
+  });
+
+  it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".env.development"), "A=1\n");
+    await symlink(".env.development", join(dir, ".env.local"));
+    await execFileAsync("git", ["-C", dir, "add", ".env.development"]);
+    expect(envFileProblem(dir, ".env.local")).toBe(
+      ".env.local is a link to .env.development, which is tracked by git, so the database password would be committed"
+    );
+    await expect(injectConnection(auto, dir, "postgres://x/db")).rejects.toThrow("refusing to write the connection string: .env.local is");
+    expect(await readFile(join(dir, ".env.development"), "utf8")).toBe("A=1\n");
+
+    await writeFile(join(dir, ".env"), "A=1\n");
+    await mkdir(join(dir, "api"));
+    await symlink("../.env", join(dir, "api", ".env"));
+    await execFileAsync("git", ["-C", dir, "add", "api/.env"]);
+    expect(envFileProblem(dir, "api/.env")).toBeNull();
   });
 
   it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {

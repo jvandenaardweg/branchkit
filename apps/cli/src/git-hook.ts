@@ -3,7 +3,7 @@
  * and later run hooks from the git config beside the files of a hooks folder. Before that there is one file for each
  * hook, which can be somebody else's: then it is theirs to add the line to.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -90,6 +90,7 @@ export async function installHook(repoDir: string): Promise<string> {
       `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${SHARED_COMMAND}`
     );
   }
+  mkdirSync(dir, { recursive: true });
   writeFileSync(file, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
   return `added a git hook, ${file}: when you switch branches, the env file leads to the right database`;
 }

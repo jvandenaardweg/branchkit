@@ -105,7 +105,7 @@ describe("createWorktreeOpsContext", () => {
     expect(ctx.connector).toBe(CONNECTOR);
     expect(ctx.naming).toBe(OPTS.naming);
     expect(ctx.migrations).toEqual({ adapter: true });
-    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(OPTS.migration);
+    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(OPTS.migration, CONNECTION);
     expect(ctx.onEvent).toBe(OPTS.onEvent);
     expect(ctx.onSnapshotRebuildStart).toBe(onSnapshotRebuildStart);
     expect(mocks.createDbLock).toHaveBeenCalledWith(CONNECTION);

@@ -6,7 +6,7 @@ import { type FakeTty, fakeTty } from "./testing/fake-tty";
 import { pretendPlatform } from "./testing/on-path";
 
 const io = { color: true, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined };
-const EVENTS = ["exit", "SIGHUP", "SIGTERM"] as const;
+const EVENTS = ["exit", "SIGHUP", "SIGINT", "SIGTERM"] as const;
 
 let tty: FakeTty;
 beforeEach(() => {
@@ -64,6 +64,7 @@ describe("the terminal of the view and of init", () => {
   it.each([
     ["SIGTERM", 143],
     ["SIGHUP", 129],
+    ["SIGINT", 130],
   ] as const)("gives the screen back when the process is ended by %s, with exit code %i", (signal, code) => {
     const known = EVENTS.map((event) => new Set<unknown>(process.listeners(event as "exit")));
     const added = (event: (typeof EVENTS)[number]): Array<(arg: unknown) => void> =>
@@ -83,6 +84,28 @@ describe("the terminal of the view and of init", () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(code);
     expect(tty.written()).toMatch(/\[\?25h.\[\?1049l$/);
     terminal.leave();
+  });
+
+  it("leaves an interrupt to what has to finish first, and ends on the next one", () => {
+    const others = process.listeners("SIGINT");
+    process.removeAllListeners("SIGINT");
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const terminal = processTerminal(io);
+    terminal.enter();
+    // As a promote does it while it replaces the base.
+    const hold = vi.fn();
+    process.once("SIGINT", hold);
+    try {
+      process.emit("SIGINT", "SIGINT");
+      expect([hold.mock.calls.length, exit.mock.calls]).toEqual([1, []]);
+      process.emit("SIGINT", "SIGINT");
+      expect(exit).toHaveBeenCalledExactlyOnceWith(130);
+    } finally {
+      terminal.leave();
+      for (const listener of others) {
+        process.on("SIGINT", listener);
+      }
+    }
   });
 
   it("copies through the terminal where there is no other way", async () => {

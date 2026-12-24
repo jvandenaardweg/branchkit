@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import type { Globals } from "../io";
@@ -236,6 +241,20 @@ describe("branchkit feedback", () => {
 
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(out).toMatch(/^Title: no project\n\nno project\n\n---\n- Branchkit dev\n- Node .+\n- .+\n\nhttps:.+$/);
+  });
+
+  it("leaves Postgres out in a project without a connection string", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "branchkit-feedback-"));
+    vi.stubEnv("DATABASE_URL", "");
+    try {
+      execFileSync("git", ["init", "-q", repo]);
+      const { code, err, out } = await cli("no server", "--json", "--worktree", repo);
+      expect({ code, err }).toEqual({ code: 0, err: "" });
+      expect(JSON.parse(out).body).toMatch(/^no server\n\n---\n- Branchkit dev\n- Node .+\n- .+$/);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(repo, { force: true, recursive: true });
+    }
   });
 
   it("refuses a text with a secret, and does not repeat it", async () => {

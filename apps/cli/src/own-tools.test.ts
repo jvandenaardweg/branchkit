@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -65,6 +65,21 @@ describe("ownToolsDir", () => {
     expect(readFileSync(join(next, "pg_dump"), "utf8")).toContain("20.0");
   });
 
+  it.each([
+    ["is empty", (file: string) => writeFileSync(file, "")],
+    ["has other bytes", (file: string) => writeFileSync(file, readFileSync(file).fill(0))],
+    ["can't be started", (file: string) => chmodSync(file, 0o644)],
+  ])("writes one again that %s", (_case, damage) => {
+    bring("a", 98);
+    const file = join(ownToolsDir(URL) as string, "pg_restore");
+    const whole = readFileSync(file, "utf8");
+    damage(file);
+    ownToolsDir(URL);
+
+    expect(readFileSync(file, "utf8")).toBe(whole);
+    expect(statSync(file).mode & 0o777).toBe(0o755);
+  });
+
   it("is in ~/.cache without XDG_CACHE_HOME", () => {
     vi.stubEnv("XDG_CACHE_HOME", undefined);
     vi.stubEnv("HOME", root);
@@ -121,6 +136,8 @@ describe("the tools a command gets", () => {
     expect(localToolsIssue(forServer(100))?.message).toMatch(
       /^Postgres 100 client tools \(pg_dump\/pg_restore\) missing — only .*98, 99 found\. A copy/
     );
+    // Nothing is copied with them either.
+    expect(() => pgToolsRoot(forServer(100))).toThrow(localToolsIssue(forServer(100))?.message);
   });
 
   it("are those of the folder that the user chose, before ours", () => {
@@ -170,6 +187,7 @@ describe("the tools a command gets", () => {
     ["postgres://me@localhost/shop?sslmode=allow", undefined],
     ["postgres://me@localhost/shop", "prefer"],
     ["postgres://me@%2Ftmp/shop", undefined],
+    ["postgres://me@%2Ftmp%2F100%25/shop", undefined],
     ["postgres://me@[::1]:5433/shop", undefined],
     ["postgres://me@db/shop?sslmode=disable", undefined],
     ["postgres://me@db/shop", "disable"],

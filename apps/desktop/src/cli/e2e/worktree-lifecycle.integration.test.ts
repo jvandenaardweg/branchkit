@@ -90,7 +90,10 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
   /** Pin a database through the same provenance-comment idiom the app uses. */
   async function pinDb(dbName: string): Promise<void> {
-    await server.run("postgres", `COMMENT ON DATABASE "${dbName}" IS '{"protectedAt":"2026-01-01T00:00:00.000Z"}'`);
+    await server.run(
+      "postgres",
+      `COMMENT ON DATABASE "${dbName}" IS '{"clonedFrom":"e2e_snapshot","protectedAt":"2026-01-01T00:00:00.000Z"}'`
+    );
   }
 
   /** The shared-object comment (provenance JSON) of a database. */

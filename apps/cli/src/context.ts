@@ -5,9 +5,10 @@
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
@@ -15,10 +16,10 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { type DbMeta, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
@@ -44,6 +45,8 @@ export interface CliContext {
   inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
+  /** The setup saved by `init`, whether or not it exists. */
+  settingsFile: string;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
@@ -86,11 +89,9 @@ export function connectionTargets(
     const tools = pgConnectionParams(connectionString);
     const driverHost = String(driver.host || env.PGHOST || "localhost");
     const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
-    // The driver reports an IPv6 host without the brackets a URL puts around it.
-    const toolsHost = decodeURIComponent(tools.host).replace(/^\[(.+)\]$/, "$1");
     return {
-      hosts: [driverHost, toolsHost, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
-      sameServer: driverHost.toLowerCase() === toolsHost.toLowerCase() && driverPort === tools.port,
+      hosts: [driverHost, tools.host, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
+      sameServer: driverHost.toLowerCase() === tools.host.toLowerCase() && driverPort === tools.port,
     };
   } catch {
     return null;
@@ -100,8 +101,7 @@ export function connectionTargets(
 /** `host:port` of a connection string; null when it is not a postgres:// URL. */
 export function serverAddress(url: string): string | null {
   try {
-    const { host, port } = pgConnectionParams(url);
-    return `${decodeURIComponent(host)}:${port}`;
+    return serverAddressOf(pgConnectionParams(url));
   } catch {
     return null;
   }
@@ -169,8 +169,37 @@ export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }
 /** The migration tool of a repo, with the folder that gave it away. */
 export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
+/** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
+const DATABASE_OF: Record<string, RegExp> = {
+  "_journal.json": /"dialect"\s*:\s*"([^"]+)"/,
+  "migration_lock.toml": /^\s*provider\s*=\s*"([^"]+)"/m,
+};
+
+/** What Prisma and Drizzle call Postgres. */
+const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
+
+/** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
+async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
+  for (const { name } of entries.filter((entry) => !entry.isDirectory && Object.hasOwn(DATABASE_OF, entry.name))) {
+    // One that can't be read says nothing.
+    const database = DATABASE_OF[name].exec(await readFile(join(path, name), "utf8").catch(() => ""))?.[1];
+    if (database !== undefined && !POSTGRES.has(database)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** `list` for a search after migrations: a folder of them that is for another database than Postgres looks empty. */
+export const listForPostgres =
+  (list: ListDirEntries): ListDirEntries =>
+  async (path) => {
+    const entries = await list(path);
+    return (await isForOtherDatabase(path, entries)) ? [] : entries;
+  };
+
 export async function detectMigration(repoDir: string): Promise<FoundMigrations> {
-  const memo = memoizeListDirEntries(readDirEntries);
+  const memo = memoizeListDirEntries(listForPostgres(readDirEntries));
   const [prisma8, prisma, drizzle] = await Promise.all([
     findPrisma8MigrationsPath(repoDir, memo),
     findPrismaMigrationsPath(repoDir, memo),
@@ -257,7 +286,7 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 }
 
 /** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
-export const isDerivedDb = (meta: DbMeta): boolean => ![undefined, "backup", "base"].includes(kindOf(meta));
+export const isDerivedDb = (meta: DbMeta): boolean => hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
 
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {
@@ -332,14 +361,8 @@ export async function buildContext(
     pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
     snapshotSync: createSnapshotSync,
     // A getter: tools are only resolved (and PATH probed) by commands that dump/restore.
-    // Tools that can't serve this server are refused before anything is copied, with the
-    // fix in the message, instead of a bare "pg_restore exited with code 1" at the end.
     tools: {
       get pgRootDir() {
-        const issue = localToolsIssue(tools);
-        if (issue) {
-          throw new RefusalError(issue.message);
-        }
         return pgToolsRoot(tools);
       },
     },
@@ -366,6 +389,7 @@ export async function buildContext(
     inPrimary,
     mainWorktreeRoot,
     naming,
+    settingsFile,
     worktreePath,
   };
 }

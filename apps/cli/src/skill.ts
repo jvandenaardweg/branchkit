@@ -3,7 +3,7 @@
  * the CLI so the skill and the binary can never be different versions — the
  * installer just runs `branchkit skill install`.
  */
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -44,6 +44,10 @@ export interface SkillInstall {
 export function installSkill(home: string = homedir(), env: Record<string, string | undefined> = process.env): SkillInstall {
   const path = skillPath(home);
   const skillDir = dirname(path);
+  if (!existsSync(skillDir) && lstatSync(skillDir, { throwIfNoEntry: false })) {
+    // A link to a folder that is gone, such as one into a removed ~/.agents: nothing can be made there.
+    unlinkSync(skillDir);
+  }
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(path, skillMarkdown());
 

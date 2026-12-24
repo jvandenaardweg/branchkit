@@ -4,18 +4,19 @@
  */
 import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
-import { type CheckoutDb, readCheckout, usedDb } from "@branchkit/node/checkout";
+import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
 
 import type { Verdict } from "../connections";
 import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
-import { formatAge, plural } from "../output/text";
+import { migrationFolders } from "../migration-folders";
+import { escaped, formatAge, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { lookAtApps } from "./check";
-import { pointBack } from "./target";
+import { leftOverLines, orUseBase, pointBack } from "./target";
 
 export interface Status {
   /** What the apps of this worktree have open; null when that can't be seen. */
@@ -33,6 +34,8 @@ export interface Status {
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
   state: CheckoutDb["state"];
+  /** The migration folders that `migrations` says nothing about, for which a promote is refused. */
+  uncheckedMigrations: string[];
   worktree: string;
 }
 
@@ -48,24 +51,32 @@ export interface StatusOptions {
   inPrimary: boolean;
   /** On the main branch, whose work the base has. */
   isMainBranch: boolean;
+  /** What to say of the databases that deleted branches left here. */
+  leftOver: string[];
   naming: NamingConfig;
   now: number;
   /** The settings that lead an app to the base, although the worktree has a database of its own. */
   onBase: OtherSetting[];
+  /** Why this checkout can't get a database of its own, while it works on the base; null when it can. */
+  refusal: string | null;
 }
 
-export function statusLines(status: Status, { branchDbs, color, inPrimary, isMainBranch, naming, now, onBase }: StatusOptions): string[] {
+export function statusLines(
+  status: Status,
+  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, refusal }: StatusOptions
+): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
   const holder = inPrimary ? "This branch" : "This worktree";
+  const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
   const [title, next] = {
-    base: [`This worktree uses the shared database: ${paint("bold", base)}`, "Give it its own database: branchkit new"],
+    base: [`This worktree uses the shared database: ${paint("bold", base)}`, orWhyNot("Give it its own database: branchkit new")],
     own: [`${holder} has its own database: ${paint("bold", uses)}`, "See what changed: branchkit diff"],
     primary: [
       `This is the primary checkout, which works on the base database: ${paint("bold", base)}`,
       status.branch !== null && !isMainBranch
-        ? "Give this branch its own database: branchkit new"
+        ? orWhyNot("Give this branch its own database: branchkit new")
         : branchDbs > 0
           ? "See them all: branchkit tree"
           : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it",
@@ -80,7 +91,7 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
     const { clients, wrong } = apps;
     const about = apps.state === "wrong" ? wrong : [uses];
     const meant = clients.filter(({ databases }) => databases === null || databases.some((database) => about.includes(database)));
-    const who = `${few(meant.map(({ command, pid }) => `${command} (pid ${pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
+    const who = `${few(meant.map(({ command, pid }) => `${escaped(command)} (pid ${pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
     return {
       none: "none connected",
       ok: `${paint("green", "✓")} ${who} ${uses}`,
@@ -91,7 +102,7 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const source = from === naming.snapshotDbName ? base : from;
   const label = migrations && migrationPillLabel(migrations);
   const facts: Array<[string, string | false | null]> = [
-    ["Branch", status.branch ?? "(detached)"],
+    ["Branch", escaped(status.branch ?? "(detached)")],
     ["Copied from", source && `${source}${clonedAt === null ? "" : `, ${formatAge(clonedAt, now)}`}`],
     ["Migrations", label && paint(TONE_STYLE[label.tone], `${label.glyph} ${label.text}`)],
     ["App", appText()],
@@ -105,9 +116,12 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const rows = facts.flatMap(([name, value]) => (value ? [[`  ${paint("dim", name)}`, value]] : []));
   // While that is undecided, the last line says what to do.
   const fix = status.database === null ? "" : ` — ${pointBack(uses, base)}`;
-  const warnings = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map(
-    (line) => `${paint("yellow", "!")} ${line}${fix}`
-  );
+  const wrong = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map((line) => `${line}${fix}`);
+  const unchecked =
+    status.uncheckedMigrations.length > 0
+      ? [`not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder, so promote refuses`]
+      : [];
+  const warnings = [...wrong, ...leftOver, ...unchecked].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -116,7 +130,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
     const { ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
-    const checkout = placed ?? (await readCheckout(ctx, worktreePath));
+    const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
     const { state } = checkout;
     const { branch } = checkout.identity;
     const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
@@ -137,11 +151,22 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       migrations: own?.migrations ?? null,
       settings,
       state,
+      uncheckedMigrations: own ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
     const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
-    const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now(), onBase };
+    const options = {
+      branchDbs,
+      color: io.color,
+      inPrimary,
+      isMainBranch,
+      leftOver: leftOverLines(checkout),
+      naming,
+      now: Date.now(),
+      onBase,
+      refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
+    };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });
 }

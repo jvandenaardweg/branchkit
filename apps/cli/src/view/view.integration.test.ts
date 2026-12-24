@@ -18,6 +18,7 @@ import { interrupted, useProject } from "../testing/project";
 import { cliFile, startReleases } from "../testing/releases";
 import { systemPgMajor, toolsCanBeMissing } from "../testing/system-pg";
 import { early, press, type Pressed } from "../testing/view-keys";
+import { interact } from "./view";
 
 const machine = vi.hoisted(() => ({ hasTools: true }));
 vi.mock("node:fs", async (original) => {
@@ -136,6 +137,20 @@ suite("the interactive view against a real Postgres", () => {
     expect(await isPinned("shop_dev_feature")).toBe(false);
   }, 60_000);
 
+  it("pins a database that something else made, which no branch gets by that", async () => {
+    await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+    const path = join(project.tmp, "test");
+    execFileSync("git", ["-C", project.repo, "worktree", "add", "-q", "-b", "test", path]);
+    for (const [did, pinned] of [
+      ["pinned", true],
+      ["unpinned", false],
+    ] as const) {
+      expect((await view(project.feature, [at("shop_dev_test"), ...key("p")])).last).toContain(`${did} shop_dev_test`);
+      expect(await isPinned("shop_dev_test")).toBe(pinned);
+      await expect(ok("new", "--worktree", path)).rejects.toThrow("nothing records that Branchkit made it");
+    }
+  }, 60_000);
+
   it("backs the base up, restores and drops a backup, and refreshes the snapshot", async () => {
     await view(project.feature, [at("shop "), ...key("b")]).then(({ last }) => expect(last).toMatch(/backed up to shop_bak_\d+/));
     const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_")) ?? "";
@@ -195,6 +210,88 @@ suite("the interactive view against a real Postgres", () => {
     expect(frames.some((frame) => frame.includes("Drop shop_dev_hotfix? Its data is lost."))).toBe(true);
     expect(last).toContain("the tree changed meanwhile — nothing done");
     expect(await dbNames()).toEqual(["shop", "shop_dev_feature", "shop_snapshot"]);
+  }, 60_000);
+
+  it("does not drop a database that took the name of the one it asked about", async () => {
+    await ok("new", "--worktree", project.hotfix);
+    const replace = async (name: string, from: string): Promise<void> => {
+      await sql("postgres", `DROP DATABASE "${name}"`);
+      await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE "${from}"`);
+    };
+    const { frames, last } = await view(project.feature, [
+      at("shop_dev_hotfix"),
+      ...key("d"),
+      () => replace("shop_dev_hotfix", "shop"),
+      ...key("y"),
+    ]);
+    expect(frames.some((frame) => frame.includes("Drop shop_dev_hotfix? Its data is lost."))).toBe(true);
+    expect(last).toContain("error: shop_dev_hotfix was dropped or replaced meanwhile — nothing done");
+    expect(await dbNames()).toContain("shop_dev_hotfix");
+    // It has looked again: the same keys now are about the one that is there.
+    const again = await view(project.feature, [
+      at("shop_dev_hotfix"),
+      () => replace("shop_dev_hotfix", "shop"),
+      ...key("d", "y", "d", "y"),
+    ]);
+    expect(again.frames.join("")).toContain("nothing done");
+    expect(again.last).toContain("dropped shop_dev_hotfix");
+  }, 60_000);
+
+  it("does nothing else to such a database either, nor with one of its checkpoints", async () => {
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    const checkpoint = "ckpt_shop_dev_feature_before";
+    /** Another one with the same name, that still belongs to the worktree. */
+    const replace = async (name: string): Promise<void> => {
+      const meta = JSON.stringify(await project.editMeta(name));
+      await sql("postgres", `DROP DATABASE "${name}"`);
+      await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE shop`);
+      await sql("postgres", `COMMENT ON DATABASE "${name}" IS '${meta}'`);
+      await sql(name, "INSERT INTO item VALUES (7)");
+    };
+    const refused = async (row: string, replaced: string, ...keys: string[]): Promise<void> => {
+      const { last } = await view(project.feature, [
+        at(row),
+        ...key(...keys.slice(0, -1)),
+        () => replace(replaced),
+        ...key(...keys.slice(-1)),
+      ]);
+      expect(last, keys.join(" ")).toContain(`error: ${replaced} was dropped or replaced meanwhile — nothing done`);
+      expect(await items(replaced), keys.join(" ")).toBe(3);
+    };
+    await refused("shop_dev_feature", "shop_dev_feature", "r", "y");
+    await refused("shop_dev_feature", "shop_dev_feature", "b", "y");
+    await refused("shop_dev_feature", "shop_dev_feature", "p");
+    await refused("shop_dev_feature", checkpoint, "d", "y");
+    await refused("before", "shop_dev_feature", "r", "y");
+    await refused("before", checkpoint, "r", "y");
+    expect(await items("shop")).toBe(2);
+    expect(await isPinned("shop_dev_feature")).toBe(false);
+  }, 60_000);
+
+  it("leaves the screen alone until there is something to show, so ctrl+c still ends it", async () => {
+    clearGitCaches();
+    const context = await buildContext({ worktree: project.feature }, () => undefined);
+    const { change, close, open } = server();
+    const did: string[] = [];
+    close();
+    const opened = interact(change(context), {
+      color: false,
+      columns: () => 140,
+      copy: () => Promise.resolve("tool"),
+      enter: () => did.push("enter"),
+      leave: () => did.push("leave"),
+      readKey: () => Promise.resolve({ name: "q" }),
+      rows: () => 40,
+      write: () => did.push("write"),
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+    expect(did).toEqual([]);
+    open();
+    await opened;
+    expect(did).toEqual(["enter", "write", "leave"]);
+    await context.dispose();
   }, 60_000);
 
   it("stays open when the server goes away, and says what failed", async () => {
@@ -291,6 +388,14 @@ suite("the interactive view against a real Postgres", () => {
     const { last } = await view(project.feature, [at("hotfix"), ...key("e")]);
     expect(last).toContain("wrote DATABASE_URL to");
     expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
+  }, 60_000);
+
+  it("gives a worktree the shared database when its branch makes the name of another one's", async () => {
+    const other = join(project.tmp, "other");
+    project.git("worktree", "add", "-q", "-b", "Feature!", other);
+    const { last } = await view(project.repo, [at("other"), ...key("u")]);
+    expect(last).toContain("now uses the shared shop");
+    expect(await dbNames()).toContain("shop_dev_feature");
   }, 60_000);
 
   it("forks a database for the branch of the primary checkout", async () => {

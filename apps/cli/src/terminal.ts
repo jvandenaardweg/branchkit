@@ -46,8 +46,13 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   const restore = (): void => {
     stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
-  // Nor must a kill, which ends the process without its exit event.
-  const onKill = (signal: NodeJS.Signals): void => process.exit(128 + constants.signals[signal]);
+  // Nor must a kill, which ends the process without its exit event. What else waits for the signal decides itself when
+  // to end: a promote first finishes.
+  const onKill = (signal: NodeJS.Signals): void => {
+    if (process.listenerCount(signal) === 1) {
+      process.exit(128 + constants.signals[signal]);
+    }
+  };
   return {
     color: io.color,
     columns: () => stdout.columns || 80,
@@ -58,7 +63,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.on("keypress", onKeypress);
       stdout.on("resize", onResize);
       process.once("exit", restore);
-      process.on("SIGTERM", onKill).on("SIGHUP", onKill);
+      process.on("SIGINT", onKill).on("SIGTERM", onKill).on("SIGHUP", onKill);
       stdin.resume();
       stdout.write(inline ? "\u001B[?25l" : "\u001B[?1049h\u001B[?25l");
     },
@@ -66,7 +71,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       stdin.off("keypress", onKeypress);
       stdout.off("resize", onResize);
       process.off("exit", restore);
-      process.off("SIGTERM", onKill).off("SIGHUP", onKill);
+      process.off("SIGINT", onKill).off("SIGTERM", onKill).off("SIGHUP", onKill);
       stdin.setRawMode(false);
       stdin.pause();
       restore();

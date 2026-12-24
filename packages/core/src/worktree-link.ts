@@ -15,7 +15,7 @@
  * Pure: the git and catalog reads live in `@branchkit/node/worktree-link`.
  */
 import { branchById, branchNow, type LocalBranches } from "./branch-id";
-import { type DbMeta, kindOf } from "./db-meta";
+import { type DbMeta, hasRecord, kindOf } from "./db-meta";
 import { RefusalError } from "./errors";
 import { devDbNameForBranch, isWorktreeCloneDbName, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
 
@@ -143,8 +143,12 @@ function tokenDbNameFor(token: string, cfg: NamingConfig): string {
 
 /** A worktree database with its parsed provenance, as `listWorktreeDbsWithMeta` returns them. */
 export interface DbWithMeta {
+  /** The branch it was made for was deleted, for certain (`seenFromClone` in `@branchkit/node/worktree-records`). */
+  branchDeleted?: boolean;
   meta: DbMeta;
   name: string;
+  /** A checkout of another clone or project still has it (`seenFromClone` as well). */
+  usedElsewhere?: boolean;
 }
 
 export type WorktreeDbMatch =
@@ -177,12 +181,23 @@ export interface LinkContext {
   localBranches?: LocalBranches;
 }
 
+/** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
+const isLeftOverFor = ({ branchDeleted, meta }: DbWithMeta, branch: string | null): boolean =>
+  branchDeleted === true && branch !== null && branch !== meta.worktreeBranch;
+
+/** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
+export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly DbWithMeta[]): DbWithMeta[] =>
+  dbs.filter((db) => token !== null && db.meta.worktreeToken === token && !db.usedElsewhere && isLeftOverFor(db, branch));
+
 /**
  * Whether a worktree now on `branch` keeps the linked database `db`: it is on the branch
- * the link was written under, its branch was renamed (the recorded one is gone), or it
- * is detached (a bisect, a checked-out commit).
+ * the link was written under, its branch was renamed (the recorded one is gone, and nothing says that it
+ * was deleted), or it is detached (a bisect, a checked-out commit).
  */
 function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
+  if (isLeftOverFor(db, branch)) {
+    return false;
+  }
   const own = branchNow(db.meta, context.localBranches);
   return branch === null || own === undefined || own === branch || !context.localBranches?.has(own);
 }
@@ -208,6 +223,19 @@ function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConf
 }
 
 /**
+ * Whether Branchkit made `db` for a branch, going by its record. One without any can be the user's own: of `app_development` a
+ * test database is easily called `app_dev_test`, the name that a branch `test` makes.
+ */
+export function isMadeForBranch({ meta }: DbWithMeta): boolean {
+  return hasRecord(meta) && ["branch", "shadow", undefined].includes(kindOf(meta));
+}
+
+const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalError =>
+  new RefusalError(
+    `refusing to use "${name}": it belongs to ${meta.worktreePath} (${meta.worktreeBranch ?? "no branch"}), in another clone or project — ${wayOn}`
+  );
+
+/**
  * The database that belongs to `identity`, in this order:
  *
  * 1. the database carrying the worktree's token — the one linked under its current branch
@@ -216,13 +244,14 @@ function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConf
  *    branches, it is refused: picking one could drop or reset the wrong branch's;
  * 2. the database that is the branch's by its id, whatever its name (not in the primary
  *    checkout while it works on the base), else the one with the name derived from the branch
- *    (or, detached, from the worktree directory) — adopted when it is unlinked, or linked to a
- *    worktree that is gone or no longer on it;
+ *    (or, detached, from the worktree directory) — adopted when its record says that Branchkit made it, and it
+ *    is unlinked, or linked to a worktree that is gone or no longer on it, and not left over from another branch that was deleted;
  * 3. that same name, new.
  *
  * A database that ANOTHER live worktree still holds, or that is another existing branch's by
  * its id, is refused for a branch (a slug collision, or the old name of a renamed branch) and
- * replaced by the token name for a detached worktree. So is one of another project.
+ * replaced by the token name for a detached worktree. So is one of another project, one that nothing says Branchkit made, and
+ * one that a checkout of another clone still uses: that is never this worktree's, also when a copied repository has the same token.
  *
  * `branchOverride` (the desktop CLI's `--branch`) names the database explicitly and skips
  * the token lookup.
@@ -241,7 +270,7 @@ export function matchWorktreeDb(
       ? dbOfBranch(identity.branch, dbs, localBranches)
       : undefined;
   if (branchOverride === undefined && token !== null) {
-    const linked = dbs.filter((db) => db.meta.worktreeToken === token);
+    const linked = dbs.filter((db) => db.meta.worktreeToken === token && !db.usedElsewhere);
     const onBranch = linked.filter((db) => (branchNow(db.meta, localBranches) ?? null) === identity.branch);
     const current = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch) ?? onBranch[0];
     if (!current && identity.branch === null && linked.length > 1) {
@@ -276,23 +305,54 @@ export function matchWorktreeDb(
   const owner = branchOverride === undefined ? branchById(existing.meta, localBranches) : undefined;
   const isOthers = owner !== undefined && owner !== branch;
   const otherBase = otherBaseOf(existing, dbs, cfg);
-  if (!(held || isOthers || otherBase !== undefined)) {
+  const isMade = isMadeForBranch(existing);
+  const isLeftOver = branchOverride === undefined && isLeftOverFor(existing, branch);
+  if (isMade && !(existing.usedElsewhere || isLeftOver || held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
   if (branch === null && token !== null) {
-    const fallback = tokenDbNameFor(token, cfg);
-    return { dbName: fallback, kind: dbs.some((db) => db.name === fallback) ? "adopted" : "new" };
+    const fallback = dbs.find((db) => db.name === tokenDbNameFor(token, cfg));
+    if (fallback?.usedElsewhere) {
+      throw usedElsewhereError(fallback, "check out a branch");
+    }
+    return { dbName: tokenDbNameFor(token, cfg), kind: fallback ? "adopted" : "new" };
   }
   if (otherBase !== undefined) {
     throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`);
+  }
+  if (!isMade) {
+    throw new RefusalError(
+      `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`
+    );
+  }
+  if (existing.usedElsewhere) {
+    throw usedElsewhereError(existing, branch === null ? "check out a branch" : "rename this branch");
+  }
+  if (isLeftOver) {
+    throw new RefusalError(
+      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`
+    );
   }
   if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
     throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`);
   }
-  throw new RefusalError(
-    `refusing to use "${dbName}": it belongs to the worktree at ${existing.meta.worktreePath ?? "?"} (${recorded ?? "another branch"}), whose branch derives the same name — rename this branch`
+  throw heldElsewhere(dbName, existing.meta);
+}
+
+const heldElsewhere = (dbName: string, { worktreeBranch, worktreePath }: DbMeta): RefusalError =>
+  new RefusalError(
+    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`
   );
+
+/**
+ * Refuses a database that was not there when {@link matchWorktreeDb} gave its name to the worktree of `link`, and that another
+ * one made since: their branches derive the same name.
+ */
+export function assertNotTaken(dbName: string, meta: DbMeta, link: WorktreeLink): void {
+  if (meta.worktreeToken !== undefined && meta.worktreeToken !== link.worktreeToken) {
+    throw heldElsewhere(dbName, meta);
+  }
 }
 
 /** A live worktree as listings know it. */

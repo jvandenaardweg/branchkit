@@ -64,8 +64,21 @@ download() {
   [ "$(checksum "$tmp/$1")" = "$(expected_checksum "$1")" ] || fail "the download does not match its checksum, so nothing was changed."
 }
 
+# What an install or update left here that was killed. Only when it is over a day old, as another one can be busy, and has
+# nothing in it but what those put there.
+remove_leftovers() {
+  for left in "$DIR"/new[.-]??????; do
+    if [ -n "$(find "$left" -prune -type d -mtime +1 2>/dev/null)" ] &&
+      ! ls -A "$left" 2>/dev/null | grep -qvx -e 'branchkit.*' -e 'LICENSES\.txt'; then
+      rm -rf "$left" 2>/dev/null || :
+    fi
+  done
+}
+
 install_command() {
   mkdir -p "$DIR" "$BIN_DIR"
+  [ -w "$BIN_DIR" ] || fail "$BIN_DIR can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR."
+  remove_leftovers
   # In the same folder, so that the last step is a rename: a Branchkit that runs now is not disturbed.
   tmp=$(mktemp -d "$DIR/new.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
@@ -96,7 +109,8 @@ install_command() {
 
 # The same Branchkit without a program around it, for the systems that have none.
 install_for_node() {
-  node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
+  # A string and not a number: Node can print a number in color.
+  node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null) || node_major=0
   [ "$node_major" -ge 22 ] ||
     fail "$why. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
   download branchkit.cjs
@@ -115,9 +129,10 @@ add_to_path() {
     */zsh) startup_file="${ZDOTDIR:-$HOME}/.zshrc" ;;
     */bash)
       startup_file="$HOME/.bashrc"
-      # On macOS, bash reads .bash_profile instead, or .profile when there is none.
+      # On macOS, bash reads the first one of these that there is instead.
       if [ "$(uname -s)" = Darwin ]; then
         startup_file="$HOME/.bash_profile"
+        [ -f "$startup_file" ] || startup_file="$HOME/.bash_login"
         [ -f "$startup_file" ] || startup_file="$HOME/.profile"
       fi
       ;;
@@ -128,9 +143,11 @@ add_to_path() {
     *) startup_file="$HOME/.profile" ;;
   esac
 
-  if ! grep -qsF "$line" "$startup_file"; then
-    mkdir -p "$(dirname "$startup_file")"
-    printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"
+  if ! grep -qsxF "$line" "$startup_file"; then
+    if ! { mkdir -p "$(dirname "$startup_file")" && printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"; } 2>/dev/null; then
+      printf '%s\n  %s\n' "$startup_file can't be changed, so $BIN_DIR is not on your PATH yet. Add this line to your shell's startup file:" "$line" >&2
+      return
+    fi
   fi
   echo "$BIN_DIR is added to PATH in $startup_file. Open a new terminal to use it."
 }
@@ -147,7 +164,7 @@ main() {
     echo "Left for you: add $BIN_DIR to your PATH, and run \`branchkit skill install\` for your AI agents."
   else
     # A text file in ~/.claude/skills, linked from ~/.agents/skills, and from Codex and OpenCode if you have them.
-    "$FILE" skill install
+    "$FILE" skill install || echo "Adding the skill for your AI agents failed. To try again, run \`branchkit skill install\`." >&2
     add_to_path
   fi
   cat <<'EOT'

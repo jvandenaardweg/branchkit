@@ -2,6 +2,9 @@
 import { execFileSync } from "node:child_process";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
+
+import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 
 /** Nothing in it has to survive a crash, so it keeps its data in memory and never waits for the disk. */
 export function startPostgres(major: number): Promise<StartedPostgreSqlContainer> {
@@ -24,4 +27,52 @@ export function hasDocker(): boolean {
   } catch {
     return false;
   }
+}
+
+/** What worktree-ops needs of the server in `container`, as its superuser or as `role`, which is none. */
+export function serverIn(
+  container: StartedPostgreSqlContainer,
+  role?: { name: string; password: string }
+): {
+  connector: PgConnector;
+  tools: PgToolRunner;
+  uriFor(db: string): string;
+} {
+  const user = role?.name ?? container.getUsername();
+  const pass = role?.password ?? container.getPassword();
+  const uriFor = (db: string): string => {
+    const url = new URL(container.getConnectionUri());
+    url.pathname = `/${db}`;
+    url.username = user;
+    url.password = pass;
+    return url.toString();
+  };
+  return {
+    connector: {
+      async withClient(database, fn) {
+        const client = new Client({ connectionString: uriFor(database) });
+        await client.connect();
+        try {
+          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
+          return await fn(sql);
+        } finally {
+          await client.end();
+        }
+      },
+    },
+    // pg_dump | pg_restore executed INSIDE the container (its own binaries match the
+    // server), reaching Postgres over TCP with the container's credentials.
+    tools: {
+      async dumpRestore(fromDb, toDb, onEvent) {
+        onEvent({ data: `pg_dump ${fromDb} | pg_restore ${toDb}`, type: "log" });
+        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc -d ${fromDb}`;
+        const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
+        const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
+        if (result.exitCode !== 0) {
+          throw new Error(`dumpRestore(${fromDb} -> ${toDb}) failed (exit ${result.exitCode}): ${result.output}`);
+        }
+      },
+    },
+    uriFor,
+  };
 }

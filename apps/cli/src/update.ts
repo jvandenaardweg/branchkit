@@ -8,6 +8,7 @@ import {
   existsSync,
   lstatSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -16,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -42,6 +43,7 @@ export interface Release {
 const CHECK_TIMEOUT_MS = 5000;
 /** A program is 34 to 46 MB. */
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /** Where releases are served; null for a build from source, which has nothing to update to. */
@@ -85,16 +87,17 @@ export function parseRelease(json: string): Release {
 }
 
 async function download(url: string, timeoutMs: number): Promise<Buffer> {
-  let response: Response;
+  let response: Response | undefined;
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    if (response.ok) {
+      return Buffer.from(await response.arrayBuffer());
+    }
   } catch (error) {
-    throw new Error(`could not reach ${new URL(url).host} — nothing was changed`, { cause: error });
+    const problem = response ? "lost the connection to" : "could not reach";
+    throw new Error(`${problem} ${new URL(url).host} — nothing was changed`, { cause: error });
   }
-  if (!response.ok) {
-    throw new Error(`${url} answered ${response.status} — nothing was changed`);
-  }
-  return Buffer.from(await response.arrayBuffer());
+  throw new Error(`${url} answered ${response.status} — nothing was changed`);
 }
 
 /** The current release, asked for now. */
@@ -175,14 +178,26 @@ function problemWith(file: string, version: string): string | null {
   return stdout?.trim() === version ? null : error?.message || stderr?.trim().split("\n").at(-1) || "it does not say its version";
 }
 
-/** Put `name` from `staging` in its place in one step, and keep the old one beside it as `branchkit.previous` (.cjs for Node). */
-function swap(staging: string, name: "branchkit" | "branchkit.cjs"): void {
-  const file = installedFile(name);
-  // A link leads to the program: another update was first, and kept the old file.
-  if (existsSync(file) && !lstatSync(file).isSymbolicLink()) {
-    copyFileSync(file, installedFile(name.replace("branchkit", "branchkit.previous")));
+type Installed = "branchkit" | "branchkit.cjs";
+const previousName = (name: Installed): string => name.replace("branchkit", "branchkit.previous");
+
+/** Copy what is installed to `staging`, before anything takes long: another update can replace it in the meantime. */
+function keepInstalled(staging: string): void {
+  for (const name of ["branchkit", "branchkit.cjs"] as const) {
+    // A link leads to the program.
+    if (lstatSync(installedFile(name), { throwIfNoEntry: false })?.isFile()) {
+      copyFileSync(installedFile(name), join(staging, previousName(name)));
+    }
   }
-  renameSync(join(staging, name), file);
+}
+
+/** Put `name` from `staging` in its place in one step, and the old one beside it as `branchkit.previous` (.cjs for Node). */
+function swap(staging: string, name: Installed): void {
+  const previous = join(staging, previousName(name));
+  if (existsSync(previous)) {
+    renameSync(previous, installedFile(previousName(name)));
+  }
+  renameSync(join(staging, name), installedFile(name));
 }
 
 /** Download the program, and put it in place where it starts. Otherwise nothing is changed, and it returns the reason. */
@@ -214,6 +229,7 @@ async function installForNode(release: Release, staging: string): Promise<void> 
 
 /** Install `release` with `staging` as the folder to work in. The file for Node makes place for the program where that starts. */
 async function replaceWith(release: Release, staging: string): Promise<{ notes: string[]; updated: boolean }> {
+  keepInstalled(staging);
   const program = programIn(release);
   if (program === null) {
     if (isProgram()) {
@@ -246,6 +262,23 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
   return { notes: [`the program that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
 }
 
+/** Remove the folders of installs and updates that were killed: over a day old, and with nothing in them but what those put there. */
+function removeLeftovers(): void {
+  const folder = dirname(managedFile());
+  for (const name of readdirSync(folder).filter((entry) => /^new[-.]\w{6}$/.test(entry))) {
+    const left = join(folder, name);
+    try {
+      const found = lstatSync(left);
+      const old = found.isDirectory() && found.mtimeMs < Date.now() - DAY_MS;
+      if (old && readdirSync(left).every((file) => /^(?:branchkit.*|LICENSES\.txt)$/.test(file))) {
+        rmSync(left, { force: true, recursive: true });
+      }
+    } catch {
+      // Someone else's, or gone by now: no reason not to update.
+    }
+  }
+}
+
 /**
  * Replace the installed CLI with `release`. The new file is checked and started once before it takes over in a single rename;
  * the old one stays beside it. Returns what else there is to say, and whether anything was replaced.
@@ -254,6 +287,7 @@ export async function installRelease(release: Release): Promise<{ notes: string[
   assertManaged();
   // Asked before the swap: afterwards the installed skill is an older version's either way.
   const refreshSkill = skillInstalled();
+  removeLeftovers();
   const staging = mkdtempSync(installedFile("new-"));
   const clean = (): void => rmSync(staging, { force: true, recursive: true });
   const stop = (): never => process.exit(130);

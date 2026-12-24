@@ -1,12 +1,12 @@
 // CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { messageOf } from "@branchkit/core/errors";
+
+import { execGit } from "./exec-git";
 
 /**
  * A worktree git reports as prunable — its recorded directory no longer exists — i.e.
@@ -21,8 +21,6 @@ export interface StaleWorktree {
   /** Git's reason, e.g. "gitdir file points to non-existent location" (may be empty). */
   reason: string;
 }
-
-const execFileAsync = promisify(execFile);
 
 export interface WorktreeInfo {
   branch: string | null;
@@ -46,7 +44,7 @@ function repoArgs(repoDir: string): string[] {
 
 /** What git prints for `args` in `repoDir`, trimmed; null when it fails, which is also how it says that there is none. */
 export async function askGit(repoDir: string, ...args: string[]): Promise<string | null> {
-  const run = execFileAsync("git", [...repoArgs(repoDir), ...args]);
+  const run = execGit([...repoArgs(repoDir), ...args]);
   return (await run.catch(() => null))?.stdout.trim() ?? null;
 }
 
@@ -226,7 +224,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   }
   let fetchOutput: string;
   try {
-    fetchOutput = (await execFileAsync("git", args, options)).stderr;
+    fetchOutput = (await execGit(args, options)).stderr;
   } catch (error) {
     // Git says nothing when the timeout ended it.
     const detail = (error as { stderr: string }).stderr.trim() || messageOf(error);
@@ -257,7 +255,7 @@ export async function gitCommonDir(repoDir: string): Promise<string | null> {
 
 /** {@link gitCommonDir}, which throws when `repoDir` isn't in a repo. */
 export async function readCommonDir(repoDir: string): Promise<string> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+  const { stdout } = await execGit([...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
   return resolve(repoDir, stdout.trim());
 }
 
@@ -392,7 +390,7 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
 
 /** Every worktree record `git worktree list --porcelain` reports, in git's order (primary first). */
 export async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
+  const { stdout } = await execGit([...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
   const records = parsePorcelainWorktrees(stdout);
   // There is always a primary one: outside a repository git fails.
   const [primary] = records;
@@ -415,7 +413,7 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   }
   let value: Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">;
   try {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
+    const { stdout } = await execGit(["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
     const [timestamp, subject] = stdout.trim().split("\0");
     value = { lastCommitAt: Number(timestamp), lastCommitSubject: subject || null };
   } catch {
@@ -496,7 +494,7 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
   }
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "-z", "--name-only", "-d", ref, "--", path]);
+    const { stdout } = await execGit([...repoArgs(repoDir), "ls-tree", "-z", "--name-only", "-d", ref, "--", path]);
     const entries = stdout
       .split("\0")
       .filter(Boolean)
@@ -526,7 +524,7 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
   }
   let value: string | null;
   try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
+    const { stdout } = await execGit([...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
     value = stdout;
   } catch {
     value = null;
@@ -536,7 +534,7 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
 }
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
-  const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
+  const { stdout } = await execGit(["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
   const [behind, ahead] = stdout.split("\t").map(Number);
   return { ahead, behind };
 }
@@ -596,7 +594,7 @@ async function dirtyCount(worktreePath: string): Promise<number> {
   try {
     // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
     // the user's own git commands). Git-level flag, so it must precede the subcommand.
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
+    const { stdout } = await execGit(["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
     value = stdout.split("\n").filter((line) => line.trim()).length;
   } catch {
     value = 0;
@@ -622,13 +620,13 @@ export async function getWorktreeGitInfo(worktreePath: string, baseRef: string |
 /** Current branch of an arbitrary worktree directory; null when HEAD is detached (like {@link WorktreeInfo.branch}). */
 export async function getBranchForPath(worktreePath: string): Promise<string | null> {
   // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
-  const { stdout } = await execFileAsync("git", ["-C", worktreePath, "branch", "--show-current"]);
+  const { stdout } = await execGit(["-C", worktreePath, "branch", "--show-current"]);
   return stdout.trim() || null;
 }
 
 /** Prune git's records for worktrees whose directory no longer exists. */
 export async function pruneWorktrees(repoDir: string): Promise<string[]> {
-  const { stderr, stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "prune", "--verbose"]);
+  const { stderr, stdout } = await execGit([...repoArgs(repoDir), "worktree", "prune", "--verbose"]);
   // Newer versions of git say it on stderr, older ones on stdout.
   return `${stdout}${stderr}`
     .split("\n")

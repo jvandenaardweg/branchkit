@@ -9,9 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setOwnTools } from "../../own-tools";
 import { majorOfTool, toolDirsByMajor, versionedBinDirs } from "../../pg-tools";
@@ -20,6 +19,7 @@ import { fakeTools } from "../../testing/fake-tools";
 import { type FakeTty, fakeTty } from "../../testing/fake-tty";
 import { clear, guided, key, type } from "../../testing/guided";
 import { programsIn } from "../../testing/on-path";
+import { useServer } from "../../testing/server";
 import { systemPgMajor, toolsCanBeMissing } from "../../testing/system-pg";
 import { needsInit } from "./init";
 import { Setup } from "./setup";
@@ -45,28 +45,12 @@ const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
 suite("the setup against a real Postgres", () => {
-  let container: StartedPostgreSqlContainer;
+  const { sql, uriFor } = useServer(major as number);
   let tmp: string;
   let repo: string;
   let feature: string;
   let tty: FakeTty | undefined;
 
-  function uriFor(db: string, user?: { name: string; password: string }): string {
-    const url = new URL(container.getConnectionUri());
-    url.pathname = `/${db}`;
-    url.username = user?.name ?? url.username;
-    url.password = user?.password ?? url.password;
-    return url.toString();
-  }
-  async function sql(db: string, text: string): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor(db) });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
   const dbNames = async (): Promise<string[]> =>
     (await sql("postgres", "SELECT datname FROM pg_database")).map((row) => String(row.datname));
   const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -108,15 +92,11 @@ suite("the setup against a real Postgres", () => {
   };
 
   beforeAll(async () => {
-    container = await startPostgres(major as number);
     await sql("postgres", 'CREATE DATABASE "shop"');
     await sql("shop", "CREATE TABLE item (id int); INSERT INTO item VALUES (1), (2);");
     await sql("postgres", "DROP DATABASE test");
-    await sql("postgres", `CREATE ROLE postgres LOGIN SUPERUSER PASSWORD '${container.getPassword()}'`);
+    await sql("postgres", `CREATE ROLE postgres LOGIN SUPERUSER PASSWORD '${new URL(uriFor("postgres")).password}'`);
   }, 180_000);
-  afterAll(async () => {
-    await container?.stop();
-  });
 
   beforeEach(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-init-")));
@@ -146,13 +126,19 @@ suite("the setup against a real Postgres", () => {
     }
   });
 
+  /** Have the server on the usual port, with its password at hand. */
+  function onUsualPort(): void {
+    const { password, port } = new URL(uriFor("postgres"));
+    machine.port = port;
+    vi.stubEnv("PGPASSWORD", password);
+  }
+
   /** Past the offers for coding agents. */
   const skipAgents = key("down", "down", "return");
 
   describe("without a connection string", () => {
     it("finds the server on the usual port, with the user Postgres itself makes when yours has no access", async () => {
-      machine.port = new URL(container.getConnectionUri()).port;
-      vi.stubEnv("PGPASSWORD", container.getPassword());
+      onUsualPort();
       const { frames, saved } = await guided(
         [...key("return", "return", "return"), ...skipAgents],
         { worktree: feature },
@@ -166,9 +152,20 @@ suite("the setup against a real Postgres", () => {
       expect(settings()).toMatchObject({ url: "postgres://postgres@localhost:5432/shop" });
     });
 
+    it("lists the databases with Postgres' own functions, also when the server's database has another with the same name", async () => {
+      onUsualPort();
+      const other = "public.shobj_description(oid, text)";
+      await sql("postgres", `CREATE FUNCTION ${other} RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'not of Postgres'; END $$`);
+      try {
+        const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
+        expect(frames.join("")).toContain("Which database do your branches start from?");
+      } finally {
+        await sql("postgres", `DROP FUNCTION ${other}`);
+      }
+    });
+
     it("asks for a URL when that server has no database to pick yet", async () => {
-      machine.port = new URL(container.getConnectionUri()).port;
-      vi.stubEnv("PGPASSWORD", container.getPassword());
+      onUsualPort();
       await sql("postgres", "ALTER DATABASE shop ALLOW_CONNECTIONS false");
       try {
         const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
@@ -676,6 +673,31 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       setup.save();
       writeFileSync(settingsFile(), "broken");
       expect(await setup.oldEnvLines()).toEqual([]);
+    }, 60_000);
+
+    it("does not say that it redirects a database of the user that is named like a branch's", async () => {
+      await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+      const lines = { DATABASE_URL: "shop", DIRECT_URL: "shop", OLD_URL: "shop_dev_old", TEST_DATABASE_URL: "shop_dev_test" };
+      const text = Object.entries(lines).map(([name, db]) => `${name}=${uriFor(db)}\n`);
+      writeFileSync(join(repo, ".env"), text.join(""));
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
+      expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });
+    });
+
+    it("leaves a line that leads to a database of the user that is named like a branch's", async () => {
+      await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+      expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+      expect((await cli("new", "--yes")).code).toBe(0);
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, { envPath: ".env.next" });
+      setup.save();
+      const lines = await setup.oldEnvLines();
+      expect(lines).toHaveLength(1);
+      const mine = `DATABASE_URL=${uriFor("shop_dev_test")}\n`;
+      writeFileSync(join(feature, ".env.local"), mine);
+      expect.soft(await setup.oldEnvLines()).toEqual([]);
+      // Changed while it was asked.
+      expect.soft(await setup.moveEnvLines(lines)).toBe(0);
+      expect(existsSync(join(feature, ".env.local")) && readFileSync(join(feature, ".env.local"), "utf8")).toBe(mine);
     }, 60_000);
 
     it("counts only the lines that were still there to move", async () => {
