@@ -110,6 +110,18 @@ describe("the encryption that a connection string asks for", () => {
     expect(tlsOptions(url(`sslmode=require&sslcert=${cert}`))).toEqual(unverified);
   });
 
+  it("refuses what it can't do as asked", () => {
+    expect(() => tlsOptions(url("sslmode=required"))).toThrow(
+      new RefusalError('the connection string has sslmode "required" — use one of disable, allow, prefer, require, verify-ca, verify-full')
+    );
+    expect(() => tlsEnv(url("sslmode=verify-ca"))).toThrow(
+      "sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file>"
+    );
+    expect(() => tlsOptions(url(`sslrootcert=${join(dir, "gone")}`))).toThrow(
+      `can't read the sslrootcert of the connection string, ${join(dir, "gone")} (ENOENT)`
+    );
+  });
+
   it.each([
     ["sslmode=require", undefined, true],
     ["sslmode=no-verify", undefined, true],
@@ -123,17 +135,5 @@ describe("the encryption that a connection string asks for", () => {
   ])("has to be there, may be left out, or is not mentioned: %j with $PGSSLMODE %j", (params, mode, asked) => {
     vi.stubEnv("PGSSLMODE", mode);
     expect(asksForTls(url(params))).toBe(asked);
-  });
-
-  it("refuses what it can't do as asked", () => {
-    expect(() => tlsOptions(url("sslmode=required"))).toThrow(
-      new RefusalError('the connection string has sslmode "required" — use one of disable, allow, prefer, require, verify-ca, verify-full')
-    );
-    expect(() => tlsEnv(url("sslmode=verify-ca"))).toThrow(
-      "sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file>"
-    );
-    expect(() => tlsOptions(url(`sslrootcert=${join(dir, "gone")}`))).toThrow(
-      `can't read the sslrootcert of the connection string, ${join(dir, "gone")} (ENOENT)`
-    );
   });
 });
