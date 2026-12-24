@@ -31,7 +31,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 |---|---|---|
 | `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`hook`/`skill`/`update`/`changelog`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/CLAUDE.md`, `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
-| `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
+| `apps/www` | Website (TanStack Start on Cloudflare Workers), and the shop example it uses | `apps/www/README.md`, `apps/www/CLAUDE.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
 | `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by both CLIs and the app's main process | `packages/node/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
@@ -48,10 +48,10 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; core, node, cli and desktop)
+pnpm test                 # turbo run test (vitest; core, node, cli, desktop and www)
 ```
 
-Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli` and `apps/desktop`):
+Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):
 
 ```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
@@ -92,6 +92,46 @@ tests, and to build the CLI's pg tools for Linux (`apps/cli/scripts/pg-tools.sh`
 
 Worktree DBs clone from the **snapshot**, not base, because `CREATE … TEMPLATE` requires the
 template to have zero active connections and the dev server is always connected to base.
+
+## Words in docs and on the website
+
+The database that every copy starts from has one name per place. Don't mix them:
+
+- **"your dev database"** in sentences, on the website, in the root README and in `docs/`. Say once that it is the
+  one the main branch uses.
+- **`main`** as its label in a picture, because the other databases there have the name of their branch.
+- **"the base"** in the CLI, its README and its skill, which say once what that is.
+- **"the shared one"** only in the question an agent asks: "a branched database, or the shared one?"
+
+Never just "dev", which looks like a branch, or "main database", which sounds like production. The
+example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
+of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
+
+## The README and `docs/`
+
+The root README is for someone who hears about Branchkit for the first time. In this order, it says what
+problem it solves, how to install it, the first commands, how AI agents use it and where to read on.
+Everything else has one home, and the other places link to it:
+
+| What | Its home |
+|---|---|
+| What Branchkit is, installing it, the first commands | `README.md` |
+| How to do one thing, with an example | a page in `docs/` |
+| Every command, flag, setting and limit | `apps/cli/README.md` |
+| Building and releasing | `CONTRIBUTING.md` |
+
+- **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
+  those are hard to read on a phone. To add something, move something else to `docs/`.
+- **A new command or flag goes into `apps/cli/README.md`**, and into `docs/commands.md` when people use it
+  every day. The README changes when the install, the first commands or what Branchkit is changes.
+- **Write as you would explain it to a colleague.** Start with what the reader wants to do, then give the
+  command, then say what happens. Use "you", short sentences and everyday words, and leave out how it
+  works inside. Join sentences with a full stop or a comma where you would put a dash. Read it aloud: when
+  it sounds like an advertisement or a manual, rewrite it.
+- **Run every command you show**, in a throwaway repo and Postgres. Paste its real output, and leave out
+  lines that don't help the reader.
+- **Keep the headings of `apps/cli/README.md` that others link to.** The website, `docs/` and every released
+  `install.sh` (`#uninstall`) do. Search for the anchor before you rename one.
 
 ## Conventions and invariants
 

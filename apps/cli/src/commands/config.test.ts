@@ -65,6 +65,9 @@ describe("configLines", () => {
       "/Users/me"
     );
     const detected = configLines({ ...config, base: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
+    // Rows without a value are left out, not shown empty.
+    const names = detected.slice(2, -2).map((line) => line.trim().split(/ {2,}/)[0]);
+    expect(names).toEqual(["Base database", "Env file", "Variable", "Migrations", "pg tools", "Remote hosts"]);
 
     expect(lines).toContain("  Server            localhost:5432     not reachable right now");
     expect(lines).toContain("  Migrations        none found");
@@ -143,7 +146,9 @@ describe("config", () => {
       // That the saved server may be on another machine says nothing of the one that is asked for now.
       const other = await json("--url", url);
       expect([other.allowRemote, other.refused]).toEqual([{ source: "default", value: false }, expect.stringContaining("remote host")]);
-      expect((await run("config")).out).toMatch(/Remote hosts +allowed +saved/);
+      const { out } = await run("config");
+      expect(out).toMatch(/Remote hosts +allowed +saved/);
+      expect(out).toMatch(/Env file +\.env\.mine +saved, in each worktree/);
     } finally {
       rmSync(file);
       vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
@@ -165,6 +170,34 @@ describe("config", () => {
     } finally {
       setOwnTools(null);
       vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ["mysql://localhost:1/shop", "must be a postgres:// URL"],
+    ["postgres://%zz@localhost:1/shop", "write a % in its user, password or parameters as %25"],
+  ])("shows the rest of the setup too when it can't use %s, and says why", async (url, why) => {
+    const { code, out } = await run("config", "--json", "--url", url);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({
+      envFile: { source: "detected", value: ".env.local" },
+      refused: expect.stringContaining(why),
+    });
+  });
+
+  it("names the database of a $DATABASE_URL that the saved setup overrules, only when that is another one", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const ignored = async (database: string): Promise<unknown> => {
+      vi.stubEnv("DATABASE_URL", `postgres://localhost:1/${database}`);
+      return (JSON.parse((await run("config", "--json")).out) as Config).ignoredEnv;
+    };
+    try {
+      writeSettings(file, { injection: injectionFor(".env", "DATABASE_URL"), url: "postgres://localhost:1/shop_development" });
+      expect([await ignored("other"), await ignored("shop_development")]).toEqual(["other", null]);
+      expect((await run("config")).out).toContain("  setup saved in .git/branchkit.json\n");
+    } finally {
+      rmSync(file);
+      vi.stubEnv("DATABASE_URL", "");
     }
   });
 
@@ -199,6 +232,8 @@ describe("config", () => {
     expect(human.out).toContain("no setup saved: this is what the commands detect");
     expect(human.out).toMatch(/Base database +shop_development +from your env file/);
     expect(human.out).toMatch(/Server +localhost:1 +not reachable right now/);
+    expect(human.out).toMatch(/Env file +\.env +detected in this worktree/);
+    expect(human.out).toMatch(/Migrations +none found/);
     expect(JSON.parse(json.out)).toMatchObject({
       base: { source: "dotenv", value: "shop_development" },
       branchDatabases: "shop_dev_<branch>",
@@ -206,6 +241,7 @@ describe("config", () => {
       envFile: { source: "detected", value: ".env" },
       envKey: { source: "default", value: "DATABASE_URL" },
       file: join(repo, ".git", "branchkit.json"),
+      migrations: null,
       saved: false,
       server: { value: "localhost:1", version: null },
     });

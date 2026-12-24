@@ -138,7 +138,8 @@ function Problem() {
           Every branch has its own files. What you change on one stays on that one.
         </Step>
         <Step picture={<SharedDatabase />} title="Git skips your database.">
-          All your branches run on the same one. Run a migration on new-prices, and search and emails can stop working.
+          One branch renames <code>price</code> to <code>net_price</code>. The other two still ask for <code>price</code>, so they stop
+          working.
         </Step>
         <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
           Every branch can have its own copy, with your data in it. Change what you like, the others keep working.
@@ -157,7 +158,7 @@ function Start() {
     >
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
-          Once per repo. It finds your dev database and makes the copy that every branch starts from.
+          Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
           Run it in a worktree or on a branch to give it its own database, data included.
@@ -172,10 +173,10 @@ function Start() {
 
 /** In the words `branchkit` uses. `migration` is the one that a branch's database doesn't have. */
 const BRANCHES = [
-  { name: "new-prices", status: "in sync", ink: "g" },
-  { name: "search", migration: "0004_add_discount", status: "1 missing", ink: "r" },
-  { name: "emails", migration: "0005_add_inbox", status: "1 pending", ink: "a" },
-  { name: "invoices", status: "in sync", ink: "g" },
+  { name: "add-sale", status: "in sync", ink: "g" },
+  { name: "fix-tax", migration: "0005_rename_price", status: "1 not on main", ink: "r" },
+  { name: "new-cart", migration: "0004_add_stock", status: "1 missing", ink: "r" },
+  { name: "add-login", status: "in sync", ink: "g" },
 ];
 
 function Migrations() {
@@ -220,10 +221,10 @@ function Keep() {
         <Card picture={<CheckPicture />} command="branchkit check">
           Asks Postgres which database your running app uses.
         </Card>
-        <Card picture={<DiffPicture />} command="branchkit diff new-prices">
+        <Card picture={<DiffPicture />} command="branchkit diff add-sale">
           Shows what the branch changed, down to a single row.
         </Card>
-        <Card picture={<MergePicture />} command="branchkit merge new-prices">
+        <Card picture={<MergePicture />} command="branchkit merge add-sale">
           Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
@@ -329,12 +330,10 @@ function Install() {
           Copy install command
         </CopyButton>
       </div>
-      <p className="needs safe">
-        No sudo, and it stays in your home folder. <External href={`${REPO}/blob/main/apps/cli/install.sh`}>Read the script</External>{" "}
-        first, or <External href={`${REPO}/tree/main/apps/cli#uninstall`}>undo it</External> later.
-      </p>
       <p className="needs">
-        macOS and Linux. Your local Postgres, in Docker too. Free and open source, Apache-2.0. No account, no telemetry.
+        Works on macOS and Linux with the Postgres you already run, in Docker too.
+        <br />
+        Free and open source (Apache-2.0), with no account and no telemetry.
       </p>
     </section>
   );

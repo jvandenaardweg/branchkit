@@ -297,7 +297,7 @@ suite("the interactive view against a real Postgres", () => {
     project.git("switch", "-q", "-c", "prices");
     await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
     const { last } = await view(project.repo, [at("feature"), ...key("f")]);
-    expect(last).toContain("shop_dev_prices ready");
+    expect(last).toContain("shop_dev_prices ready — DATABASE_URL written to ");
     expect(await items("shop_dev_prices")).toBe(3);
   }, 60_000);
 
@@ -306,6 +306,12 @@ suite("the interactive view against a real Postgres", () => {
     const { last } = await view(project.hotfix, [at("shop_dev_feature"), ...key("f")]);
     expect(last).toContain("shop_dev_hotfix ready");
     expect(await items("shop_dev_hotfix")).toBe(3);
+  }, 60_000);
+
+  it("says which database keeps what the base was before a promote", async () => {
+    const { last } = await view(project.feature, [at("feature"), ...key("b", "y")]);
+    const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_"));
+    expect(last).toContain(`promoted shop_dev_feature into shop — the old one is kept as ${String(backup)}`);
   }, 60_000);
 
   it("makes a base again by a promote when that is gone, with nothing to compare it with", async () => {

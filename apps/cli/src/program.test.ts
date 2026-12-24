@@ -130,7 +130,11 @@ describe("help", () => {
     for (const verb of ["use-base", "env", "status", "check", "reset", "promote", "rm"]) {
       expect(await cli(verb, "feature/x", "--yes")).toMatchObject({
         code: 2,
-        err: expect.stringMatching(/\nIt acts on the worktree it runs in: .* or pass --worktree <path>/),
+        err: expect.stringMatching(
+          verb === "rm"
+            ? /\nIt acts on .* --worktree <path>\. When that worktree is gone, `branchkit prune` drops its database$/
+            : /\nIt acts on the worktree it runs in: .* or pass --worktree <path>$/
+        ),
       });
     }
     expect((await cli("ls", "feature/x")).err).toBe("error: too many arguments for 'ls'. Expected 0 arguments but got 1: feature/x.");
@@ -138,16 +142,21 @@ describe("help", () => {
     expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
   });
 
-  it("only names verbs that exist in what it says instead of another word", async () => {
-    const named = new Set<string>();
-    for (const word of ["add", "list", "drop", "save", "undo", "pull", "push", "clean", "fork"]) {
-      for (const [, verb] of (await cli(word)).err.matchAll(/`branchkit ([a-z-]+)/g)) {
-        named.add(verb);
-      }
+  it.each([
+    ["add branch checkout clone create switch fork", ["new"]],
+    ["branches list log", ["ls", "tree"]],
+    ["commit save snapshot stash", ["checkpoint"]],
+    ["restore revert undo", ["checkpoint", "merge"]],
+    ["fetch pull rebase sync push", ["merge"]],
+    ["delete drop remove", ["rm", "prune"]],
+    ["clean cleanup gc", ["prune"]],
+  ])("names a verb that exists instead of %s", async (words, instead) => {
+    for (const word of words.split(" ")) {
+      const [, advice] = (await cli(word)).err.split("\n");
+      expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
-    const verbs = new Set(buildProgram(io).commands.map((command) => command.name()));
-    expect([...named].filter((verb) => !verbs.has(verb))).toEqual([]);
-    expect(named.size).toBeGreaterThan(5);
+    const verbs = buildProgram(io).commands.map((command) => command.name());
+    expect(verbs).toEqual(expect.arrayContaining(instead));
   });
 
   it("only suggests a verb that is close", () => {
@@ -156,6 +165,7 @@ describe("help", () => {
     expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
     expect(nearestVerb("usebase", verbs)).toBe("use-base");
     expect(nearestVerb("rest", verbs)).toBe("reset");
+    expect(nearestVerb("ld", verbs)).toBe("ls");
     expect(nearestVerb("stash", verbs)).toBeNull();
     expect(nearestVerb("db", verbs)).toBeNull();
     expect(nearestVerb("x", [])).toBeNull();
@@ -262,6 +272,8 @@ describe("the verbs that are about this computer", () => {
     expect(await inRepo("hook", "install")).toMatchObject({ code: 0, err: "", out: expect.stringContaining("added a git hook") });
     expect(await inRepo("hook", "install", "--json")).toEqual({ code: 0, err: "", out: '{"message":"the git hook is there already"}' });
     expect(await inRepo("hook", "remove")).toEqual({ code: 0, err: "", out: "removed the git hook" });
+    // Git runs it for a file that is taken from another branch too.
+    expect(await inRepo("hook", "post-checkout", "a", "a", "0")).toEqual({ code: 0, err: "", out: "" });
     // What git runs must not fail git, whatever goes wrong.
     writeFileSync(join(dir, ".git", "branchkit.json"), "{");
     execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
@@ -295,6 +307,12 @@ describe("the verbs that are about this computer", () => {
     }
     expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
   });
+
+  it("`changelog` takes a whole version only, with or without a v", async () => {
+    for (const version of ["1.2", "v1.2.3.4", "x1.2.3", "1.2.3-beta"]) {
+      expect(await cli("changelog", version)).toMatchObject({ code: 2, err: expect.stringContaining("give a version, e.g. 0.1.1") });
+    }
+  });
 });
 
 describe("run without -- before the command", () => {
@@ -310,6 +328,8 @@ describe("run without -- before the command", () => {
     for (const argv of [
       ["run", "--worktree", "/nowhere", "--", "true"],
       ["new", "--from", "run", "--worktree", "/nowhere"],
+      ["--worktree", "run", "ls", "npm"],
+      ["--url", "run", "ls", "npm"],
     ]) {
       expect((await cli(...argv)).err).not.toContain("put --");
     }

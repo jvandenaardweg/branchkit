@@ -170,7 +170,7 @@ describe("layoutFrame", () => {
       naming,
       worktrees: [
         { branch: "main", isMain: true, path: "/code/shop" },
-        { branch: "new-prices", isMain: false, path: "/code/pay" },
+        { branch: "add-sale", isMain: false, path: "/code/pay" },
       ],
     });
     expect(emptyHint(dbs, primary)).toEqual([]);
@@ -263,13 +263,13 @@ describe("layoutFrame on a narrow terminal", () => {
     color: false,
     columns: "DATABASE",
     details: [
-      { label: "", value: "shop_dev_feature_new_prices  ·  branch" },
-      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_new_prices" },
-      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-new-prices  (feature/new-prices)" },
+      { label: "", value: "shop_dev_feature_add_sale  ·  branch" },
+      { label: "URL", value: "postgres://me:secret@localhost:5432/shop_dev_feature_add_sale" },
+      { label: "Worktree", value: "~/.cursor/worktrees/shop/feature-add-sale  (feature/add-sale)" },
     ],
     header: ["shop", "localhost:5432", "PostgreSQL 18", "6 databases, 3 checkpoints", "84.1 MB"],
     here: 0,
-    prompt: { kind: "confirm", question: "Replace shop_dev_feature_new_prices with a fresh clone of the snapshot? Its data is lost." },
+    prompt: { kind: "confirm", question: "Replace shop_dev_feature_add_sale with a fresh clone of the snapshot? Its data is lost." },
     rows: Array.from({ length: 12 }, (_, index) => `row ${index}`),
     selected: 5,
     top: 0,
@@ -292,11 +292,11 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(text).toContain(
       " ACTIONS  [c] copy URL\n          [w] write to env file\n          [s] save checkpoint\n          [r] reset  [p] pin  [d] drop"
     );
-    expect(lines.at(-1)).toBe("data is lost. [y/N]");
+    expect(lines.at(-1)).toBe("is lost. [y/N]");
     // The row position survives a header that is cut.
     expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
     // A long value keeps its start and its end.
-    expect(text).toMatch(/URL {7}postgres:\/\/me…ure_new_prices\n/);
+    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_add_sale\n/);
   });
 
   it("sets the header closer, then drops whole facts that do not fit, and keeps the position", () => {
@@ -306,6 +306,10 @@ describe("layoutFrame on a narrow terminal", () => {
     // No "3 checkpoint" that reads as a typo: a fact stays whole or goes.
     expect(head(80)).toBe("shop · localhost:5432 · PostgreSQL 18 · 6 databases, 3 checkpoints  (6/12)");
     expect(head(60)).toBe("shop · localhost:5432 · PostgreSQL 18  (6/12)");
+    // To the last column but one.
+    expect(head(46)).toBe("shop · localhost:5432 · PostgreSQL 18  (6/12)");
+    expect(head(45)).toBe("shop · localhost:5432  (6/12)");
+    expect(head(13)).toBe("shop  (6/12)");
     expect(layoutFrame({ ...frame, header: ["a-very-long-project-name"], width: 20 }, 24).lines[0]).toBe("a-very-lon…  (6/12)");
   });
 
@@ -338,7 +342,7 @@ describe("layoutFrame on a narrow terminal", () => {
 
     expect(tall.join("\n")).toContain("Worktree");
     expect(short.join("\n")).not.toContain("Worktree");
-    expect(short.join("\n")).toContain(" shop_dev_feature_new_prices  ·  branch");
+    expect(short.join("\n")).toContain(" shop_dev_feature_add_sale  ·  branch");
     expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
   });
 
@@ -349,6 +353,40 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(move(58)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
     expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
     expect(move(30)).toBe(" MOVE     [?] help  [q] quit");
+  });
+
+  it("offers a newer version there, the last to go but for the help and quit", () => {
+    const move = (width: number): string | undefined =>
+      layoutFrame({ ...frame, update: "0.4.0", width }, 30).lines.find((line) => line.startsWith(" MOVE"));
+    expect(move(80)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit  [v] update to 0.4.0");
+    expect(move(50)).toBe(" MOVE     [?] help  [q] quit  [v] update to 0.4.0");
+    expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
+  });
+
+  it("folds an error that is longer than a line, and not one that just fits", () => {
+    const words = (length: number): string => "word ".repeat(length / 5).slice(0, -1);
+    const tail = (text: string): string[] => layoutFrame({ ...frame, prompt: { kind: "status", text, tone: "error" } }, 30).lines.slice(-2);
+    // One less than the terminal's 40, which the last column leaves free.
+    expect(tail(words(40))).toEqual(["", words(40)]);
+    expect(tail(words(45))).toEqual([words(40), "word"]);
+  });
+
+  it("says how to end the typing on the same line where that fits", () => {
+    const last = (value: string, width: number): string | undefined =>
+      layoutFrame({ ...frame, prompt: { kind: "input", label: "Name", value }, width }, 30).lines.at(-1);
+    const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
+    expect(last("abc", all.length + 1)).toBe(all);
+    expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
+  });
+
+  it("says which row of how many it is only when there are more than fit", () => {
+    const wide = { ...frame, actions: actions.slice(0, 1), prompt: null, width: 100 };
+    const first = (rows: number, height: number): string => {
+      const { lines } = layoutFrame({ ...wide, rows: wide.rows.slice(0, rows) }, height);
+      expect(lines).toHaveLength(height);
+      return lines[0].replace(/^.*MB/, "");
+    };
+    expect([first(12, 29), first(12, 28), first(11, 28)]).toEqual(["", "  (6/12)", ""]);
   });
 
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
