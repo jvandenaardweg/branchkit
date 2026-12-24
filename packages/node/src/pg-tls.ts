@@ -3,8 +3,9 @@
  * (https://www.postgresql.org/docs/current/libpq-ssl.html): the driver then does what pg_dump, pg_restore and psql do
  * with the same string.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import type { ConnectionOptions } from "node:tls";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -23,6 +24,12 @@ interface TlsSettings {
   rootCert: string | null;
 }
 
+/** The CA that libpq trusts when none is named. */
+function usualRootCert(): string | null {
+  const file = join(homedir(), ".postgresql", "root.crt");
+  return process.env.PGSSLROOTCERT || (existsSync(file) ? file : null);
+}
+
 /** Null when the string does not say anything about it: $PGSSLMODE then decides, for the driver and for the tools. */
 function tlsSettings(connectionString: string): TlsSettings | null {
   const params = new URL(connectionString).searchParams;
@@ -39,7 +46,12 @@ function tlsSettings(connectionString: string): TlsSettings | null {
   if (!MODES.includes(mode)) {
     throw new RefusalError(`the connection string has sslmode "${said}" — use one of ${MODES.join(", ")}`);
   }
-  const rootCert = said === "no-verify" ? null : (ownRootCert ?? (process.env.PGSSLROOTCERT || null));
+  const unchecked = said === "no-verify" || UNENCRYPTED.includes(mode);
+  const rootCert = unchecked ? null : (ownRootCert ?? usualRootCert());
+  if (rootCert === "system" && mode !== "verify-full") {
+    // Anyone can get a certificate from the usual CAs, so without the host name it proves nothing. libpq refuses it too.
+    throw new RefusalError(`sslrootcert=system needs sslmode=verify-full, not ${said}`);
+  }
   if (mode === "verify-ca" && rootCert === null) {
     throw new RefusalError("sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file> to the connection string");
   }
@@ -92,11 +104,10 @@ export function tlsEnv(connectionString: string): Record<string, string> {
     return {};
   }
   const { client, mode, rootCert } = tls;
-  // The driver trusts the usual CAs when no other is named. libpq only does when told so.
-  const trusted = rootCert ?? (mode === "verify-full" ? "system" : null);
   return {
     PGSSLMODE: mode,
-    ...(trusted === null ? {} : { PGSSLROOTCERT: trusted }),
+    // The driver trusts the usual CAs when no other is named. libpq only does when told so. Empty is for no $PGSSLROOTCERT.
+    PGSSLROOTCERT: rootCert ?? (mode === "verify-full" ? "system" : ""),
     ...(client === null ? {} : { PGSSLCERT: client.cert, PGSSLKEY: client.key }),
   };
 }

@@ -191,7 +191,7 @@ suite("sslmode, against real servers", () => {
     async function cli(...argv: string[]): Promise<{ code: number; err: string; out: string }> {
       const out: string[] = [];
       const err: string[] = [];
-      const code = await runCli([...argv, "--worktree", file("feature")], {
+      const code = await runCli([...argv, ...(argv.includes("--worktree") ? [] : ["--worktree", file("feature")])], {
         color: false,
         confirm: () => Promise.reject(new RefusalError("pass --yes")),
         err: (line) => err.push(line),
@@ -216,6 +216,36 @@ suite("sslmode, against real servers", () => {
       expect(JSON.parse(made.out)).toMatchObject({ created: true, database: "shop_dev_feature" });
       expect(readFileSync(join(file("feature"), ".env.local"), "utf8")).toContain(url.replace("shop_development", "shop_dev_feature"));
     }, 60_000);
+
+    it("encrypts whatever else it does: this server takes nothing else", async () => {
+      const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("ca.crt")}`, { db: "shop_development" });
+      const sql = (db: string, statement: string) =>
+        createConnector(url).withClient(db, async (client) => (await client.query(statement)).rows as unknown[]);
+      const works = async (...argv: string[]) => {
+        const { code, err, out } = await cli(...argv, "--url", url);
+        expect(code, `${argv.join(" ")}: ${err}`).toBe(0);
+        return out;
+      };
+
+      await sql("shop_development", "CREATE TABLE items (id int PRIMARY KEY); INSERT INTO items SELECT generate_series(1, 1000)");
+      await works("reset", "--yes");
+      // Only the changed rows are copied now, over a connection of its own.
+      await sql("shop_development", "INSERT INTO items VALUES (1001)");
+      await works("reset", "--yes");
+      expect(await sql("shop_dev_feature", "SELECT max(id) FROM items")).toEqual([{ max: 1001 }]);
+
+      await works("checkpoint", "save", "before");
+      await sql("shop_dev_feature", "INSERT INTO items VALUES (2000)");
+      expect(await works("diff")).toContain("items");
+      await works("merge", "feature", "--yes", "--worktree", file("repo"));
+      expect(await sql("shop_development", "SELECT max(id) FROM items")).toEqual([{ max: 2000 }]);
+      expect(await works("ls")).toContain("shop_dev_feature");
+    }, 60_000);
+
+    it("says that it does not trust the server", async () => {
+      const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("other-ca.crt")}`, { db: "shop_development" });
+      expect(await cli("ls", "--url", url)).toMatchObject({ code: 1, err: expect.stringContaining("certificate") });
+    });
 
     it("stops when the server can't encrypt", async () => {
       expect(await cli("new", "--url", urlOf(plain, "sslmode=require", { db: "test" }))).toMatchObject({
@@ -242,5 +272,9 @@ suite("sslmode, against real servers", () => {
   it("tells the app that a server can't encrypt", async () => {
     expect(await testConnection(urlOf(plain, "sslmode=require"))).toMatchObject({ error: expect.stringContaining("SSL"), ok: false });
     expect(await testConnection(urlOf(strict, "sslmode=require"))).toMatchObject({ ok: true });
+    expect(await testConnection(urlOf(strict, "sslmode=required"))).toMatchObject({
+      error: expect.stringContaining("required"),
+      ok: false,
+    });
   });
 });

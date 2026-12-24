@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,25 +21,28 @@ describe("the encryption that a connection string asks for", () => {
     }
   });
   afterAll(() => rmSync(dir, { recursive: true }));
-  beforeEach(() => vi.stubEnv("PGSSLROOTCERT", undefined));
+  beforeEach(() => {
+    vi.stubEnv("PGSSLROOTCERT", undefined);
+    vi.stubEnv("HOME", dir);
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
-    ["sslmode=disable", false, { PGSSLMODE: "disable" }],
-    ["sslmode=allow", false, { PGSSLMODE: "allow" }],
-    ["sslmode=prefer", false, { PGSSLMODE: "prefer" }],
-    ["sslmode=require", unverified, { PGSSLMODE: "require" }],
-    ["sslmode=no-verify", unverified, { PGSSLMODE: "require" }],
+    ["sslmode=disable", false, { PGSSLMODE: "disable", PGSSLROOTCERT: "" }],
+    ["sslmode=allow", false, { PGSSLMODE: "allow", PGSSLROOTCERT: "" }],
+    ["sslmode=prefer", false, { PGSSLMODE: "prefer", PGSSLROOTCERT: "" }],
+    ["sslmode=require", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
+    ["sslmode=no-verify", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
     ["sslmode=verify-full", {}, { PGSSLMODE: "verify-full", PGSSLROOTCERT: "system" }],
     ["sslrootcert=system", {}, { PGSSLMODE: "verify-full", PGSSLROOTCERT: "system" }],
-    ["ssl=true", unverified, { PGSSLMODE: "require" }],
-    ["ssl=1", unverified, { PGSSLMODE: "require" }],
-    ["ssl=false", false, { PGSSLMODE: "disable" }],
-    ["ssl=0", false, { PGSSLMODE: "disable" }],
+    ["ssl=true", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
+    ["ssl=1", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
+    ["ssl=false", false, { PGSSLMODE: "disable", PGSSLROOTCERT: "" }],
+    ["ssl=0", false, { PGSSLMODE: "disable", PGSSLROOTCERT: "" }],
     ["ssl=verify-full", {}, { PGSSLMODE: "verify-full", PGSSLROOTCERT: "system" }],
     // The last one counts, and `sslmode` goes before `ssl`.
-    ["sslmode=disable&sslmode=require", unverified, { PGSSLMODE: "require" }],
-    ["sslmode=require&ssl=false", unverified, { PGSSLMODE: "require" }],
+    ["sslmode=disable&sslmode=require", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
+    ["sslmode=require&ssl=false", unverified, { PGSSLMODE: "require", PGSSLROOTCERT: "" }],
   ])("%s", (params, options, env) => {
     expect(tlsOptions(url(params))).toEqual(options);
     expect(clientConfigFor(url(params), "shop").ssl).toEqual(options);
@@ -64,12 +67,45 @@ describe("the encryption that a connection string asks for", () => {
     expect(tlsOptions(url("sslmode=verify-full"))).toEqual({ ca: "the ca" });
     expect(tlsEnv(url("sslmode=verify-ca"))).toEqual({ PGSSLMODE: "verify-ca", PGSSLROOTCERT: ca });
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
+    expect(tlsEnv(url("sslmode=no-verify"))).toEqual({ PGSSLMODE: "require", PGSSLROOTCERT: "" });
+  });
+
+  it("checks the CA in the home folder when no other is named, as libpq does", () => {
+    const home = join(dir, "home");
+    const ca = join(home, ".postgresql", "root.crt");
+    mkdirSync(join(home, ".postgresql"), { recursive: true });
+    writeFileSync(ca, "the ca at home");
+    vi.stubEnv("HOME", home);
+
+    expect(tlsOptions(url("sslmode=require"))).toEqual({ ca: "the ca at home", checkServerIdentity: expect.any(Function) });
+    expect(tlsEnv(url("sslmode=verify-full"))).toEqual({ PGSSLMODE: "verify-full", PGSSLROOTCERT: ca });
+    expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${join(dir, "ca")}`))).toEqual({ ca: "the ca" });
+    expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
+  });
+
+  it("does not trust the usual CAs without the host name", () => {
+    for (const mode of ["require", "verify-ca"]) {
+      const refused = `sslrootcert=system needs sslmode=verify-full, not ${mode}`;
+      vi.stubEnv("PGSSLROOTCERT", undefined);
+      expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused));
+      expect(() => tlsEnv(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused));
+      vi.stubEnv("PGSSLROOTCERT", "system");
+      expect(() => tlsOptions(url(`sslmode=${mode}`))).toThrow(new RefusalError(refused));
+    }
+    expect(tlsOptions(url("sslmode=verify-full"))).toEqual({});
+    expect(tlsOptions(url("sslmode=disable"))).toBe(false);
+    expect(tlsEnv(url("sslmode=disable"))).toEqual({ PGSSLMODE: "disable", PGSSLROOTCERT: "" });
   });
 
   it("takes a client certificate with its key, and encrypts because of it", () => {
     const [cert, key] = [join(dir, "cert"), join(dir, "key")];
     expect(tlsOptions(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({ ...unverified, cert: "the cert", key: "the key" });
-    expect(tlsEnv(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({ PGSSLCERT: cert, PGSSLKEY: key, PGSSLMODE: "require" });
+    expect(tlsEnv(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({
+      PGSSLCERT: cert,
+      PGSSLKEY: key,
+      PGSSLMODE: "require",
+      PGSSLROOTCERT: "",
+    });
     // Prisma has its own use for `sslcert`, without a key.
     expect(tlsOptions(url(`sslmode=require&sslcert=${cert}`))).toEqual(unverified);
   });
