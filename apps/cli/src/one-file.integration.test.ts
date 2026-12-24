@@ -20,11 +20,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
-import { Client } from "pg";
+import { connectionStringForDb, createConnector } from "@branchkit/node/pg-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { builtForPg, PROGRAM, runProgram } from "./testing/one-file";
+import { PROGRAM, PROGRAM_SYSTEM, runProgram, SERVER_MAJOR } from "./testing/one-file";
 import { programFile, startReleases } from "./testing/releases";
+import { putOnServer } from "./testing/server-files";
 
 const SCHEMA = `
   CREATE TYPE mood AS ENUM ('happy', 'zażółć');
@@ -48,21 +49,9 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   let repo: string;
   let env: Record<string, string>;
 
-  function uriFor(db: string): string {
-    const url = new URL(server.url);
-    url.pathname = `/${db}`;
-    return url.toString();
-  }
-
-  async function sql(db: string, text: string): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor(db) });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
+  const uriFor = (db: string): string => connectionStringForDb(server.url, db);
+  const sql = (db: string, text: string): Promise<Record<string, unknown>[]> =>
+    createConnector(server.url).withClient(db, async (client) => (await client.query<Record<string, unknown>>(text)).rows);
 
   const branchkit = (cwd: string, ...args: string[]): { code: number | null; err: string; out: string } => {
     const { error, status, stderr, stdout } = spawnSync(PROGRAM as string, args, { cwd, encoding: "utf8", env });
@@ -78,7 +67,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     if (process.env.BRANCHKIT_TEST_URL) {
       server = { url: process.env.BRANCHKIT_TEST_URL };
     } else {
-      const container = await startPostgres(builtForPg());
+      const container = await startPostgres(SERVER_MAJOR);
       server = { stop: () => container.stop(), url: container.getConnectionUri() };
     }
     // Not /usr/bin, where a Linux has Node and pg_dump as well.
@@ -187,9 +176,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       ["server.key", key],
       ["server.crt", cert],
     ]) {
-      const lines = readFileSync(file, "utf8").trim().split("\n");
-      const rows = lines.map((line) => `('${line}')`).join(", ");
-      await sql("postgres", `COPY (VALUES ${rows}) TO PROGRAM 'cat > ${name} && chmod 600 ${name}'`);
+      await putOnServer((text) => sql("postgres", text), name, readFileSync(file, "utf8"));
     }
     await sql("postgres", "ALTER SYSTEM SET ssl = on");
     await sql("postgres", "SELECT pg_reload_conf()");
@@ -241,7 +228,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       const own = join(dirname(releases.installed), "branchkit");
       copyFileSync(PROGRAM as string, own);
       releases.publish("99.0.0", "");
-      releases.addProgram(programFile("99.0.0"));
+      releases.addProgram(programFile("99.0.0"), PROGRAM_SYSTEM as string);
       const lines: string[] = [];
       const io = { err: (line: string) => lines.push(line), out: (line: string) => lines.push(line) };
 

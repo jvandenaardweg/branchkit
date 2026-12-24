@@ -3,18 +3,23 @@
  * scripts/one-file.mjs made, and BRANCHKIT_TEST_PG the version of the server, 18 without one.
  */
 import { spawn } from "node:child_process";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import type { Io } from "../io";
 import { setOwnTools } from "../own-tools";
 
 export const PROGRAM = process.env.BRANCHKIT_BIN ? resolve(process.env.BRANCHKIT_BIN) : null;
 
-/** The version of the server to test on, with the program's own tools for what still runs from this source: only calls with --json go to the program. */
-export function builtForPg(): number {
+/** The system it is for: a Mac with Rosetta runs the one for Intel too. */
+export const PROGRAM_SYSTEM = PROGRAM === null ? null : basename(dirname(PROGRAM));
+
+/** The version of the server to test it on. */
+export const SERVER_MAJOR = Number(process.env.BRANCHKIT_TEST_PG || 18);
+
+/** Give what still runs from this source the program's tools: only calls with --json go to the program. */
+export function bringToolsOfProgram(): void {
   const tools = join(import.meta.dirname, "..", "..", "out", "pg-tools", `${process.platform}-${process.arch}`);
   setOwnTools({ id: "test", pg_dump: join(tools, "pg_dump"), pg_restore: join(tools, "pg_restore") });
-  return Number(process.env.BRANCHKIT_TEST_PG || 18);
 }
 
 /** One call of the program, with this process's environment and folder. */

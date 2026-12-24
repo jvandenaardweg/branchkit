@@ -12,7 +12,7 @@ import { changesIn, changesSince, ownChangelog } from "./changelog";
 import { summaryOf } from "./output/changelog-lines";
 import { plural } from "./output/text";
 import { painter } from "./output/text-width";
-import { fetchLatest, isManaged, isNewer, mayCheck, parseRelease, type Release } from "./update";
+import { canBecomeProgram, fetchLatest, isManaged, isNewer, mayCheck, parseRelease, type Release } from "./update";
 import { VERSION } from "./version";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -164,7 +164,9 @@ function brokenByUpdate({ ran }: Seen, now: number): string | null {
 function available(seen: Seen, isAgent: boolean, color: boolean): string | null {
   const release = newerRelease(seen);
   if (release === null) {
-    return null;
+    // Versions up to 0.2.0 can only install the file for Node.
+    const text = `Branchkit ${VERSION} is also a program that needs no Node, with pg_dump and pg_restore in it: \`branchkit update\` installs that.`;
+    return seen.release && canBecomeProgram(seen.release) ? painter(color && !isAgent)("green", text) : null;
   }
   const summary = summaryOf(changesIn(release));
   const what = summary === "" ? "." : `: ${summary}.`;

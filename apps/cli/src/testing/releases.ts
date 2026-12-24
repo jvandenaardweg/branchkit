@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 import { vi } from "vitest";
 
-import { managedFile } from "../update";
+import { managedFile, systemName } from "../update";
 import { AGENT_VARIABLES } from "../update-notice";
 
 /** A stand-in for the CLI: it prints its version, and accepts `skill install`. */
@@ -22,8 +22,8 @@ export const cliFile = (version: string): string => `if (process.argv[2] !== "sk
 export const programFile = (version: string): string => `#!/bin/sh\n[ "$1" = skill ] || echo ${version}\n`;
 
 export interface Releases {
-  /** Add a program for this system to what was published last. */
-  addProgram(script: string): void;
+  /** Add a program to what was published last, for this system unless another is named. */
+  addProgram(script: string, system?: string): void;
   close(): Promise<void>;
   /** Leave every request without an answer, or no longer. */
   hang(hangs: boolean): void;
@@ -68,14 +68,13 @@ export async function startReleases(version: string): Promise<Releases> {
   process.argv[1] = installed;
 
   return {
-    addProgram(script) {
+    addProgram(script, system = systemName()) {
       const dir = mkdtempSync(join(home, "program-"));
       writeFileSync(join(dir, "branchkit"), script, { mode: 0o755 });
       writeFileSync(join(dir, "LICENSES.txt"), "of what is in it");
       execFileSync("tar", ["-czf", join(dir, "archive"), "-C", dir, "branchkit", "LICENSES.txt"]);
       const archive = readFileSync(join(dir, "archive"));
       const latest = JSON.parse(String(files.get(LATEST))) as { version: string };
-      const system = `${process.platform}-${process.arch}`;
       files.set(LATEST, JSON.stringify({ ...latest, programs: { [system]: sumOf(archive) } }));
       files.set(`/download/v${latest.version}/branchkit-${system}.tar.gz`, archive);
     },

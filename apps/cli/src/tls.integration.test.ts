@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgToolsRoot } from "./pg-tools";
 import { runCli } from "./testing/documented-cli";
 import { PROGRAM } from "./testing/one-file";
+import { putOnServer } from "./testing/server-files";
 import { systemPgMajor } from "./testing/system-pg";
 
 const major = systemPgMajor();
@@ -45,7 +46,7 @@ suite("sslmode, against real servers", () => {
       );
     const [driver, tools] = await Promise.all([
       works(createConnector(url).withClient("postgres", (client) => client.query("SELECT 1"))),
-      works(createPgToolRunnerAt(pgToolsRoot(), url, { serverMajor: major }).dumpSchema("postgres")),
+      works(createPgToolRunnerAt(pgToolsRoot({ serverMajor: major, url }), url, { serverMajor: major }).dumpSchema("postgres")),
     ]);
     return { driver, tools };
   }
@@ -84,13 +85,7 @@ suite("sslmode, against real servers", () => {
   async function requireTls(server: StartedPostgreSqlContainer): Promise<void> {
     const client = new Client({ connectionString: urlOf(server, "") });
     await client.connect();
-    const put = async (name: string, text: string): Promise<void> => {
-      const rows = text
-        .trim()
-        .split("\n")
-        .map((line) => `('${line}')`);
-      await client.query(`COPY (VALUES ${rows.join(", ")}) TO PROGRAM 'cat > ${name} && chmod 600 ${name}'`);
-    };
+    const put = (name: string, text: string) => putOnServer((sql) => client.query(sql), name, text);
     for (const name of ["ca.crt", "server.crt", "server.key"]) {
       await put(name, readFileSync(file(name), "utf8"));
     }

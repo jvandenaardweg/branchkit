@@ -109,9 +109,9 @@ Bug Fixes:
     releases.publish("0.2.0", OLD);
     releases.addProgram(programFile("0.2.0"));
 
-    expect((await cli(["update", "--check"])).out).toBe(
-      "branchkit 0.2.0 is the newest version. `branchkit update` replaces it with the program that needs no Node"
-    );
+    const hint = "`branchkit update` replaces it with the program that needs no Node";
+    expect((await cli(["update", "--check"])).out).toBe(`branchkit 0.2.0 is the newest version\n\n${hint}`);
+    expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({ notes: [hint], updated: false });
     expect(installed()).toBe(cliFile("0.2.0"));
     const { code, out } = await cli(["update"]);
     expect({ code, title: out.split("\n")[0] }).toEqual({ code: 0, title: "installed branchkit 0.2.0 again" });
@@ -120,6 +120,19 @@ Bug Fixes:
 
     releases.publish("0.1.0", OLD);
     releases.addProgram(programFile("0.1.0"));
+    expect((await cli(["update"])).out).toBe("branchkit 0.2.0 is the newest version");
+  });
+
+  it("says that the program does not start here, once, and changes nothing", async () => {
+    releases.publish("0.2.0", OLD);
+    releases.addProgram("#!/bin/sh\nexit 1\n");
+
+    const { code, out } = await cli(["update", "--json"]);
+    expect({ code, result: JSON.parse(out) }).toEqual({
+      code: 0,
+      result: { from: "0.2.0", to: "0.2.0", updated: false, changes: [], notes: [expect.stringContaining("does not start here")] },
+    });
+    expect(installed()).toBe(cliFile("0.2.0"));
     expect((await cli(["update"])).out).toBe("branchkit 0.2.0 is the newest version");
   });
 

@@ -69,18 +69,23 @@ install_command() {
   # In the same folder, so that the last step is a rename: a Branchkit that runs now is not disturbed.
   tmp=$(mktemp -d "$DIR/new.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
+  # Not every shell does that by itself when you stop it.
+  trap 'exit 130' INT TERM HUP
 
   FILE=
+  why="there is no program for this system"
   archive="branchkit-$(find_system).tar.gz"
   if [ -n "$(expected_checksum "$archive")" ]; then
     download "$archive"
-    tar -xzf "$tmp/$archive" -C "$tmp"
-    if "$tmp/branchkit" --version >/dev/null 2>&1; then
+    # -o: for root, tar would keep the owner that the files had where they were made.
+    if tar -xzof "$tmp/$archive" -C "$tmp" && "$tmp/branchkit" --version >/dev/null 2>&1; then
       FILE="$DIR/branchkit"
       mv -f "$tmp/LICENSES.txt" "$DIR/LICENSES.txt"
       mv -f "$tmp/branchkit" "$FILE"
       # What an older version of this script put here. Something can still lead to it.
       [ ! -e "$DIR/branchkit.cjs" ] || ln -sf branchkit "$DIR/branchkit.cjs"
+    else
+      why="the program for this system does not start here"
     fi
   fi
   [ -n "$FILE" ] || install_for_node
@@ -93,12 +98,12 @@ install_command() {
 install_for_node() {
   node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
   [ "$node_major" -ge 22 ] ||
-    fail "there is no program for this system. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
+    fail "$why. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
   download branchkit.cjs
   chmod 755 "$tmp/branchkit.cjs"
   FILE="$DIR/branchkit.cjs"
   mv -f "$tmp/branchkit.cjs" "$FILE"
-  command -v pg_dump >/dev/null || echo "On this system Branchkit also needs pg_dump and pg_restore, in the same version as your Postgres server."
+  command -v pg_dump >/dev/null || echo "On this system Branchkit also needs pg_dump and pg_restore, of the version of your Postgres server or a newer one."
 }
 
 # Adds one line to your shell's startup file, unless the folder is on PATH already.
