@@ -15,7 +15,6 @@ import {
   listLocalBranches,
   worktreeLinkAt,
   listWorktreesWithTokens,
-  liveWorktreeTokens,
   newWorktreeToken,
   readWorktreeIdentity,
   recordBranchDb,
@@ -75,7 +74,7 @@ describe("worktree tokens", () => {
     git(repo, "worktree", "add", "-q", wt, "-b", "jordy/abc");
     const first = await ensureWorktreeToken(await readWorktreeIdentity(wt));
     expect(first.token).not.toBeNull();
-    expect(await liveWorktreeTokens(repo)).toEqual(new Map([[wt, first.token]]));
+    expect((await linkContextAt(repo)).liveWorktrees).toEqual(new Map([[first.token, "jordy/abc"]]));
 
     git(wt, "branch", "-m", "jordy/abc", "jordy/eng-42");
     const moved = join(dir, "moved");
@@ -85,9 +84,9 @@ describe("worktree tokens", () => {
     expect(await ensureWorktreeToken(after)).toBe(after);
 
     rmSync(moved, { force: true, recursive: true });
-    expect(await liveWorktreeTokens(repo)).toEqual(new Map());
+    expect((await linkContextAt(repo)).liveWorktrees).toEqual(new Map());
     git(repo, "worktree", "prune");
-    expect(await liveWorktreeTokens(repo)).toEqual(new Map());
+    expect((await linkContextAt(repo)).liveWorktrees).toEqual(new Map());
   });
 
   it("ignores a token file with foreign content", async () => {
@@ -96,7 +95,7 @@ describe("worktree tokens", () => {
     const identity = await readWorktreeIdentity(wt);
     writeFileSync(identity.tokenFile, "not-a-token\n");
     expect((await readWorktreeIdentity(wt)).token).toBeNull();
-    expect(await liveWorktreeTokens(repo)).toEqual(new Map());
+    expect((await linkContextAt(repo)).liveWorktrees).toEqual(new Map());
     expect((await ensureWorktreeToken(identity)).token).toBeNull();
     expect(readFileSync(identity.tokenFile, "utf8")).toBe("not-a-token\n");
   });
@@ -112,7 +111,7 @@ describe("worktree tokens", () => {
   });
 
   it("reports no live tokens outside a repo", async () => {
-    expect(await liveWorktreeTokens(dir)).toEqual(new Map());
+    expect((await linkContextAt(dir)).liveWorktrees).toEqual(new Map());
   });
 });
 

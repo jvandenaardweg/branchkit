@@ -58,9 +58,9 @@ runtime dependency; this package is where pg-composing infra lives.
   with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
   the app's. Don't work this out from a branch, a token or a file in new code.
 - `worktree-link.ts` — reads and writes what Branchkit keeps in git: the token file, the choice for
-  the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `liveWorktreeTokens`
-  (from `<common>/worktrees/*`, no git per worktree), `listWorktreesWithTokens`, `linkContextAt` (live tokens + branches,
-  local branches). A token write that fails (read-only admin dir) degrades to unlinked.
+  the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `listWorktreesWithTokens`
+  and `linkContextAt` (live tokens + branches, local branches) read `<common>/worktrees/*`, with no git per worktree.
+  A token write that fails (read-only admin dir) degrades to unlinked.
   `listLocalBranches` reads the branches' ids, and only linking a database writes one.
   Best effort: git doesn't wait for its config lock, so a write is tried again, and no command fails over it.
   `branch.<name>.branchkitdb` is the exception: a branch in the primary checkout has no other link to its database.

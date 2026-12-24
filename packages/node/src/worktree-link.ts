@@ -293,12 +293,6 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   return found.filter((worktree): worktree is LiveWorktree => worktree !== null);
 }
 
-/** Tokens of the repo's live linked worktrees, by worktree root. */
-export async function liveWorktreeTokens(repoDir: string): Promise<Map<string, string>> {
-  const live = await scanLiveWorktrees(repoDir);
-  return new Map(live.flatMap((worktree) => (worktree.token === null ? [] : [[worktree.root, worktree.token] as const])));
-}
-
 /** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
 async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
   const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
