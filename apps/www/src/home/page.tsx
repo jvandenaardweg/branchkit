@@ -332,11 +332,7 @@ export function HomePage() {
           <Migrations />
           <Agents />
           <Skill />
-          <Install place="end">
-            <p className="needs">
-              macOS and Linux. Your local Postgres, in Docker too. Free and open source, Apache-2.0. No account, no telemetry.
-            </p>
-          </Install>
+          <Install place="end" />
         </div>
       </main>
       <Footer />
