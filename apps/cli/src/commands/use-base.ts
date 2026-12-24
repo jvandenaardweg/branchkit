@@ -1,8 +1,6 @@
 /**
  * `branchkit use-base`: this worktree stays on the base.
  */
-import { refusalAt } from "@branchkit/node/checkout";
-
 import { chooseBase, onBaseAnyhow } from "../actions/branch-db";
 import { locateRepo } from "../context";
 import { folderOf, type Globals, type Io, print } from "../io";
@@ -15,7 +13,7 @@ export async function runUseBase(globals: Globals, io: Io): Promise<void> {
   await withTarget({ ...globals, place: { ...place, identity: onBaseAnyhow(place.identity) } }, io, async (target) => {
     const { checkout, naming } = target;
     const { baseDbName } = naming;
-    const refusal = await refusalAt(target.ctx, checkout.identity);
+    const refusal = "refusal" in checkout ? checkout.refusal : null;
     const redirect = await chooseBase(target, checkout);
     reportRedirect(redirect, baseDbName, io);
     print(
