@@ -123,7 +123,7 @@ export interface ManagedDb {
 
 /**
  * Every database this tool manages for a project EXCEPT base: the snapshot (and the
- * staging copies an interrupted refresh or promote left behind), all
+ * staging copies an interrupted refresh, promote or backup left behind), all
  * dev-prefix clones (shadows share the prefix, so they're included), promote
  * backups, ordered by name, then the starting copies — the enumeration behind
  * purgeProjectDbs and the delete-project preview.

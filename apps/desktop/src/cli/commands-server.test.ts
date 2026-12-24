@@ -44,7 +44,9 @@ describe("runBackup", () => {
 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^app_dev_bak_\d{14}$/);
-    expect(pg.dumps).toEqual([{ from: "app_dev", to: lines[0] }]);
+    // Copied beside that name, which it only gets once it is complete.
+    expect(pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next_bak" }]);
+    expect([...pg.dbs]).toEqual(["app_dev", lines[0]]);
   });
 
   it("refuses without the bundled pg tools and emits JSON with --json", async () => {
