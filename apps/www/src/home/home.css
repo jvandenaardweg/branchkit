@@ -262,9 +262,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .top .said, .row .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 .said canvas { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; }
-.said-head { display: flex; gap: 10px; padding: 12px 55px 0 20px; }
+.said-head { display: flex; gap: 10px; padding: 12px 55px 12px 20px; border-bottom: 1px solid var(--edge); }
 .said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--leaf); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.said-body { padding: 10px 20px 18px; }
+.said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-text::selection, .said-text *::selection { background: var(--green); color: #fff; }
 .said-x { position: absolute; top: 2px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--quiet); }
