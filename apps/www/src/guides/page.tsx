@@ -91,39 +91,7 @@ function Code({ title, children, "data-lang": lang, ...pre }: ComponentPropsWith
   );
 }
 
-/** The first cell of a row says what the row is about. `best` is the row that wins, counted from 0. */
-function Table({ caption, head, rows, best }: { caption: string; head: string[]; rows: ReactNode[][]; best?: number }) {
-  return (
-    <div className="table">
-      <table>
-        <caption>{caption}</caption>
-        <thead>
-          <tr>
-            {head.map((name) => (
-              <th scope="col" key={name}>
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([name, ...cells], row) => (
-            // The rows never change.
-            // oxlint-disable-next-line react/no-array-index-key
-            <tr className={row === best ? "best" : undefined} key={row}>
-              <th scope="row">{name}</th>
-              {cells.map((cell, i) => (
-                <td key={head[i + 1]}>{cell}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const ELEMENTS = { a: External, pre: Code, Table };
+const ELEMENTS = { a: External, pre: Code };
 
 /** `text` is a whole .mdx file. */
 export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNode; text: typeof import("*.mdx") }) {

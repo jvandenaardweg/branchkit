@@ -2,226 +2,138 @@
 
 export const contents = [
   { id: "problem", name: "What goes wrong" },
-  { id: "snapshot", name: "Make a snapshot", step: 1 },
-  { id: "copy", name: "Copy it for a worktree", step: 2 },
-  { id: "env", name: "Point the app at it", step: 3 },
-  { id: "back", name: "Bring changes back", step: 4 },
-  { id: "clean", name: "Clean up", step: 5 },
-  { id: "script", name: "All steps in one script" },
-  { id: "when", name: "When you don’t need this" },
-  { id: "branchkit", name: "With Branchkit" },
+  { id: "worktree", name: "Create the worktree", step: 1 },
+  { id: "copy", name: "Copy the database", step: 2 },
+  { id: "connect", name: "Connect the worktree", step: 3 },
+  { id: "done", name: "When the branch is done" },
+  { id: "help", name: "If something goes wrong" },
+  { id: "branchkit", name: "With one command" },
 ];
 
 export const tested = [
-  ["Postgres", "18.4, and the copying also on 16.16 and 19.0"],
+  ["Postgres", "18.4"],
   ["Prisma", "7.10.1"],
   ["Computer", "MacBook Pro, M5 Max, macOS 27"],
 ];
 
 export const sources = [
-  ["Postgres: template databases", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
-  ["Postgres: CREATE DATABASE", "https://www.postgresql.org/docs/current/sql-createdatabase.html"],
-  ["Postgres: file_copy_method", "https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-FILE-COPY-METHOD"],
-  ["Git: git worktree", "https://git-scm.com/docs/git-worktree"],
-  ["Prisma: development and production", "https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production"],
-  ["Claude Code: worktrees", "https://code.claude.com/docs/en/worktrees"],
+  ["Git: worktrees", "https://git-scm.com/docs/git-worktree"],
+  ["Postgres: copying a database", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
+  ["Postgres: createdb", "https://www.postgresql.org/docs/current/app-createdb.html"],
+  ["Prisma: drift and resets", "https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production"],
 ];
 
-Git gives every worktree its own files. The database in `DATABASE_URL` is still shared, so a migration on one branch changes it for all the others. Postgres can copy a whole database with one command. Give each worktree its own copy, and your branches leave each other alone.
+With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still connects to the same local database.
 
-For a dev database called `shop_dev` and a branch called `payments`, it comes down to this:
+That’s fine until one branch changes the database, because then it changes for all the others too.
 
-```sh
-# once, with your app stopped
-createdb --template=shop_dev shop_snapshot
+You can fix this by giving every worktree its own copy of the database. It takes three steps, and you only need git and Postgres.
 
-# for every worktree
-git worktree add -b payments ../shop_payments
-createdb --template=shop_snapshot shop_payments
-sed 's|/shop_dev|/shop_payments|' .env > ../shop_payments/.env
-```
+<h2 id="problem">What goes wrong when worktrees share a database</h2>
 
-<h2 id="problem">What goes wrong with one database</h2>
-
-Say you have two worktrees, `payments` and `search`, on the same database. In the first one you add a `Discount` table and run `prisma migrate dev`. Then you add a different table in the second one and run the same command. Prisma 7 answers:
+Say you have two worktrees: one for the branch `payments` and one for the branch `search`. In `payments` you add a table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
 
 ```ansi
-\e[31m- Drift detected:\e[0m Your database schema is not in sync
-  with your migration history.
+\e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
 
-\e[32m[+] Added tables\e[0m
-  \e[32m- Discount\e[0m
-
-\e[33mWe need to reset\e[0m the "public" schema at "localhost:5433"
-
-\e[33mYou may use prisma migrate reset\e[0m to drop the development database.
+You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-Nothing is wrong with the `search` branch. Its folder just doesn’t have the migration that `payments` ran, so Prisma wants to start over. A coding agent that takes this advice deletes the data that both branches were using.
+You did nothing wrong in `search`. Prisma found a table in the database that this branch knows nothing about, because `payments` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
 
-<h2 id="snapshot">
-  <b>1.</b> Make a snapshot to copy from
+<h2 id="worktree">
+  <b>1.</b> Create the worktree
 </h2>
 
-`createdb --template` makes an exact copy of a database, but only if [nobody else is connected](https://www.postgresql.org/docs/current/manage-ag-templatedbs.html) to the original. Your dev server usually is:
-
-```ansi
-\e[31mcreatedb: error: database creation failed: ERROR:\e[0m  source
-database "shop_dev" is being accessed by other users
-\e[33mDETAIL:\e[0m  There is 1 other session using the database.
-```
-
-So make one copy that nothing ever connects to, and create all the others from that one. Stop your app and run:
-
-```sh
-createdb --template=shop_dev shop_snapshot
-```
-
-If you can’t stop the app, `pg_dump` can read a database that is in use. On a large database it takes longer.
-
-```sh
-createdb shop_snapshot
-pg_dump shop_dev | psql --quiet shop_snapshot
-```
-
-The snapshot stays as it was on the day you made it. When your data or migrations have moved on, drop it and make a new one. Settings from `ALTER DATABASE` and permissions on the database itself [aren’t copied](https://www.postgresql.org/docs/current/sql-createdatabase.html).
-
-<h2 id="copy">
-  <b>2.</b> Create the worktree and its database
-</h2>
-
-Give the folder and the database the same name, so you can always tell which belongs to which. With only lowercase letters, digits and underscores you never have to quote it.
+In this example your project is called `shop`, and its database is `shop_dev`. Run this in the folder of your project. It creates the branch `payments`, in a new folder next to it:
 
 ```sh
 git worktree add -b payments ../shop_payments
-createdb --template=shop_snapshot shop_payments
 ```
 
-From Postgres 18 on, a copy can share its disk blocks with the original until one of the two changes them. Postgres calls this [`file_copy_method = clone`](https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-FILE-COPY-METHOD):
-
-```sh
-PGOPTIONS="-c file_copy_method=clone" createdb \
-  --strategy=file_copy --template=shop_snapshot shop_payments
-```
-
-<Table
-  caption="Copying a database of 854 MB, four times each"
-  head={["Copied with", "Time", "Extra disk space"]}
-  rows={[
-    ["The default", "3 to 4 s", "840 MB"],
-    [
-      <>
-        <code>file_copy</code>, from Postgres 15
-      </>,
-      "0.2 to 0.3 s",
-      "840 MB",
-    ],
-    [
-      <>
-        <code>file_copy</code> with <code>clone</code>, from 18
-      </>,
-      "0.06 s",
-      "almost none",
-    ],
-  ]}
-  best={2}
-/>
-
-Your file system has to support it. APFS on a Mac does, and so do Btrfs and XFS on Linux. On ext4 you get an ordinary copy.
-
-<h2 id="env">
-  <b>3.</b> Point the worktree at its own database
+<h2 id="copy">
+  <b>2.</b> Copy the database
 </h2>
 
-A new worktree has no `.env`, because git only checks out the files it tracks. If you copy the file over as it is, both folders use the same database again. Change the name while you copy:
+Stop your app first. Postgres can’t copy a database while something is connected to it. Then run:
 
 ```sh
-sed 's|/shop_dev|/shop_payments|' .env > ../shop_payments/.env
+createdb --template=shop_dev shop_payments
 ```
 
-Claude Code can copy `.env` into the worktrees it makes, if you list it in [`.worktreeinclude`](https://code.claude.com/docs/en/worktrees). That is an exact copy, so the database name in it still has to change.
+You now have a second database, `shop_payments`, with the same tables and the same data. You can start your app again.
 
-Also check that `DATABASE_URL` isn’t exported in your shell. It usually wins over the file, and then every worktree is back on one database.
+A copy takes as much disk space as the original. On a MacBook Pro, copying 854 MB took 3 to 4 seconds.
 
-Now run both migrations again. Each one lands in its own database, and nothing asks for a reset:
-
-<Table
-  caption="The tables in each database afterwards"
-  head={["Database", "Tables", "Orders"]}
-  rows={[
-    [<code>shop_dev</code>, "Order", "1,000"],
-    [<code>shop_payments</code>, "Order, Discount", "1,000"],
-    [<code>shop_search</code>, "Order, SearchLog", "1,000"],
-  ]}
-/>
-
-<h2 id="back">
-  <b>4.</b> Bring the changes back
+<h2 id="connect">
+  <b>3.</b> Connect the worktree to its copy
 </h2>
 
-Migrations are files, so they travel with the branch. Merge it, then run them in your main folder:
+The new folder has no `.env` file yet, because that file isn’t in git. Copy it from your project:
+
+```sh
+cp .env ../shop_payments/.env
+```
+
+Open the new file and change `shop_dev` to `shop_payments`. The line then looks something like this:
+
+```sh title="../shop_payments/.env"
+DATABASE_URL="postgresql://localhost:5432/shop_payments"
+```
+
+Now install your packages in the new folder and start the app there. It uses its own database, so you can change or even reset it without touching your other branches.
+
+Do these three steps for every new worktree.
+
+<h2 id="done">When the branch is done</h2>
+
+Go back to your project’s own folder. Merge the branch and run its migrations, so `shop_dev` gets the new tables too. With Prisma that is:
 
 ```sh
 git merge payments
 npx prisma migrate dev
 ```
 
-The rows you added in `shop_payments` stay there. That is often what you want. If you do need them, copy one table at a time. This only works while the ids don’t clash with rows you already have.
-
-```sh
-pg_dump --data-only --table='"Discount"' shop_payments | psql shop_dev
-```
-
-<h2 id="clean">
-  <b>5.</b> Clean up
-</h2>
-
-Git doesn’t know about the database. Remove both, or the copies pile up:
+Then stop the app in the worktree, and delete the worktree and its database:
 
 ```sh
 git worktree remove ../shop_payments
 dropdb shop_payments
 ```
 
-`dropdb` refuses while something is connected. Stop that app first, or use `dropdb --force`. `psql --list` shows which databases are left.
+This also deletes the data you added while working on the branch. Git only brings over your files, such as the migrations.
 
-<h2 id="script">All steps in one script</h2>
+<h2 id="help">If something goes wrong</h2>
 
-This makes the worktree, the database and the `.env` in one go:
+### “source database is being accessed by other users”
 
-```sh title="new-worktree.sh"
-#!/bin/sh
-# ./new-worktree.sh <branch>
-set -eu
-name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '_')
+Something is still connected to `shop_dev`. That can be your app, or a program you use to look at your database. Close it and try again.
 
-git worktree add -b "$1" "../shop_$name"
-createdb --template=shop_snapshot "shop_$name"
-sed "s|/shop_dev|/shop_$name|" .env > "../shop_$name/.env"
-```
+### “command not found: createdb”
 
-Do your coding agents make their own worktrees? Put a line in `CLAUDE.md` or `AGENTS.md` that tells them to use this script.
-
-<h2 id="when">When you don’t need this</h2>
-
-Branches that only read the database, or never change its tables, can share one. If your branches need different Postgres versions or server settings, run a container for each of them, because all databases on one server share those.
-
-The database is also not the only thing worktrees share. Ports, Redis and uploaded files can get in the way too.
-
-<h2 id="branchkit">The same with Branchkit</h2>
-
-Branchkit is the tool this website is about, and it does the steps above for you. It keeps the snapshot up to date, writes the env file, and drops the databases of worktrees you removed. It also has the part that is hard to do by hand: `branchkit merge` brings back only the rows a branch changed.
+Your Postgres probably runs in Docker. Then run the command in its container. `docker ps` shows the container’s name, which is `my-postgres` here:
 
 ```sh
-# once per repo
-branchkit init
-
-# in every worktree
-branchkit new
-
-# your app, on its own database
-branchkit run -- npm run dev
+docker exec my-postgres createdb -U postgres --template=shop_dev shop_payments
 ```
 
-It is free and open source, and it runs on the Postgres you already have.
+`dropdb` works the same way.
+
+### The new worktree still uses the old database
+
+`DATABASE_URL` may be set in your terminal, and that usually goes before the `.env` file. Run `unset DATABASE_URL` and start the app again.
+
+<h2 id="branchkit">Do all of this with one command</h2>
+
+By hand, you do this again for every branch, and you have to stop your app each time. Branchkit does it for you.
+
+Install it, and run `branchkit init` once in your project. After that, this is all you do in a new worktree:
+
+```sh
+branchkit new
+```
+
+It copies the database and connects the worktree to the copy, while your app keeps running. When the branch is done, `branchkit merge` can bring back the data you added too.
+
+Branchkit is free and open source, and it works with the Postgres you already have. Your coding agent can use it too.

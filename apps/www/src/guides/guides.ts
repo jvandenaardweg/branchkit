@@ -22,7 +22,7 @@ export const GUIDES = {
     slug: "postgres-database-per-git-worktree",
     title: "A separate Postgres database for every git worktree",
     description:
-      "Copy your dev database for each worktree, point the app at its own copy, and bring the changes back. All you need is git and Postgres.",
+      "Give every worktree its own copy of your local database, so a change on one branch doesn’t break the others. It takes three steps, with only git and Postgres.",
     published: "2026-12-24",
     updated: "2026-12-24",
   },

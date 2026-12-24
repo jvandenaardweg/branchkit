@@ -20,7 +20,7 @@ export const highlight: RehypeShikiOptions = {
     ],
     colors: { "terminal.ansiRed": "#ef6a5a", "terminal.ansiGreen": "#2fbf7d", "terminal.ansiYellow": "#dba63f" },
   },
-  // ```sh title="new-worktree.sh"
+  // ```sh title="../shop_payments/.env"
   parseMetaString: (meta) => ({ title: meta.match(/title="(.+)"/)?.[1] }),
   mergeWhitespaces: "never",
   transformers: [
@@ -30,9 +30,9 @@ export const highlight: RehypeShikiOptions = {
       pre(node) {
         node.properties["data-lang"] = this.options.lang;
       },
-      // A long line goes on at the next word, never in the middle of an option like --data-only.
+      // A long line goes on at the next word, never in the middle of an option like --template=shop_dev. An address can be too long for that.
       span(node, _line, _column, _lineElement, token) {
-        if (!/\s/.test(token.content)) {
+        if (!/\s|:\/\//.test(token.content)) {
           this.addClassToHast(node, "whole");
         }
       },
