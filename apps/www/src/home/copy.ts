@@ -4,7 +4,11 @@ import type { Stage } from "./stage";
 
 const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
-  install: { text: INSTALL, title: "Install command copied.", next: "Run it in your terminal." },
+  install: {
+    text: INSTALL,
+    title: "Install command copied.",
+    next: "Run it in your terminal, then <code>branchkit init</code> in your project.",
+  },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -240,7 +244,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = `${title} ${next}`;
+      live.textContent = `${title} ${next.replaceAll(/<\/?code>/g, "")}`;
     }, 60);
     linger();
   };
