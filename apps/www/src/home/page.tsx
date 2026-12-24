@@ -334,8 +334,7 @@ function Install() {
         first, or <External href={`${REPO}/tree/main/apps/cli#uninstall`}>undo it</External> later.
       </p>
       <p className="needs">
-        macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
-        source, Apache-2.0. No account, no telemetry.
+        macOS and Linux. Your local Postgres, in Docker too. Free and open source, Apache-2.0. No account, no telemetry.
       </p>
     </section>
   );

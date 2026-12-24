@@ -24,8 +24,8 @@ Prisma, Drizzle or whatever you use.
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, Node 22 or newer, and a local PostgreSQL 13 or newer with the
-[`pg_dump` and `pg_restore` of its version](apps/cli/README.md#pg_dump-and-pg_restore).
+You need macOS or Linux, git and a local Postgres. Everything else is
+[inside the program](apps/cli/README.md#install).
 
 Want to read it first? [The script](apps/cli/install.sh) starts with a short list of what it does.
 It stays in your home folder, never uses sudo, and you can [undo it](apps/cli/README.md#uninstall).
