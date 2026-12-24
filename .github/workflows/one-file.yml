@@ -1,0 +1,81 @@
+name: One-file CLI
+
+# The CLI as one program per system, with Bun, pg_dump and pg_restore inside (apps/cli/scripts/one-file.mjs). Nothing
+# here is released: this builds it on each system and runs it there against a real Postgres.
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/one-file.yml
+      - apps/cli/**
+      - packages/core/**
+      - packages/node/**
+      - pnpm-lock.yaml
+  push:
+    branches: [main]
+    paths: *paths
+
+concurrency:
+  group: one-file-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.target }}, Postgres ${{ matrix.postgres }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every supported Postgres has its turn, the oldest and the newest on the most used kind of Linux.
+        include:
+          - { target: linux-x64, runner: ubuntu-latest, postgres: 13 }
+          - { target: linux-x64, runner: ubuntu-latest, postgres: 19 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, postgres: 14 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, postgres: 16 }
+          - { target: darwin-arm64, runner: macos-latest, postgres: 17 }
+          - { target: darwin-x64, runner: macos-15-intel, postgres: 17 }
+    env:
+      BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.target }}/branchkit
+      BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache pg_dump and pg_restore
+        uses: actions/cache@v6
+        with:
+          path: apps/cli/out/pg-tools
+          key: pg-tools-${{ matrix.target }}-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
+
+      - name: Build
+        run: node apps/cli/scripts/one-file.mjs ${{ matrix.target }}
+
+      # The whole suite sends its commands to the program.
+      - name: Test
+        if: runner.os == 'Linux'
+        run: pnpm --filter=@branchkit/cli exec vitest run integration
+
+      # No Docker there, which the rest of the suite needs.
+      - name: Test on a Mac
+        if: runner.os == 'macOS'
+        env:
+          BRANCHKIT_TEST_URL: postgres://postgres@127.0.0.1:55432/postgres
+          LC_ALL: en_US.UTF-8
+        run: |
+          brew install --quiet postgresql@${{ matrix.postgres }}
+          bin="$(brew --prefix postgresql@${{ matrix.postgres }})/bin"
+          "$bin/initdb" --username=postgres --auth=trust "$RUNNER_TEMP/pg" >/dev/null
+          "$bin/pg_ctl" --pgdata="$RUNNER_TEMP/pg" --options="-p 55432" --log="$RUNNER_TEMP/pg.log" --wait start
+          pnpm --filter=@branchkit/cli exec vitest run one-file

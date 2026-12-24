@@ -752,6 +752,23 @@ pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + re
 pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
 ```
 
+### As one program
+
+A trial, which is not in the releases: the CLI as one program per system, with [Bun](https://bun.com) to run it and
+its own small `pg_dump` and `pg_restore`. It needs git and a Postgres server, and no Node or client tools.
+
+```bash
+node apps/cli/scripts/one-file.mjs       # apps/cli/out/<system>/branchkit, for this computer
+BRANCHKIT_BIN="$PWD/apps/cli/out/darwin-arm64/branchkit" BRANCHKIT_TEST_PG=16 \
+  pnpm --filter=@branchkit/cli exec vitest run integration     # the tests on a real Postgres, with that program
+```
+
+The first build also makes the tools, from PostgreSQL's source ([pg-tools.sh](scripts/pg-tools.sh)): that takes half a minute and
+needs Xcode's command line tools on a Mac, or Docker for Linux. The program writes them to `~/.cache/branchkit/own-tools`
+when it first needs them. They work with Postgres 13 to 19; for a newer server it looks for tools on the computer. It does that too when the
+connection string or `PGSSLMODE` asks for encryption, which its own tools can't do.
+A folder that you chose in `init`, or `BRANCHKIT_PG_DIR`, goes before its own.
+
 ## Known limits
 
 - **Local development only**, on macOS and Linux, with PostgreSQL 13 or newer and a role that can

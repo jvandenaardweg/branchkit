@@ -24,16 +24,14 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { build } from "esbuild";
 
-import pkg from "../package.json" with { type: "json" };
+import { bakedIn, bundledLicenses, changelog, pkg, root } from "./shared.mjs";
 
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist");
 const latest = join(dist, "latest", "download");
 const outfile = join(dist, "download", `v${pkg.version}`, "branchkit.cjs");
@@ -64,29 +62,6 @@ if (Number(process.versions.node.split(".")[0]) < ${LOWEST_NODE_THAT_RUNS}) {
   process.exit(2);
 }`;
 
-/** The license text of every npm package esbuild put in the bundle. */
-function bundledLicenses(inputs) {
-  const dirs = new Set(
-    Object.keys(inputs).flatMap((input) => resolve(input).match(/^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0] ?? [])
-  );
-  return [...dirs]
-    .map((dir) => {
-      const { author, license, name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-      const file = readdirSync(dir).find((entry) => /^licen[cs]e/i.test(entry));
-      if (!(file || license)) {
-        throw new Error(`${name} ${version} has no license: it can't go into the bundle`);
-      }
-      const text = file
-        ? readFileSync(join(dir, file), "utf8").trim()
-        : `By ${author?.name ?? author ?? "its authors"}, without a license file.`;
-      return `${name} ${version} (${license})\n\n${text}`;
-    })
-    .toSorted()
-    .join(`\n\n${"-".repeat(80)}\n\n`)
-    .replaceAll("*/", "* /");
-}
-
-const changelog = readFileSync(join(root, "..", "..", "CHANGELOG.md"), "utf8");
 const { metafile } = await build({
   entryPoints: [join(root, "src", "index.ts")],
   outfile,
@@ -99,10 +74,8 @@ const { metafile } = await build({
   banner: { js: banner },
   metafile: true,
   define: {
-    __BRANCHKIT_CHANGELOG__: JSON.stringify(changelog),
+    ...bakedIn,
     __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
-    __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
-    __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
   },
   // keepNames preserves error/class names in CLI output.
   minify: true,
@@ -112,7 +85,7 @@ const { metafile } = await build({
   // skill.ts and changelog.ts read their file via import.meta only when it is not baked in — never here.
   logOverride: { "empty-import-meta": "silent" },
 });
-appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs)}\n*/\n`);
+appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs).replaceAll("*/", "* /")}\n*/\n`);
 chmodSync(outfile, 0o755);
 const sha256 = createHash("sha256").update(readFileSync(outfile)).digest("hex");
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
