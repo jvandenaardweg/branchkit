@@ -215,6 +215,19 @@ Get started, in your project:
     expect(read(".zshrc")).toBe(`\n# branchkit\nexport PATH="${home}/.local/bin:$PATH"\n`);
   });
 
+  it("goes on when the agent skill can't be added, and says how to try again", () => {
+    publish(`#!/usr/bin/env node
+if (process.argv[2] === "skill") { console.error("error: no room"); process.exit(1); }`);
+    const { code, err, out } = install();
+    expect({ code, err }).toEqual({
+      code: 0,
+      err: "error: no room\nAdding the skill for your AI agents failed. To try again, run `branchkit skill install`.\n",
+    });
+    expect(out).toContain("is added to PATH");
+    expect(out).toContain("Get started");
+    expect(read(".zshrc")).toContain(".local/bin");
+  });
+
   it("only installs the command with --cli-only, and says what is left to do", () => {
     const { code, out } = install({ args: ["--cli-only"] });
     expect(code).toBe(0);
@@ -349,6 +362,25 @@ describe("the startup file that install.sh adds its folder to", () => {
     expect(read(".config/fish/config.fish")).toBe(`\n# branchkit\nfish_add_path "${home}/.local/bin"\n`);
     install({ env: { SHELL: "/usr/bin/fish", XDG_CONFIG_HOME: join(home, "config") } });
     expect(existsSync(join(home, "config/fish/config.fish"))).toBe(true);
+  });
+
+  it.each([
+    ["it can't be written", ".zshrc", {}],
+    ["its folder can't be made", "taken", { ZDOTDIR: "taken/zsh" }],
+  ])("is left to the user when %s", (_case, inTheWay, env: Record<string, string>) => {
+    if (inTheWay === ".zshrc") {
+      mkdirSync(join(home, inTheWay));
+    } else {
+      writeFileSync(join(home, inTheWay), "");
+    }
+    const folder = env.ZDOTDIR ? join(home, env.ZDOTDIR) : home;
+    const { code, err, out } = install({ env: { ZDOTDIR: folder } });
+    expect({ code, err }).toEqual({
+      code: 0,
+      err: `${folder}/.zshrc can't be changed, so ${home}/.local/bin is not on your PATH yet. Add this line to your shell's startup file:\n  ${line()}\n`,
+    });
+    expect(out).not.toContain("is added to PATH");
+    expect(out).toContain("Get started");
   });
 
   it("is where $ZDOTDIR says for zsh", () => {

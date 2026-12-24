@@ -129,8 +129,10 @@ add_to_path() {
   esac
 
   if ! grep -qsF "$line" "$startup_file"; then
-    mkdir -p "$(dirname "$startup_file")"
-    printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"
+    if ! { mkdir -p "$(dirname "$startup_file")" && printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"; } 2>/dev/null; then
+      printf '%s\n  %s\n' "$startup_file can't be changed, so $BIN_DIR is not on your PATH yet. Add this line to your shell's startup file:" "$line" >&2
+      return
+    fi
   fi
   echo "$BIN_DIR is added to PATH in $startup_file. Open a new terminal to use it."
 }
@@ -147,7 +149,7 @@ main() {
     echo "Left for you: add $BIN_DIR to your PATH, and run \`branchkit skill install\` for your AI agents."
   else
     # A text file in ~/.claude/skills, linked from ~/.agents/skills, and from Codex and OpenCode if you have them.
-    "$FILE" skill install
+    "$FILE" skill install || echo "Adding the skill for your AI agents failed. To try again, run \`branchkit skill install\`." >&2
     add_to_path
   fi
   cat <<'EOT'
