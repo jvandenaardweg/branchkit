@@ -70,6 +70,17 @@ describe("the agent skill", () => {
     expect(readFileSync(join(shared, "SKILL.md"), "utf8")).toBe(skillMarkdown());
   });
 
+  it("takes the place of a link to a folder that is gone", () => {
+    const skill = join(home, ".claude", "skills", "branchkit");
+    mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+    symlinkSync("../../.agents/skills/branchkit", skill);
+
+    const shared = join(home, ".agents", "skills", "branchkit");
+    expect(installSkill(home, {})).toEqual({ linked: [shared], path: join(skill, "SKILL.md"), skipped: [] });
+    expect(lstatSync(skill).isDirectory()).toBe(true);
+    expect(readFileSync(join(shared, "SKILL.md"), "utf8")).toBe(skillMarkdown());
+  });
+
   it("leaves a real directory at a link target alone", () => {
     const existing = join(home, ".codex", "skills", "branchkit");
     mkdirSync(existing, { recursive: true });
