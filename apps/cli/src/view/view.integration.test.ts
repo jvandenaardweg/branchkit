@@ -18,6 +18,7 @@ import { interrupted, useProject } from "../testing/project";
 import { cliFile, startReleases } from "../testing/releases";
 import { systemPgMajor, toolsCanBeMissing } from "../testing/system-pg";
 import { early, press, type Pressed } from "../testing/view-keys";
+import { interact } from "./view";
 
 const machine = vi.hoisted(() => ({ hasTools: true }));
 vi.mock("node:fs", async (original) => {
@@ -195,6 +196,32 @@ suite("the interactive view against a real Postgres", () => {
     expect(frames.some((frame) => frame.includes("Drop shop_dev_hotfix? Its data is lost."))).toBe(true);
     expect(last).toContain("the tree changed meanwhile — nothing done");
     expect(await dbNames()).toEqual(["shop", "shop_dev_feature", "shop_snapshot"]);
+  }, 60_000);
+
+  it("leaves the screen alone until there is something to show, so ctrl+c still ends it", async () => {
+    clearGitCaches();
+    const context = await buildContext({ worktree: project.feature }, () => undefined);
+    const { change, close, open } = server();
+    const did: string[] = [];
+    close();
+    const opened = interact(change(context), {
+      color: false,
+      columns: () => 140,
+      copy: () => Promise.resolve("tool"),
+      enter: () => did.push("enter"),
+      leave: () => did.push("leave"),
+      readKey: () => Promise.resolve({ name: "q" }),
+      rows: () => 40,
+      write: () => did.push("write"),
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+    expect(did).toEqual([]);
+    open();
+    await opened;
+    expect(did).toEqual(["enter", "write", "leave"]);
+    await context.dispose();
   }, 60_000);
 
   it("stays open when the server goes away, and says what failed", async () => {

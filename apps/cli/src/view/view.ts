@@ -77,7 +77,10 @@ const UPDATES: Updates = {
   latest: () => fetchLatest(),
 };
 
-/** The interactive loop over an open context; returns when the user quits, with the actions still running. Exported for tests. */
+/**
+ * The interactive loop over an open context, on a screen that it takes over once it has something to show. Returns when the
+ * user quits, with the actions still running. Exported for tests.
+ */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
   let tree = await loadTree(context);
   let rows: TreeDb[] = [];
@@ -580,6 +583,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     selectedName = rows[selected].name;
   };
 
+  // Only now that there is something to show: until keys are read, ctrl+c has to end the program by itself.
+  terminal.enter();
   // Not waited for: the view opens at once and the offer appears when the answer is in.
   void updates
     .available()
@@ -643,6 +648,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   } finally {
     closed = true;
     clearInterval(ticker);
+    terminal.leave();
   }
 }
 
@@ -658,11 +664,9 @@ export async function runInteractive(
   let onEvent = silent;
   const context = await buildContext(globals, (event) => onEvent(event));
   let running: Job[] = [];
-  terminal.enter();
   try {
     running = await interact(context, terminal, opening);
   } finally {
-    terminal.leave();
     // A clone can't be stopped halfway, and until its last step the new database has no record of where it belongs.
     const clones = running.filter((job) => !job.usesTools);
     if (clones.length > 0) {
