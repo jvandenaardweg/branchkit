@@ -297,6 +297,37 @@ suite("the commands when something is off", () => {
   }, 60_000);
 
   describe("diff", () => {
+    it("says that the base can have changed too, and what shows the changes of the branch alone", async () => {
+      expect((await ok("diff", "--worktree", project.feature)).err).not.toContain("note:");
+      await sql("shop", "INSERT INTO item VALUES (3)");
+      const both = "note: shop can have changed too since feature began, so not every difference is a change of feature";
+      const { err, out } = await ok("diff", "--json", "--worktree", project.feature);
+      expect(JSON.parse(out)).toMatchObject({ data: { totals: { removedRows: 1 } } });
+      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run --worktree ${project.repo}\``);
+      const inPrimary = await ok("diff", "feature", "item", "--worktree", project.repo);
+      expect(inPrimary.err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run\``);
+      expect((await ok("diff", "item", "3", "--worktree", project.feature)).err).not.toContain("note:");
+      // The row was added to the base, so the branch did not delete it.
+      expect((await ok("merge", "feature", "--dry-run", "--worktree", project.repo)).out).toContain("nothing to merge");
+
+      // Where a merge refuses it is no way to look at a branch: a database of an old Branchkit, whose start nothing recorded,
+      const { start } = await editMeta(own);
+      await editMeta(own, { start: undefined });
+      expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+      expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
+      await editMeta(own, { start });
+      // and one with other migrations.
+      for (const checkout of [project.repo, project.feature]) {
+        mkdirSync(join(checkout, "prisma", "migrations", "20260101000000_init"), { recursive: true });
+        writeFileSync(join(checkout, "prisma", "migrations", "20260101000000_init", "migration.sql"), "");
+      }
+      for (const db of ["shop", own]) {
+        await sql(db, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
+      }
+      await sql(own, "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
+      expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+    }, 60_000);
+
     it("can't look up a row of a table without a key, and says so of one that is the same in both", async () => {
       for (const db of ["shop", own]) {
         await sql(db, "CREATE TABLE log (line text); INSERT INTO log VALUES ('a')");

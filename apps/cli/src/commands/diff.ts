@@ -1,14 +1,16 @@
 /**
  * `branchkit diff`: a branch's database beside the base. The comparison itself is in ../diff.
  */
-import { tableKey } from "@branchkit/core/data-diff";
+import { type DataDiff, tableKey } from "@branchkit/core/data-diff";
 import { RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
+import { readDbMeta } from "@branchkit/core/worktree-ops";
 import { type BranchDb, findBranchDb } from "@branchkit/node/checkout";
 
-import { compareData, compareSchemas, findTable } from "../diff";
+import { compareData, compareSchemas, findTable, type SchemaComparison } from "../diff";
 import { type Globals, type Io, print } from "../io";
 import { diffCommand, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
+import { quoted } from "../output/text";
 import { painter } from "../output/text-width";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, type Target, withTarget } from "./target";
 
@@ -30,6 +32,21 @@ async function comparedDb(target: Target, name: string | undefined): Promise<Pic
     });
   }
   return { dbName: await ownDb(target, "compare"), path: target.worktreePath };
+}
+
+/** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */
+async function noteSides(io: Io, target: Target, { base, branch, database, migrations }: SchemaComparison, data: DataDiff): Promise<void> {
+  if (data.tables.length === 0) {
+    return;
+  }
+  const name = branch ?? database;
+  const command = `branchkit merge ${quoted(name)} --dry-run`;
+  const { start } = await readDbMeta(target.ctx.connector, database);
+  const isSame = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
+  const how = target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
+  io.err(
+    `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${isSame && start !== undefined ? `. What ${name} changed itself: ${how}` : ""}`
+  );
 }
 
 /**
@@ -61,6 +78,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
       show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
+      await noteSides(io, context, comparison, data);
       return;
     }
     const ref = findTable(tables, wanted);
@@ -98,5 +116,6 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
     const [item = { name, ref }] = tableItems({ data, schema });
     show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
+    await noteSides(io, context, comparison, data);
   });
 }

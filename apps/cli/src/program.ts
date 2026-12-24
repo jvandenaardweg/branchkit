@@ -246,7 +246,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("diff [branch] [table] [id...]")
     .description(
-      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]"
+      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]. Both as they are now: `merge <branch> --dry-run` shows what the branch itself changed"
     )
     .action(
       run<[string | undefined, string | undefined, string[]]>(async (globals, first, second, rest) =>
