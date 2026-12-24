@@ -119,12 +119,27 @@ async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): P
   return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
 }
 
+/** Save the setup that this command works with, unless there is one already. `why`: what goes wrong without. */
+export function saveSetup(context: CliContext, why: string): void {
+  const { allowRemote, ctx, injection, inPrimary, mainWorktreeRoot, naming, settingsFile } = context;
+  if (readSettings(settingsFile) !== null) {
+    return;
+  }
+  writeSettings(settingsFile, {
+    allowRemote: allowRemote || undefined,
+    injection,
+    url: context.connectionStringForDb(naming.baseDbName),
+  });
+  const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
+  ctx.onEvent({ data: `note: saved the setup in ${shown}: ${why}`, type: "log" });
+}
+
 /**
  * What a new database takes first in the primary checkout: that its branch gets a database there, and is not the one whose work
  * the base has. Returns that branch.
  */
 async function claimBranch(context: CliContext): Promise<string> {
-  const { ctx, mainWorktreeRoot, naming, settingsFile } = context;
+  const { ctx, mainWorktreeRoot, naming } = context;
   const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
   const main = await mainBranch(context);
   if (branch === null || branch === main) {
@@ -136,13 +151,8 @@ async function claimBranch(context: CliContext): Promise<string> {
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
-  if (readSettings(settingsFile) === null) {
-    // The env file that changes now can be the only one that names the base.
-    const url = context.connectionStringForDb(naming.baseDbName);
-    writeSettings(settingsFile, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
-    const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, true), homedir());
-    ctx.onEvent({ data: `note: saved the setup in ${shown}: the env file here goes with the branch from now on`, type: "log" });
-  }
+  // The env file that changes now can be the only one that names the base.
+  saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
   await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
   return branch;

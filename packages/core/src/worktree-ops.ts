@@ -1671,8 +1671,8 @@ function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: stri
   return { checkpointDb, slug };
 }
 
-/** The existing checkpoint `checkpoint` of `dbName`, refusing when there is none. */
-async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
+/** The database of the checkpoint `checkpoint` of `dbName`, refusing when there is none. */
+export async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
   const { checkpointDb, slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
   if ((await readDbMeta(ctx.connector, checkpointDb)).checkpointOf !== dbName) {
     throw new RefusalError(`"${dbName}" has no checkpoint "${slug}"`);

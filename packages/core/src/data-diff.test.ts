@@ -312,6 +312,18 @@ describe("dataDiffSummaryLine", () => {
     expect(dataDiffSummaryLine(diff(2, 1234)).text).toBe("Data: 2 tables differ · 1,234 base rows will be lost");
   });
 
+  it("counts the rows of the base that get other values, which is no loss for sure", () => {
+    const changed = (tablesDiffering: number, baseRowsLost: number, changedRows: number) => {
+      const { totals, ...rest } = diff(tablesDiffering, baseRowsLost);
+      return dataDiffSummaryLine({ ...rest, totals: { ...totals, changedRows } });
+    };
+    expect(changed(1, 0, 1)).toEqual({ text: "Data: 1 table differs · 1 base row will be overwritten", tone: "amber" });
+    expect(changed(2, 3, 1200)).toEqual({
+      text: "Data: 2 tables differ · 1,200 base rows will be overwritten · 3 base rows will be lost",
+      tone: "red",
+    });
+  });
+
   const table = (name: string, fields: Partial<TableDataDiff>): TableDataDiff => ({
     columnsOnlyInBase: [],
     columnsOnlyInWorktree: [],

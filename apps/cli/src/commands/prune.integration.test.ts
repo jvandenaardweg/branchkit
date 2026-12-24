@@ -97,8 +97,14 @@ suite("prune against a real Postgres", () => {
     const refused = await cli(["prune", "--worktree", repo]);
     expect(refused).toMatchObject({ code: 2, out: "" });
     expect(refused.err).toMatch(
-      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nThis DROPS 1 database and 1 checkpoint\./
+      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nnote: `branchkit prune shop_dev_old --yes` drops only these\. Without names, `--yes` also drops what is left over by then\nThis DROPS 1 database and 1 checkpoint\./
     );
+    for (const [argv, more] of [
+      [["prune", "shop_dev_old"], {}],
+      [["prune"], { interactive: true }],
+    ] as const) {
+      expect((await cli([...argv, "--worktree", repo], { ...more, confirm: () => Promise.resolve(false) })).err).not.toContain("note:");
+    }
     const asJson = await cli(["prune", "--json", "--worktree", repo], { confirm: () => Promise.resolve(true) });
     expect(asJson.code).toBe(2);
     expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/), refused: true });

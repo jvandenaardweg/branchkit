@@ -33,7 +33,6 @@ The **primary checkout** is the folder that was cloned, and the user works in it
 
 - **Start everything that uses the database with `branchkit run -- <command>`**: the app, migrations, seeds, `psql -c '<sql>'`.
   Env files can still lead to the base. It covers one command: in `run -- a && b`, b needs a `branchkit run --` of its own.
-  Only in a primary checkout on the base it changes nothing: give `psql` the URL from the env file there.
 - **Before a script, migration or bulk change that is hard to undo**: `branchkit checkpoint save <name>`. To go back:
   `branchkit checkpoint restore <name>`. Both cut the connections to the database, which can stop an app: check that the user's
   app still runs. `reset` is no undo: it takes the newest data of the base.
