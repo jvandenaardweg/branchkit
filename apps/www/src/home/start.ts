@@ -71,6 +71,12 @@ function startDemo({ reduced, signal }: Stage) {
     demo.classList.toggle("paused", paused);
     hold.setAttribute("aria-label", paused ? "Play" : "Pause");
   };
+  const watcher = new IntersectionObserver(([entry]) => {
+    if (isInView(entry)) {
+      demo.classList.add("in", "auto");
+      watcher.disconnect();
+    }
+  }, IN_VIEW);
   const show = (picked: number) => {
     pause(false);
     for (const [i, moment] of moments.entries()) {
@@ -80,6 +86,8 @@ function startDemo({ reduced, signal }: Stage) {
   };
   for (const [i, moment] of moments.entries()) {
     const pick = () => {
+      // Picked before the steps started by themselves: then they don't any more.
+      watcher.disconnect();
       demo.classList.add("in");
       demo.classList.remove("auto");
       // The same step again plays it again.
@@ -105,17 +113,15 @@ function startDemo({ reduced, signal }: Stage) {
       if (next < moments.length) {
         show(next);
       } else {
+        // The pause button goes away. Whoever used it with the keyboard goes on from the last step.
+        if (document.activeElement === hold) {
+          moments[next - 1].focus({ preventScroll: true });
+        }
         demo.classList.remove("auto");
       }
     },
     { signal }
   );
-  const watcher = new IntersectionObserver(([entry]) => {
-    if (isInView(entry)) {
-      demo.classList.add("in", "auto");
-      watcher.disconnect();
-    }
-  }, IN_VIEW);
   watcher.observe(demo);
   signal.addEventListener("abort", () => watcher.disconnect());
 }

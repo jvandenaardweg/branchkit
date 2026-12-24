@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 /** One thing in the terminal: a command that you type, a question that you answer with y, or what a command prints. */
 type Line = { type: string; wait?: number } | { ask: string } | { print: ReactNode };
 
-/** In seconds. A letter takes as long in home.css. */
+/** In seconds. */
 const TIME = { before: 0.35, letter: 0.034, after: 0.3, line: 0.07, next: 0.7, answer: 0.9, read: 2 };
 
 const at = (seconds: number) => ({ "--at": `${seconds.toFixed(2)}s` }) as CSSProperties;
@@ -15,11 +15,15 @@ function play(lines: Line[]) {
     if ("type" in line) {
       now += i ? (line.wait ?? TIME.next) : 0;
       const start = now;
-      now += TIME.before + line.type.length * TIME.letter + TIME.after;
+      const typing = line.type.length * TIME.letter;
+      now += TIME.before + typing + TIME.after;
       return (
-        <p key={line.type} className={line.type.startsWith("branchkit") ? "cmd" : "cmd yours"} style={at(start)}>
+        <p key={line.type} className="cmd" style={at(start)}>
           <span className="sigil">$ </span>
-          <span className="typed" style={{ "--n": line.type.length } as CSSProperties}>
+          <span
+            className={line.type.startsWith("branchkit") ? "typed g" : "typed w"}
+            style={{ ...at(start + TIME.before), "--n": line.type.length, "--l": `${typing.toFixed(2)}s` } as CSSProperties}
+          >
             {line.type}
           </span>
         </p>
@@ -27,11 +31,11 @@ function play(lines: Line[]) {
     }
     const start = now;
     if ("ask" in line) {
-      now += TIME.answer + 0.4;
+      now += TIME.answer + TIME.after;
       return (
         <p key={line.ask} className="out" style={at(start)}>
           {line.ask}{" "}
-          <span className="yes" style={at(start + TIME.answer)}>
+          <span className="yes g" style={at(start + TIME.answer)}>
             y
           </span>
         </p>
@@ -73,13 +77,13 @@ const CONTINUE: Line = { ask: "Continue? [y/N]" };
 
 /**
  * One branch, from create to clean up. The commands are real and work one after the other. What they print is shorter than in
- * the CLI: without its progress, hints and longer questions. `on` is the branch in the title bar.
+ * the CLI: no progress or hints, fewer columns, and only the end of a question. `branch` is the one in the title bar.
  */
-const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
+const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = [
   {
     title: "Start with your data",
     text: "The branch gets its own copy of your dev database, and your app runs on it.",
-    on: "payments",
+    branch: "payments",
     lines: [
       { type: "git checkout -b payments" },
       { type: "branchkit new" },
@@ -92,7 +96,7 @@ const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
   {
     title: "Go back when it goes wrong",
     text: "Save a checkpoint before you or your agent try something risky.",
-    on: "payments",
+    branch: "payments",
     lines: [
       { type: "branchkit checkpoint save coupons" },
       { print: 'saved checkpoint "coupons"' },
@@ -105,13 +109,14 @@ const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
         ),
       },
       { type: "branchkit checkpoint restore coupons", wait: 1.3 },
+      CONTINUE,
       { print: 'restored to checkpoint "coupons"' },
     ],
   },
   {
     title: "See what changed",
-    text: "Every row that differs from your dev database, with the old and the new value.",
-    on: "payments",
+    text: "What differs from your dev database, down to one value in one row.",
+    branch: "payments",
     lines: [
       { type: "branchkit diff" },
       ...CHANGED,
@@ -132,8 +137,9 @@ const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
   {
     title: "Merge only what changed",
     text: "Git merges the code, Branchkit the rows. The rest of your dev database stays.",
-    on: "main",
+    branch: "main",
     lines: [
+      { type: "git checkout main" },
       { type: "git merge payments" },
       { type: "branchkit merge payments" },
       ...CHANGED,
@@ -144,14 +150,14 @@ const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
   {
     title: "Clean up when it’s done",
     text: "Finds the databases of branches and worktrees you removed, and drops them.",
-    on: "main",
+    branch: "main",
     lines: [
       { type: "git branch -d payments" },
       { type: "branchkit prune" },
       { print: "1 database whose branch is gone:" },
       { print: "  shop_dev_payments" },
       CONTINUE,
-      { print: "dropped 1 database" },
+      { print: "dropped 1 database and 1 checkpoint" },
     ],
   },
 ];
@@ -162,10 +168,10 @@ export const Demo = () => (
   <div className="demo" id="demo">
     <div className="cell panel">
       <div className="window">
-        {PLAYED.map(({ title, on, terminal }, i) => (
+        {PLAYED.map(({ title, branch, terminal }, i) => (
           <div key={title} className={i ? "shot" : "shot on"}>
             <p className="folder">
-              ~/code/shop (<span className="w">{on}</span>)
+              ~/code/shop (<span className="w">{branch}</span>)
             </p>
             {terminal}
           </div>
