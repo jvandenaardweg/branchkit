@@ -46,7 +46,7 @@ export const QUIET_SQL =
 
 /**
  * The role that branches connect to the base with. It has no rights, and one function there counts for it. The password is
- * for a server that asks for one. Every role can read it, and gains nothing with it. The settings close a connection that is not used, so
+ * for a server that asks for one. Every role can read it, but all it gives is a turn at the base's counters. The settings close a connection that is not used, so
  * that it is not in the way when the base is dropped, and keep it out of the server's log.
  */
 const ROLE_SQL = `DO $$ DECLARE secret text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''); setting text; BEGIN
@@ -244,8 +244,11 @@ END`,
       "trigger",
       `DECLARE mine bigint; drawn bigint; result bigint; held boolean := false; again boolean; turn bigint := ${sequenceId} + (1112690259::bigint << 32);
 BEGIN
-  -- The table's owner can give the column a type of their own, and a cast of it would run with the rights of this function.
-  IF pg_typeof(${value}) NOT IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) THEN RETURN NEW; END IF;
+  -- This runs with the rights of a superuser. So not for a table that somebody else puts it on, and not for a column that got a type with
+  -- casts of its own.
+  IF coalesce(pg_partition_root(TG_RELID), TG_RELID) <> ${tableId} OR pg_typeof(${value}) NOT IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) THEN
+    RETURN NEW;
+  END IF;
   mine := ${value};
   -- One from before the branch began: typed, or the counter was started again, as a seed can do.
   IF mine IS NULL OR mine ${atMost} ${start} OR current_setting(${noted}, true) = 'own' THEN RETURN NEW; END IF;
