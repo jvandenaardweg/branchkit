@@ -67,6 +67,12 @@ export interface CheckoutCatalog {
   naming: NamingConfig;
 }
 
+/** What there is now, to judge the checkout at `path` by. */
+async function catalogAt({ connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">, path: string): Promise<CheckoutCatalog> {
+  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, path), linkContextAt(path)]);
+  return { dbs, links, naming };
+}
+
 /** What `matchWorktreeDb` finds for the checkout with this identity. A refusal is an answer where the base was chosen: that is used whatever has the name. */
 function matchOf(identity: WorktreeIdentityInfo, { dbs, links, naming }: CheckoutCatalog): RefusalError | WorktreeDbMatch {
   try {
@@ -103,24 +109,19 @@ export function judgeCheckout(identity: WorktreeIdentityInfo, catalog: CheckoutC
  * {@link judgeCheckout} of the one at `worktreePath`, for a command that only looks. It does give the worktree its token: without
  * one, a detached worktree can't be told from another in a folder of the same name.
  */
-export async function readCheckout(
-  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
-  worktreePath: string
-): Promise<Checkout> {
+export async function readCheckout(ctx: Pick<WorktreeOpsContext, "connector" | "naming">, worktreePath: string): Promise<Checkout> {
   const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
-  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, identity.path), linkContextAt(identity.path)]);
-  return judgeCheckout(identity, { dbs, links, naming });
+  return judgeCheckout(identity, await catalogAt(ctx, identity.path));
 }
 
 /** Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is written. */
 export async function refusalAt(
-  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  ctx: Pick<WorktreeOpsContext, "connector" | "naming">,
   identity: WorktreeIdentityInfo
 ): Promise<RefusalError | null> {
-  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, identity.path), linkContextAt(identity.path)]);
   // In the primary checkout a branch only gets its token with its database: any will do that no database has.
   const token = identity.isPrimary ? "" : identity.token;
-  const match = matchOf({ ...identity, choseBase: true, token }, { dbs, links, naming });
+  const match = matchOf({ ...identity, choseBase: true, token }, await catalogAt(ctx, identity.path));
   return match instanceof Error ? match : null;
 }
 
@@ -141,14 +142,14 @@ export function usedDb(checkout: CheckoutDb, { baseDbName }: NamingConfig): stri
  * for a caller that has just read it.
  */
 export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: string, known?: WorktreeIdentityInfo): Promise<Checkout> {
-  const { connector, naming } = ctx;
   const identity = await ensureWorktreeToken(known ?? (await readWorktreeIdentity(worktreePath)));
   if (identity.worksOnBase) {
     return { dbName: null, identity, state: "primary" };
   }
   const { branch, isPrimary, path, token } = identity;
-  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, path), linkContextAt(path)]);
-  const match = matchOf(identity, { dbs, links, naming });
+  const catalog = await catalogAt(ctx, path);
+  const { dbs, links } = catalog;
+  const match = matchOf(identity, catalog);
   // Without a token, as in a sandbox that can't write to the git dir, there is nothing to record.
   if (token !== null && !(match instanceof Error) && match.kind !== "new") {
     if (isPrimary && branch !== null) {
