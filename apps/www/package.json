@@ -13,6 +13,8 @@
     "deploy": "pnpm run build && cf deploy --prebuilt",
     "og-image": "cf build && node scripts/og-image.mjs",
     "fonts": "node scripts/fonts.mjs",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",
@@ -31,12 +33,16 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
     "cf": "^1.2.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.74.0",
+    "playwright": "1.66.1",
     "playwright-core": "^1.66.1",
     "subset-font": "^2.10.0",
     "typescript": "^7.0.2",
-    "vite": "^8.1.5"
+    "vite": "^8.1.5",
+    "vitest": "5.1.2"
   }
 }
