@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 /**
- * Bundle the standalone CLI into ONE file and lay dist/ out like GitHub's release
+ * Bundle the CLI into ONE file for Node and lay dist/ out like GitHub's release
  * downloads, so an install or update can be tried from it:
  *
- *   latest/download/install.sh           the installer, with the version and sha256 of its release
- *   latest/download/latest.json          version + sha256 of the current release, and the changelog
- *   download/v<version>/branchkit.cjs    the CLI
+ *   latest/download/install.sh                         the installer, with the version and checksums of its release
+ *   latest/download/latest.json                        the same, and the changelog
+ *   download/v<version>/branchkit-<system>.tar.gz      the CLI as a program, of every system that one-file.mjs made it for
+ *   download/v<version>/branchkit.cjs                  the CLI for Node: for systems without a program, and for
+ *                                                      `branchkit update` in 0.2.0 and older, which knows no other file
  *
- * install.sh and latest.json name the version whose file their checksum belongs to, so an
+ * install.sh and latest.json name the version whose files their checksums belong to, so an
  * install or update never pairs one version's checksum with another version's file.
  *
- * The bundle needs only `node` on PATH: pg is bundled in, and the agent skill
+ * The file for Node needs only `node` on PATH: pg is bundled in, and the agent skill
  * (skill/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
  * matches the binary. So is CHANGELOG.md, for `branchkit changelog`.
  *
  * It starts with Branchkit's own license and source address, and ends with the licenses of
- * the npm packages in it: the one file is all that people get.
+ * the npm packages in it: that file is all that people get.
  *
  * BRANCHKIT_NOTES_FILE: Markdown release notes for latest.json, which Branchkit 0.2.0 and older show. Optional.
  *
@@ -24,23 +26,20 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { build } from "esbuild";
 
-import pkg from "../package.json" with { type: "json" };
+import { archiveName, bakedIn, bundledLicenses, changelog, copyright, pkg, RELEASES_URL, root, TARGETS } from "./shared.mjs";
 
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist");
 const latest = join(dist, "latest", "download");
-const outfile = join(dist, "download", `v${pkg.version}`, "branchkit.cjs");
+const files = join(dist, "download", `v${pkg.version}`);
+const outfile = join(files, "branchkit.cjs");
 rmSync(dist, { force: true, recursive: true });
 
-// Installed copies look here for updates: keep the address working if the repository moves.
-const RELEASES_URL = "https://github.com/jvandenaardweg/branchkit/releases";
 const installer = readFileSync(join(root, "install.sh"), "utf8");
 if (!installer.includes(`:-${RELEASES_URL}}`)) {
   throw new Error(`install.sh does not download from ${RELEASES_URL}`);
@@ -54,9 +53,7 @@ const LOWEST_NODE_THAT_RUNS = 20;
 const banner = `#!/usr/bin/env node
 "use strict";
 /*!
- * Branchkit ${pkg.version} - Copyright (C) 2026 Jordy van den Aardweg
- * License Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
- * Source: https://github.com/jvandenaardweg/branchkit/tree/v${pkg.version}
+${copyright.map((line) => ` * ${line}`).join("\n")}
  * The licenses of the packages in this file are at the end of it.
  */
 if (Number(process.versions.node.split(".")[0]) < ${LOWEST_NODE_THAT_RUNS}) {
@@ -64,29 +61,6 @@ if (Number(process.versions.node.split(".")[0]) < ${LOWEST_NODE_THAT_RUNS}) {
   process.exit(2);
 }`;
 
-/** The license text of every npm package esbuild put in the bundle. */
-function bundledLicenses(inputs) {
-  const dirs = new Set(
-    Object.keys(inputs).flatMap((input) => resolve(input).match(/^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0] ?? [])
-  );
-  return [...dirs]
-    .map((dir) => {
-      const { author, license, name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-      const file = readdirSync(dir).find((entry) => /^licen[cs]e/i.test(entry));
-      if (!(file || license)) {
-        throw new Error(`${name} ${version} has no license: it can't go into the bundle`);
-      }
-      const text = file
-        ? readFileSync(join(dir, file), "utf8").trim()
-        : `By ${author?.name ?? author ?? "its authors"}, without a license file.`;
-      return `${name} ${version} (${license})\n\n${text}`;
-    })
-    .toSorted()
-    .join(`\n\n${"-".repeat(80)}\n\n`)
-    .replaceAll("*/", "* /");
-}
-
-const changelog = readFileSync(join(root, "..", "..", "CHANGELOG.md"), "utf8");
 const { metafile } = await build({
   entryPoints: [join(root, "src", "index.ts")],
   outfile,
@@ -98,12 +72,7 @@ const { metafile } = await build({
   external: ["pg-native"],
   banner: { js: banner },
   metafile: true,
-  define: {
-    __BRANCHKIT_CHANGELOG__: JSON.stringify(changelog),
-    __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
-    __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
-    __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
-  },
+  define: bakedIn,
   // keepNames preserves error/class names in CLI output.
   minify: true,
   keepNames: true,
@@ -112,15 +81,29 @@ const { metafile } = await build({
   // skill.ts and changelog.ts read their file via import.meta only when it is not baked in — never here.
   logOverride: { "empty-import-meta": "silent" },
 });
-appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs)}\n*/\n`);
+appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs).replaceAll("*/", "* /")}\n*/\n`);
 chmodSync(outfile, 0o755);
-const sha256 = createHash("sha256").update(readFileSync(outfile)).digest("hex");
+const checksum = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const sha256 = checksum(outfile);
+const programs = {};
+for (const target of TARGETS.filter((name) => existsSync(join(root, "out", archiveName(name))))) {
+  const archive = join(files, archiveName(target));
+  copyFileSync(join(root, "out", archiveName(target)), archive);
+  const licenses = execFileSync("tar", ["-xzOf", archive, "LICENSES.txt"], { encoding: "utf8" });
+  if (!licenses.startsWith(`Branchkit ${pkg.version} `)) {
+    throw new Error(`out/${archiveName(target)} is of another version: make it again with one-file.mjs, or remove it`);
+  }
+  programs[target] = checksum(archive);
+}
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
 mkdirSync(latest, { recursive: true });
-writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, notes, changelog }, null, 2)}\n`);
-const stamped = installer.replace('VERSION="__VERSION__"', `VERSION="${pkg.version}"`).replace('SHA256="__SHA256__"', `SHA256="${sha256}"`);
-if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`SHA256="${sha256}"`))) {
-  throw new Error("install.sh has no place for the version and the checksum");
+writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, programs, notes, changelog }, null, 2)}\n`);
+const checksums = [...Object.entries(programs).map(([target, sum]) => `${sum}  ${archiveName(target)}`), `${sha256}  branchkit.cjs`];
+const stamped = installer
+  .replace('VERSION="__VERSION__"', `VERSION="${pkg.version}"`)
+  .replace('CHECKSUMS="__CHECKSUMS__"', `CHECKSUMS="\n${checksums.join("\n")}\n"`);
+if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`${sha256}  branchkit.cjs`))) {
+  throw new Error("install.sh has no place for the version and the checksums");
 }
 writeFileSync(join(latest, "install.sh"), stamped);
 
@@ -160,4 +143,4 @@ try {
 } finally {
   rmSync(scratch, { force: true, recursive: true });
 }
-console.log(`smoke ok: ${outfile} (sha256 ${sha256})`);
+console.log(`smoke ok: ${outfile}\nin ${latest}/install.sh:\n${checksums.join("\n")}`);

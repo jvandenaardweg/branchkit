@@ -6,7 +6,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clientConfigFor } from "./pg-client";
-import { tlsEnv, tlsOptions } from "./pg-tls";
+import { asksForTls, tlsEnv, tlsOptions } from "./pg-tls";
 
 // What each setting means to a real server is in apps/cli/src/tls.integration.test.ts.
 describe("the encryption that a connection string asks for", () => {
@@ -134,5 +134,20 @@ describe("the encryption that a connection string asks for", () => {
     expect(() => tlsOptions(url(`sslrootcert=${join(dir, "gone")}`))).toThrow(
       `can't read the sslrootcert of the connection string, ${join(dir, "gone")} (ENOENT)`
     );
+  });
+
+  it.each([
+    ["sslmode=require", undefined, true],
+    ["sslmode=no-verify", undefined, true],
+    ["sslmode=prefer", "require", false],
+    ["sslmode=disable", undefined, false],
+    ["", "require", true],
+    ["", "prefer", false],
+    ["", "disable", false],
+    ["", undefined, null],
+    ["", "", null],
+  ])("has to be there, may be left out, or is not mentioned: %j with $PGSSLMODE %j", (params, mode, asked) => {
+    vi.stubEnv("PGSSLMODE", mode);
+    expect(asksForTls(url(params))).toBe(asked);
   });
 });

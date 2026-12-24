@@ -67,6 +67,9 @@ describe("configLines", () => {
     expect(lines).toContain("  Migrations        none found");
     expect(lines).toContain("  pg tools          none found         found on this machine");
     expect(lines).toContain("  Remote hosts      allowed            from --allow-remote");
+    expect(configLines({ ...config, pgTools: { source: "own", value: [19] } }, false, "/Users/me")).toContain(
+      "  pg tools          19                 inside Branchkit"
+    );
     expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
     expect(detected[0]).toBe("shop  no setup saved: this is what the commands detect");
     expect(detected).toContain("  Base database     not found     run `branchkit init`");

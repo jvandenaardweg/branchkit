@@ -1,0 +1,213 @@
+name: Build CLI
+
+# Builds everything that a release of the CLI has: a program for each system, with Bun, pg_dump and pg_restore inside
+# (apps/cli/scripts/one-file.mjs), the file for Node, install.sh and latest.json (apps/cli/scripts/bundle.mjs). It also runs
+# the programs on their systems against a real Postgres. release-cli.yml calls it for a tag.
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/build-cli.yml
+      - .github/workflows/release-cli.yml
+      - apps/cli/**
+      - packages/core/**
+      - packages/node/**
+      - pnpm-lock.yaml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to build (vX.Y.Z).
+        required: true
+        type: string
+
+concurrency:
+  group: build-cli-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  # They run code from npm packages, so they can't sign, publish or change the repository.
+  programs:
+    name: programs (${{ matrix.targets }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # ci.yml tests on Postgres 18.
+        include:
+          - { runner: ubuntu-latest, targets: linux-x64, postgres: 13 19 }
+          - { runner: ubuntu-24.04-arm, targets: linux-arm64, postgres: 14 16 }
+          # For both kinds of Mac: Apple's tools build for Intel too, and Rosetta runs it.
+          - { runner: macos-latest, targets: darwin-arm64 darwin-x64, postgres: 17 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      # The signature names the commit this workflow runs from, so that has to be the one it builds.
+      - name: Assert the tag is the commit this runs from
+        if: inputs.tag
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG is not the commit this runs from. Run: gh workflow run release-cli.yml --ref $TAG -f tag=$TAG"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # Other workflows fill that cache too, with the code of every package: a release takes nothing from it.
+          cache: ${{ !inputs.tag && 'pnpm' || '' }}
+
+      # Without the desktop app and its Electron.
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+
+      # A release builds them again from PostgreSQL's source.
+      - name: Cache pg_dump and pg_restore
+        if: ${{ !inputs.tag }}
+        uses: actions/cache@v6
+        with:
+          path: apps/cli/out/pg-tools
+          key: pg-tools-${{ matrix.targets }}-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
+
+      - name: Build
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: for target in $TARGETS; do node apps/cli/scripts/one-file.mjs "$target"; done
+
+      # Before the tests, so that nothing they start can change it. A release still waits for them.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.runner }}
+          path: apps/cli/out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+      # The whole suite sends its commands to the program.
+      - name: Test
+        if: runner.os == 'Linux'
+        env:
+          BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.targets }}/branchkit
+          VERSIONS: ${{ matrix.postgres }}
+        run: |
+          for version in $VERSIONS; do
+            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration
+          done
+
+      # No Docker there, which the rest of the suite needs.
+      - name: Test on a Mac
+        if: runner.os == 'macOS'
+        env:
+          BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
+          BRANCHKIT_TEST_URL: postgres://postgres@127.0.0.1:55432/postgres
+          LC_ALL: en_US.UTF-8
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          brew install --quiet "postgresql@$BRANCHKIT_TEST_PG"
+          bin="$(brew --prefix "postgresql@$BRANCHKIT_TEST_PG")/bin"
+          "$bin/initdb" --username=postgres --auth=trust "$RUNNER_TEMP/pg" >/dev/null
+          "$bin/pg_ctl" --pgdata="$RUNNER_TEMP/pg" --options="-p 55432" --log="$RUNNER_TEMP/pg.log" --wait start
+          for target in $TARGETS; do
+            BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" pnpm --filter=@branchkit/cli exec vitest run one-file
+          done
+
+  release-files:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ !inputs.tag && 'pnpm' || '' }}
+
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+
+      - name: Assert package version matches tag
+        if: inputs.tag
+        run: |
+          version="$(node -p "require('./apps/cli/package.json').version")"
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::apps/cli version v$version != tag $TAG"
+            exit 1
+          fi
+
+      - name: Get the release notes
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          echo "BRANCHKIT_NOTES_FILE=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: programs-*
+          path: apps/cli/out
+          merge-multiple: true
+
+      - name: Bundle
+        run: |
+          pnpm --filter=@branchkit/cli bundle
+          set -- apps/cli/dist/download/*/branchkit-*.tar.gz
+          test $# = 4
+
+      - name: Serve them the way GitHub does
+        run: |
+          python3 -m http.server 8080 --directory apps/cli/dist >/dev/null 2>&1 &
+          curl -fsS --retry 5 --retry-connrefused http://localhost:8080/latest/download/latest.json --output /dev/null
+          echo "BRANCHKIT_INSTALL_URL=http://localhost:8080" >> "$GITHUB_ENV"
+          echo "VERSION=$(node -p "require('./apps/cli/package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Install the program
+        run: |
+          export HOME="$RUNNER_TEMP/program"
+          curl -fsSL "$BRANCHKIT_INSTALL_URL/latest/download/install.sh" | sh
+          test "$("$HOME/.local/bin/branchkit" --version)" = "$VERSION"
+          test "$(readlink "$HOME/.local/bin/branchkit")" = "$HOME/.local/share/branchkit/branchkit"
+
+      - name: Install the file for Node, where there is no program
+        run: |
+          docker run --rm --network host -e BRANCHKIT_INSTALL_URL -e VERSION node:22-alpine sh -euc '
+            wget -qO install.sh "$BRANCHKIT_INSTALL_URL/latest/download/install.sh"
+            apk add --no-cache --quiet curl
+            sh install.sh
+            test "$("$HOME/.local/bin/branchkit" --version)" = "$VERSION"
+            test "$(readlink "$HOME/.local/bin/branchkit")" = "$HOME/.local/share/branchkit/branchkit.cjs"'
+
+      # That version knows nothing of programs: it gets the file for Node, which then makes place for the program.
+      - name: Update 0.2.0 to this release
+        if: inputs.tag
+        run: |
+          export HOME="$RUNNER_TEMP/older"
+          curl -fsSL https://github.com/jvandenaardweg/branchkit/releases/download/v0.2.0/install.sh | BRANCHKIT_INSTALL_URL='' sh
+          "$HOME/.local/bin/branchkit" update --yes
+          test "$("$HOME/.local/bin/branchkit" --version)" = "$VERSION"
+          "$HOME/.local/bin/branchkit" update --yes
+          test "$("$HOME/.local/bin/branchkit" --version)" = "$VERSION"
+          test "$(readlink "$HOME/.local/share/branchkit/branchkit.cjs")" = branchkit
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli
+          path: apps/cli/dist
+          if-no-files-found: error

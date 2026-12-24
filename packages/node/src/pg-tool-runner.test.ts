@@ -222,6 +222,67 @@ describe("createPgToolRunnerAt", () => {
     await expect(p).rejects.toThrow("pg_restore exited with code 2");
   });
 
+  // What pg_restore 18 printed about a Postgres 16 server.
+  const timeoutRefused = [
+    'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"',
+    "Command was: SET transaction_timeout = 0;",
+  ];
+  it.each([
+    ["in English", [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 1"]],
+    [
+      "in German",
+      [
+        "pg_restore: Fehler: could not execute query: FEHLER:  unbekannter Konfigurationsparameter »transaction_timeout«",
+        "Die Anweisung war: SET transaction_timeout = 0;",
+        "pg_restore: Warnung: bei Wiederherstellung ignorierte Fehler: 1",
+      ],
+    ],
+  ])("takes the copy when a server before 17 refused nothing but transaction_timeout, %s", async (_language, lines) => {
+    const root = makeRoot();
+    bundleMajor(root, 18);
+    const { dump, restore } = spawnPair();
+
+    const p = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { serverMajor: 16 }).dumpRestore("a", "b", () => {});
+    const text = `${lines.join("\n")}\n`;
+    // In two pieces, as a pipe can deliver it.
+    restore.stderr.emit("data", Buffer.from(text.slice(0, 130)));
+    restore.stderr.emit("data", Buffer.from(text.slice(130)));
+    dump.emit("close", 0);
+    restore.emit("close", 1);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [
+      "another statement failed too",
+      1,
+      [
+        ...timeoutRefused,
+        'pg_restore: error: could not execute query: ERROR:  type "public.vector" does not exist',
+        "Command was: CREATE TABLE public.item (embedding public.vector);",
+        "pg_restore: warning: errors ignored on restore: 2",
+      ],
+    ],
+    ["eleven did", 1, [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 11"]],
+    ["it stopped halfway", 1, [...timeoutRefused, "pg_restore: error: could not read from input file: end of file"]],
+    [
+      "the one error was another",
+      1,
+      ['pg_restore: error: COPY failed for table "t": ERROR:  x', "pg_restore: warning: errors ignored on restore: 1"],
+    ],
+    ["it exited with another code", 2, [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 1"]],
+  ])("rejects when transaction_timeout was refused but %s", async (_why, code, lines) => {
+    const root = makeRoot();
+    bundleMajor(root, 18);
+    const { dump, restore } = spawnPair();
+
+    const p = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { serverMajor: 16 }).dumpRestore("a", "b", () => {});
+    restore.stderr.emit("data", Buffer.from(`${lines.join("\n")}\n`));
+    dump.emit("close", 0);
+    restore.emit("close", code);
+    await expect(p).rejects.toThrow(`pg_restore exited with code ${code}`);
+  });
+
   it("ignores a non-zero dump close that arrives after restore already settled", async () => {
     const root = makeRoot();
     bundleMajor(root, 16);

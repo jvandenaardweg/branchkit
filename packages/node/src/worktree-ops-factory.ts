@@ -34,8 +34,7 @@ export function createLazyPgToolRunner(connectionString: string, connector: PgCo
   let runner: NodePgToolRunner | null = null;
   async function resolveRunner(): Promise<NodePgToolRunner> {
     if (!runner) {
-      // Match the bundled pg_dump/pg_restore to the server's major (version-skewed
-      // tools break restores, e.g. pg_restore 18's SET transaction_timeout on a v16 server).
+      // Match the bundled pg_dump/pg_restore to the server's major: older ones refuse it.
       serverMajorPromise ??= serverMajorVersion(connector);
       runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, {
         serverMajor: await serverMajorPromise,
