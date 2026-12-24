@@ -127,7 +127,15 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
   if (leavesWorktree(worktreePath, targetFile)) {
     return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
   }
-  return isGitTracked(worktreePath, targetFile) ? `${targetFile} is tracked by git, so the database password would be committed` : null;
+  // What is written through a link ends up in the file it leads to.
+  const base = realpathSync(worktreePath);
+  const filePath = resolve(base, targetFile);
+  const written = existsSync(filePath) ? relative(base, realpathSync(filePath)) : targetFile;
+  if (!isGitTracked(base, written)) {
+    return null;
+  }
+  const what = resolve(base, written) === filePath ? targetFile : `${targetFile} is a link to ${written}, which`;
+  return `${what} is tracked by git, so the database password would be committed`;
 }
 
 /**

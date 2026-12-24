@@ -6,7 +6,7 @@
  * another database (`shop_test`) or another server is never touched.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
@@ -293,7 +293,7 @@ export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRo
 
 /**
  * Take the line that sets `spot` to one of the project's databases out of its file; every other
- * byte stays, and a file with nothing else in it is removed. Only once `keep` leads there too, so the worktree never ends up without one. Returns
+ * byte stays, and a file with nothing else in it is removed, unless it is a link. Only once `keep` leads there too, so the worktree never ends up without one. Returns
  * whether a line was removed.
  */
 export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, family: Family): boolean {
@@ -311,7 +311,7 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
     .filter((_line, index) => !gone.has(index))
     .join("\n");
   // A file that held nothing else goes with its line: left empty, it would still be picked as the worktree's env file.
-  if (rest.trim() === "") {
+  if (rest.trim() === "" && !lstatSync(path).isSymbolicLink()) {
     rmSync(path);
   } else {
     writeFileSync(path, rest);

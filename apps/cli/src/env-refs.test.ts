@@ -209,6 +209,19 @@ describe("redirecting a worktree's env files", () => {
     expect(read(main, ".env")).toBe(`URL=${BASE}\n`);
   });
 
+  it("changes the file that a link in the worktree leads to once, unless git tracks that", () => {
+    const linked = checkout({ ".env": `URL=${BASE}\n`, "api/index.js": "" });
+    symlinkSync("../.env", join(linked, "api", ".env"));
+    execFileSync("git", ["-C", linked, "add", "-f", "api/.env"]);
+    expect(redirect(linked)).toEqual({ changed: [{ file: ".env", keys: ["URL"] }], left: [] });
+    expect(existsSync(join(linked, "api", ".env.local"))).toBe(false);
+
+    const tracked = checkout({ ".env.development": `URL=${BASE}\n` }, ".env.development");
+    symlinkSync(".env.development", join(tracked, ".env.local"));
+    expect(redirect(tracked).left).toContainEqual(expect.objectContaining({ file: ".env.local", overriddenIn: null }));
+    expect(read(tracked, ".env.development")).toBe(`URL=${BASE}\n`);
+  });
+
   it("overrides in a file it could not make, once the user has put the database there", () => {
     const main = checkout({ "apps/api/.env": `DIRECT_URL=${BASE}\n` });
     const root = checkout({ "apps/api/.env.local": `DIRECT_URL=${BASE.replace(/shop$/, BRANCH)}\n` }, "apps/api/.env.local");
@@ -525,6 +538,11 @@ describe("the line a switch of env file or variable leaves", () => {
     expect(read(kept, ".env.local")).toBe(elsewhere);
     expect(removeLeftover(emptied, old, otherFile, family)).toBe(true);
     expect(existsSync(join(emptied, ".env.local"))).toBe(false);
+
+    const linked = checkout({ ".env.development.local": `DATABASE_URL=${URL}\n`, "shared.env": `DATABASE_URL=${URL}\n` });
+    symlinkSync("shared.env", join(linked, ".env.local"));
+    expect(removeLeftover(linked, old, otherFile, family)).toBe(true);
+    expect(read(linked, ".env.local")).toBe("");
   });
 });
 
