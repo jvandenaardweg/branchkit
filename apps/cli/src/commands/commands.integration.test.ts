@@ -243,6 +243,27 @@ suite("the commands when something is off", () => {
     expect((await ok("new", "--worktree", repo)).err).toContain("warning: git does not ignore .env, which has");
   }, 60_000);
 
+  it.each(["new", "use-base"])(
+    "%s: keeps a --url that nothing else here says",
+    async (verb) => {
+      const { hotfix, repo } = project;
+      const saved = join(repo, ".git", "branchkit.json");
+      const at = ["--worktree", hotfix];
+      await ok(verb, "--url", uriFor("shop"), ...at);
+      // The env file of the primary checkout does.
+      expect(existsSync(saved)).toBe(false);
+      rmSync(join(repo, ".env"));
+      expect((await cli(["status", ...at])).err).toContain("no connection string found");
+      const { err } = await ok(verb, "--url", uriFor("shop"), ...at);
+      expect(err).toContain(`note: saved the setup in ${saved}: no env file here has a DATABASE_URL, and without that the next command could not find shop`);
+      expect((await ok("status", ...at)).out).toContain(
+        verb === "new" ? "own database: shop_dev_hotfix" : "uses the shared database: shop"
+      );
+      expect((await ok(verb, "--url", uriFor("shop"), ...at)).err).not.toContain("saved the setup");
+    },
+    60_000
+  );
+
   it("rm: takes the checkpoints of a database that something else dropped", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql("postgres", `DROP DATABASE "${own}"`);

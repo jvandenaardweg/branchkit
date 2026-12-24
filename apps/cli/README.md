@@ -108,7 +108,8 @@ is the whole first run. `branchkit init` itself ends with the next step for the 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
 worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
 `init` again to change it, or delete the file to go back to detection. Every other verb works
-without it.
+without it. `new` and `use-base` save it too when you give them a `--url` that no env file here has, as the next command
+could not find the base without it.
 
 Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
 `--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without

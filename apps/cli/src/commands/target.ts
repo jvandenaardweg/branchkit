@@ -8,9 +8,9 @@ import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { OTHER_BRANCH, type Provisioned, worksOnBaseError } from "../actions/branch-db";
+import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
+import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
@@ -139,6 +139,14 @@ export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io):
   if (!isIgnored(worktreePath, made.envFile)) {
     const file = relative(worktreePath, made.envFile);
     io.err(escaped(`warning: git does not ignore ${file}, which has the connection string: add it to .gitignore before you commit`));
+  }
+}
+
+/** After a choice that the next commands go by: keep the `--url` it was made with, when no env file tells those where the base is. */
+export function rememberUrl(target: Target, { url }: Globals): void {
+  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, null).some(({ source }) => source === "dotenv");
+  if (url !== undefined && !inFiles) {
+    saveSetup(target, `no env file here has a DATABASE_URL, and without that the next command could not find ${target.naming.baseDbName}`);
   }
 }
 
