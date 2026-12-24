@@ -324,6 +324,27 @@ suite("standalone CLI against a real Postgres", () => {
       expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 2, err: expect.stringContaining("put -- before") });
     }, 60_000);
 
+    it("run and env: lead there too what is given no URL, as psql and a driver without settings are", () => {
+      const app = `const { Client } = require("pg"); const c = new Client(); c.connect().then(() => c.query("SELECT current_database()")).then(({ rows }) => { console.log(rows[0].current_database); return c.end(); });`;
+      const modules = { NODE_PATH: join(import.meta.dirname, "..", "node_modules") };
+      const run = spawnCli(feature, ["run", "--", process.execPath, "-e", app], modules);
+      expect([run.code, run.out.trim()], run.err).toEqual([0, FEATURE_DB]);
+      expect(run.err).toContain(`runs on ${FEATURE_DB} (DATABASE_URL, DIRECT_URL, PGDATABASE)\n`);
+
+      const shell = spawnSync("sh", ["-c", `${spawnCli(feature, ["env"]).out}\n"$NODE" -e "$APP"`], {
+        encoding: "utf8",
+        env: { ...process.env, ...modules, APP: app, NODE: process.execPath },
+      });
+      expect(shell.stdout.trim(), shell.stderr).toBe(FEATURE_DB);
+
+      // One that is psql gets there whatever the shell has: libpq goes by a service or an address before anything else.
+      const psql = join(tmp, "psql");
+      writeFileSync(psql, `#!/bin/sh\necho "$PGHOST/$PGDATABASE/$PGSERVICE$PGHOSTADDR"\n`, { mode: 0o755 });
+      const elsewhere = { PGDATABASE: "other", PGHOST: "example.com", PGHOSTADDR: "10.0.0.1", PGSERVICE: "other" };
+      expect(spawnCli(feature, ["run", "--", psql], elsewhere).out).toBe(`localhost/${FEATURE_DB}/\n`);
+      expect(spawnCli(feature, ["run", "--", "sh", psql], elsewhere).out).toBe("example.com/other/other10.0.0.1\n");
+    }, 60_000);
+
     it("run and env leave the primary checkout on the base", () => {
       const repo = join(tmp, "repo");
       const run = spawnCli(repo, ["run", "--", process.execPath, "-e", PRINT_ENV], { DATABASE_URL: "postgres://elsewhere/db" });

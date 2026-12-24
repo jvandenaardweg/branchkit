@@ -188,6 +188,12 @@ infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goe
 eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
 ```
 
+`run` and `env` also set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them, so
+a plain `psql` opens the worktree's database too. When the URL asks for encryption or turns it off, they set `PGSSLMODE` and the variables
+for the certificates as well. They leave all of these out when a setting of yours counts on something else in
+them: another `PGDATABASE` in `.env.test`, or a second URL without a role or without `sslmode`. A command that is `psql` or
+`pg_dump` itself always gets them.
+
 `run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
 command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
 
