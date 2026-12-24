@@ -135,7 +135,8 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
   }
   const { onlyInBase, onlyInBranch } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
-  const run = `run \`${ctx.migrations.migrateCommand}\``;
+  // Without `run`, the shell or an env file can lead it to another branch's database.
+  const run = `run \`branchkit run -- ${ctx.migrations.migrateCommand}\``;
   const lines = [
     ...(onlyInBranch.length > 0
       ? [

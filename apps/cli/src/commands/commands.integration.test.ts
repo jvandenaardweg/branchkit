@@ -672,8 +672,18 @@ suite("the commands when something is off", () => {
       const lacks = `error: ${own} lacks migrations that shop has: 20260102000000_coupons\nMerge the main branch into the code of`;
       expect(await merge(project.repo, ["feature"])).toMatchObject({
         code: 2,
-        err: expect.stringContaining(`${lacks} ${project.feature} and`),
+        err: expect.stringContaining(`${lacks} ${project.feature} and run \`branchkit run -- npx prisma migrate deploy\` there`),
       });
+      // As it says, in a shell that leads to another branch's database.
+      const bin = join(project.tmp, "bin");
+      const seen = join(project.tmp, "seen");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "npx"), `#!/bin/sh\necho "$DATABASE_URL $*" > '${seen}'\n`, { mode: 0o755 });
+      vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+      vi.stubEnv("DATABASE_URL", project.uriFor("shop_dev_hotfix"));
+      await ok("run", "--worktree", project.feature, "--", "npx", "prisma", "migrate", "deploy");
+      expect(readFileSync(seen, "utf8")).toBe(`${project.uriFor(own)} prisma migrate deploy\n`);
+      vi.stubEnv("DATABASE_URL", "");
       git("worktree", "remove", "--force", project.feature);
       expect(await merge(project.repo, ["feature"])).toMatchObject({ code: 2, err: expect.stringContaining(`${lacks} its worktree and`) });
     }, 60_000);

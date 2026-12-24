@@ -1952,7 +1952,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const refused = await mergeIn(main, "prices", "--yes");
       expect(refused.code).toBe(2);
       expect(refused.err.join("\n")).toContain(
-        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`npx prisma migrate`
+        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`branchkit run -- npx prisma migrate deploy\` in ${main}, then merge the data`
       );
 
       await migrate(name, statement, [main]);

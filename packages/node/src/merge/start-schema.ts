@@ -168,7 +168,7 @@ export async function migrateStart(
         const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
         if (ahead.length > 0) {
           throw new RefusalError(
-            `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run it there first`
+            `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`
           );
         }
       }
