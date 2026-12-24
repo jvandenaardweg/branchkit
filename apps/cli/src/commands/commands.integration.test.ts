@@ -68,6 +68,11 @@ suite("the commands when something is off", () => {
     }
   });
 
+  it("adds the version of Postgres to feedback, and nothing else of the project", async () => {
+    const { out } = await ok("feedback", "it is slow", "--json", "--worktree", project.feature);
+    expect(JSON.parse(out).body).toMatch(new RegExp(String.raw`^it is slow\n\n---\n- Branchkit dev\n- .+\n- .+\n- Postgres ${major}$`));
+  });
+
   it("changes nothing on a no", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql(own, "DELETE FROM item");
