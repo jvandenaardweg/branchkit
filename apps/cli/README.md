@@ -307,7 +307,8 @@ products 1042 compared with base
 - `only in base` can be a row the branch deleted, or one the base got after the branch was made.
 - A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
   default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
-- Views, functions and triggers are not compared.
+- Views, functions, triggers, sequences, partitions, collations and row level security are not compared, nor are the
+  order of an enum's values and a second index that is the same as another.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
