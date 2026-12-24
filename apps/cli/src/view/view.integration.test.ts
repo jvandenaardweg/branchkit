@@ -4,17 +4,17 @@
  * fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { clearGitCaches } from "@branchkit/node/git";
 import { Client } from "pg";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildContext, type CliContext } from "../context";
 import { clear, key, type } from "../testing/guided";
 import { programsIn } from "../testing/on-path";
-import { useProject } from "../testing/project";
+import { interrupted, useProject } from "../testing/project";
 import { systemPgMajor } from "../testing/system-pg";
 import { early, press, type Pressed } from "../testing/view-keys";
 
@@ -201,6 +201,163 @@ suite("the interactive view against a real Postgres", () => {
     // What was there is still on screen.
     expect(last).toContain("shop_dev_feature");
   }, 60_000);
+
+  /** A server whose answers from `hold` to `stop` only come after `release`. */
+  function lateServer(): { change(context: CliContext): CliContext; hold(): void; release(): void; stop(): Promise<void> } {
+    let held: Promise<void> | null = null;
+    let waiting = 0;
+    let release: () => void = () => undefined;
+    return {
+      change: (context) => {
+        const { connector } = context.ctx;
+        const withClient: typeof connector.withClient = async (db, fn) => {
+          const until = held;
+          // Its connection is free again meanwhile, for who asks next.
+          const result = await connector.withClient(db, fn);
+          waiting += until === null ? 0 : 1;
+          await until;
+          return result;
+        };
+        return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
+      },
+      hold: () => {
+        held = new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+      release: () => release(),
+      stop: async () => {
+        await vi.waitFor(() => expect(waiting).toBeGreaterThan(0));
+        held = null;
+      },
+    };
+  }
+  const reload = { ctrl: true, name: "r" };
+  const shows = (text: string) => (frames: string[]) => vi.waitFor(() => expect(frames.at(-1)).toContain(text), { timeout: 10_000 });
+
+  it("does not go back to what an older look at the server found", async () => {
+    const { change, hold, release, stop } = lateServer();
+    const { last } = await view(
+      project.feature,
+      [
+        hold,
+        reload,
+        stop,
+        () => ok("new", "--worktree", project.hotfix),
+        ...early([reload]),
+        shows("shop_dev_hotfix"),
+        release,
+        ...key("x"),
+      ],
+      { change }
+    );
+    expect(last).toContain("shop_dev_hotfix");
+  }, 60_000);
+
+  it("goes on showing what still runs when something else is done", async () => {
+    const { change, close, open } = server();
+    const { copied, frames } = await view(
+      project.feature,
+      [at("feature"), close, ...key("p"), ...early(key("home", "c")), shows("copied the connection string of shop"), open, ...key("x")],
+      { change }
+    );
+    expect(copied).toEqual([uriFor("shop")]);
+    expect(frames.findLast((frame) => frame.includes("copied the connection string"))).toBeDefined();
+    expect(await isPinned("shop_dev_feature")).toBe(true);
+  }, 60_000);
+
+  it("stays where it is when the worktree goes away that it did something for", async () => {
+    const { last } = await view(project.feature, [at("hotfix"), ...key("n")], {
+      change: (context) =>
+        interrupted(context, () => {
+          // Written last: what comes after it only looks.
+          if (existsSync(join(project.hotfix, ".env.local"))) {
+            project.git("worktree", "remove", "--force", project.hotfix);
+            clearGitCaches();
+          }
+        }),
+    });
+    expect(last).toContain("shop_dev_hotfix ready");
+    expect(plain(last)).toMatch(/shop_dev_hotfix .* orphan/);
+    expect(existsSync(project.hotfix)).toBe(false);
+  }, 60_000);
+
+  it("writes the shared database to the env file of a worktree that is on it", async () => {
+    await ok("use-base", "--worktree", project.hotfix);
+    const { last } = await view(project.feature, [at("hotfix"), ...key("e")]);
+    expect(last).toContain("wrote DATABASE_URL to");
+    expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
+  }, 60_000);
+
+  it("forks a database for the branch of the primary checkout", async () => {
+    project.git("switch", "-q", "-c", "prices");
+    await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
+    const { last } = await view(project.repo, [at("feature"), ...key("f")]);
+    expect(last).toContain("shop_dev_prices ready");
+    expect(await items("shop_dev_prices")).toBe(3);
+  }, 60_000);
+
+  it("forks a database for the worktree that it was opened in, once", async () => {
+    await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
+    const { last } = await view(project.hotfix, [at("shop_dev_feature"), ...key("f")]);
+    expect(last).toContain("shop_dev_hotfix ready");
+    expect(await items("shop_dev_hotfix")).toBe(3);
+  }, 60_000);
+
+  it("makes a base again by a promote when that is gone, with nothing to compare it with", async () => {
+    await sql("postgres", 'DROP DATABASE "shop"');
+    const { frames, last } = await view(project.feature, [at("feature"), ...key("b", "y")]);
+    expect(frames.map(plain)).toContainEqual(expect.stringMatching(/could not compare shop_dev_feature with shop/));
+    expect(last).toMatch(/promoted shop_dev_feature into shop(?! — the old one)/);
+    expect(await items("shop")).toBe(2);
+  }, 60_000);
+
+  describe("the page that compares", () => {
+    /** The last it showed, before the way back to the databases. */
+    const page = ({ frames }: Pressed): string => plain(frames.findLast((frame) => frame.includes("  ›  ")));
+    /** Into the table of prices, until its rows are there. */
+    const prices = (): Parameters<typeof press>[1] => [at("feature"), ...key("return", "down", "return"), shows("COLUMNS THAT DIFFER")];
+    beforeEach(async () => {
+      await sql("shop", "CREATE TABLE price (id int PRIMARY KEY, amount int); INSERT INTO price VALUES (1, 10), (2, 20)");
+      await ok("reset", "--yes", "--worktree", project.feature);
+      await sql("shop_dev_feature", "UPDATE price SET amount = amount + 1; CREATE INDEX ON item ((id + 1))");
+    });
+
+    it("says that a row is gone, when that happened since", async () => {
+      const remove = async (): Promise<void> => {
+        for (const db of ["shop", "shop_dev_feature"]) {
+          await sql(db, "DELETE FROM price WHERE id = 1");
+        }
+      };
+      expect(page(await view(project.feature, [...prices(), remove, ...key("return", "x")]))).toContain(
+        "This row is gone from both since they were compared."
+      );
+    }, 60_000);
+
+    it("shows the row that was opened last, whichever is read first", async () => {
+      const { change, hold, release, stop } = lateServer();
+      const second = early(key("escape", "down", "return"));
+      const steps = [...prices(), hold, ...key("return"), stop, ...second, shows("21"), release, ...key("x")];
+      expect(page(await view(project.feature, steps, { change }))).toMatch(/price › 2 .*amount 20 21/);
+    }, 60_000);
+
+    it("reads a table once, and none that has no rows to compare", async () => {
+      const asked: string[] = [];
+      const change = (context: CliContext): CliContext => interrupted(context, (text) => asked.push(text));
+      const forget = (): void => void asked.splice(0);
+      const again = key("escape", "return", "escape", "up", "return", "x");
+      const shown = page(await view(project.feature, [...prices(), forget, ...again], { change }));
+      expect(asked).toEqual([]);
+      expect(shown).toContain("› item");
+    }, 60_000);
+
+    it("waits for the comparison whatever is pressed, also of a database whose worktree is gone", async () => {
+      project.git("worktree", "remove", "--force", project.feature);
+      const { change, close, open } = server();
+      const steps = [at("shop_dev_feature"), close, ...key("return"), ...early(key("x")), open, ...key("x")];
+      expect(page(await view(project.repo, steps, { change }))).toMatch(/price same 2 changed/);
+    }, 60_000);
+  });
 
   it("moves by a row, a page and to both ends", async () => {
     const selected = ({ frames }: Pressed): string[] =>

@@ -21,7 +21,7 @@ import { systemPgMajor } from "../../testing/system-pg";
 import { needsInit } from "./init";
 import { Setup } from "./setup";
 
-const machine = vi.hoisted(() => ({ hasTools: true, port: "1" }));
+const machine = vi.hoisted(() => ({ hasTools: true, hidesVersion: false, port: "1" }));
 vi.mock("node:fs", async (original) => {
   const { withoutInstalls } = await import("../../testing/on-path");
   return withoutInstalls(await original(), () => !machine.hasTools);
@@ -33,6 +33,8 @@ vi.mock("@branchkit/node/pg-client", async (original) => {
     ...client,
     createConnector: (...[url, options]: Parameters<typeof client.createConnector>) =>
       client.createConnector(url.replace("localhost:5432", `localhost:${machine.port}`), options),
+    serverMajorVersion: async (...args: Parameters<typeof client.serverMajorVersion>) =>
+      machine.hidesVersion ? null : await client.serverMajorVersion(...args),
   };
 });
 
@@ -131,6 +133,7 @@ suite("the setup against a real Postgres", () => {
     tty?.restore();
     tty = undefined;
     machine.hasTools = true;
+    machine.hidesVersion = false;
     vi.unstubAllEnvs();
     rmSync(tmp, { force: true, recursive: true });
     for (const name of (await dbNames()).filter((db) => db.startsWith("shop_") || db.startsWith("other"))) {
@@ -421,6 +424,230 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     }, 60_000);
   });
 
+  /** Edit the comment of a database: what it says about itself. */
+  async function editMeta(name: string, fields: Record<string, string | undefined>): Promise<void> {
+    const [{ comment }] = await sql(
+      "postgres",
+      `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`
+    );
+    await sql(
+      "postgres",
+      `COMMENT ON DATABASE "${name}" IS '${JSON.stringify({ ...(JSON.parse(String(comment)) as object), ...fields })}'`
+    );
+  }
+  const lastWith = ({ frames }: { frames: string[] }, text: string): string => frames.findLast((frame) => frame.includes(text)) ?? "";
+  const save = { url: "", worktree: "" };
+
+  describe("in the menu", () => {
+    beforeEach(() => {
+      Object.assign(save, { url: uriFor("shop"), worktree: feature });
+    });
+
+    it("keeps where the base came from when the same one is picked again", async () => {
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+      const { frames } = await guided(key("e", "return", "return", "return", "q"), { worktree: feature });
+      const summaries = frames.filter((frame) => frame.includes("Use this setup?")).map((frame) => frame.slice(frame.indexOf("\n")));
+      expect(summaries).toHaveLength(2);
+      expect(summaries[1]).toBe(summaries[0]);
+      expect(summaries[0]).toMatch(/Base database +shop +.*from your env file/);
+    });
+
+    it("moves with j and k too, and passes over a key that does nothing", async () => {
+      const menus = (await guided(key("x", "e", "j", "x", "j", "k", "escape", "q"), save)).frames.filter((frame) =>
+        frame.includes("What do you want to change?")
+      );
+      expect(menus.map((frame) => /❯ (\w+(?: \w+)?)/.exec(frame)?.[1])).toEqual([
+        "Base database",
+        "Env file",
+        "Env file",
+        "Variable",
+        "Env file",
+      ]);
+    });
+
+    it("goes back to finding the env file in each worktree", async () => {
+      const chosen = await guided(key("e", "down", "return", "up", "up", "up", "up", "return", "return", "q"), save, {
+        envPath: ".env.next",
+      });
+      expect(lastWith(chosen, "Where should each worktree")).toMatch(/❯ Detect it in each worktree +\.env\S* here/);
+      expect(chosen.frames.find((frame) => frame.includes("Use this setup?"))).toMatch(/Env file +\.env\.next +in each worktree/);
+      expect(lastWith(chosen, "Use this setup?")).toMatch(/Env file +\.env\S* +detected in each worktree/);
+    });
+
+    it("keeps the variable's name on esc", async () => {
+      const kept = await guided([...key("e", "down", "down", "return"), clear, ...type("DB_URL"), ...key("escape", "escape", "q")], save);
+      expect(lastWith(kept, "What do you want to change?")).toMatch(/❯ Variable +DATABASE_URL/);
+    });
+
+    it("sets the tools and other machines without a base too", async () => {
+      onlyToolsIn(join(tmp, "none"));
+      const keys = key("e", "down", "down", "down", "return", "down", "return");
+      const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "down", "return", "escape", "q")], {
+        worktree: feature,
+      });
+      const menus = all.frames.filter((frame) => frame.includes("What do you want to change?"));
+      expect(menus[0]).toMatch(/Base database +not found/);
+      expect(menus[0]).toMatch(/pg tools +none found/);
+      expect(menus[0]).toMatch(/Remote hosts +refused/);
+      const tools = lastWith(all, "Which pg_dump and pg_restore?");
+      expect(tools).toMatch(/The ones on this machine +none found/);
+      expect(tools).not.toContain("Snapshots need version");
+      expect(menus.at(-1)).toMatch(new RegExp(`pg tools +version ${major}, with .*pg/bin`));
+      expect(menus.at(-1)).toMatch(/Remote hosts +allowed/);
+      expect(all.saved).toBe(false);
+    });
+  });
+
+  it("goes on without the version of a server that does not tell it", async () => {
+    machine.hidesVersion = true;
+    const { frames } = await guided(key("e", "return", "escape", "down", "down", "down", "return", "escape", "escape", "q"), {
+      url: uriFor("shop"),
+      worktree: feature,
+    });
+    expect(frames[0]).toMatch(/Base database +shop/);
+    expect(frames[0]).not.toMatch(/Server +PostgreSQL/);
+    expect(frames.find((frame) => frame.includes("Which database do your branches start from?"))).toMatch(/\n.*Postgres on localhost:\d+/);
+    expect(frames.find((frame) => frame.includes("Which pg_dump and pg_restore?"))).not.toContain("Snapshots need version");
+  });
+
+  it("says in the summary what can't be right, and which migrations it found", async () => {
+    mkdirSync(join(repo, "prisma", "migrations", "20260101000000_init"), { recursive: true });
+    writeFileSync(join(repo, "prisma", "migrations", "20260101000000_init", "migration.sql"), "");
+    const { frames } = await guided(key("q"), { url: "nonsense", worktree: feature }, { envPath: "../elsewhere/.env" });
+    expect(frames[0]).toMatch(/Base database +\(no database\)/);
+    expect(frames[0]).toMatch(/✗ .*connection string/);
+    expect(frames[0]).toMatch(/Migrations +Prisma +prisma\/migrations/);
+    expect(frames[0]).toMatch(/Env file +\.\.\/elsewhere\/\.env[^\n]*\n +✗ /);
+  });
+
+  it("takes the server's own database when an app keeps its tables there", async () => {
+    await sql("postgres", "CREATE TABLE kept (id int)");
+    try {
+      const { code, err, out } = await cli("init", "--url", uriFor("postgres"), "--no-snapshot", "--json");
+      expect(code, err).toBe(0);
+      expect(JSON.parse(out)).toMatchObject({ base: "postgres", snapshotBuilt: false });
+    } finally {
+      await sql("postgres", "DROP TABLE kept");
+    }
+  });
+
+  it("finds the env file itself where a setup written by hand does not say which", async () => {
+    writeFileSync(settingsFile(), JSON.stringify({ injection: { autoDetect: true, key: "DB_URL", mode: "file" }, url: uriFor("shop") }));
+    const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
+    expect(setup.draft).toMatchObject({ base: { name: "shop", source: "saved" }, envFile: null, envKey: "DB_URL" });
+  });
+
+  describe("a setup that replaces another one", () => {
+    it("counts the checkpoints that stay behind with the branches", async () => {
+      await sql("postgres", 'CREATE DATABASE "other"');
+      for (const argv of [
+        ["init", "--url", uriFor("shop")],
+        ["new", "--yes"],
+        ["checkpoint", "save", "before"],
+      ]) {
+        const { code, err } = await cli(...argv);
+        expect(code, err).toBe(0);
+      }
+      const { out } = await cli("init", "--url", uriFor("other"), "--no-snapshot");
+      expect(out).toMatch(/Left behind, of shop: .*1 branch database.*1 checkpoint/);
+      await sql("postgres", "DROP DATABASE ckpt_shop_dev_feature_before");
+    }, 60_000);
+
+    it("just switches when the old server is gone", async () => {
+      writeFileSync(
+        settingsFile(),
+        JSON.stringify({ injection: { autoDetect: true, key: "DATABASE_URL", mode: "file" }, url: "postgres://localhost:1/old" })
+      );
+      const { code, err, out } = await cli("init", "--url", uriFor("shop"), "--no-snapshot");
+      expect(code, err).toBe(0);
+      expect(out).not.toContain("Left behind");
+      expect(settings()).toMatchObject({ url: uriFor("shop") });
+    });
+
+    it("builds the snapshot again only when the one that is there is of another base", async () => {
+      const init = async (db: string): Promise<unknown> => {
+        const { code, err, out } = await cli("init", "--url", uriFor(db), "--json");
+        expect(code, err).toBe(0);
+        return (JSON.parse(out) as { snapshotBuilt: boolean }).snapshotBuilt;
+      };
+      await sql("postgres", 'CREATE DATABASE "shop_development"');
+      expect(await init("shop")).toBe(true);
+      // One from before a snapshot said what it is of: of the base that was saved then, or of this one.
+      await editMeta("shop_snapshot", { clonedFrom: undefined });
+      expect(await init("shop")).toBe(false);
+      rmSync(settingsFile());
+      expect(await init("shop")).toBe(false);
+      expect(await init("shop_development")).toBe(true);
+    }, 60_000);
+
+    it("says what stays in the env files of the worktrees, also in one that is on the shared database", async () => {
+      const hotfix = join(tmp, "hotfix");
+      git("worktree", "add", "-q", "-b", "hotfix", hotfix);
+      expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+      expect((await cli("new", "--yes")).code).toBe(0);
+      const other = async (...argv: string[]): Promise<string> => {
+        const err: string[] = [];
+        const io = { color: false, confirm: () => Promise.resolve(false), err: (line: string) => err.push(line), out: () => undefined };
+        expect(await runCli([...argv, "--worktree", hotfix], io), err.join("\n")).toBe(0);
+        return err.join("\n");
+      };
+      await other("new", "--yes");
+      await other("rm", "--yes");
+      const line = "database URL as DATABASE_URL in .env.local — `branchkit new` there writes DATABASE_URL in .env.next";
+      await other("use-base");
+      expect(await other("init", "--env-path", ".env.next", "--no-snapshot")).toContain(`note: 2 worktrees still have their ${line}`);
+
+      expect((await cli("new", "--yes")).code).toBe(0);
+      rmSync(join(feature, ".env.local"));
+      expect((await cli("init", "--env-path", ".env.next", "--no-snapshot")).err).toBe("");
+      expect(await other("init", "--env-path", ".env.last", "--no-snapshot")).toContain("note: 1 worktree still has its database URL as");
+
+      // Nothing can be told of them while the setup that was just saved can't be read back.
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, { envPath: ".env.other" });
+      setup.save();
+      writeFileSync(settingsFile(), "broken");
+      expect(await setup.oldEnvLines()).toEqual([]);
+    }, 60_000);
+
+    it("counts only the lines that were still there to move", async () => {
+      expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+      expect((await cli("new", "--yes")).code).toBe(0);
+      const setup = await Setup.open({ json: false, worktree: feature, yes: false }, { envPath: ".env.next" });
+      setup.save();
+      const lines = await setup.oldEnvLines();
+      expect(lines).toHaveLength(1);
+      rmSync(join(feature, ".env.local"));
+      expect(await setup.moveEnvLines(lines)).toBe(0);
+      expect(readFileSync(join(feature, ".env.next"), "utf8")).toContain(uriFor("shop_dev_feature"));
+    }, 60_000);
+  });
+
+  it("adds what git should ignore to a file that is not there, or does not end its last line", async () => {
+    const exclude = join(repo, ".git", "info", "exclude");
+    writeFileSync(join(repo, ".gitignore"), "");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-am", "ignore nothing");
+    git("-C", feature, "merge", "-q", "main");
+    const answers = key("return", "return", "down", "down", "return");
+    const opts = { snapshot: false };
+    rmSync(dirname(exclude), { force: true, recursive: true });
+    const first = await guided([...answers], { url: uriFor("shop"), worktree: feature }, opts);
+    expect(first.saved).toBe(true);
+    const [rule] = readFileSync(exclude, "utf8").split("\n");
+    expect(rule).toMatch(/^\/\.env/);
+    expect(readFileSync(exclude, "utf8")).toBe(`${rule}\n`);
+    writeFileSync(exclude, "*.log");
+    await guided([...answers], { url: uriFor("shop"), worktree: feature }, opts);
+    expect(readFileSync(exclude, "utf8")).toBe(`*.log\n${rule}\n`);
+  }, 60_000);
+
+  it("offers to begin a file with the note for agents where there is none", async () => {
+    const answers = key("return", "down", "return", "return");
+    const { frames, out } = await guided(answers, { url: uriFor("shop"), worktree: feature }, { snapshot: false });
+    expect(lastWith({ frames }, "Add a note to")).toMatch(/Yes, add it +creates AGENTS\.md and CLAUDE\.md/);
+    expect(out.join("\n")).toContain("Added the database note to AGENTS.md and CLAUDE.md");
+    expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+  }, 60_000);
+
   it("leaves the menu about other machines as it was on esc", async () => {
     const { frames } = await guided(key("e", "down", "down", "down", "down", "return", "escape", "escape", "q"), {
       url: uriFor("shop"),
@@ -471,7 +698,42 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(settings()).toMatchObject({ url: uriFor("shop") });
     expect(await dbNames()).toContain("shop_snapshot");
     expect(await needsInit(globals)).toBe(false);
+
+    // The next time it goes to the databases at once.
+    tty.restore();
+    tty = fakeTty({ columns: 120, rows: 40 });
+    machine.hidesVersion = true;
+    const again = runCli(["--worktree", feature], defaultIo());
+    await press("shop_snapshot", "q");
+    expect(await again).toBe(0);
+    expect(tty.written()).not.toContain("Use this setup?");
+    expect(tty.written()).toMatch(/localhost:\d+/);
+    expect(tty.written()).not.toContain("PostgreSQL");
   }, 60_000);
+
+  it.each([
+    ["goes on to the databases when the setup is skipped", "q", true],
+    ["does not go on after ctrl+c", "\u0003", false],
+  ])(
+    "%s",
+    async (_title, pressed, goesOn) => {
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+      const terminal = fakeTty({ columns: 120, rows: 40 });
+      tty = terminal;
+      const shows = (text: string): Promise<void> => vi.waitFor(() => expect(terminal.written()).toContain(text), { timeout: 20_000 });
+      const done = runCli(["--worktree", feature], defaultIo());
+      await shows("Use this setup?");
+      terminal.type(pressed);
+      if (goesOn) {
+        await shows("\u001B[?1049h");
+        terminal.type("q");
+      }
+      await done;
+      expect(terminal.written().includes("\u001B[?1049h")).toBe(goesOn);
+      expect(existsSync(settingsFile())).toBe(false);
+    },
+    60_000
+  );
 
   it("never saves a base that was not found or can't be used", async () => {
     const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
