@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -23,6 +23,17 @@ describe("setEnvKey", () => {
     const file = join(dir, ".env");
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("makes a new file readable for its owner only, and keeps the mode of one that is there", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    const mode = async (): Promise<number> => (await stat(file)).mode & 0o777;
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db");
+    expect(await mode()).toBe(0o600);
+    await chmod(file, 0o644);
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await mode()).toBe(0o644);
   });
 
   it("replaces the key in place, preserving other lines", async () => {

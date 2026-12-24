@@ -222,6 +222,17 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
 
+/**
+ * The databases that only the settings for tests name: `.env.test`, or a variable like `TEST_DATABASE_URL`. `spot`: where a
+ * worktree's connection string goes, which is for the app whatever it is called.
+ */
+export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: string; key: string }>, spot: EnvSpot): Set<string> {
+  const isForTests = ({ file = "", key }: { file?: string; key: string }): boolean =>
+    !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || /(?:^|_)TEST(?:_|$)/i.test(key));
+  const forApps = new Set(settings.filter((setting) => !isForTests(setting)).map(({ database }) => database));
+  return new Set(settings.flatMap(({ database }) => (forApps.has(database) ? [] : [database])));
+}
+
 /** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
 export function findBeside(root: string, spot: EnvSpot, family: Family, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
   const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));

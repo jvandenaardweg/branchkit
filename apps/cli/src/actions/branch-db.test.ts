@@ -207,7 +207,6 @@ describe("what is done to one that is there", () => {
     ["the primary checkout's env file", false, null],
     ["the worktree's own env file, also when 0.3.0 pinned it", true, { kind: "branch", protectedAt: "2026-12-01T00:00:00.000Z" }],
     ["the worktree's own env file, also when 0.3.0 linked it", true, { kind: "branch", worktreeBranch: "test", worktreePath: "/w/test" }],
-    ["the worktree's own env file, also when 0.3.0 linked it", true, { kind: "branch", worktreeBranch: "test", worktreePath: "/w/test" }],
   ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied, comment) => {
     const path = worktree("feat");
     const mine = `DATABASE_URL=${urlOf("shop_dev_old")}\nDIRECT_URL=${urlOf("shop_development")}\nTEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`;
@@ -230,6 +229,31 @@ describe("what is done to one that is there", () => {
     expect(pointed()).toContain(`DIRECT_URL=${urlOf("shop_development")}\n`);
     expect(env(path, ".env.local")).not.toContain("TEST_DATABASE_URL");
     expect(env(copied ? path : repo)).toContain(`TEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`);
+  });
+
+  it("leaves a test database alone that a test run still has to make, and not a dropped branch database", async () => {
+    const path = worktree("feat");
+    const tests = `DATABASE_URL=${urlOf("shop_dev_test")}\nDIRECT_URL=${urlOf("shop_development")}\nOLD_URL=${urlOf("shop_dev_old")}\n`;
+    writeFileSync(join(path, ".env.test"), tests);
+    writeFileSync(join(path, ".env"), `TEST_DATABASE_URL=${urlOf("shop_dev_test_2")}\n`);
+    writeFileSync(join(path, ".env.local"), `DATABASE_URL=${urlOf("shop_dev_old")}\n`);
+
+    await createBranchDb(context, await here(path));
+    const own = urlOf("shop_dev_feat");
+    expect(env(path, ".env.test")).toBe(`DATABASE_URL=${urlOf("shop_dev_test")}\nDIRECT_URL=${own}\nOLD_URL=${own}\n`);
+    expect(env(path)).toBe(`TEST_DATABASE_URL=${urlOf("shop_dev_test_2")}\n`);
+    expect(env(path, ".env.local")).toBe(`DATABASE_URL=${own}\n`);
+  });
+
+  it("puts the settings for tests back on the base too when it drops the database of the primary checkout", async () => {
+    writeFileSync(join(repo, ".env.test"), `DIRECT_URL=${urlOf("shop_development")}\n`);
+    git("switch", "-q", "-c", "feat");
+    await createBranchDb(context, await here());
+    expect(env(repo, ".env.test")).toBe(`DIRECT_URL=${urlOf("shop_dev_feat")}\n`);
+    // The app has its URL from somewhere else.
+    writeFileSync(join(repo, ".env"), "");
+    await dropBranchDb(context, "shop_dev_feat");
+    expect(env(repo, ".env.test")).toBe(`DIRECT_URL=${urlOf("shop_development")}\n`);
   });
 
   it("a reset does not touch the snapshot when the env file can't be written", async () => {

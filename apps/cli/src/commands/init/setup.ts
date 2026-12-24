@@ -27,7 +27,7 @@ import {
   savedBaseName,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
+import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
@@ -270,9 +270,12 @@ export class Setup {
       return null;
     }
     // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
-    const others = new Set(this.server.databases.flatMap(({ meta, name }) => (name === base.name || isDerivedDb(meta) ? [] : [name])));
-    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others };
-    const refs = findEnvRefs(this.mainWorktreeRoot, family).filter((ref) => ref.key !== envKey);
+    const onServer = new Set(this.server.databases.map(({ name }) => name));
+    const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
+    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others: new Set(own.map(({ name }) => name)) };
+    const found = findEnvRefs(this.mainWorktreeRoot, family);
+    const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
+    const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
