@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.3.0](https://github.com/jvandenaardweg/branchkit/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** install as one program, without node or pg_dump ([#69](https://github.com/jvandenaardweg/branchkit/issues/69)) ([a89c42c](https://github.com/jvandenaardweg/branchkit/commit/a89c42ce1165401d1849ff57b6aadc1f4659775d))
+* **cli:** let an agent that works alone take a branched database ([d0f009f](https://github.com/jvandenaardweg/branchkit/commit/d0f009f383c569182b493eb92162dc6aaa396ed0))
+* **cli:** show every change before and after an update ([d687637](https://github.com/jvandenaardweg/branchkit/commit/d687637655f2bfa9c0c667be50ed83b444117be8))
+* **cli:** tell people and agents about a new version once a day ([494f573](https://github.com/jvandenaardweg/branchkit/commit/494f5735064549d922867f69661e6d38876dd295))
+
+
+### Bug Fixes
+
+* **cli:** call a copy good only when both pg_dump and pg_restore are done ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** copy older postgres servers with newer client tools ([a89c42c](https://github.com/jvandenaardweg/branchkit/commit/a89c42ce1165401d1849ff57b6aadc1f4659775d))
+* **cli:** encrypt connections when the connection string asks for it ([#72](https://github.com/jvandenaardweg/branchkit/issues/72)) ([a7e7f89](https://github.com/jvandenaardweg/branchkit/commit/a7e7f89a96510e9dd78f83fee575da1169572796))
+* **cli:** find the postgres tools in a sandbox that protects the home folder ([c7c9e5d](https://github.com/jvandenaardweg/branchkit/commit/c7c9e5d99c1d6e0635714101e9e982998a2a8f6b))
+* **cli:** give a branch the settings of the base database ([828034a](https://github.com/jvandenaardweg/branchkit/commit/828034a7ad8ee636c9c4141322d94de804a24001))
+* **cli:** go on when a clipboard tool ends before it has read everything ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** keep each branch on its own database when it is switched meanwhile ([#79](https://github.com/jvandenaardweg/branchkit/issues/79)) ([030de24](https://github.com/jvandenaardweg/branchkit/commit/030de24c9ae59da08669d61ae15a87a4f9e57d08))
+* **cli:** lead a plain psql to the branch database in run and env ([95ea99d](https://github.com/jvandenaardweg/branchkit/commit/95ea99d489cee446683b6d70e12bc15aed36e8d5))
+* **cli:** leave a switch alone once the command of run has ended ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** let check --wait look again when an app is only just connecting ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** name node apps on linux as node, not mainthread ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** never leave half a backup that looks like a good one ([#78](https://github.com/jvandenaardweg/branchkit/issues/78)) ([b15e279](https://github.com/jvandenaardweg/branchkit/commit/b15e2793a6ea87e6f99829aeb99934d03cb28ff0))
+* **cli:** point an env file with windows line ends and a comment to the branch database ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** read migration names with other letters than ascii ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** refuse an sslrootcert file without a certificate ([#74](https://github.com/jvandenaardweg/branchkit/issues/74)) ([d3e5a99](https://github.com/jvandenaardweg/branchkit/commit/d3e5a99c84256b304fb25f3303b15bfe7ac95f44))
+* **cli:** say how to write a percent sign in a connection string ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** say in the skill that new also changes a plain .env ([647359d](https://github.com/jvandenaardweg/branchkit/commit/647359d72ebd399383328625cfb6baafe01ee44b))
+* **cli:** say when a sandbox blocks the connection to postgres ([928a18e](https://github.com/jvandenaardweg/branchkit/commit/928a18edf44851867474af12f469c6371dca73e8))
+* **cli:** say why pg_dump or pg_restore failed outside the view too ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+* **cli:** show how to get started on a branch, not only in a worktree ([#81](https://github.com/jvandenaardweg/branchkit/issues/81)) ([711acdc](https://github.com/jvandenaardweg/branchkit/commit/711acdc27ecc81402204ae6ac6acd5ffd4ac2d99))
+* **cli:** show in config the env file that new changes ([9e4f589](https://github.com/jvandenaardweg/branchkit/commit/9e4f589316e6d9575d4d3c5bf76c9f0b77626ad4))
+* **cli:** show rows with a value in a new column in diff ([23e8f75](https://github.com/jvandenaardweg/branchkit/commit/23e8f75c50dae789aecda5ad67f40ab561acaae2))
+* **cli:** warn in a merge about loose ids of tables like movies or order_item ([4c305e0](https://github.com/jvandenaardweg/branchkit/commit/4c305e079f3f352f215b7bf0964aac98ca02f7f1))
+
 ## [0.2.0](https://github.com/jvandenaardweg/branchkit/compare/v0.1.1...v0.2.0) (2026-12-23)
 
 

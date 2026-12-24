@@ -1,0 +1,148 @@
+# Everyday commands
+
+The examples are from a shop. Its dev database is `shop_dev`, and the branch `add-sale` has a copy
+of it called `shop_dev_add_sale`.
+
+A command works on the database of the branch or worktree you're in. The
+[full reference](../apps/cli/README.md) has every command and option.
+
+- [See all your databases](#see-all-your-databases)
+- [Check which database your app uses](#check-which-database-your-app-uses)
+- [Try something risky](#try-something-risky)
+- [Start from another branch](#start-from-another-branch)
+- [See what a branch changed](#see-what-a-branch-changed)
+- [Bring the data back](#bring-the-data-back)
+- [Clean up](#clean-up)
+- [Switch branches in one folder](#switch-branches-in-one-folder)
+
+## See all your databases
+
+```bash
+branchkit
+```
+
+It lists every database under the one it was copied from:
+
+```text
+● shop_dev                 7.7 MB  base · main · ~/code/shop
+└─ ◌ shop_snapshot         7.7 MB  snapshot · refreshed just now    ✓ in sync
+   ├─ ● shop_dev_add_sale  7.7 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
+   └─ ● shop_dev_fix_tax   7.7 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
+      └─ ◆ before_rename   7.7 MB  checkpoint · just now
+```
+
+- `base` is your dev database.
+- `snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
+  stay connected to your dev database.
+- With Prisma or Drizzle, the last column compares each database's migrations with your main branch.
+  Here, `fix-tax` has one that isn't on main yet.
+
+In a terminal you can walk through the list with the arrow keys. The bottom line shows what you can
+do with the selected database.
+
+`branchkit status` tells you about one database: the one you're using now.
+
+## Check which database your app uses
+
+```bash
+branchkit check
+```
+
+This asks Postgres which database your running app is connected to, so you don't have to trust the
+env file.
+
+## Try something risky
+
+Save a checkpoint before a migration, a seed or a big update:
+
+```bash
+branchkit checkpoint save before-rename
+```
+
+If it goes wrong, go back:
+
+```bash
+branchkit checkpoint restore before-rename
+```
+
+To throw away everything and start over with a fresh copy of your dev database, use
+`branchkit reset`.
+
+## Start from another branch
+
+```bash
+branchkit new --from add-sale
+```
+
+You get a copy of the database of `add-sale` instead of a copy of your dev database.
+
+## See what a branch changed
+
+```bash
+branchkit diff
+```
+
+It compares the branch's database with your dev database. Start with the tables, then look at one
+table, then at one row:
+
+```bash
+branchkit diff products
+branchkit diff products 2
+```
+
+On your main branch, name the branch first: `branchkit diff add-sale products`.
+
+## Bring the data back
+
+Merge the code first, and run its migrations on your main branch.
+
+Then, to keep only what the branch changed, run this on your main branch, in the folder you cloned:
+
+```bash
+branchkit merge add-sale
+```
+
+This writes the rows that `add-sale` changed to your dev database and leaves the rest alone. It
+shows what it will do and asks first. If both sides changed the same value, you choose which one
+wins. `branchkit merge --undo` takes the last merge back. Your Postgres role has to be a superuser
+for this, which the default one of a Homebrew or Docker Postgres is.
+
+It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
+got in the meantime.
+
+To keep everything in the branch's database instead, run this on the branch:
+
+```bash
+branchkit promote
+```
+
+A copy of the branch's database becomes your new dev database. What only the old
+one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
+backup.
+
+## Clean up
+
+```bash
+branchkit rm
+```
+
+This drops the database of the branch you're on, with its checkpoints. The branch itself stays.
+
+```bash
+branchkit prune
+```
+
+This finds the databases of worktrees and branches that no longer exist, shows them, and drops them
+once you say yes.
+
+## Switch branches in one folder
+
+Without worktrees, your env file still points to the old database after you switch branches.
+`branchkit run` starts your app on the right one anyway. To have the env file follow by itself, add
+the git hook once:
+
+```bash
+branchkit hook install
+```
+
+[Branches without worktrees](../apps/cli/README.md#branches-without-worktrees) has the details.

@@ -311,6 +311,39 @@ describe("the top bar", () => {
 describe("the pictures", () => {
   const playing = (): number => $$(".pic.in, .term.in").length;
 
+  it("end a line at the edge of a database, not in it", async () => {
+    await open();
+    const [, shared, own] = $$("#problem .pic");
+    for (const picture of [shared, own]) {
+      const paths = [...picture.querySelectorAll<SVGPathElement>("path")];
+      const databases = paths.filter((path) => path.getAttribute("d")?.includes("A21 "));
+      const lines = paths.filter((path) => path.matches(".d"));
+      expect(databases.length).toBeGreaterThan(0);
+      expect(lines.length).toBeGreaterThan(2);
+      for (const line of lines) {
+        const ends = [line.getPointAtLength(0), line.getPointAtLength(line.getTotalLength())];
+        const { x, y } = ends[0].y > ends[1].y ? ends[0] : ends[1];
+        expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y - 0.5)))).toBe(false);
+        expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y + 0.5)))).toBe(true);
+      }
+    }
+  });
+
+  it("take the dashed lines to the edges of the panel, on every screen", async () => {
+    await open();
+    for (const width of [320, 390, 600, 734, 760, 761, 1280, 1920]) {
+      await page.viewport(width, 800);
+      const picture = $$(".panel .pic").find((one) => one.getClientRects().length > 0) as HTMLElement;
+      const edge = $(".panel").getBoundingClientRect();
+      const [seen, lines] = [picture, $(":scope > .dash", picture)].map((one) => one.getBoundingClientRect());
+      // The panel has a border of one pixel. What is outside of the picture doesn't show.
+      expect(Math.max(seen.left, lines.left) - edge.left).toBeLessThan(2);
+      expect(edge.right - Math.min(seen.right, lines.right)).toBeLessThan(2);
+      expect(Math.max(seen.top, lines.top) - edge.top).toBeLessThan(2);
+    }
+    await page.viewport(1280, 800);
+  });
+
   it("play once each, when they come into view", async () => {
     await open();
     expect(document.documentElement.classList).toContain("plays");
@@ -379,6 +412,32 @@ describe("the pictures", () => {
     await expect.poll(isIn).toEqual([true, true, true]);
     expect(playing() - 3).toBe(others);
     expect(row[2].getAnimations({ subtree: true }).some(({ playState }) => playState === "running")).toBe(true);
+  });
+
+  it("darken the inside of a database square when it lights up, and lighten it again before a replay", async () => {
+    await open();
+    const picture = $("#start .card:nth-child(2) .pic");
+    const square = $(".deep", picture);
+    const inside = (): string => getComputedStyle(square).fill;
+    const finish = (): void => {
+      for (const motion of picture.getAnimations({ subtree: true })) {
+        motion.finish();
+      }
+    };
+    const light = getComputedStyle($(".dot", picture)).fill;
+    expect(inside()).toBe(light);
+    scrollTo("#start .pic");
+    await expect.poll(() => picture.classList.contains("in")).toBe(true);
+    finish();
+    const dark = inside();
+    expect(dark).not.toBe(light);
+    picture.dispatchEvent(new MouseEvent("click"));
+    // It fades from the color it had.
+    expect(inside()).toBe(dark);
+    finish();
+    expect(inside()).toBe(light);
+    // The database that stays gray doesn't get it.
+    expect($$(".deep.q")).toHaveLength(0);
   });
 
   it("play again one by one when they are below each other", async () => {

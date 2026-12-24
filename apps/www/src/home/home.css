@@ -159,10 +159,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
+/* As large as at 480px wide. In a wider panel it stays in the middle, and its dashed lines go on to the sides. */
+.pic.narrow { display: none; max-height: 630px; } .beside .narrow { max-height: 450px; }
 .q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .55; }
 .tile, .dot { fill: var(--panel); }
+.deep { fill: var(--ground); }
 .solid { fill: currentColor; stroke: none; } .q.solid { fill: #77766f; }
 .halo { fill: currentColor; fill-opacity: .2; stroke: none; }
 .band { fill: currentColor; fill-opacity: .1; stroke: none; }
@@ -207,6 +209,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .pic.in .d { stroke-dasharray: 1; animation-name: draw; animation-duration: var(--l, .7s); animation-timing-function: linear; }
   .pic.in .tip { animation-name: tip; animation-duration: calc(var(--l, .7s) + .1s); animation-timing-function: linear; }
   .pic.in .lit { animation-name: lit; } .pic.in text.lit { animation-name: lit-text; } .pic.in .wake { animation-name: wake; } .pic.in .gone { animation-name: gone; }
+  .plays .pic:not(.in) .deep { fill: var(--panel); }
+  .pic.in .deep.deep { animation-name: lit, deep; }
   @media (scripting: enabled) { .pic.in.waits * { animation-play-state: paused !important; } }
   .term.in li { animation: row .4s calc(.3s + var(--i, 0) * .25s) both; }
   .term li:nth-child(2) { --i: 1; } .term li:nth-child(3) { --i: 2; } .term li:nth-child(4) { --i: 3; }
@@ -234,6 +238,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes row { from { opacity: .35; filter: grayscale(1); } }
 @keyframes lit { from { color: var(--wait); } }
 @keyframes lit-text { from { color: var(--wire); } }
+@keyframes deep { from { fill: var(--panel); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
 .answered .card:first-child { --o: -1.2s; }
